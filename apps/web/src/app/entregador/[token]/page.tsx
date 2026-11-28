@@ -95,7 +95,7 @@ function useShareLocation(token: string, active: boolean): GpsState {
 
     let cycle = 0;
     let busy = false;
-    const send = () => {
+    const send = (maximumAge = 5_000) => {
       if (document.hidden || busy || !navigator.onLine) return;
       busy = true;
       const current = cycle;
@@ -118,7 +118,7 @@ function useShareLocation(token: string, active: boolean): GpsState {
           busy = false;
           setState(err.code === err.PERMISSION_DENIED ? 'denied' : 'asking');
         },
-        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 8_000 },
+        { enableHighAccuracy: true, maximumAge, timeout: 8_000 },
       );
     };
 
@@ -128,7 +128,7 @@ function useShareLocation(token: string, active: boolean): GpsState {
       if (document.hidden) { setState('paused'); return; }
       if (!navigator.onLine) { setState('offline'); return; }
       setState('asking');
-      send();
+      send(0);
     };
     const timer = window.setInterval(send, 10_000);
     document.addEventListener('visibilitychange', sync);
