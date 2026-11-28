@@ -1,0 +1,3 @@
+ALTER TABLE "orders"
+ADD COLUMN "destination_lat" DOUBLE PRECISION,
+ADD COLUMN "destination_lng" DOUBLE PRECISION;

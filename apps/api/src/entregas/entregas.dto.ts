@@ -43,3 +43,8 @@ export class LocationDto {
   @IsLongitude() lng: number;
   @IsOptional() @IsNumber() @Min(0) @Max(100_000) accuracy?: number;
 }
+
+export class DeliveryDestinationDto {
+  @IsNumber() @IsLatitude() lat: number;
+  @IsNumber() @IsLongitude() lng: number;
+}

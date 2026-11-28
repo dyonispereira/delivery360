@@ -7,6 +7,7 @@ import { EventsService } from '../core/events.service';
 import { normalizePhone } from '../cardapio/order-pricing';
 import { isModuleActive } from '../access/access.rules';
 import { dispatchPriority, inRouteOrder, planRoute, readyAt } from './route-order';
+import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } from './delivery-map';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
 import { DELIVERY_FAIL_LABELS } from '@delivery360/shared';
@@ -15,6 +16,7 @@ import { awardOrderPoints } from '../cardapio/loyalty.service';
 
 /** Pedidos que podem sair em lote: entrega, já em preparo ou prontos, ainda sem motoboy. */
 const DISPATCHABLE: OrderStatus[] = ['IN_PREPARATION', 'READY'];
+const MAP_STATUSES: OrderStatus[] = [...DISPATCHABLE, 'OUT_FOR_DELIVERY'];
 
 const token = () => randomBytes(18).toString('base64url');
 
@@ -134,6 +136,72 @@ export class EntregasService {
       })),
       batches: batches.map((batch) => ({ ...batch, orders: inRouteOrder(batch.orders, batch.routeOrderIds) })),
     };
+  }
+
+  async mapOverview(tenantId: string) {
+    const [store, couriers, orders] = await Promise.all([
+      this.prisma.store.findUnique({ where: { tenantId }, select: { slug: true } }),
+      this.prisma.courier.findMany({
+        where: { tenantId }, orderBy: { name: 'asc' },
+        select: { id: true, name: true, active: true, lastLat: true, lastLng: true, lastLocationAt: true },
+      }),
+      this.prisma.order.findMany({
+        where: { tenantId, type: 'DELIVERY', status: { in: MAP_STATUSES } },
+        select: {
+          id: true, number: true, customerName: true, status: true, externalId: true,
+          addressStreet: true, addressNumber: true, deliveryZoneName: true, destinationLat: true, destinationLng: true,
+          batch: { select: { courierId: true, number: true, routeOrderIds: true } },
+        },
+      }),
+    ]);
+    const demo = store?.slug === 'fornalha' && process.env.SEED_DEMO === 'true';
+    const stops = orders.map((o) => {
+      const simulatedPoint = demo ? demoDestination(o) : null;
+      const point = o.destinationLat !== null && o.destinationLng !== null
+        ? { lat: o.destinationLat, lng: o.destinationLng }
+        : simulatedPoint;
+      const index = o.batch?.routeOrderIds.indexOf(o.id) ?? -1;
+      return {
+        id: o.id, number: o.number, customerName: o.customerName,
+        address: [o.addressStreet, o.addressNumber, o.deliveryZoneName].filter(Boolean).join(', '),
+        status: o.status, point, simulated: point !== null && point === simulatedPoint,
+        courierId: o.batch?.courierId ?? null, batchNumber: o.batch?.number ?? null,
+        sequence: index >= 0 ? index + 1 : null,
+      };
+    }).sort((a, b) => (a.batchNumber ?? Infinity) - (b.batchNumber ?? Infinity)
+      || (a.sequence ?? Infinity) - (b.sequence ?? Infinity) || a.number - b.number);
+    return {
+      demo,
+      stops,
+      couriers: couriers.map((c) => {
+        const fix = recentFix(c);
+        const livePoint = c.active && fix.lat !== null && fix.lng !== null ? { lat: fix.lat, lng: fix.lng } : null;
+        const simulatedPoint = demo && c.active && stops.some((o) => o.courierId === c.id && o.simulated)
+          ? demoCourierPositions[c.name] ?? null : null;
+        return { id: c.id, name: c.name, active: c.active, point: livePoint ?? simulatedPoint, simulated: !livePoint && !!simulatedPoint };
+      }),
+    };
+  }
+
+  async setDestination(tenantId: string, orderId: string, point: MapPoint) {
+    const { count } = await this.prisma.order.updateMany({
+      where: { id: orderId, tenantId, type: 'DELIVERY', status: { in: MAP_STATUSES } },
+      data: { destinationLat: point.lat, destinationLng: point.lng },
+    });
+    if (!count) throw new NotFoundException('Entrega pendente não encontrada.');
+    return { ok: true };
+  }
+
+  async mapRoute(tenantId: string, orderId: string) {
+    const { couriers, stops } = await this.mapOverview(tenantId);
+    const stop = stops.find((candidate) => candidate.id === orderId);
+    if (!stop) throw new NotFoundException('Entrega pendente não encontrada.');
+    const courier = couriers.find((candidate) => candidate.id === stop.courierId);
+    if (!courier?.point || !stop.point) return { kind: 'NONE', points: [] };
+    const points = [courier.point, stop.point];
+    if (courier.simulated || stop.simulated) return { kind: 'DEMO', points };
+    const road = await roadGeometry(process.env.DELIVERY_ROUTING_URL, courier.point, stop.point);
+    return road ? { kind: 'ROAD', points: road } : { kind: 'DIRECT', points };
   }
 
   async createBatch(tenantId: string, userId: string, dto: CreateBatchDto) {

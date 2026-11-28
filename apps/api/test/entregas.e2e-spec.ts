@@ -136,6 +136,25 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     expect((await http().post(`/public/courier/${ids.token}/location`).send({ lat: 200, lng: 0 })).status).toBe(400);
   });
 
+  it('mostra GPS e destino no mapa e permite ao gerente marcar o endereço', async () => {
+    const destination = { lat: -23.5512, lng: -46.6305 };
+    const path = `/entregas/orders/${ids.a}/destination`;
+    await staff().patch(path).send(destination).expect(403);
+    await owner().patch(path).send({ ...destination, lat: 100 }).expect(400);
+    await owner().patch(path).send(destination).expect(200);
+    const view = await staff().get('/entregas/map').expect(200);
+    expect(view.body.couriers).toContainEqual(expect.objectContaining({
+      id: ids.courier, point: { lat: -23.5505, lng: -46.6333 }, simulated: false,
+    }));
+    expect(view.body.stops).toContainEqual(expect.objectContaining({
+      id: ids.a, courierId: ids.courier, sequence: 1, point: destination,
+    }));
+    const route = await staff().get(`/entregas/map/route/${ids.a}`).expect(200);
+    expect(route.body).toEqual({
+      kind: 'DIRECT', points: [{ lat: -23.5505, lng: -46.6333 }, destination],
+    });
+  });
+
   it('código errado conta tentativa; certo finaliza o pedido e gera custo do motoboy', async () => {
     const wrong = await http().post(`/public/courier/${ids.token}/orders/${ids.a}/deliver`).send({ code: '0000', receiverName: 'Maria Recebedora' });
     expect(wrong.status).toBe(400);
