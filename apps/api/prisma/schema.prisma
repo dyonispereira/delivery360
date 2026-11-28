@@ -812,6 +812,7 @@ model DeliveryBatch {
   createdBy  String?     @map("created_by") @db.Uuid
   createdAt  DateTime    @default(now()) @map("created_at")
   finishedAt DateTime?   @map("finished_at")
+  routeOrderIds String[] @default([]) @map("route_order_ids") @db.Uuid
   tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   courier    Courier     @relation(fields: [courierId], references: [id])
   orders     Order[]

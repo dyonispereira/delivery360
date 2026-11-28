@@ -23,6 +23,7 @@ interface DeliveryOrder {
   deliveryCodeFails: number;
   deliveryIssue: DeliveryFailReason | null;
   createdAt: string;
+  readyAt?: string | null;
 }
 interface Batch {
   id: string;
@@ -149,8 +150,8 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
       <section className="card space-y-3">
-        <h2 className="font-semibold">Prontos para sair ({data.queue.length})</h2>
-        <p className="text-xs text-zinc-500">Pedidos de entrega em preparo ou prontos. Marque os que vão juntos e escolha o motoboy.</p>
+        <h2 className="font-semibold">Fila de despacho ({data.queue.length})</h2>
+        <p className="text-xs text-zinc-500">Os pedidos prontos aparecem primeiro. Selecione o lote e o motoboy. A sequência considera tempo de espera, rua e bairro.</p>
         {data.queue.length === 0 && <p className="py-6 text-center text-sm text-zinc-400">Nenhum pedido esperando motoboy.</p>}
         <ul className="divide-y divide-zinc-100">
           {data.queue.map((o) => (
@@ -174,8 +175,13 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                     <span className="mt-1 block text-xs font-medium text-red-700">⚠ Voltou: {DELIVERY_FAIL_LABELS[o.deliveryIssue]}</span>
                   )}
                 </span>
-                <span className="text-right">
+                <span className="shrink-0 text-right">
                   {o.deliveryIssue ? <Badge tone="red">Não entregue</Badge> : <Badge tone={o.status === 'READY' ? 'green' : 'amber'}>{o.status === 'READY' ? 'Pronto' : 'Em preparo'}</Badge>}
+                  {o.readyAt && (
+                    <span className="mt-1 block text-xs text-zinc-500">
+                      Pronto às {new Date(o.readyAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
+                    </span>
+                  )}
                 </span>
               </label>
               {o.deliveryIssue && canManage && (
@@ -235,9 +241,9 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                 <Badge tone={delivered === b.orders.length ? 'green' : 'amber'}>{delivered} de {b.orders.length} entregues</Badge>
               </header>
               <ul className="divide-y divide-zinc-100 text-sm">
-                {b.orders.map((o) => (
+                {b.orders.map((o, index) => (
                   <li key={o.id} className="flex flex-wrap items-center gap-2 py-2">
-                    <span className={o.status === 'COMPLETED' ? 'text-emerald-700' : ''}>{o.status === 'COMPLETED' ? '✓' : '•'}</span>
+                    <span aria-label={`Parada ${index + 1}`} className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-100 font-bold">{o.status === 'COMPLETED' ? '✓' : index + 1}</span>
                     <span className="min-w-0 flex-1">
                       <b>#{o.number}</b> {o.customerName}
                       <span className="block truncate text-xs text-zinc-500">{address(o)}</span>

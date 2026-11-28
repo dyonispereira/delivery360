@@ -139,6 +139,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
   const [failing, setFailing] = useState<CourierOrder | null>(null);
   const [tab, setTab] = useState<'agora' | 'historico'>('agora');
   const [fresh, setFresh] = useState(0);
+  const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
   const hasPending = !!data?.batches.some((b) => b.status === 'OUT' && b.orders.some((o) => o.status === 'OUT_FOR_DELIVERY'));
   const gps = useShareLocation(token, hasPending);
@@ -177,11 +178,13 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
     );
 
   const open = data.batches.filter((b) => b.status === 'OUT');
-  const pending = open.flatMap((b) => b.orders.filter((o) => o.status === 'OUT_FOR_DELIVERY'));
+  const pending = open.flatMap((b) => b.orders
+    .filter((o) => o.status === 'OUT_FOR_DELIVERY')
+    .map((order) => ({ ...order, batchNumber: b.number })));
 
   return (
-    <div className="min-h-screen bg-[#f6f1ea]">
-    <header className="relative overflow-hidden rounded-b-[32px] bg-[image:var(--grad-night)] px-4 pb-6 pt-5 text-white shadow-[0_20px_40px_-24px_rgba(0,0,0,0.8)]">
+    <div className="min-h-dvh bg-[#f7f5f2]">
+    <header className="relative overflow-hidden rounded-b-[28px] bg-[image:var(--grad-night)] px-4 pb-4 pt-5 text-white shadow-[0_20px_40px_-24px_rgba(0,0,0,0.8)]">
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-orange-500/30 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-red-600/25 blur-3xl" />
       <div className="relative mx-auto max-w-md space-y-4">
@@ -202,14 +205,14 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
             {pending.length === 0 ? 'Aguardando' : gps === 'on' ? 'No mapa' : 'Sem GPS'}
           </span>
         </div>
-        <div className="flex items-end justify-between rounded-2xl bg-white/5 p-4 ring-1 ring-white/10">
+        <div className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10">
           <div>
             <div className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">Entregas agora</div>
-            <div className="text-4xl font-black leading-none">
+            <div className="text-3xl font-black leading-none">
               <span className="text-fire">{pending.length}</span>
             </div>
           </div>
-          <Icon name="bike" className="h-12 w-12 text-orange-400/80" strokeWidth={1.4} />
+          <Icon name="bike" className="h-9 w-9 text-orange-400/80" strokeWidth={1.4} />
         </div>
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/5 p-1 text-sm ring-1 ring-white/10">
           {(['agora', 'historico'] as const).map((t) => (
@@ -227,7 +230,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
         </div>
       </div>
     </header>
-    <main className="mx-auto max-w-md space-y-4 p-4 pb-16">
+    <main className="mx-auto max-w-md space-y-3 px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
       <ErrorBox message={error} />
 
       {fresh > 0 && (
@@ -263,59 +266,88 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
           <span className="text-xs">Esta tela atualiza sozinha e toca um aviso quando chegar pedido.</span>
         </div>
       ) : (
-        <p className="px-1 text-sm font-bold text-zinc-700">{pending.length} entrega{pending.length > 1 ? 's' : ''} para fazer</p>
+        <div className="px-1">
+          <h2 className="text-base font-bold text-zinc-900">Sequência de entregas</h2>
+          <p className="text-xs text-zinc-600">Sugestão por tempo de espera, rua e bairro.</p>
+        </div>
       )}
 
-      {pending.map((o) => {
-        const addr = `${o.addressStreet}, ${o.addressNumber}${o.addressComplement ? ` - ${o.addressComplement}` : ''}`;
-        const dest = encodeURIComponent([`${o.addressStreet}, ${o.addressNumber}`, o.deliveryZoneName, data.store?.city].filter(Boolean).join(', '));
+      {pending.map((o, index) => {
+        const first = index === 0;
+        const expanded = first || expandedOrder === o.id;
+        const street = [o.addressStreet, o.addressNumber].filter(Boolean).join(', ');
+        const addr = [street, o.addressComplement].filter(Boolean).join(' · ');
+        const dest = encodeURIComponent([street, o.deliveryZoneName, data.store?.city].filter(Boolean).join(', '));
         // Rota a partir de onde o motoboy está até o cliente (o app de mapas usa a posição atual como origem).
         const maps = `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
         const waze = `https://waze.com/ul?q=${dest}&navigate=yes`;
         const collect = toCollect(o);
         return (
-          <article key={o.id} className="card relative space-y-3 overflow-hidden rounded-3xl p-4 pt-5">
-            <div aria-hidden className="absolute inset-x-0 top-0 h-1.5 bg-[image:var(--grad-fire)]" />
-            <header className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 text-sm font-black text-white">#{o.number}</span>
+          <article key={o.id} className={`overflow-hidden rounded-[24px] bg-white ring-1 ${first ? 'shadow-lg ring-orange-200' : 'ring-zinc-200'}`}>
+            {first ? (
+              <div className="flex items-center justify-between gap-2 bg-zinc-900 px-4 py-3 text-white">
+                <span className="flex items-center gap-2 text-sm font-bold">
+                  <Icon name="pin" className="h-4 w-4 text-orange-300" /> Próxima parada
+                </span>
+                <span className="text-xs font-medium text-zinc-300">Lote {o.batchNumber}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpandedOrder(expanded ? null : o.id)}
+                className="flex w-full items-center gap-3 p-3 text-left transition-colors hover:bg-zinc-50"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-sm font-bold text-zinc-800">{index + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold">#{o.number} · {o.customerName}</span>
+                  <span className="block truncate text-xs text-zinc-600">{street || o.deliveryZoneName || 'Endereço não informado'}</span>
+                </span>
+                <span className="text-xs font-semibold text-zinc-600">{expanded ? 'Fechar' : 'Detalhes'}</span>
+              </button>
+            )}
+            {expanded && <div className="space-y-3 p-4">
+              <header className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 text-sm font-black text-white">#{o.number}</span>
+                  <div>
+                  <div className="text-lg font-black leading-tight">{o.customerName}</div>
+                  <div className="text-xs text-zinc-500">
+                    {o.channel && o.channel !== 'LOJA' ? `${CHANNEL_LABELS[o.channel]}${o.externalCode ? ` ${o.externalCode}` : ''} · ` : ''}Tel.: {o.phoneHint}
+                  </div>
+                  </div>
+                </div>
+                {o.deliveryZoneName && <span className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-800">{o.deliveryZoneName}</span>}
+              </header>
+              <div className="flex gap-2 rounded-2xl bg-zinc-50 p-3 text-sm">
+                <Icon name="pin" className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
                 <div>
-                <div className="text-lg font-black leading-tight">{o.customerName}</div>
-                <div className="text-xs text-zinc-500">
-                  {o.channel && o.channel !== 'LOJA' ? `${CHANNEL_LABELS[o.channel]}${o.externalCode ? ` ${o.externalCode}` : ''} · ` : ''}Tel.: {o.phoneHint}
-                </div>
+                <div className="font-semibold">{addr || 'Endereço não informado'}</div>
+                {o.addressReference && <div className="text-zinc-500">Ref.: {o.addressReference}</div>}
+                {o.notes && <div className="mt-1 font-medium text-amber-700">Obs.: {o.notes}</div>}
                 </div>
               </div>
-              <span className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-800">{o.deliveryZoneName}</span>
-            </header>
-            <div className="flex gap-2 rounded-2xl bg-zinc-50 p-3 text-sm">
-              <Icon name="pin" className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
-              <div>
-              <div className="font-semibold">{addr}</div>
-              {o.addressReference && <div className="text-zinc-500">Ref.: {o.addressReference}</div>}
-              {o.notes && <div className="mt-1 font-medium text-amber-700">Obs.: {o.notes}</div>}
+              <div className={`flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-bold ${collect.tone}`}>
+                <Icon name="money" className="h-5 w-5 shrink-0" /> {collect.text}
               </div>
-            </div>
-            <div className={`flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-bold ${collect.tone}`}>
-              <Icon name="money" className="h-5 w-5 shrink-0" /> {collect.text}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <a href={maps} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl py-3">
-                <Icon name="map" className="h-4 w-4 text-orange-500" /> Google Maps
-              </a>
-              <a href={waze} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl py-3">
-                <Icon name="map" className="h-4 w-4 text-orange-500" /> Waze
-              </a>
-            </div>
-            <div className="grid grid-cols-1 gap-2">
-              <button className="btn-primary rounded-2xl py-4 text-base" disabled={o.locked} onClick={() => setConfirming(o)}>
-                {o.locked ? 'Código bloqueado' : <><Icon name="check" className="h-5 w-5" strokeWidth={2.6} /> Entreguei</>}
-              </button>
-              <button className="btn-ghost py-2.5 text-red-700" onClick={() => setFailing(o)}>
-                ✕ Não consegui entregar
-              </button>
-            </div>
-            {o.locked && <p className="text-xs text-red-600">Muitas tentativas erradas. Ligue para o restaurante liberar.</p>}
+              {street && <div className="grid grid-cols-2 gap-2">
+                <a href={maps} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl border border-zinc-200 py-3">
+                  <Icon name="map" className="h-4 w-4 text-orange-500" /> Google Maps
+                </a>
+                <a href={waze} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl py-3">
+                  <Icon name="map" className="h-4 w-4 text-orange-500" /> Waze
+                </a>
+              </div>}
+              <div className="grid grid-cols-1 gap-2">
+                <button className="btn-primary rounded-2xl py-4 text-base" disabled={o.locked} onClick={() => setConfirming(o)}>
+                  {o.locked ? 'Código bloqueado' : <><Icon name="check" className="h-5 w-5" strokeWidth={2.6} /> Entreguei</>}
+                </button>
+                <button className="btn-ghost py-2.5 text-red-700" onClick={() => setFailing(o)}>
+                  ✕ Não consegui entregar
+                </button>
+              </div>
+              {o.locked && <p className="text-xs text-red-600">Muitas tentativas erradas. Ligue para o restaurante liberar.</p>}
+            </div>}
           </article>
         );
       })}
