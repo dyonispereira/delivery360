@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } fr
 import { Throttle } from '@nestjs/throttler';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { CourierDto, CreateBatchDto, DeliverDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
+import { CourierDto, CreateBatchDto, DeliverDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { EntregasService } from './entregas.service';
 
 const UUID = new ParseUUIDPipe();
@@ -40,6 +40,22 @@ export class EntregasManageController {
   @Get('overview')
   overview(@CurrentTenant() t: TenantContext) {
     return this.entregas.overview(t.tenantId);
+  }
+
+  @Get('map')
+  map(@CurrentTenant() t: TenantContext) {
+    return this.entregas.mapOverview(t.tenantId);
+  }
+
+  @Get('map/route/:id')
+  route(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
+    return this.entregas.mapRoute(t.tenantId, id);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Patch('orders/:id/destination')
+  destination(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: DeliveryDestinationDto) {
+    return this.entregas.setDestination(t.tenantId, id, dto);
   }
 
   @Post('batches')

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { DELIVERY_FAIL_LABELS, formatBRL, parseBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
+import { DeliveryMap } from './delivery-map';
 import { useCurrentTenant } from '../tenant-context';
 
 interface DeliveryOrder {
@@ -62,7 +63,7 @@ const formatPhone = (p: string) => {
 
 export default function EntregasPage() {
   const tenant = useCurrentTenant();
-  const [tab, setTab] = useState<'lotes' | 'motoboys' | 'gorjetas'>('lotes');
+  const [tab, setTab] = useState<'lotes' | 'mapa' | 'motoboys' | 'gorjetas'>('lotes');
   const [couriers, setCouriers] = useState<Courier[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canManage = tenant.role === null || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
@@ -86,15 +87,17 @@ export default function EntregasPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Entregas</h1>
         <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
-          {(['lotes', 'motoboys', 'gorjetas'] as const).map((t) => (
+          {(['lotes', 'mapa', 'motoboys', 'gorjetas'] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
-              {t === 'lotes' ? 'Lotes de entrega' : t === 'motoboys' ? 'Motoboys' : 'Gorjetas'}
+              {t === 'lotes' ? 'Lotes de entrega' : t === 'mapa' ? 'Mapa' : t === 'motoboys' ? 'Motoboys' : 'Gorjetas'}
             </button>
           ))}
         </div>
       </div>
       <ErrorBox message={error} />
-      {!couriers ? (
+      {tab === 'mapa' ? (
+        <DeliveryMap key={tenant.id} tenantId={tenant.id} canManage={canManage} />
+      ) : !couriers ? (
         <Spinner />
       ) : tab === 'lotes' ? (
         <Batches couriers={couriers} canManage={canManage} />

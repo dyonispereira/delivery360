@@ -457,6 +457,8 @@ model Order {
   addressNumber         String?              @map("address_number")
   addressComplement     String?              @map("address_complement")
   addressReference      String?              @map("address_reference")
+  destinationLat        Float?               @map("destination_lat")
+  destinationLng        Float?               @map("destination_lng")
   deliveryZoneId        String?              @map("delivery_zone_id") @db.Uuid
   deliveryZoneName      String?              @map("delivery_zone_name")
   notes                 String?
