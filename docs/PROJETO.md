@@ -90,6 +90,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   pagamento online (Asaas) e WhatsApp.
 - **Entregas:** motoboys (link secreto `/entregador/<token>`), lotes, código de 4 dígitos, ocorrências, histórico e mapa ao vivo.
 - **Gestão (dono e gerente):**
+  - **Indicadores** (PR #45, aba da Gestão, API `GET /gestao/indicadores?from&to`): faturamento pelo valor pago, pedidos, ticket
+    médio e comparação com o período anterior; vendas por origem (`orderOrigin()`), por hora, dia da semana e dia a dia
+    (Brasília); lucro e margem vindos da DRE; curva ABC dos produtos (A até 80%, B até 95%) com margem pela ficha.
+    Salão: a conta da mesa conta como uma venda. Regras puras em `gestao/indicators.ts`;
   - plano de contas, lançamentos e DRE;
   - margem dos produtos e canais de venda (repasses);
   - impostos e taxas;
@@ -182,6 +186,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #33 | Totem de autoatendimento em modo demonstração |
 | #38 | Importação simulada do cardápio do iFood (prévia, sem duplicar, preço do iFood separado) |
 | #36, #37 | Totem real: cadastro, pedido com senha e comer aqui/levar, paga no caixa (sem maquininha), fila no PDV, cozinha; receita em 1.9 Totem |
+| #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
 ---

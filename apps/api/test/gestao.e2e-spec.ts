@@ -203,6 +203,23 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     expect((await owner().get('/gestao/dre?from=2026-12-01&to=2026-11-01')).status).toBe(400);
   });
 
+  it('indicadores: vendas por origem, ABC e resultado da DRE; cancelado fora das vendas; equipe não vê', async () => {
+    const res = await owner().get(`/gestao/indicadores?from=${month}-01&to=${today}`);
+    expect(res.status).toBe(200);
+    const b = res.body;
+    const loja = b.byOrigin.find((o: { origin: string }) => o.origin === 'Cardápio Digital');
+    expect(loja.orders).toBeGreaterThanOrEqual(1);
+    expect(b.byOrigin.reduce((s: number, o: { revenueCents: number }) => s + o.revenueCents, 0)).toBe(b.sales.revenueCents);
+    expect(b.byHour).toHaveLength(24);
+    expect(b.byWeekday).toHaveLength(7);
+    expect(b.abc.totalCents).toBeGreaterThan(0);
+    expect(b.abc.rows[0].class).toBe('A');
+    expect(b.sales.cancelled.orders).toBeGreaterThanOrEqual(1);
+    expect(b.result.grossCents).toBe(6500); // o mesmo da DRE
+    expect((await staff().get(`/gestao/indicadores?from=${month}-01&to=${today}`)).status).toBe(403);
+    expect((await owner().get('/gestao/indicadores?from=2026-12-01&to=2026-11-01')).status).toBe(400);
+  });
+
   it('resumo: contas vencidas, de hoje e dos próximos 7 dias, e o caixa do mês', async () => {
     const s = (await owner().get('/gestao/summary')).body;
     expect(s.today).toBe(today);

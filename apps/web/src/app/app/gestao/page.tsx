@@ -10,14 +10,16 @@ import { Accounts } from './accounts';
 import { Dre } from './dre';
 import { Entries } from './entries';
 import { Margin } from './margin';
+import { Indicadores } from './indicadores';
 import { Channels } from './channels';
 import { Pessoas } from './pessoas';
 import { Settings } from './settings';
 import { monthLabel } from './shared';
 
-type Tab = 'resumo' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'pessoas' | 'contas' | 'impostos';
+type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'pessoas' | 'contas' | 'impostos';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'resumo', label: 'Resumo' },
+  { key: 'indicadores', label: 'Indicadores' },
   { key: 'pagar', label: 'Contas a pagar' },
   { key: 'receber', label: 'Contas a receber' },
   { key: 'dre', label: 'DRE (resultado)' },
@@ -75,6 +77,7 @@ export default function GestaoPage() {
         </nav>
       </div>
       {tab === 'resumo' && <Resumo go={go} />}
+      {tab === 'indicadores' && <Indicadores />}
       {tab === 'pagar' && <Entries type="PAYABLE" />}
       {tab === 'receber' && <Entries type="RECEIVABLE" />}
       {tab === 'dre' && <Dre />}
