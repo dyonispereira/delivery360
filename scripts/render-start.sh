@@ -9,6 +9,20 @@ NODE_OPTIONS="--max-old-space-size=320" pnpm --filter @delivery360/api exec pris
 # Pizzaria Simulada (idempotente; SEED_SIMULATION=false desliga). Se falhar, o site sobe mesmo assim.
 node apps/api/dist/simulation/run.js || echo "[simulação] não foi criada"
 
+# Franquia simulada Pizza Cerrado (6 unidades em MT, ~3 meses): só com SEED_FRANQUIA=true. Roda antes de o site subir
+# (sem dividir os 512 MB com a API e a web), uma unidade por processo. Para não atrasar demais a subida, começa unidades
+# novas só nos primeiros 8 minutos; as que faltarem saem na próxima vez que o serviço iniciar. Unidade pronta é pulada.
+if [ "${SEED_FRANQUIA:-false}" = "true" ]; then
+  started=$(date +%s)
+  for u in $(node apps/api/dist/simulation/franquia-run.js --listar | cut -f1); do
+    if [ $(( $(date +%s) - started )) -gt "${SEED_FRANQUIA_BUDGET:-480}" ]; then
+      echo "[franquia] tempo esgotado; as unidades que faltam saem no próximo início"
+      break
+    fi
+    NODE_OPTIONS="--max-old-space-size=200" node apps/api/dist/simulation/franquia-run.js "$u" || echo "[franquia] $u não foi criada"
+  done
+fi
+
 PORT=3333 node apps/api/dist/main.js &
 API_PID=$!
 trap 'kill $API_PID 2>/dev/null || true' EXIT
