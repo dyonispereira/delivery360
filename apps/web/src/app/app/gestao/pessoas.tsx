@@ -5,6 +5,8 @@ import { formatBRL, parseBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { br, monthLabel, shiftMonth, todayStr } from './shared';
+import { SECTORS } from '@delivery360/shared';
+import { Organograma } from './organograma';
 
 type EmploymentType = 'CLT' | 'PJ' | 'DIARISTA' | 'ESTAGIO';
 type AbsenceKind = 'FOLGA' | 'FERIAS' | 'ATESTADO' | 'FALTA';
@@ -26,6 +28,8 @@ interface Employee {
   terminationDate: string | null;
   active: boolean;
   notes: string | null;
+  sector: string | null;
+  managerId: string | null;
   vacation?: { until: string | null; nextStart: string | null; dueDate: string | null };
 }
 interface Absence {
@@ -75,13 +79,14 @@ const thisMonth = () => todayStr().slice(0, 7);
 
 /** Pessoas e folha: funcionários, escala com folgas e a folha gerencial do mês. */
 export function Pessoas() {
-  const [view, setView] = useState<'equipe' | 'escala' | 'folha'>('equipe');
+  const [view, setView] = useState<'equipe' | 'organograma' | 'escala' | 'folha'>('equipe');
   return (
     <div className="space-y-4">
       <div className="flex gap-1">
         {(
           [
             ['equipe', 'Funcionários'],
+            ['organograma', 'Organograma e salários'],
             ['escala', 'Escala e folgas'],
             ['folha', 'Folha do mês'],
           ] as const
@@ -92,6 +97,7 @@ export function Pessoas() {
         ))}
       </div>
       {view === 'equipe' && <Team />}
+      {view === 'organograma' && <Organograma />}
       {view === 'escala' && <Schedule />}
       {view === 'folha' && <PayrollView />}
     </div>
@@ -161,6 +167,7 @@ function Team() {
         <EmployeeForm
           key={editing.id ?? 'new'}
           employee={editing}
+          people={list}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -172,7 +179,7 @@ function Team() {
   );
 }
 
-function EmployeeForm({ employee, onClose, onSaved }: { employee: Partial<Employee>; onClose: () => void; onSaved: () => Promise<void> }) {
+function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partial<Employee>; people: Employee[]; onClose: () => void; onSaved: () => Promise<void> }) {
   const isNew = !employee.id;
   const [f, setF] = useState({
     name: employee.name ?? '',
@@ -188,6 +195,8 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee: Partial<Employ
     document: employee.document ?? '',
     pixKey: employee.pixKey ?? '',
     notes: employee.notes ?? '',
+    sector: employee.sector ?? '',
+    managerId: employee.managerId ?? '',
   });
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
@@ -210,6 +219,8 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee: Partial<Employ
       document: f.document || undefined,
       pixKey: f.pixKey || undefined,
       notes: f.notes || undefined,
+      sector: f.sector.trim() || null,
+      managerId: f.managerId || null,
     };
     try {
       if (isNew) await api('/gestao/employees', { method: 'POST', tenant: true, body });
@@ -264,6 +275,26 @@ function EmployeeForm({ employee, onClose, onSaved }: { employee: Partial<Employ
           <Field label="Vale-alimentação/mês (R$)" id="emp-va"><input id="emp-va" className="input" inputMode="decimal" value={f.meal} onChange={set('meal')} /></Field>
         </div>
       )}
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Setor" id="emp-sector">
+          <input id="emp-sector" className="input" list="emp-sectors" placeholder="Ex.: Cozinha" value={f.sector} onChange={set('sector')} />
+          <datalist id="emp-sectors">
+            {SECTORS.map((x) => (
+              <option key={x} value={x} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Responde a" id="emp-manager">
+          <select id="emp-manager" className="input" value={f.managerId} onChange={set('managerId')}>
+            <option value="">Dono (direto)</option>
+            {people
+              .filter((x) => x.active && x.id !== employee.id)
+              .map((x) => (
+                <option key={x.id} value={x.id}>{x.name} ({x.role})</option>
+              ))}
+          </select>
+        </Field>
+      </div>
       <Field label="Folga fixa" id="emp-off">
         <select id="emp-off" className="input" value={f.dayOff} onChange={set('dayOff')}>
           <option value="">Sem folga fixa</option>
