@@ -6,6 +6,7 @@ import { fromDbDate, localDate, toDbDate } from './chart';
 import { GestaoSyncService } from './gestao-sync.service';
 import { AbsenceDto, EmployeeDto, PayrollItemDto, UpdateEmployeeDto } from './gestao.dto';
 import { calcPayroll, monthDays } from './payroll';
+import { wouldCycle } from '@delivery360/shared';
 
 const TYPE_LABEL = { CLT: 'CLT', PJ: 'PJ', DIARISTA: 'diarista', ESTAGIO: 'estágio' } as const;
 
@@ -35,6 +36,14 @@ export class PessoasService {
 
   // ---------- Funcionários ----------
 
+  /** Chefe precisa ser da mesma loja, não pode ser a própria pessoa nem alguém que já responde a ela. */
+  private async checkManager(tenantId: string, id: string | null, managerId: string | null | undefined) {
+    if (!managerId) return;
+    const people = await this.prisma.employee.findMany({ where: { tenantId }, select: { id: true, managerId: true } });
+    if (!people.some((p) => p.id === managerId)) throw new BadRequestException('Chefe não encontrado.');
+    if (id && wouldCycle(people, id, managerId)) throw new BadRequestException('Essa pessoa já responde a quem você escolheu como chefe.');
+  }
+
   async employees(tenantId: string) {
     const today = localDate(new Date());
     const [rows, vacations] = await Promise.all([
@@ -60,8 +69,9 @@ export class PessoasService {
 
   async createEmployee(tenantId: string, userId: string, dto: EmployeeDto) {
     this.checkPay(dto.type, dto.salaryCents ?? 0, dto.dailyRateCents ?? 0);
+    await this.checkManager(tenantId, null, dto.managerId);
     const e = await this.prisma.employee.create({
-      data: { ...dto, tenantId, name: dto.name.trim(), role: dto.role.trim(), admissionDate: toDbDate(dto.admissionDate) },
+      data: { ...dto, sector: dto.sector?.trim() || null, managerId: dto.managerId || null, tenantId, name: dto.name.trim(), role: dto.role.trim(), admissionDate: toDbDate(dto.admissionDate) },
     });
     await this.audit.log({ tenantId, userId, action: 'employee.create', entity: 'employee', entityId: e.id, after: { name: e.name, type: e.type } });
     return employeeView(e);
@@ -71,7 +81,8 @@ export class PessoasService {
     const before = await this.employee(tenantId, id);
     const type = dto.type ?? before.type;
     this.checkPay(type, dto.salaryCents ?? before.salaryCents, dto.dailyRateCents ?? before.dailyRateCents);
-    const { terminationDate, admissionDate, ...rest } = dto;
+    await this.checkManager(tenantId, id, dto.managerId);
+    const { terminationDate, admissionDate, sector, managerId, ...rest } = dto;
     const term = terminationDate === undefined ? undefined : terminationDate ? toDbDate(terminationDate) : null;
     const adm = admissionDate ? toDbDate(admissionDate) : undefined;
     if (term && term < (adm ?? before.admissionDate)) throw new BadRequestException('O desligamento é antes da admissão.');
@@ -81,6 +92,8 @@ export class PessoasService {
         ...rest,
         name: dto.name?.trim(),
         role: dto.role?.trim(),
+        sector: sector === undefined ? undefined : sector?.trim() || null,
+        managerId: managerId === undefined ? undefined : managerId || null,
         admissionDate: adm,
         terminationDate: term,
         // Desligado sai da escala; desfazer o desligamento reativa.
