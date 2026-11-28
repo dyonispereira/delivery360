@@ -11,6 +11,7 @@ type Courier = { id: string; name: string; active: boolean; point: Point | null;
 type Stop = {
   id: string; number: number; customerName: string; address: string; status: string;
   courierId: string | null; point: Point | null; simulated: boolean;
+  destinationState?: 'LOCATED' | 'PENDING' | 'REVIEW';
 };
 type Snapshot = { demo: boolean; couriers: Courier[]; stops: Stop[] };
 type Route = { kind: 'ROAD' | 'DIRECT' | 'DEMO' | 'NONE'; points: Point[] };
@@ -220,6 +221,11 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
             <div className="space-y-2 rounded-xl bg-zinc-50 p-3 text-sm">
               <h3 className="font-bold">#{stop.number} · {stop.customerName}</h3>
               <p className="text-zinc-600">{stop.address || 'Endereço não informado'}</p>
+              {!stop.point && (
+                <p className="text-zinc-600">{stop.destinationState === 'PENDING'
+                  ? 'Buscando o endereço. Você também pode marcar o ponto no mapa.'
+                  : 'Confirme o ponto no mapa para calcular o trajeto.'}</p>
+              )}
               {routes[stop.id] && <p>{routeLabels[routes[stop.id].kind]}</p>}
               {stop.address && (
                 <a className="btn-ghost" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(stop.point ? coords(stop.point).join(',') : stop.address)}`} target="_blank" rel="noreferrer">Abrir no Google Maps</a>
@@ -254,7 +260,7 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
                 <li key={item.id}>
                   <button type="button" className="w-full rounded-md px-1 py-2 text-left hover:bg-zinc-50" aria-pressed={selected === item.id} onClick={() => selectStop(item)}>
                     <span className="block font-medium">#{item.number} · {item.customerName}</span>
-                    <span className="text-xs text-zinc-600">{routes[item.id] ? routeLabels[routes[item.id].kind] : item.point ? item.address : 'Sem ponto'}</span>
+                    <span className="text-xs text-zinc-600">{routes[item.id] ? routeLabels[routes[item.id].kind] : item.point ? item.address : item.destinationState === 'PENDING' ? 'Buscando endereço' : 'Conferir ponto no mapa'}</span>
                   </button>
                 </li>
               ))}

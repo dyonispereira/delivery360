@@ -457,6 +457,9 @@ model Order {
   addressNumber         String?              @map("address_number")
   addressComplement     String?              @map("address_complement")
   addressReference      String?              @map("address_reference")
+  addressPostalCode     String?              @map("address_postal_code")
+  destinationLookupAt   DateTime?            @map("destination_lookup_at")
+  destinationLookupResult String?           @map("destination_lookup_result")
   destinationLat        Float?               @map("destination_lat")
   destinationLng        Float?               @map("destination_lng")
   deliveryZoneId        String?              @map("delivery_zone_id") @db.Uuid

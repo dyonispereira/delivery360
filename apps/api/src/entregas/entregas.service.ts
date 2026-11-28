@@ -8,6 +8,7 @@ import { normalizePhone } from '../cardapio/order-pricing';
 import { isModuleActive } from '../access/access.rules';
 import { dispatchPriority, inRouteOrder, planRoute, readyAt } from './route-order';
 import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } from './delivery-map';
+import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
 import { DELIVERY_FAIL_LABELS } from '@delivery360/shared';
@@ -140,7 +141,7 @@ export class EntregasService {
 
   async mapOverview(tenantId: string) {
     const [store, couriers, orders] = await Promise.all([
-      this.prisma.store.findUnique({ where: { tenantId }, select: { slug: true } }),
+      this.prisma.store.findUnique({ where: { tenantId }, select: { slug: true, city: true } }),
       this.prisma.courier.findMany({
         where: { tenantId }, orderBy: { name: 'asc' },
         select: { id: true, name: true, active: true, lastLat: true, lastLng: true, lastLocationAt: true },
@@ -150,11 +151,13 @@ export class EntregasService {
         select: {
           id: true, number: true, customerName: true, status: true, externalId: true,
           addressStreet: true, addressNumber: true, deliveryZoneName: true, destinationLat: true, destinationLng: true,
+          addressPostalCode: true, destinationLookupResult: true,
           batch: { select: { courierId: true, number: true, routeOrderIds: true } },
         },
       }),
     ]);
     const demo = store?.slug === 'fornalha' && process.env.SEED_DEMO === 'true';
+    const geocoding = !!store?.city?.trim() && !!configuredGeocoder();
     const stops = orders.map((o) => {
       const simulatedPoint = demo ? demoDestination(o) : null;
       const point = o.destinationLat !== null && o.destinationLng !== null
@@ -163,8 +166,10 @@ export class EntregasService {
       const index = o.batch?.routeOrderIds.indexOf(o.id) ?? -1;
       return {
         id: o.id, number: o.number, customerName: o.customerName,
-        address: [o.addressStreet, o.addressNumber, o.deliveryZoneName].filter(Boolean).join(', '),
+        address: [o.addressStreet, o.addressNumber, o.deliveryZoneName, o.addressPostalCode, store?.city].filter(Boolean).join(', '),
         status: o.status, point, simulated: point !== null && point === simulatedPoint,
+        destinationState: point ? 'LOCATED' : (!geocoding || o.destinationLookupResult === 'REVIEW' ||
+          !o.addressStreet?.trim() || !o.addressNumber || !/\d/.test(o.addressNumber) ? 'REVIEW' : 'PENDING'),
         courierId: o.batch?.courierId ?? null, batchNumber: o.batch?.number ?? null,
         sequence: index >= 0 ? index + 1 : null,
       };
@@ -186,7 +191,7 @@ export class EntregasService {
   async setDestination(tenantId: string, orderId: string, point: MapPoint) {
     const { count } = await this.prisma.order.updateMany({
       where: { id: orderId, tenantId, type: 'DELIVERY', status: { in: MAP_STATUSES } },
-      data: { destinationLat: point.lat, destinationLng: point.lng },
+      data: { destinationLat: point.lat, destinationLng: point.lng, destinationLookupResult: 'MANUAL' },
     });
     if (!count) throw new NotFoundException('Entrega pendente não encontrada.');
     return { ok: true };
