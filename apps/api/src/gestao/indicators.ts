@@ -125,6 +125,8 @@ export interface AbcInput {
   name: string;
   quantity: number;
   revenueCents: number;
+  /** Custo pela ficha técnica (unitCostCents × quantidade). Zero = sem ficha. */
+  cmvCents?: number;
 }
 
 export type AbcClass = 'A' | 'B' | 'C';
@@ -135,11 +137,12 @@ export type AbcClass = 'A' | 'B' | 'C';
  * O produto que "cruza" a linha fica na classe de cima (ex.: o que leva de 78% a 83% é A).
  */
 export function abcCurve(items: AbcInput[], limits = { a: 80, b: 95 }) {
-  const map = new Map<string, AbcInput>();
+  const map = new Map<string, Required<AbcInput>>();
   for (const i of items) {
-    const row = map.get(i.key) ?? { key: i.key, name: i.name, quantity: 0, revenueCents: 0 };
+    const row = map.get(i.key) ?? { key: i.key, name: i.name, quantity: 0, revenueCents: 0, cmvCents: 0 };
     row.quantity += i.quantity;
     row.revenueCents += i.revenueCents;
+    row.cmvCents += i.cmvCents ?? 0;
     map.set(i.key, row);
   }
   const rows = [...map.values()].sort((a, b) => b.revenueCents - a.revenueCents || b.quantity - a.quantity || a.name.localeCompare(b.name));
@@ -149,7 +152,9 @@ export function abcCurve(items: AbcInput[], limits = { a: 80, b: 95 }) {
     const startPct = total ? (before / total) * 100 : 0;
     before += r.revenueCents;
     const klass: AbcClass = startPct < limits.a ? 'A' : startPct < limits.b ? 'B' : 'C';
-    return { ...r, sharePct: share(r.revenueCents, total), cumulativePct: share(before, total), class: klass };
+    // Margem bruta pela ficha técnica; sem ficha fica desconhecida (não é 100%).
+    const marginPct = r.cmvCents > 0 && r.revenueCents > 0 ? share(r.revenueCents - r.cmvCents, r.revenueCents) : null;
+    return { ...r, sharePct: share(r.revenueCents, total), cumulativePct: share(before, total), class: klass, marginPct };
   });
   const summary = (['A', 'B', 'C'] as const).map((c) => {
     const l = out.filter((r) => r.class === c);

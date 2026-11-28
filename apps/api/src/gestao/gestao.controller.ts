@@ -5,6 +5,7 @@ import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../acces
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { AccountDto, EntryDto, FinanceSettingsDto, MarginQuery, PayDto, PayManyDto, PayoutDto, PeriodQuery, UpdateAccountDto, UpdateEntryDto } from './gestao.dto';
 import { GestaoService } from './gestao.service';
+import { IndicadoresService } from './indicadores.service';
 
 const UUID = new ParseUUIDPipe();
 const TYPES: EntryType[] = ['RECEIVABLE', 'PAYABLE'];
@@ -15,7 +16,10 @@ const STATUSES = ['OPEN', 'PAID', 'CANCELLED', 'OVERDUE'] as const;
 @TenantRoles('OWNER', 'MANAGER')
 @Controller('gestao')
 export class GestaoController {
-  constructor(private readonly gestao: GestaoService) {}
+  constructor(
+    private readonly gestao: GestaoService,
+    private readonly indicadores: IndicadoresService,
+  ) {}
 
   @Get('status')
   status(@CurrentTenant() t: TenantContext) {
@@ -30,6 +34,12 @@ export class GestaoController {
   @Get('dre')
   dre(@CurrentTenant() t: TenantContext, @Query() q: PeriodQuery) {
     return this.gestao.dre(t.tenantId, q.from, q.to);
+  }
+
+  /** Indicadores do período: vendas por origem, ticket, horários, dias, resultado e curva ABC. */
+  @Get('indicadores')
+  indicators(@CurrentTenant() t: TenantContext, @Query() q: PeriodQuery) {
+    return this.indicadores.indicators(t.tenantId, q.from, q.to);
   }
 
   @Get('products-margin')
