@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
+import { seedShowcaseDeliveries } from './showcase-deliveries';
 
 /**
  * Loja modelo "Fornalha Pizzaria" (fictícia): vitrine completa para apresentar o Delivery360.
@@ -60,7 +61,8 @@ export async function seedShowcase(prisma: PrismaClient) {
   const existing = await prisma.store.findUnique({ where: { slug: SHOWCASE_SLUG } });
   if (existing) {
     await addExtras(prisma, existing.tenantId);
-    return topUpOrders(prisma, existing.tenantId);
+    await topUpOrders(prisma, existing.tenantId);
+    return seedShowcaseDeliveries(prisma, existing.tenantId);
   }
 
   const plan = await prisma.plan.findUniqueOrThrow({ where: { name: 'Gestão 360' }, include: { modules: true } });
@@ -241,6 +243,7 @@ export async function seedShowcase(prisma: PrismaClient) {
 
   await addExtras(prisma, tenantId);
   await topUpOrders(prisma, tenantId);
+  await seedShowcaseDeliveries(prisma, tenantId);
   console.log(`Loja modelo criada: /loja/${SHOWCASE_SLUG} (dono: ${email})`);
 }
 
