@@ -5,6 +5,7 @@ import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS,
 import { api, ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
+import { InstallCourier } from './install-courier';
 
 interface CourierOrder {
   id: string;
@@ -82,49 +83,65 @@ function notifyNewOrder() {
   }
 }
 
-type GpsState = 'off' | 'asking' | 'on' | 'denied' | 'unsupported';
+type GpsState = 'off' | 'asking' | 'on' | 'denied' | 'unsupported' | 'paused' | 'offline';
 
-/**
- * Envia a posição do celular a cada ~10 s enquanto houver entrega em andamento.
- * Funciona com a tela aberta; o app nativo vai mandar também em segundo plano.
- */
+/** No navegador, envia uma posição recente enquanto a tela do entregador está visível. */
 function useShareLocation(token: string, active: boolean): GpsState {
   const [state, setState] = useState<GpsState>('off');
-  const latest = useRef<GeolocationPosition | null>(null);
 
   useEffect(() => {
-    if (!active) {
-      setState('off');
-      return;
-    }
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setState('unsupported');
-      return;
-    }
-    setState('asking');
+    if (!active) { setState('off'); return; }
+    if (!window.isSecureContext || !navigator.geolocation) { setState('unsupported'); return; }
+
+    let cycle = 0;
+    let busy = false;
     const send = () => {
-      const pos = latest.current;
-      if (!pos) return;
-      void api(`/public/courier/${encodeURIComponent(token)}/location`, {
-        method: 'POST',
-        body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) },
-      }).catch(() => undefined);
+      if (document.hidden || busy || !navigator.onLine) return;
+      busy = true;
+      const current = cycle;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (current !== cycle || document.hidden) return;
+          void api<{ tracking: boolean }>(`/public/courier/${encodeURIComponent(token)}/location`, {
+            method: 'POST',
+            body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) },
+          }).then((result) => {
+            if (current === cycle) setState(result.tracking ? 'on' : 'off');
+          }).catch(() => {
+            if (current === cycle) setState('offline');
+          }).finally(() => {
+            if (current === cycle) busy = false;
+          });
+        },
+        (err) => {
+          if (current !== cycle) return;
+          busy = false;
+          setState(err.code === err.PERMISSION_DENIED ? 'denied' : 'asking');
+        },
+        { enableHighAccuracy: true, maximumAge: 5_000, timeout: 8_000 },
+      );
     };
-    const watch = navigator.geolocation.watchPosition(
-      (pos) => {
-        const first = !latest.current;
-        latest.current = pos;
-        setState('on');
-        if (first) send();
-      },
-      (err) => setState(err.code === err.PERMISSION_DENIED ? 'denied' : 'asking'),
-      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 20_000 },
-    );
-    // Envia a última posição a cada 10 s, mesmo parado (sinal de vida para o mapa do cliente).
-    const timer = setInterval(send, 10_000);
+
+    const sync = () => {
+      cycle++;
+      busy = false;
+      if (document.hidden) { setState('paused'); return; }
+      if (!navigator.onLine) { setState('offline'); return; }
+      setState('asking');
+      send();
+    };
+    const timer = window.setInterval(send, 10_000);
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    sync();
+
     return () => {
-      navigator.geolocation.clearWatch(watch);
-      clearInterval(timer);
+      cycle++;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
     };
   }, [active, token]);
 
@@ -232,6 +249,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
     </header>
     <main className="mx-auto max-w-md space-y-3 px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
       <ErrorBox message={error} />
+      <InstallCourier />
 
       {fresh > 0 && (
         <button className="w-full animate-pulse rounded-2xl bg-[image:var(--grad-ember)] px-4 py-3.5 text-left font-bold text-white shadow-lg" onClick={() => setFresh(0)}>
@@ -253,7 +271,10 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
           {gps === 'on' && '📡 Localização ativa: o cliente acompanha você no mapa. Deixe esta tela aberta.'}
           {gps === 'asking' && '📡 Ativando a localização... Toque em "Permitir" se o celular perguntar.'}
           {gps === 'denied' && '📡 Localização bloqueada. Libere nas configurações do navegador para o cliente acompanhar a entrega.'}
-          {gps === 'unsupported' && '📡 Este celular não informa a localização.'}
+          {gps === 'unsupported' && '📡 Use um link HTTPS e um navegador com acesso à localização.'}
+          {gps === 'paused' && '📡 Rastreamento pausado. Volte a esta tela para atualizar a posição.'}
+          {gps === 'offline' && '📡 Sem comunicação com o servidor. A posição volta a atualizar quando a conexão normalizar.'}
+          {gps === 'on' && <p className="mt-1 text-xs">Ao abrir outro app ou bloquear a tela, o rastreamento pode pausar. Ao voltar, ele retoma automaticamente.</p>}
         </div>
       )}
 
