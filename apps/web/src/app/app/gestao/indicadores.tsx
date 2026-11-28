@@ -108,12 +108,16 @@ function Body({ d }: { d: Indicators }) {
         <Kpi label="Faturamento" value={formatBRL(s.revenueCents)} delta={s.delta.revenueCents} hint={vs} />
         <Kpi label="Pedidos" value={s.orders.toLocaleString('pt-BR')} delta={s.delta.orders} hint={`${s.cancelled.orders} cancelado(s) · ${formatBRL(s.cancelled.cents)}`} />
         <Kpi label="Ticket médio" value={formatBRL(s.ticketCents)} delta={s.delta.ticketCents} hint={`Descontos dados: ${formatBRL(s.discountCents)}`} />
-        <Kpi
-          label="Lucro líquido (DRE)"
-          value={formatBRL(d.result.netProfitCents)}
-          tone={d.result.netProfitCents < 0 ? 'text-red-600' : 'text-emerald-700'}
-          hint={`Margem ${pct(d.result.netProfitPct)} · CMV pela ficha ${pct(d.result.cmvPct)}`}
-        />
+        {d.result.grossCents === 0 && s.orders > 0 ? (
+          <Kpi label="Lucro líquido (DRE)" value="—" hint="A DRE ainda não tem lançamentos neste período." />
+        ) : (
+          <Kpi
+            label="Lucro líquido (DRE)"
+            value={formatBRL(d.result.netProfitCents)}
+            tone={d.result.netProfitCents < 0 ? 'text-red-600' : 'text-emerald-700'}
+            hint={`Margem ${pct(d.result.netProfitPct)} · CMV pela ficha ${pct(d.result.cmvPct)}`}
+          />
+        )}
       </section>
 
       <section className="card space-y-3">
