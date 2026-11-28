@@ -87,6 +87,19 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     expect(list.find((e: { id: string }) => e.id === emp.ana)).toMatchObject({ admissionDate: '2025-03-01', weeklyDayOff: 1, active: true });
   });
 
+  it('organograma: setor e chefe; não aceita ciclo nem chefe de outra loja', async () => {
+    const put = (id: string, body: object) => owner().patch(`/gestao/employees/${id}`).send(body);
+    expect((await put(emp.beto, { sector: 'Salão', managerId: emp.ana })).status).toBe(200);
+    expect((await put(emp.caio, { sector: 'Salão', managerId: emp.beto })).status).toBe(200);
+    const cycle = await put(emp.ana, { managerId: emp.caio });
+    expect(cycle.status).toBe(400);
+    expect(cycle.body.message).toContain('já responde');
+    expect((await put(emp.ana, { managerId: '7a0e0000-0000-4000-8000-0000000000ff' })).status).toBe(400);
+    const list = (await owner().get('/gestao/employees')).body;
+    expect(list.find((e: { id: string }) => e.id === emp.caio)).toMatchObject({ sector: 'Salão', managerId: emp.beto });
+    expect((await put(emp.caio, { managerId: null })).body.managerId).toBeNull();
+  });
+
   it('folgas e faltas no período; falta desconta na folha', async () => {
     expect((await owner().post('/gestao/absences').send({ employeeId: emp.ana, kind: 'FALTA', startDate: '2026-10-05', endDate: '2026-10-04' })).status).toBe(400);
     await owner().post('/gestao/absences').send({ employeeId: emp.ana, kind: 'FALTA', startDate: '2026-10-06', endDate: '2026-10-06' });

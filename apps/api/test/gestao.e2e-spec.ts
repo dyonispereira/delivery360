@@ -216,6 +216,13 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     expect(b.abc.rows[0].class).toBe('A');
     expect(b.sales.cancelled.orders).toBeGreaterThanOrEqual(1);
     expect(b.result.grossCents).toBe(6500); // o mesmo da DRE
+    expect(b.byWeek.reduce((s: number, w: { orders: number }) => s + w.orders, 0)).toBe(b.sales.orders);
+    expect(b.byMonth).toHaveLength(1);
+    const e = (await owner().get(`/gestao/indicadores/entregas?from=${month}-01&to=${today}`)).body;
+    expect(e.totals.deliveries).toBeGreaterThanOrEqual(1);
+    expect(e.byCourier[0]).toMatchObject({ position: 1 });
+    expect(e.byCourier[0].deliveries).toBe(e.totals.deliveries);
+    expect(e.byZone[0].deliveries).toBeGreaterThanOrEqual(1);
     expect((await staff().get(`/gestao/indicadores?from=${month}-01&to=${today}`)).status).toBe(403);
     expect((await owner().get('/gestao/indicadores?from=2026-12-01&to=2026-11-01')).status).toBe(400);
   });

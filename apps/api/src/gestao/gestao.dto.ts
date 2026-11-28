@@ -85,6 +85,9 @@ export class EmployeeDto {
   @IsOptional() @IsInt() @Min(0) @Max(6) weeklyDayOff?: number | null;
   @Matches(DATE, DATE_MSG) admissionDate: string;
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
+  /** Organograma: setor e a quem responde (null = ao dono). */
+  @IsOptional() @IsString() @MaxLength(40) sector?: string | null;
+  @IsOptional() @IsUUID('all', { message: 'Chefe inválido.' }) managerId?: string | null;
 }
 
 export class UpdateEmployeeDto {
@@ -104,6 +107,9 @@ export class UpdateEmployeeDto {
   /** Desligamento: o funcionário sai da escala e da folha depois desta data. "" desfaz. */
   @IsOptional() @Matches(/^(\d{4}-\d{2}-\d{2})?$/, DATE_MSG) terminationDate?: string;
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
+  /** Organograma: setor e a quem responde (null = ao dono). */
+  @IsOptional() @IsString() @MaxLength(40) sector?: string | null;
+  @IsOptional() @IsUUID('all', { message: 'Chefe inválido.' }) managerId?: string | null;
 }
 
 export class AbsenceDto {

@@ -97,6 +97,53 @@ const LAST = ['Silva', 'Santos', 'Oliveira', 'Souza', 'Lima', 'Pereira', 'Costa'
 const STREETS = ['Rua das Palmeiras', 'Rua Sete de Setembro', 'Av. Brasil', 'Rua Tiradentes', 'Rua São José', 'Rua das Acácias', 'Av. Paulista', 'Rua Rio Branco', 'Rua Bela Vista', 'Rua Santos Dumont', 'Rua XV de Novembro', 'Rua Dom Pedro II'];
 const COMMENTS = ['Pizza chegou quentinha, muito boa!', 'Entrega rápida, motoboy educado.', 'Melhor calabresa da região.', 'Massa fininha e crocante, adorei.', 'Demorou um pouco mas valeu a pena.', 'Borda de catupiry perfeita!', 'Sempre peço, nunca decepciona.'];
 
+/** Uma unidade simulada. Sem `unit`, sai a "Pizzaria Simulada" de sempre (30 dias, São Paulo). */
+export interface SimUnit {
+  slug: string;
+  name: string;
+  city: string;
+  /** DDD dos telefones (ex.: "65"). */
+  ddd: string;
+  /** Centro da cidade, para o motoboy no mapa. */
+  center: [number, number];
+  zones: [string, number][];
+  ownerEmail: string;
+  ownerName: string;
+  seed: number;
+  days: number;
+  revenueTargetCents: number;
+  /** Multiplica aluguel, energia etc. (cidade maior, custo maior). */
+  costScale: number;
+  /** Nomes da equipe e dos motoboys sorteados (cada unidade com gente diferente). */
+  randomNames: boolean;
+  /** Quantos motoboys e o "peso" de cada um (o primeiro faz mais entregas). Vazio = revezamento igual. */
+  courierWeights: number[];
+  merchantPrefix: string;
+}
+
+const DEFAULT_UNIT: SimUnit = {
+  slug: SIM_SLUG,
+  name: 'Pizzaria Simulada',
+  city: 'São Paulo',
+  ddd: '11',
+  center: [-23.5874, -46.6347],
+  zones: [
+    ['Centro', 600],
+    ['Vila Mariana', 800],
+    ['Jardim Paulista', 900],
+    ['Moema', 1000],
+  ],
+  ownerEmail: SIM_EMAIL,
+  ownerName: 'Dono da Pizzaria Simulada',
+  seed: 20261125,
+  days: 30,
+  revenueTargetCents: 8_000_000,
+  costScale: 1,
+  randomNames: false,
+  courierWeights: [],
+  merchantPrefix: 'sim',
+};
+
 /** Cria a pizzaria simulada (uma vez). Devolve false se já existia. */
 export async function simulatePizzaria(
   prisma: Db,
@@ -108,52 +155,50 @@ export async function simulatePizzaria(
     updatePayrollItem: (tenantId: string, userId: string, id: string, dto: Record<string, number>) => Promise<unknown>;
     closePayroll: (tenantId: string, userId: string, month: string) => Promise<unknown>;
   },
-  opts: { password: string; now?: Date; revenueTargetCents?: number; log?: (m: string) => void } = { password: 'simulacao123' },
+  opts: { password: string; now?: Date; revenueTargetCents?: number; log?: (m: string) => void; unit?: Partial<SimUnit> } = { password: 'simulacao123' },
 ): Promise<boolean> {
   const log = opts.log ?? (() => undefined);
-  if (await prisma.store.findUnique({ where: { slug: SIM_SLUG } })) return false;
+  const unit: SimUnit = { ...DEFAULT_UNIT, ...opts.unit };
+  if (await prisma.store.findUnique({ where: { slug: unit.slug } })) return false;
   const now = opts.now ?? new Date();
   const today = spToday(now);
   const nowMin = Math.floor((now.getTime() - Date.parse(`${today}T00:00:00-03:00`)) / 60_000);
-  const target = opts.revenueTargetCents ?? 8_000_000;
-  const r = rng(20261125);
+  const target = opts.revenueTargetCents ?? unit.revenueTargetCents;
+  const r = rng(unit.seed);
+  const randomName = () => `${pick(r, FIRST)} ${pick(r, LAST)}`;
+  const phone = (prefix = '9') => `${unit.ddd}${prefix}${String(Math.floor(r() * 1e8)).padStart(8, '0')}`;
 
   // ---------- Restaurante, dono, loja ----------
   const plan = await prisma.plan.findUniqueOrThrow({ where: { name: 'Gestão 360' }, include: { modules: true } });
   const tenant = await prisma.tenant.create({
     data: {
-      name: 'Pizzaria Simulada',
+      name: unit.name,
       planId: plan.id,
-      modules: { create: plan.modules.map((m) => ({ moduleCode: m.moduleCode, active: true, startsAt: at(addDays(today, -60), 0) })) },
+      modules: { create: plan.modules.map((m) => ({ moduleCode: m.moduleCode, active: true, startsAt: at(addDays(today, -unit.days - 30), 0) })) },
     },
   });
   const tenantId = tenant.id;
   const owner = await prisma.user.upsert({
-    where: { email: SIM_EMAIL },
+    where: { email: unit.ownerEmail },
     update: {},
-    create: { name: 'Dono da Pizzaria Simulada', email: SIM_EMAIL, passwordHash: await bcrypt.hash(opts.password, 10) },
+    create: { name: unit.ownerName, email: unit.ownerEmail, passwordHash: await bcrypt.hash(opts.password, 10) },
   });
   await prisma.membership.create({ data: { userId: owner.id, tenantId, role: 'OWNER' } });
   await prisma.store.create({
     data: {
       tenantId,
-      slug: SIM_SLUG,
-      displayName: 'Pizzaria Simulada',
-      description: 'Simulação de 30 dias de operação para testar o sistema',
-      city: 'São Paulo',
-      whatsapp: '11999990000',
+      slug: unit.slug,
+      displayName: unit.name,
+      description: `Simulação de ${unit.days} dias de operação para testar o sistema`,
+      city: unit.city,
+      whatsapp: `${unit.ddd}999990000`,
       isOpen: true,
       minOrderCents: 3000,
       estimatedMinutes: 45,
     },
   });
   const zones = await Promise.all(
-    [
-      ['Centro', 600],
-      ['Vila Mariana', 800],
-      ['Jardim Paulista', 900],
-      ['Moema', 1000],
-    ].map(([name, feeCents]) => prisma.deliveryZone.create({ data: { tenantId, name: name as string, feeCents: feeCents as number } })),
+    unit.zones.map(([name, feeCents]) => prisma.deliveryZone.create({ data: { tenantId, name: name as string, feeCents: feeCents as number } })),
   );
 
   await prisma.financeSettings.create({
@@ -161,9 +206,9 @@ export async function simulatePizzaria(
   });
   await prisma.channelSetting.createMany({
     data: [
-      { tenantId, channel: 'IFOOD', active: true, commissionBps: 1200, paymentFeeBps: 320, payoutDays: 30, merchantId: 'sim-ifood-001' },
-      { tenantId, channel: 'FOOD99', active: true, commissionBps: 1000, paymentFeeBps: 300, payoutDays: 14, merchantId: 'sim-99-001' },
-      { tenantId, channel: 'KEETA', active: true, commissionBps: 900, paymentFeeBps: 300, payoutDays: 7, merchantId: 'sim-keeta-001' },
+      { tenantId, channel: 'IFOOD', active: true, commissionBps: 1200, paymentFeeBps: 320, payoutDays: 30, merchantId: `${unit.merchantPrefix}-ifood-001` },
+      { tenantId, channel: 'FOOD99', active: true, commissionBps: 1000, paymentFeeBps: 300, payoutDays: 14, merchantId: `${unit.merchantPrefix}-99-001` },
+      { tenantId, channel: 'KEETA', active: true, commissionBps: 900, paymentFeeBps: 300, payoutDays: 7, merchantId: `${unit.merchantPrefix}-keeta-001` },
     ],
   });
 
@@ -233,11 +278,30 @@ export async function simulatePizzaria(
     { name: 'Caio Brandão', role: 'Garçom', type: 'CLT', salaryCents: 175_000, transportCents: 26_400, mealCents: 45_000, weeklyDayOff: 2, admissionDate: yearsAgo(1, '06-27') },
     { name: 'Renan Siqueira', role: 'Garçom (fim de semana)', type: 'DIARISTA', dailyRateCents: 13_000, admissionDate: yearsAgo(1, '09-01') },
   ] as const;
+  // Organograma: setor e chefe (índice na lista acima; -1 = responde ao dono).
+  const org: [string, number][] = [
+    ['Gestão', -1],
+    ['Cozinha', 0],
+    ['Cozinha', 1],
+    ['Cozinha', 1],
+    ['Cozinha', 1],
+    ['Caixa e balcão', 0],
+    ['Caixa e balcão', 0],
+    ['Salão', 0],
+    ['Salão', 0],
+    ['Salão', 0],
+  ];
   const employees: { id: string; name: string }[] = [];
-  for (const e of team) {
-    employees.push(await prisma.employee.create({ data: { tenantId, ...e, admissionDate: dbDate(e.admissionDate) } }));
+  for (const [i, e] of team.entries()) {
+    const [sector, boss] = org[i];
+    employees.push(
+      await prisma.employee.create({
+        data: { tenantId, ...e, name: unit.randomNames ? randomName() : e.name, sector, managerId: boss >= 0 ? employees[boss].id : null, admissionDate: dbDate(e.admissionDate) },
+      }),
+    );
   }
-  const byName = (n: string) => employees.find((e) => e.name === n)!;
+  // Mesma pessoa da lista fixa, mesmo com nomes sorteados.
+  const byName = (n: string) => employees[team.findIndex((t) => t.name === n)];
   // Duas pessoas de férias agora (30 dias).
   for (const [name, start] of [
     ['Cláudia Reis', addDays(today, -9)],
@@ -258,33 +322,37 @@ export async function simulatePizzaria(
 
   // ---------- Motoboys ----------
   const couriers = [];
-  for (const [name, plate] of [
+  const fixedCouriers: [string, string][] = [
     ['João Batista', 'FKR-2A31'],
     ['Marcos Vieira', 'GHT-7B92'],
     ['Leandro Alves', 'EJP-4C18'],
     ['Diego Ramos', 'BRZ-9D07'],
     ['Fábio Nunes', 'QWE-1E55'],
-  ] as const) {
+  ];
+  const courierCount = unit.courierWeights.length || fixedCouriers.length;
+  for (let i = 0; i < courierCount; i++) {
+    const [name, plate] = unit.randomNames
+      ? [randomName(), `${String.fromCharCode(65 + Math.floor(r() * 26), 65 + Math.floor(r() * 26), 65 + Math.floor(r() * 26))}-${Math.floor(r() * 10)}${String.fromCharCode(65 + Math.floor(r() * 26))}${Math.floor(10 + r() * 89)}`]
+      : fixedCouriers[i];
     couriers.push(
       await prisma.courier.create({
-        data: { tenantId, name, plate, phone: `1197${Math.floor(1_000_000 + r() * 8_999_999)}`, feeCents: 700, accessToken: token(24) },
+        data: { tenantId, name, plate, phone: unit.randomNames ? phone() : `1197${Math.floor(1_000_000 + r() * 8_999_999)}`, feeCents: 700, accessToken: token(24) },
       }),
     );
   }
   log('equipe e motoboys criados');
 
   // ---------- Clientes ----------
-  const customers = Array.from({ length: 380 }, () => ({
+  const customers = Array.from({ length: Math.round(380 * Math.max(1, unit.revenueTargetCents / 8_000_000)) }, () => ({
     name: `${pick(r, FIRST)} ${pick(r, LAST)}`,
-    phone: `119${String(Math.floor(r() * 1e8)).padStart(8, '0')}`,
+    phone: `${unit.ddd}9${String(Math.floor(r() * 1e8)).padStart(8, '0')}`,
     street: pick(r, STREETS),
     number: String(10 + Math.floor(r() * 1900)),
-    zone: weighted(r, [
-      [zones[0], 4],
-      [zones[1], 3],
-      [zones[2], 2],
-      [zones[3], 1],
-    ] as const),
+    // Bairros mais perto (primeiros da lista) pedem mais.
+    zone: weighted(
+      r,
+      zones.map((z, i) => [z, zones.length - i] as const),
+    ),
   }));
   const customerIds = new Map<string, string>();
   const customerId = async (name: string, phone: string) => {
@@ -303,7 +371,7 @@ export async function simulatePizzaria(
   const tipsToPayOut: string[] = [];
 
   const dayWeight = (day: string) => [1.35, 0.6, 0.75, 0.85, 1.0, 1.35, 1.45][new Date(`${day}T12:00:00Z`).getUTCDay()];
-  const days = Array.from({ length: 30 }, (_, i) => addDays(today, i - 29));
+  const days = Array.from({ length: unit.days }, (_, i) => addDays(today, i - (unit.days - 1)));
   const minute = () => (r() < 0.3 ? 11 * 60 + 15 + Math.floor(r() * 180) : 18 * 60 + Math.floor(r() * 300));
 
   type Draft = {
@@ -512,7 +580,7 @@ export async function simulatePizzaria(
     drafts.splice(i, 1);
   }
   while (sum < target * 0.99) {
-    const day = days[Math.floor(r() * 29)];
+    const day = days[Math.floor(r() * (days.length - 1))];
     const d = draft(day, at(day, minute()));
     drafts.push(d);
     sum += d.total;
@@ -535,7 +603,12 @@ export async function simulatePizzaria(
     if (!open || open.size >= 3 || out - open.at > 12 * 60_000) {
       if (open) await prisma.deliveryBatch.update({ where: { id: open.id }, data: { finishedAt: new Date(open.at + 50 * 60_000) } });
       batchNumber++;
-      const courier = couriers[courierTurn++ % couriers.length];
+      const courier = unit.courierWeights.length
+        ? weighted(
+            r,
+            couriers.map((c, i) => [c, unit.courierWeights[i]] as const),
+          )
+        : couriers[courierTurn++ % couriers.length];
       const b = await prisma.deliveryBatch.create({ data: { tenantId, number: batchNumber, courierId: courier.id, status: 'DONE', createdBy: owner.id, createdAt: new Date(out) } });
       open = { id: b.id, num: batchNumber, courier, size: 0, at: out };
     }
@@ -551,7 +624,7 @@ export async function simulatePizzaria(
     });
   }
   if (open) await prisma.deliveryBatch.update({ where: { id: open.id }, data: { finishedAt: new Date(open.at + 50 * 60_000) } });
-  log(`${drafts.length} pedidos nos últimos 30 dias`);
+  log(`${drafts.length} pedidos nos últimos ${unit.days} dias`);
 
   // Operação de agora: novos, em preparo, prontos para sair e na rua.
   const live = (minsAgo: number) => {
@@ -577,10 +650,7 @@ export async function simulatePizzaria(
   await save(force(live(33), 'FOOD99'), { status: 'READY' });
   await save(force(live(36), 'LOJA'), { status: 'READY' });
   await save(force(live(30), 'LOJA', 'PICKUP'), { status: 'READY' });
-  const street: [number, number][] = [
-    [-23.5874, -46.6347],
-    [-23.5989, -46.6672],
-  ];
+  const street: [number, number][] = [unit.center, [unit.center[0] - 0.0115, unit.center[1] - 0.0325]];
   for (const [k, ids] of [
     [0, [44, 47]],
     [1, [52]],
@@ -622,8 +692,10 @@ export async function simulatePizzaria(
     ['7.1', 'Anúncios Instagram/Facebook', 120_000, 25, 'Meta'],
     ['8.4', 'Material de limpeza', 35_000, 18, 'Atacadão'],
   ];
-  for (const month of [lastMonth, thisMonth]) {
-    for (const [code, description, amount, dueDay, who] of fixed) {
+  const months = [...new Set([...days.map((d) => d.slice(0, 7)), lastMonth, thisMonth])].sort();
+  for (const month of months) {
+    for (const [code, description, base, dueDay, who] of fixed) {
+      const amount = code.startsWith('8.2') ? base : Math.round((base * unit.costScale) / 100) * 100;
       const due = `${month}-${String(dueDay).padStart(2, '0')}`;
       const paid = due < today && !(month === thisMonth && code === '5.3');
       await services.upsert(tenantId, `sim:${month}:${code}`, {
@@ -646,7 +718,6 @@ export async function simulatePizzaria(
   });
   const items = await prisma.orderItem.findMany({ where: { order: { tenantId, status: { not: 'CANCELLED' } } }, select: { unitCostCents: true, quantity: true } });
   const theoretical = items.reduce((t, i) => t + i.unitCostCents * i.quantity, 0) || (cmv._sum.unitCostCents ?? 0);
-  const weekly = Math.round((theoretical * 1.06) / 5);
   const suppliers: [string, string, number][] = [
     ['3.1', 'Laticínios Serra (queijos)', 0.42],
     ['3.1', 'Frigorífico Bom Corte (carnes e embutidos)', 0.2],
@@ -654,8 +725,10 @@ export async function simulatePizzaria(
     ['3.2', 'Distribuidora de bebidas', 0.12],
     ['3.3', 'Embalagens (caixas e copos)', 0.1],
   ];
-  for (let w = 0; w < 5; w++) {
-    const day = addDays(today, -28 + w * 7);
+  const weeks = Math.ceil(unit.days / 7);
+  const weekly = Math.round((theoretical * 1.06) / weeks);
+  for (let w = 0; w < weeks; w++) {
+    const day = addDays(today, -(unit.days - 2) + w * 7);
     for (const [s, [code, who, share]] of suppliers.entries()) {
       const due = addDays(day, 14);
       await services.upsert(tenantId, `sim:compra:${w}:${s}`, {
@@ -683,13 +756,15 @@ export async function simulatePizzaria(
     source: 'manual',
   });
 
-  // Folha do mês passado: fechada e paga; a deste mês fica em rascunho para fechar no fim do mês.
-  const pay = await services.payroll(tenantId, lastMonth);
-  const renan = pay.items.find((i) => i.employeeId === byName('Renan Siqueira').id);
-  if (renan) await services.updatePayrollItem(tenantId, owner.id, renan.id, { days: 9 });
-  const antonio = pay.items.find((i) => i.employeeId === byName('Antônio Ferraz').id);
-  if (antonio) await services.updatePayrollItem(tenantId, owner.id, antonio.id, { extrasCents: 32_000, bonusCents: 20_000 });
-  await services.closePayroll(tenantId, owner.id, lastMonth);
+  // Folhas dos meses passados: fechadas e pagas; a deste mês fica em rascunho para fechar no fim do mês.
+  for (const month of months.filter((m) => m < thisMonth)) {
+    const pay = await services.payroll(tenantId, month);
+    const renan = pay.items.find((i) => i.employeeId === byName('Renan Siqueira').id);
+    if (renan) await services.updatePayrollItem(tenantId, owner.id, renan.id, { days: 8 + Math.floor(r() * 3) });
+    const antonio = pay.items.find((i) => i.employeeId === byName('Antônio Ferraz').id);
+    if (antonio) await services.updatePayrollItem(tenantId, owner.id, antonio.id, { extrasCents: 32_000, bonusCents: 20_000 });
+    await services.closePayroll(tenantId, owner.id, month);
+  }
   const current = await services.payroll(tenantId, thisMonth);
   const renanNow = current.items.find((i) => i.employeeId === byName('Renan Siqueira').id);
   if (renanNow) await services.updatePayrollItem(tenantId, owner.id, renanNow.id, { days: 7 });

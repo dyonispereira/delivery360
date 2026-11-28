@@ -1126,6 +1126,11 @@ model Employee {
   terminationDate DateTime?      @map("termination_date") @db.Date
   active          Boolean        @default(true)
   notes           String?
+  /// Organograma: setor (Cozinha, Salão, Caixa...) e a quem a pessoa responde (vazio = responde ao dono).
+  sector          String?
+  managerId       String?        @map("manager_id") @db.Uuid
+  manager         Employee?      @relation("OrgChart", fields: [managerId], references: [id], onDelete: SetNull)
+  reports         Employee[]     @relation("OrgChart")
   createdAt       DateTime       @default(now()) @map("created_at")
   updatedAt       DateTime       @updatedAt @map("updated_at")
   tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)

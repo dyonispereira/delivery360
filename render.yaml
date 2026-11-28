@@ -52,6 +52,11 @@ services:
         value: "true"
       - key: SEED_SIMULATION_PASSWORD
         generateValue: true
+      # Franquia Pizza Cerrado (6 unidades em MT, ~3 meses): pesada; ligue só quando quiser criar (docs/deploy-teste.md).
+      - key: SEED_FRANQUIA
+        value: "false"
+      - key: SEED_FRANQUIA_PASSWORD
+        generateValue: true
       # Lojas sem conta Asaas conectada usam o PIX simulado. Desligar em produção.
       - key: PAYMENTS_FAKE_ENABLED
         value: "true"

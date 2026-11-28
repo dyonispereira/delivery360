@@ -4,9 +4,25 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { Entregas } from './indicadores-entregas';
 import { br, monthEnd, monthStart, shiftMonth, todayStr } from './shared';
 
 type AbcClass = 'A' | 'B' | 'C';
+interface PeriodRow {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+  days: number;
+  orders: number;
+  revenueCents: number;
+}
+export type Grain = 'day' | 'week' | 'month';
+export const GRAINS: { key: Grain; label: string }[] = [
+  { key: 'day', label: 'Dia' },
+  { key: 'week', label: 'Semana' },
+  { key: 'month', label: 'Mês' },
+];
 interface Indicators {
   from: string;
   to: string;
@@ -24,6 +40,8 @@ interface Indicators {
   byHour: { hour: number; orders: number; revenueCents: number }[];
   byWeekday: { weekday: number; label: string; days: number; orders: number; revenueCents: number; avgRevenueCents: number }[];
   byDay: { day: string; orders: number; revenueCents: number }[];
+  byWeek: PeriodRow[];
+  byMonth: PeriodRow[];
   abc: {
     totalCents: number;
     summary: { class: AbcClass; products: number; revenueCents: number; sharePct: number }[];
@@ -54,6 +72,7 @@ export function Indicadores() {
   const [range, setRange] = useState<[string, string]>(PRESETS[4].range());
   const [data, setData] = useState<Indicators | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<'vendas' | 'entregas'>('vendas');
 
   const load = useCallback(() => {
     setData(null);
@@ -72,6 +91,7 @@ export function Indicadores() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
+        <Toggle options={[{ key: 'vendas', label: 'Vendas e resultado' }, { key: 'entregas', label: 'Entregas e motoboys' }]} value={view} onChange={setView} strong />
         <nav className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1">
           {PRESETS.map((p) => (
             <button
@@ -94,7 +114,7 @@ export function Indicadores() {
         </label>
       </div>
       <ErrorBox message={error} />
-      {!data ? !error && <Spinner /> : <Body d={data} />}
+      {view === 'entregas' ? <Entregas from={range[0]} to={range[1]} /> : !data ? !error && <Spinner /> : <Body d={data} />}
     </div>
   );
 }
@@ -174,12 +194,7 @@ function Body({ d }: { d: Indicators }) {
         </div>
       </section>
 
-      {d.byDay.length > 1 && (
-        <section className="card space-y-2">
-          <h3 className="font-semibold">Dia a dia</h3>
-          <Columns rows={d.byDay.map((x) => ({ key: x.day, label: x.day.slice(8), value: x.revenueCents, title: `${br(x.day)}: ${formatBRL(x.revenueCents)} em ${x.orders} pedido(s)` }))} />
-        </section>
-      )}
+      <PeriodSales d={d} />
 
       <Abc abc={d.abc} />
 
@@ -188,6 +203,73 @@ function Body({ d }: { d: Indicators }) {
         Descontos, cupons e fidelidade só aparecem como dedução na DRE. O lucro vem da DRE do mesmo período.
       </p>
     </>
+  );
+}
+
+function PeriodSales({ d }: { d: Indicators }) {
+  const [grain, setGrain] = useState<Grain>('day');
+  const rows: PeriodRow[] =
+    grain === 'day' ? d.byDay.map((x) => ({ key: x.day, label: br(x.day).slice(0, 5), from: x.day, to: x.day, days: 1, ...x })) : grain === 'week' ? d.byWeek : d.byMonth;
+  const best = [...d.byDay].filter((x) => x.orders > 0).sort((a, b) => b.revenueCents - a.revenueCents).slice(0, 5);
+  return (
+    <section className="grid gap-4 lg:grid-cols-[1fr_18rem]">
+      <div className="card space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-semibold">Vendas por {GRAINS.find((g) => g.key === grain)!.label.toLowerCase()}</h3>
+          <Toggle options={GRAINS} value={grain} onChange={setGrain} />
+        </div>
+        <Columns rows={rows.map((x) => ({ key: x.key, label: x.label, value: x.revenueCents, title: `${br(x.from)} a ${br(x.to)}: ${formatBRL(x.revenueCents)} em ${x.orders} pedido(s)` }))} />
+        {grain !== 'day' && (
+          <table className="w-full text-sm">
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.key} className="border-t border-zinc-100">
+                  <td className="py-1">{x.label}</td>
+                  <td className="py-1 text-right">{x.orders} pedidos</td>
+                  <td className="py-1 text-right font-medium">{formatBRL(x.revenueCents)}</td>
+                  <td className="hidden py-1 text-right text-zinc-500 sm:table-cell">média/dia {formatBRL(Math.round(x.revenueCents / x.days))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+      <div className="card space-y-2">
+        <h3 className="font-semibold">Dias que mais venderam</h3>
+        {best.length === 0 ? (
+          <p className="text-sm text-zinc-500">Sem vendas no período.</p>
+        ) : (
+          <ol className="space-y-1.5 text-sm">
+            {best.map((x, i) => (
+              <li key={x.day} className="flex justify-between gap-2">
+                <span>
+                  {i + 1}. {br(x.day)} <span className="text-xs text-zinc-500">{WEEKDAY_SHORT[new Date(`${x.day}T12:00:00Z`).getUTCDay()]}</span>
+                </span>
+                <span className="font-medium">{formatBRL(x.revenueCents)}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
+export function Toggle<T extends string>({ options, value, onChange, strong }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; strong?: boolean }) {
+  return (
+    <nav className={`flex gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-900/90' : 'bg-zinc-100'}`}>
+      {options.map((o) => (
+        <button
+          key={o.key}
+          onClick={() => onChange(o.key)}
+          className={`rounded-md px-3 py-1.5 text-sm ${value === o.key ? 'bg-white font-medium shadow-sm' : strong ? 'text-zinc-200' : 'text-zinc-600'}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -262,7 +344,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
   );
 }
 
-function Kpi({ label, value, hint, delta, tone = '' }: { label: string; value: string; hint?: string; delta?: number | null; tone?: string }) {
+export function Kpi({ label, value, hint, delta, tone = '' }: { label: string; value: string; hint?: string; delta?: number | null; tone?: string }) {
   return (
     <div className="card space-y-1">
       <p className="text-sm text-zinc-500">{label}</p>
@@ -279,7 +361,7 @@ function Kpi({ label, value, hint, delta, tone = '' }: { label: string; value: s
   );
 }
 
-function Bar({ value, max, label }: { value: number; max: number; label: string }) {
+export function Bar({ value, max, label }: { value: number; max: number; label: string }) {
   return (
     <div className="flex items-center gap-2">
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-100">
@@ -290,14 +372,16 @@ function Bar({ value, max, label }: { value: number; max: number; label: string 
   );
 }
 
-function Columns({ rows }: { rows: { key: string; label: string; value: number; title: string }[] }) {
+export function Columns({ rows }: { rows: { key: string; label: string; value: number; title: string }[] }) {
   const max = Math.max(...rows.map((r) => r.value), 1);
+  // Muitas colunas (ex.: 90 dias): mostra só parte dos nomes para não embolar.
+  const every = Math.ceil(rows.length / 16);
   return (
     <div className="flex h-36 items-end gap-0.5">
-      {rows.map((r) => (
+      {rows.map((r, i) => (
         <div key={r.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={r.title}>
           <div className="w-full rounded-t bg-[var(--brand)]" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
-          <span className="truncate text-[10px] text-zinc-500">{r.label}</span>
+          <span className="truncate text-[10px] text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
         </div>
       ))}
     </div>

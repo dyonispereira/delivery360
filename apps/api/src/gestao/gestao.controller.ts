@@ -42,6 +42,12 @@ export class GestaoController {
     return this.indicadores.indicators(t.tenantId, q.from, q.to);
   }
 
+  /** Entregas do período: por dia, semana e mês, ranking de motoboys e bairros. */
+  @Get('indicadores/entregas')
+  deliveryIndicators(@CurrentTenant() t: TenantContext, @Query() q: PeriodQuery) {
+    return this.indicadores.deliveries(t.tenantId, q.from, q.to);
+  }
+
   @Get('products-margin')
   productsMargin(@CurrentTenant() t: TenantContext, @Query() q: MarginQuery) {
     return this.gestao.productsMargin(t.tenantId, q.from, q.to, q.channel);

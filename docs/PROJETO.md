@@ -94,6 +94,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     médio e comparação com o período anterior; vendas por origem (`orderOrigin()`), por hora, dia da semana e dia a dia
     (Brasília); lucro e margem vindos da DRE; curva ABC dos produtos (A até 80%, B até 95%) com margem pela ficha.
     Salão: a conta da mesa conta como uma venda. Regras puras em `gestao/indicators.ts`;
+  - **Indicadores > Entregas e motoboys** (PR #47, `GET /gestao/indicadores/entregas`): entregas por dia, semana e mês,
+    dias com mais entregas, tempo médio, ocorrências, ranking dos motoboys (mais e menos entregas) e bairros;
+  - **Pessoas > Organograma e salários** (PR #47): setor e "responde a" no funcionário (`Employee.sector`, `managerId`,
+    sem ciclo: `orgTree`/`wouldCycle` em `@delivery360/shared`), custo por setor e relação de funcionários para imprimir;
   - plano de contas, lançamentos e DRE;
   - margem dos produtos e canais de venda (repasses);
   - impostos e taxas;
@@ -186,6 +190,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #33 | Totem de autoatendimento em modo demonstração |
 | #38 | Importação simulada do cardápio do iFood (prévia, sem duplicar, preço do iFood separado) |
 | #36, #37 | Totem real: cadastro, pedido com senha e comer aqui/levar, paga no caixa (sem maquininha), fila no PDV, cozinha; receita em 1.9 Totem |
+| #47 | Entregas e motoboys por dia/semana/mês, organograma, relação de funcionários e franquia simulada Pizza Cerrado (6 unidades em MT) |
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
@@ -214,6 +219,10 @@ Outras pendências:
 ---
 
 ## 8. Acessos de teste
+
+- Franquia simulada **Pizza Cerrado** (Cuiabá, Várzea Grande, Nova Mutum, Lucas do Rio Verde, Sorriso, Sinop; ~3 meses):
+  `dono@pizzacerrado.local` / `franquia123` (ou `SEED_FRANQUIA_PASSWORD`). Criada sob demanda: `simulation/franquia-run.js`
+  ou `SEED_FRANQUIA=true` no Render (veja `docs/deploy-teste.md`).
 
 - Link: https://delivery360-wgi4.onrender.com (dorme após 15 min; o 1º acesso demora cerca de 1 min).
 - Loja modelo: `/loja/fornalha`. Dono `dono@fornalha.local` (senha na variável `SEED_DEMO_PASSWORD` do Render).

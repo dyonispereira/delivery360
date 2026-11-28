@@ -20,6 +20,7 @@ As senhas são geradas pelo Render. Veja em **delivery360 > Environment**:
 | Super admin | `admin@delivery360.app` | `SEED_ADMIN_PASSWORD` |
 | Dono da Pizzaria Demo | `dono@pizzaria-demo.local` | `SEED_DEMO_PASSWORD` |
 | Dono da Pizzaria Simulada | `dono@pizzaria-simulada.local` | `SEED_SIMULATION_PASSWORD` (sem a variável: `simulacao123`) |
+| Dono da franquia Pizza Cerrado (6 unidades em MT) | `dono@pizzacerrado.local` | `SEED_FRANQUIA_PASSWORD` (sem a variável: `franquia123`) |
 | Dono da Fornalha Pizzaria (loja modelo) | `dono@fornalha.local` | `SEED_DEMO_PASSWORD` |
 
 Loja de demonstração: `<link>/loja/pizzaria-demo`. O PIX é simulado (botão "Simular pagamento").
@@ -33,6 +34,16 @@ até aquele dia: cerca de R$ 80 mil em vendas (loja, iFood, 99Food e Keeta), 10 
 vencendo no mês seguinte), 5 motoboys, aluguel, energia, água, internet, compras de fornecedores, folha do mês anterior
 fechada e a do mês atual em rascunho. Também deixa pedidos em andamento (novos, em preparo, prontos e na rua).
 Para não criar, use `SEED_SIMULATION=false`. Localmente: `pnpm --filter @delivery360/api build && node apps/api/dist/simulation/run.js`.
+
+A **franquia Pizza Cerrado** tem 6 unidades em Mato Grosso (Cuiabá, Várzea Grande, Nova Mutum, Lucas do Rio Verde, Sorriso e
+Sinop), cada uma com cerca de 3 meses de operação (do dia 1º de dois meses atrás até hoje): pedidos da loja e dos apps,
+motoboys com quantidades diferentes de entregas, bairros da cidade, equipe com organograma, folhas fechadas e despesas.
+O dono entra em todas com o mesmo login e troca de unidade no menu. **Não roda sozinha** (é pesada para o plano grátis):
+- no Render: `SEED_FRANQUIA=true` em Environment e um novo deploy. Roda antes de o site subir, uma unidade por vez; cada
+  início do serviço gasta no máximo uns 8 minutos nisso e as que faltarem saem nos próximos inícios (o serviço grátis
+  reinicia sozinho quando acorda). Quando as 6 aparecerem, volte para `false`;
+- localmente: `pnpm --filter @delivery360/api build && node apps/api/dist/simulation/franquia-run.js` (todas) ou
+  `... franquia-run.js sinop` (uma). `--listar` mostra as unidades.
 
 ## Limites do plano grátis
 
