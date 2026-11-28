@@ -79,6 +79,7 @@ export interface TabRound {
 
 export interface TabPaymentInfo {
   id: string;
+  online?: boolean;
   method: PaymentMethod;
   amountCents: number;
   label: string | null;

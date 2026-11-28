@@ -275,12 +275,14 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
       </section>
 
       <section className="card text-sm">
-        <h2 className="mb-1 font-semibold">{order.type === 'DELIVERY' ? 'Entrega' : 'Retirada na loja'}</h2>
+        <h2 className="mb-1 font-semibold">{order.type === 'DELIVERY' ? 'Entrega' : order.type === 'DINE_IN' ? (order.tableName || 'Consumo no salão') : 'Retirada na loja'}</h2>
         {order.address ? (
           <p className="text-zinc-600">
             {order.address.street}, {order.address.number}
             {order.address.complement ? ` – ${order.address.complement}` : ''} · {order.address.zone}
           </p>
+        ) : order.type === 'DINE_IN' ? (
+          <p className="text-zinc-600">Pedido #{order.number} vinculado à sua mesa.</p>
         ) : (
           <p className="text-zinc-600">Retire seu pedido no balcão informando o número #{order.number}.</p>
         )}
