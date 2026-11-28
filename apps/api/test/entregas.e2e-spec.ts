@@ -97,13 +97,18 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     ids.a = a.id;
     ids.aCode = a.code;
     ids.b = b.id;
+    await staff().patch(`/cardapio/orders/${a.id}/status`).send({ status: 'READY' }).expect(200);
     const overview = await staff().get('/entregas/overview');
-    expect(overview.body.queue.map((o: { id: string }) => o.id)).toEqual(expect.arrayContaining([a.id, b.id]));
+    expect(overview.body.queue.map((o: { id: string }) => o.id)).toEqual([a.id, b.id]);
+    expect(overview.body.queue[0].readyAt).toEqual(expect.any(String));
 
-    const batch = await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [a.id, b.id] });
+    const batch = await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [b.id, a.id] });
     expect(batch.status).toBe(201);
     expect(batch.body.number).toBe(1);
     ids.batch = batch.body.id;
+    expect(batch.body.routeOrderIds).toEqual([a.id, b.id]);
+    const dispatch = await staff().get('/entregas/overview');
+    expect(dispatch.body.batches[0].orders.map((o: { id: string }) => o.id)).toEqual([a.id, b.id]);
 
     const track = await http().get(`/public/orders/${a.code}`);
     expect(track.body.status).toBe('OUT_FOR_DELIVERY');
@@ -116,7 +121,7 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     const view = await http().get(`/public/courier/${ids.token}`);
     expect(view.status).toBe(200);
     const orders = view.body.batches[0].orders;
-    expect(orders).toHaveLength(2);
+    expect(orders.map((o: { id: string }) => o.id)).toEqual([ids.a, ids.b]);
     expect(JSON.stringify(view.body)).not.toContain('4321');
     expect(orders[0].phoneHint).toBe('(11) 98765-••••');
     expect((await http().get('/public/courier/link-invalido')).status).toBe(404);

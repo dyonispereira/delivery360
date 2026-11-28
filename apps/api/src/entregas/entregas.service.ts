@@ -6,6 +6,7 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { normalizePhone } from '../cardapio/order-pricing';
 import { isModuleActive } from '../access/access.rules';
+import { dispatchPriority, inRouteOrder, planRoute, readyAt } from './route-order';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
 import { DELIVERY_FAIL_LABELS } from '@delivery360/shared';
@@ -50,6 +51,16 @@ const orderSummary = {
   channel: true,
   externalCode: true,
   createdAt: true,
+} satisfies Prisma.OrderSelect;
+
+const routeOrderSelect = {
+  ...orderSummary,
+  statusHistory: {
+    where: { status: 'READY' },
+    orderBy: { createdAt: 'asc' },
+    take: 1,
+    select: { status: true, createdAt: true },
+  },
 } satisfies Prisma.OrderSelect;
 
 @Injectable()
@@ -109,8 +120,7 @@ export class EntregasService {
     const [queue, batches] = await Promise.all([
       this.prisma.order.findMany({
         where: { tenantId, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
-        orderBy: { createdAt: 'asc' },
-        select: orderSummary,
+        select: routeOrderSelect,
       }),
       this.prisma.deliveryBatch.findMany({
         where: { tenantId, OR: [{ status: 'OUT' }, { status: 'DONE', finishedAt: { gte: since } }] },
@@ -118,7 +128,12 @@ export class EntregasService {
         include: { courier: { select: { id: true, name: true } }, orders: { select: orderSummary, orderBy: { number: 'asc' } } },
       }),
     ]);
-    return { queue, batches };
+    return {
+      queue: queue.sort(dispatchPriority).map(({ statusHistory, ...order }) => ({
+        ...order, readyAt: readyAt({ ...order, statusHistory }),
+      })),
+      batches: batches.map((batch) => ({ ...batch, orders: inRouteOrder(batch.orders, batch.routeOrderIds) })),
+    };
   }
 
   async createBatch(tenantId: string, userId: string, dto: CreateBatchDto) {
@@ -130,10 +145,11 @@ export class EntregasService {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const last = await tx.deliveryBatch.aggregate({ where: { tenantId }, _max: { number: true } });
+          const orders = await tx.order.findMany({ where: { tenantId, id: { in: ids } }, select: routeOrderSelect });
+          const routeOrderIds = planRoute(orders).map((order) => order.id);
           const batch = await tx.deliveryBatch.create({
-            data: { tenantId, number: (last._max.number ?? 0) + 1, courierId: courier.id, createdBy: userId },
+            data: { tenantId, number: (last._max.number ?? 0) + 1, courierId: courier.id, createdBy: userId, routeOrderIds },
           });
-          const orders = await tx.order.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, status: true, totalCents: true } });
           // Condicional: se outro lote pegou o pedido no meio do caminho, ninguém sai duplicado.
           const { count } = await tx.order.updateMany({
             where: { tenantId, id: { in: ids }, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
@@ -149,7 +165,7 @@ export class EntregasService {
           for (const o of orders) {
             await this.events.publish(tenantId, 'pedido.status', { orderId: o.id, from: o.status, to: 'OUT_FOR_DELIVERY', totalCents: o.totalCents }, tx);
           }
-          await this.audit.log({ tenantId, userId, action: 'batch.create', entity: 'delivery_batch', entityId: batch.id, after: { courierId: courier.id, orderIds: ids } }, tx);
+          await this.audit.log({ tenantId, userId, action: 'batch.create', entity: 'delivery_batch', entityId: batch.id, after: { courierId: courier.id, orderIds: routeOrderIds } }, tx);
           return batch;
         });
       } catch (err) {
@@ -195,7 +211,7 @@ export class EntregasService {
       this.prisma.store.findUnique({ where: { tenantId: courier.tenantId }, select: { displayName: true, whatsapp: true, city: true } }),
       this.prisma.deliveryBatch.findMany({
         where: { courierId: courier.id, OR: [{ status: 'OUT' }, { status: 'DONE', finishedAt: { gte: since } }] },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'asc' }, { number: 'asc' }],
         include: { orders: { select: { ...orderSummary, customerPhone: true, deliveryCode: true }, orderBy: { number: 'asc' } } },
       }),
     ]);
@@ -207,7 +223,7 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: b.orders.map(({ customerPhone, deliveryCodeFails, deliveryCode, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, ...o }) => ({
           ...o,
           phoneHint: maskPhone(customerPhone),
           // Pedido de app com código próprio: o cliente informa o código que o app mostrou para ele.
