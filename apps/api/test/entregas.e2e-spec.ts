@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { GeocodingService } from '../src/entregas/geocoding.service';
 
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
@@ -306,4 +307,48 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     expect((await http().get(`/public/courier/${token}`)).status).toBe(404);
     await http().put(`/admin/tenants/${tenantId}/modules/entregas`).set('Authorization', `Bearer ${adminToken}`).send({ active: true });
   });
+  it('preenche pontos pendentes pela cidade da loja e mantém as correções manuais', async () => {
+    await owner().put('/cardapio/store').send({ city: 'Sinop - MT' }).expect(200);
+    const existing = await readyOrder();
+    const manual = { lat: -11.88, lng: -55.52 };
+    await owner().patch(`/entregas/orders/${existing.id}/destination`).send(manual).expect(200);
+
+    const incoming = await http().post(`/public/stores/${slug}/orders`).send({
+      type: 'DELIVERY',
+      customer: { name: 'Cliente CEP', phone: '11977774444' },
+      address: { zoneId: ids.zone, street: 'Rua B', number: '20', postalCode: '78550-001' },
+      items: [{ productId: ids.product, quantity: 1 }],
+      paymentMethod: 'CASH_ON_DELIVERY',
+    }).expect(201);
+    const order = await prisma.order.findUniqueOrThrow({ where: { trackingCode: incoming.body.trackingCode } });
+    expect(order.addressPostalCode).toBe('78550001');
+    await staff().patch(`/cardapio/orders/${order.id}/status`).send({ status: 'IN_PREPARATION' }).expect(200);
+
+    const original = process.env.DELIVERY_GEOCODING_URL;
+    process.env.DELIVERY_GEOCODING_URL = 'https://geocoder.example.test/search';
+    const mocked = jest.spyOn(global, 'fetch').mockImplementation(async () => Response.json([{
+      lat: '-11.87', lon: '-55.51',
+      address: {
+        country_code: 'br', city: 'Sinop', 'ISO3166-2-lvl4': 'BR-MT',
+        road: 'Rua B', house_number: '20', suburb: 'Centro', postcode: '78550-001',
+      },
+    }]));
+    try {
+      await app.get(GeocodingService).processPending();
+      expect(mocked).toHaveBeenCalled();
+      const map = (await owner().get('/entregas/map').expect(200)).body;
+      expect(map.stops).toContainEqual(expect.objectContaining({
+        id: order.id, destinationState: 'LOCATED', point: { lat: -11.87, lng: -55.51 },
+      }));
+      expect(map.stops).toContainEqual(expect.objectContaining({ id: existing.id, point: manual }));
+      const count = mocked.mock.calls.length;
+      await app.get(GeocodingService).processPending();
+      expect(mocked).toHaveBeenCalledTimes(count);
+    } finally {
+      mocked.mockRestore();
+      if (original === undefined) delete process.env.DELIVERY_GEOCODING_URL;
+      else process.env.DELIVERY_GEOCODING_URL = original;
+    }
+  });
+
 });

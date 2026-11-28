@@ -724,6 +724,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           addressStreet: dto.type === 'DELIVERY' ? dto.address!.street.trim() : null,
           addressNumber: dto.type === 'DELIVERY' ? dto.address!.number.trim() : null,
           addressComplement: dto.type === 'DELIVERY' ? dto.address!.complement?.trim() || null : null,
+          addressPostalCode: dto.type === 'DELIVERY' ? dto.address?.postalCode?.replace(/\D/g, '') : null,
           addressReference: dto.type === 'DELIVERY' ? dto.address!.reference?.trim() || null : null,
           deliveryZoneId: priced.zone?.id ?? null,
           deliveryZoneName: priced.zone?.name ?? null,

@@ -188,6 +188,7 @@ export class CustomerInputDto {
 
 export class AddressInputDto {
   @IsUUID() zoneId: string;
+  @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
   @IsString() @MinLength(2) @MaxLength(120) street: string;
   @IsString() @MinLength(1) @MaxLength(20) number: string;
   @IsOptional() @IsString() @MaxLength(80) complement?: string;

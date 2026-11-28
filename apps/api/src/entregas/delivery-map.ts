@@ -29,6 +29,7 @@ export async function roadGeometry(base: string | undefined, from: MapPoint, to:
     const url = new URL(`${base.replace(/\/$/, '')}/route/v1/driving/${coords}`);
     url.searchParams.set('geometries', 'geojson');
     url.searchParams.set('overview', 'simplified');
+    url.searchParams.set('radiuses', '100;100');
     const response = await fetch(url, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
     if (!response.ok) return null;
     const result = await response.json() as { routes?: { geometry?: { coordinates?: [number, number][] } }[] };

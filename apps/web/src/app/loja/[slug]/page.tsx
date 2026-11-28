@@ -1000,7 +1000,7 @@ function Checkout({
 }) {
   const router = useRouter();
   const { store, zones } = data;
-  const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '' }), []);
+  const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '', postalCode: '' }), []);
   const [type, setType] = useState<'DELIVERY' | 'PICKUP'>(store.acceptsDelivery ? 'DELIVERY' : 'PICKUP');
   const [name, setName] = useState(saved.name);
   const [phone, setPhone] = useState(saved.phone);
@@ -1008,6 +1008,7 @@ function Checkout({
   const [street, setStreet] = useState(saved.street);
   const [number, setNumber] = useState(saved.number);
   const [complement, setComplement] = useState(saved.complement);
+  const [postalCode, setPostalCode] = useState(saved.postalCode ?? '');
   const [doc, setDoc] = useState(saved.document ?? '');
   const methods = store.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod | ''>(methods[0] ?? '');
@@ -1118,6 +1119,7 @@ function Checkout({
     if (type === 'DELIVERY' && (!zoneId || street.trim().length < 2 || !number.trim())) {
       return setError('Preencha bairro, rua e número para a entrega.');
     }
+    if (type === 'DELIVERY' && postalCode && postalCode.length !== 8) return setError('Informe um CEP de oito números.');
     if (when === 'later' && !scheduledFor) return setError('Escolha o dia e o horário do agendamento.');
     if (!method) return setError('Escolha a forma de pagamento.');
     const needsDoc = (method === 'PIX' || method === 'CREDIT_CARD') && !!store.pixNeedsDocument;
@@ -1132,7 +1134,7 @@ function Checkout({
       if (c === null || c < total) return setError(`O troco precisa ser para um valor de pelo menos ${formatBRL(total)}.`);
       changeForCents = c;
     }
-    save(customerKey, { name, phone, street, number, complement, zoneId, document: doc });
+    save(customerKey, { name, phone, street, number, complement, postalCode, zoneId, document: doc });
     const utm = load<{ source: string | null; campaign: string | null }>(`d360.utm.${slug}`, { source: null, campaign: null });
 
     setSending(true);
@@ -1142,7 +1144,7 @@ function Checkout({
         body: {
           type,
           customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}) },
-          address: type === 'DELIVERY' ? { zoneId, street: street.trim(), number: number.trim(), complement: complement.trim() || undefined } : undefined,
+          address: type === 'DELIVERY' ? { zoneId, street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
           changeForCents,
@@ -1262,6 +1264,13 @@ function Checkout({
                 <label className="label" htmlFor="c-number">Número</label>
                 <input id="c-number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} />
               </div>
+            </div>
+            <div>
+              <label className="label" htmlFor="c-cep">CEP (opcional)</label>
+              <input id="c-cep" className="input" inputMode="numeric" autoComplete="postal-code" placeholder="00000-000"
+                value={postalCode.replace(/^(\d{5})(\d)/, '$1-$2')}
+                onChange={(e) => setPostalCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+              />
             </div>
             <div>
               <label className="label" htmlFor="c-comp">Complemento (opcional)</label>
