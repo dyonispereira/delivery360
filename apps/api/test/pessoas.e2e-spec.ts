@@ -195,4 +195,17 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     await owner().post(`/gestao/payroll/${M}/reopen`);
     await owner().delete(`/gestao/employees/${a}`);
   });
+
+  it('lança vários dias soltos de folga de uma vez, pulando os que já têm lançamento', async () => {
+    const res = await owner().post('/gestao/absences/days').send({ employeeId: emp.ana, kind: 'FOLGA', dates: ['2026-12-03', '2026-12-10', '2026-12-24', '2026-12-10'] });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ created: 3, skipped: 0 });
+    const again = await owner().post('/gestao/absences/days').send({ employeeId: emp.ana, kind: 'FOLGA', dates: ['2026-12-10', '2026-12-17'] });
+    expect(again.body).toEqual({ created: 1, skipped: 1 });
+    const list = (await owner().get('/gestao/absences?from=2026-12-01&to=2026-12-31')).body as { employeeId: string; startDate: string }[];
+    expect(list.filter((a) => a.employeeId === emp.ana).map((a) => a.startDate)).toEqual(['2026-12-03', '2026-12-10', '2026-12-17', '2026-12-24']);
+    // Caio foi desligado em 10/11: dezembro está fora.
+    expect((await owner().post('/gestao/absences/days').send({ employeeId: emp.caio, kind: 'FOLGA', dates: ['2026-12-01'] })).status).toBe(400);
+    expect((await owner().post('/gestao/absences/days').send({ employeeId: emp.ana, kind: 'FOLGA', dates: [] })).status).toBe(400);
+  });
 });

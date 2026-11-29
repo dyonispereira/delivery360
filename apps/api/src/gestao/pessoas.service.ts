@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { fromDbDate, localDate, toDbDate } from './chart';
 import { GestaoSyncService } from './gestao-sync.service';
-import { AbsenceDto, EmployeeDto, PayrollItemDto, UpdateEmployeeDto } from './gestao.dto';
+import { AbsenceDaysDto, AbsenceDto, EmployeeDto, PayrollItemDto, UpdateEmployeeDto } from './gestao.dto';
 import { calcPayroll, monthDays } from './payroll';
 import { wouldCycle } from '@delivery360/shared';
 
@@ -142,6 +142,26 @@ export class PessoasService {
     });
     await this.audit.log({ tenantId, userId, action: 'absence.create', entity: 'absence', entityId: a.id, after: dto });
     return { ...a, startDate: dto.startDate, endDate: dto.endDate };
+  }
+
+  /** Lança vários dias soltos (um registro por dia). Dias que já têm folga/falta lançada são pulados. */
+  async createAbsenceDays(tenantId: string, userId: string, dto: AbsenceDaysDto) {
+    const e = await this.employee(tenantId, dto.employeeId);
+    const dates = [...new Set(dto.dates)].sort();
+    const adm = fromDbDate(e.admissionDate);
+    const term = e.terminationDate ? fromDbDate(e.terminationDate) : null;
+    if (dates.some((d) => d < adm || (term && d > term))) throw new BadRequestException('Há dia fora do período de trabalho do funcionário.');
+    for (const m of new Set(dates.map((d) => d.slice(0, 7)))) await this.assertMonthsOpen(tenantId, `${m}-01`, `${m}-01`);
+    const taken = await this.prisma.absence.findMany({
+      where: { tenantId, employeeId: e.id, startDate: { lte: toDbDate(dates[dates.length - 1]) }, endDate: { gte: toDbDate(dates[0]) } },
+    });
+    const free = dates.filter((d) => !taken.some((a) => fromDbDate(a.startDate) <= d && fromDbDate(a.endDate) >= d));
+    const notes = dto.notes?.trim() || null;
+    await this.prisma.absence.createMany({
+      data: free.map((d) => ({ tenantId, employeeId: e.id, kind: dto.kind, startDate: toDbDate(d), endDate: toDbDate(d), notes })),
+    });
+    await this.audit.log({ tenantId, userId, action: 'absence.create_days', entity: 'employee', entityId: e.id, after: { kind: dto.kind, dates: free } });
+    return { created: free.length, skipped: dates.length - free.length };
   }
 
   async deleteAbsence(tenantId: string, userId: string, id: string) {

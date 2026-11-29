@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { AbsenceDto, EmployeeDto, MonthParam, PayrollItemDto, PeriodQuery, UpdateEmployeeDto } from './gestao.dto';
+import { AbsenceDaysDto, AbsenceDto, EmployeeDto, MonthParam, PayrollItemDto, PeriodQuery, UpdateEmployeeDto } from './gestao.dto';
 import { PessoasService } from './pessoas.service';
 
 const UUID = new ParseUUIDPipe();
@@ -42,6 +42,11 @@ export class PessoasController {
   @Post('absences')
   createAbsence(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: AbsenceDto) {
     return this.pessoas.createAbsence(t.tenantId, u.id, dto);
+  }
+
+  @Post('absences/days')
+  createAbsenceDays(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: AbsenceDaysDto) {
+    return this.pessoas.createAbsenceDays(t.tenantId, u.id, dto);
   }
 
   @Delete('absences/:id')
