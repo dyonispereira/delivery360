@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { CardapioController, EntregasController, TrafegoController } from './modules.controllers';
+import { CardapioController, EntregasController } from './modules.controllers';
 
-@Module({ controllers: [CardapioController, EntregasController, TrafegoController] })
+@Module({ controllers: [CardapioController, EntregasController] })
 export class BusinessModulesModule {}

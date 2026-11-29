@@ -115,7 +115,8 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     }
     // Guarda a origem do clique (anúncio, Instagram...) para o módulo de Tráfego medir o resultado.
     const search = new URLSearchParams(window.location.search);
-    const utm = { source: search.get('utm_source'), campaign: search.get('utm_campaign') };
+    // Vale por 30 dias depois do clique (o cliente pode voltar e pedir depois).
+    const utm = { source: search.get('utm_source'), campaign: search.get('utm_campaign'), at: Date.now() };
     if (utm.source || utm.campaign) save(`d360.utm.${slug}`, utm);
   }, [slug]);
 
@@ -1135,7 +1136,8 @@ function Checkout({
       changeForCents = c;
     }
     save(customerKey, { name, phone, street, number, complement, postalCode, zoneId, document: doc });
-    const utm = load<{ source: string | null; campaign: string | null }>(`d360.utm.${slug}`, { source: null, campaign: null });
+    const clicked = load<{ source: string | null; campaign: string | null; at?: number }>(`d360.utm.${slug}`, { source: null, campaign: null });
+    const utm = clicked.at && Date.now() - clicked.at < 30 * 86_400_000 ? clicked : { source: null, campaign: null };
 
     setSending(true);
     try {

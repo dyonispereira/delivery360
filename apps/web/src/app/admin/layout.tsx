@@ -25,6 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const links = [
     { href: '/admin', label: 'Restaurantes', icon: 'store' as IconName, show: true },
     { href: '/admin/campanhas', label: 'Campanhas', icon: 'megaphone' as IconName, show: true },
+    { href: '/admin/trafego', label: 'Tráfego pago', icon: 'chart' as IconName, show: true },
     { href: '/admin/equipe', label: 'Equipe', icon: 'users' as IconName, show: isSuper },
     { href: '/admin/auditoria', label: 'Auditoria', icon: 'shield' as IconName, show: isSuper },
   ].filter((l) => l.show);
