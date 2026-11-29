@@ -2,7 +2,7 @@ import { assertEnv, checkEnv, seedPassword } from './env';
 
 const strong = 'x'.repeat(48);
 const base = { DATABASE_URL: 'postgresql://u:p@h/db', JWT_SECRET: strong, PAYMENTS_SECRET: strong.replace(/x/g, 'y') };
-const prod = { ...base, NODE_ENV: 'production', CORS_ORIGIN: 'https://app.delivery360.app' };
+const prod = { ...base, NODE_ENV: 'production', CORS_ORIGIN: 'https://app.delivery360.app', ASAAS_PLATFORM_WALLET_ID: '48548710-9baa-4ec1-a11f-9010193527c6' };
 
 describe('checkEnv', () => {
   it('aceita produção bem configurada', () => {
@@ -47,5 +47,13 @@ describe('seedPassword', () => {
   it('em produção exige senha longa', () => {
     expect(() => seedPassword('X', 'a', { NODE_ENV: 'production', X: 'curta' })).toThrow('12 caracteres');
     expect(seedPassword('X', 'a', { NODE_ENV: 'production', X: 'uma-senha-bem-longa' })).toBe('uma-senha-bem-longa');
+  });
+});
+
+describe('carteira da comissão (split)', () => {
+  it('avisa sem carteira em produção e reclama de walletId com formato errado', () => {
+    const { ASAAS_PLATFORM_WALLET_ID: _w, ...noWallet } = prod;
+    expect(checkEnv(noWallet).warnings.join(' ')).toContain('ASAAS_PLATFORM_WALLET_ID');
+    expect(checkEnv({ ...prod, ASAAS_PLATFORM_WALLET_ID_SANDBOX: 'abc' }).errors.join(' ')).toContain('ASAAS_PLATFORM_WALLET_ID_SANDBOX');
   });
 });
