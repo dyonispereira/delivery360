@@ -156,6 +156,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
    Descontos, cupons, promoções e fidelidade aparecem só como dedução na DRE (conta 2.4).
 2. **Pagamento online pelo Asaas, na conta de cada restaurante.** A Delivery360 não guarda dinheiro. Pix e cartão com
    checkout transparente (sem telas do Asaas).
+   - **Comissão da Delivery360 por venda online (split do Asaas):** % e/ou valor fixo, padrão da rede e taxa própria por
+     restaurante (`/admin/comissao`, só super admin). O Asaas separa a comissão na hora e manda para a carteira da
+     Delivery360 (`ASAAS_PLATFORM_WALLET_ID` / `_SANDBOX`). Fica em `Order.platformFeeCents` e no DRE do restaurante em
+     **2.6 Taxa da plataforma**, já paga; a venda continua pelo valor pago. Se o Asaas recusar o split, a venda sai sem
+     comissão (nunca trava a loja). A mesma taxa vai valer para as vendas fora do Asaas (cobrança mensal, próximo PR).
 3. **WhatsApp de status** sai do número da própria loja (QR Code, Evolution API), não da API oficial da Meta.
 4. **Todo cupom (fiscal ou não) mostra a origem do pedido.**
 5. **No PDV, a loja escolhe cupom não fiscal ou NFC-e** em cada venda (há donos que não emitem nota).
@@ -173,6 +178,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - 1.6 99Food;
   - 1.7 Keeta;
   - 1.8 Balcão (PDV).
+- **Dedução 2.6:** taxa da plataforma (comissão da Delivery360).
 - **Deduções:**
   - 2.1 Impostos;
   - 2.2 Comissão de apps;
