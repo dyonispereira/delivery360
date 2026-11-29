@@ -207,6 +207,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #47 | Entregas e motoboys por dia/semana/mês, organograma, relação de funcionários e franquia simulada Pizza Cerrado (6 unidades em MT) |
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
+| #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais, planos a definir), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
 ---
@@ -219,7 +220,7 @@ Lista de diferenças para a degusta.ai, um item por vez:
 3. ~~PDV e NFC-e~~ (PR #32; falta escolher o **emissor real** de NFC-e: Focus NFe recomendado, ou Nuvem Fiscal ou PlugNotas)
 4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); falta a ligação real (conta de parceiro, OAuth, catálogo real, confirmar/despachar pela API)
 5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
-6. **Marketing extra:** domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
+6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
 7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
 
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.

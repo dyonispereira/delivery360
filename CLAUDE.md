@@ -6,6 +6,7 @@ Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do pro
 - Monorepo pnpm + Turborepo.
 - `apps/api`: NestJS 11, Prisma 6 e Postgres (centavos em `Int`). Os módulos ficam em `src/<modulo>`.
 - `apps/web`: Next 16 (app router, client components) e Tailwind 4. Utilitários `card`, `btn-primary`, `btn-ghost`, `input` e `label` em `globals.css`.
+- `site/`: site institucional estático (restora360.com.br), sem build; GSAP + ScrollTrigger + Lenis em `site/vendor`. Guia: `docs/site-institucional.md`.
 - `packages/shared`: tipos e regras puras usados pela API e pela web. **Recompile depois de mudar** (`pnpm --filter @delivery360/shared build`).
 
 ## Comandos
