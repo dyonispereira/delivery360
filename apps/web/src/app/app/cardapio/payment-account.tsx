@@ -14,6 +14,8 @@ interface AccountStatus {
   connectedAt: string | null;
   testPixAvailable: boolean;
   webhookUrlConfigured: boolean;
+  /** Comissão da Delivery360 por venda online (o Asaas separa na hora). */
+  commission?: { active: boolean; label: string };
 }
 
 /**
@@ -91,6 +93,13 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
           {status.testPixAvailable
             ? 'Sem conta conectada, a loja usa um Pix de teste, que não recebe dinheiro de verdade.'
             : 'Sem conta conectada, a loja não oferece Pix nem cartão pelo site, só pagamento na entrega.'}
+        </p>
+      )}
+
+      {status.connected && status.commission?.active && (
+        <p className="rounded-lg bg-zinc-50 p-3 text-sm text-zinc-700">
+          Comissão da Delivery360: <strong>{status.commission.label}</strong> por venda paga pelo site. O Asaas separa esse valor na hora e o resto cai na sua conta. No
+          financeiro, a venda entra pelo valor que o cliente pagou e a comissão aparece em 2.6 Taxa da plataforma.
         </p>
       )}
 
