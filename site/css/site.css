@@ -359,3 +359,7 @@ details[open] summary::after { transform: rotate(45deg); }
   .marquee ul[aria-hidden] { display: none; }
   .step { opacity: 1 !important; }
 }
+
+/* Menu no celular: botão numa linha só */
+.nav .btn { white-space: nowrap; }
+@media (max-width: 479px) { .nav-login { display: none; } }
