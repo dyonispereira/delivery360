@@ -769,7 +769,7 @@ enum CommissionInvoiceStatus {
 }
 
 /// Fatura mensal da comissão da Delivery360 sobre as vendas que não passaram pelo Asaas.
-/// Cobrada pelo Asaas da Delivery360 (boleto, Pix ou cartão, o restaurante escolhe).
+/// Cobrada pelo Asaas da GestorPec (empresa dona da Delivery360): boleto, Pix ou cartão, o restaurante escolhe.
 model CommissionInvoice {
   id             String                  @id @default(uuid()) @db.Uuid
   tenantId       String                  @map("tenant_id") @db.Uuid

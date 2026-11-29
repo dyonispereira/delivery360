@@ -160,7 +160,13 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
      restaurante (`/admin/comissao`, só super admin). O Asaas separa a comissão na hora e manda para a carteira da
      Delivery360 (`ASAAS_PLATFORM_WALLET_ID` / `_SANDBOX`). Fica em `Order.platformFeeCents` e no DRE do restaurante em
      **2.6 Taxa da plataforma**, já paga; a venda continua pelo valor pago. Se o Asaas recusar o split, a venda sai sem
-     comissão (nunca trava a loja). A mesma taxa vai valer para as vendas fora do Asaas (cobrança mensal, próximo PR).
+     comissão (nunca trava a loja). A conta que recebe é a da **GestorPec** (empresa dona da Delivery360).
+   - **Vendas fora do Asaas** (maquininha, dinheiro, balcão, totem no caixa, salão; apps de delivery ficam fora): mesma
+     taxa, cobrada numa **fatura mensal** pelo Asaas da GestorPec (`ASAAS_PLATFORM_API_KEY`, boleto/Pix/cartão). Admin
+     fecha o mês em `/admin/comissao` (prévia, relatório por venda com a origem, reenviar, marcar paga, cancelar). Dono vê
+     em `/app/faturas` e aviso de atraso no painel; na Gestão vira conta a pagar 2.6. Bloqueio da loja online por atraso:
+     só se ligado no admin (desligado por padrão). Baixa pelo webhook `/public/webhooks/asaas-platform`
+     (`ASAAS_PLATFORM_WEBHOOK_TOKEN`) ou pelo botão "Atualizar pagamentos".
 3. **WhatsApp de status** sai do número da própria loja (QR Code, Evolution API), não da API oficial da Meta.
 4. **Todo cupom (fiscal ou não) mostra a origem do pedido.**
 5. **No PDV, a loja escolhe cupom não fiscal ou NFC-e** em cada venda (há donos que não emitem nota).

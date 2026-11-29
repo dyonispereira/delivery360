@@ -12,7 +12,7 @@ import { blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, mo
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 const ONLINE_PROVIDERS = ['asaas', 'fake'];
 
-/** Conta Asaas da própria Delivery360 (emite a fatura da comissão). Chave só no ambiente. */
+/** Conta Asaas da GestorPec, dona da Delivery360 (emite a fatura da comissão). Chave só no ambiente. */
 export const platformAsaas = (env: Record<string, string | undefined> = process.env) => {
   const apiKey = env.ASAAS_PLATFORM_API_KEY?.trim();
   return apiKey ? { apiKey, sandbox: env.ASAAS_PLATFORM_SANDBOX === 'true' } : null;
@@ -143,7 +143,7 @@ export class CommissionBillingService {
     if (inv.externalId || inv.status !== 'OPEN') return inv;
     const client = this.client();
     const fail = (billingError: string) => this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { billingError } });
-    if (!client) return fail('Asaas da Delivery360 não configurado (ASAAS_PLATFORM_API_KEY).');
+    if (!client) return fail('Asaas da GestorPec não configurado (ASAAS_PLATFORM_API_KEY).');
     if (!inv.tenant.cnpj) return fail('Restaurante sem CNPJ cadastrado: preencha no admin e reenvie.');
     try {
       let customer = inv.tenant.platformCustomerId ?? (await client.findCustomerByDocument(inv.tenant.cnpj));
@@ -181,7 +181,7 @@ export class CommissionBillingService {
   /** Confere no Asaas as faturas em aberto (caso algum aviso de pagamento não tenha chegado). */
   async refresh() {
     const client = this.client();
-    if (!client) throw new BadRequestException('Asaas da Delivery360 não configurado (ASAAS_PLATFORM_API_KEY).');
+    if (!client) throw new BadRequestException('Asaas da GestorPec não configurado (ASAAS_PLATFORM_API_KEY).');
     const open = await this.prisma.commissionInvoice.findMany({ where: { status: 'OPEN', externalId: { not: null } } });
     let paid = 0;
     for (const inv of open) {
