@@ -14,7 +14,7 @@ interface AccountStatus {
   connectedAt: string | null;
   testPixAvailable: boolean;
   webhookUrlConfigured: boolean;
-  /** Comissão da Delivery360 por venda online (o Asaas separa na hora). */
+  /** Comissão da Restora360 por venda online (o Asaas separa na hora). */
   commission?: { active: boolean; label: string };
 }
 
@@ -98,13 +98,13 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
 
       {status.connected && status.commission?.active && (
         <p className="rounded-lg bg-zinc-50 p-3 text-sm text-zinc-700">
-          Comissão da Delivery360: <strong>{status.commission.label}</strong> por venda paga pelo site. O Asaas separa esse valor na hora e o resto cai na sua conta. No
+          Comissão da Restora360: <strong>{status.commission.label}</strong> por venda paga pelo site. O Asaas separa esse valor na hora e o resto cai na sua conta. No
           financeiro, a venda entra pelo valor que o cliente pagou e a comissão aparece em 2.6 Taxa da plataforma.
         </p>
       )}
 
       {!status.webhookUrlConfigured && (
-        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">O endereço público da API não está configurado. Fale com a Delivery360 antes de conectar.</p>
+        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">O endereço público da API não está configurado. Fale com a Restora360 antes de conectar.</p>
       )}
 
       <ErrorBox message={error} />
@@ -148,7 +148,7 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
               </button>
             )}
           </div>
-          <p className="text-xs text-zinc-500">A chave fica guardada cifrada e não aparece de novo, nem para a equipe Delivery360.</p>
+          <p className="text-xs text-zinc-500">A chave fica guardada cifrada e não aparece de novo, nem para a equipe Restora360.</p>
         </form>
       )}
 

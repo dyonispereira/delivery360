@@ -6,7 +6,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
     id: start,
     start_url: start,
     scope: '/entregador/',
-    name: 'Delivery360 Entregas',
+    name: 'Restora360 Entregas',
     short_name: 'Entregas',
     lang: 'pt-BR',
     display: 'standalone',

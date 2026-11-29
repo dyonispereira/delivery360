@@ -17,7 +17,7 @@ async function bootstrap() {
   setupApp(app);
   const port = Number(process.env.PORT ?? 3333);
   await app.listen(port);
-  console.log(`API Delivery360 em http://localhost:${port}`);
+  console.log(`API Restora360 em http://localhost:${port}`);
 }
 
 void bootstrap();

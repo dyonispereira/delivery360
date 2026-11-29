@@ -3,7 +3,7 @@ import { CurrentTenant, TenantRoles, TenantScoped } from '../access/access.decor
 import type { TenantContext } from '../access/access.types';
 import { CommissionBillingService } from './commission-billing.service';
 
-/** O dono vê as faturas da Delivery360 e o relatório das vendas de cada uma. */
+/** O dono vê as faturas da Restora360 e o relatório das vendas de cada uma. */
 @TenantScoped()
 @TenantRoles('OWNER', 'MANAGER')
 @Controller('commission-invoices')

@@ -228,7 +228,7 @@ export function printOrder(o: BoardOrder, storeName: string, markPrinted = true)
     ${o.subtotalCents + o.deliveryFeeCents > o.totalCents ? `<div class="row"><span>Descontos</span><span>-${formatBRL(o.subtotalCents + o.deliveryFeeCents - o.totalCents)}</span></div>` : ''}
     ${o.rewardName ? `<div class="obs">PRÊMIO FIDELIDADE: ${esc(o.rewardName)}</div>` : ''}
     <div class="row big"><span>TOTAL</span><span>${formatBRL(o.totalCents)}</span></div>
-    <div>${o.type === 'DINE_IN' ? 'Soma na conta da mesa' : o.type === 'COUNTER' ? 'PAGO NO BALCÃO' : payment}</div><hr><div class="c">Delivery360</div>
+    <div>${o.type === 'DINE_IN' ? 'Soma na conta da mesa' : o.type === 'COUNTER' ? 'PAGO NO BALCÃO' : payment}</div><hr><div class="c">Restora360</div>
   </body></html>`;
 
   const frame = document.createElement('iframe');

@@ -1,6 +1,6 @@
 /**
- * Comissão da Delivery360 por venda online (Pix e cartão pelo site).
- * O Asaas separa a comissão na hora (split) e manda para a carteira da Delivery360; o resto fica com o restaurante.
+ * Comissão da Restora360 por venda online (Pix e cartão pelo site).
+ * O Asaas separa a comissão na hora (split) e manda para a carteira da Restora360; o resto fica com o restaurante.
  * Calculada sobre o valor que o cliente pagou. Dinheiro e maquininha não pagam comissão (não passam pelo Asaas).
  */
 export interface CommissionRate {
@@ -16,7 +16,7 @@ export const MAX_COMMISSION_FIXED_CENTS = 2000;
 /** A comissão nunca passa de metade da venda: sobra para a taxa do Asaas e o split não é recusado. */
 export const COMMISSION_CAP_SHARE = 0.5;
 
-/** Quanto a Delivery360 recebe nesta venda, em centavos. */
+/** Quanto a Restora360 recebe nesta venda, em centavos. */
 export function commissionCents(totalCents: number, rate: CommissionRate): number {
   if (totalCents <= 0) return 0;
   const raw = Math.round((totalCents * Math.max(0, rate.bps)) / 10_000) + Math.max(0, rate.fixedCents);

@@ -64,7 +64,7 @@ export class AsaasClient {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
         signal,
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Delivery360', access_token: this.apiKey },
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Restora360', access_token: this.apiKey },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
@@ -101,7 +101,7 @@ export class AsaasClient {
 
   /**
    * Cria a cobrança. Com split, o Asaas separa o valor fixo (em reais) e manda para a carteira indicada
-   * (a da Delivery360) quando o pagamento cai; o resto fica na conta do restaurante.
+   * (a da Restora360) quando o pagamento cai; o resto fica na conta do restaurante.
    */
   createPayment(input: {
     customer: string;
@@ -138,7 +138,7 @@ export class AsaasClient {
 
   async createWebhook(input: { url: string; email: string; authToken: string }) {
     const r = await this.call<{ id: string }>('POST', '/webhooks', {
-      name: 'Delivery360',
+      name: 'Restora360',
       url: input.url,
       email: input.email,
       authToken: input.authToken,

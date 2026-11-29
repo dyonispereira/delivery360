@@ -160,7 +160,7 @@ function Body({ d }: { d: TrafficReport }) {
     return (
       <div className="card max-w-xl space-y-1 text-sm">
         <p className="font-medium">Ainda não há campanhas de anúncio para esta loja.</p>
-        <p className="text-zinc-600">Quando a equipe Delivery360 começar a rodar os anúncios, o resultado aparece aqui: quanto foi investido, quantos pedidos vieram e quanto eles faturaram.</p>
+        <p className="text-zinc-600">Quando a equipe Restora360 começar a rodar os anúncios, o resultado aparece aqui: quanto foi investido, quantos pedidos vieram e quanto eles faturaram.</p>
       </div>
     );
   return (
@@ -178,7 +178,7 @@ function Body({ d }: { d: TrafficReport }) {
       <Chart d={d} />
       <Campaigns d={d} />
       <p className="text-xs text-zinc-500">
-        Os anúncios são feitos pela equipe Delivery360. Contam para a campanha os pedidos feitos pelo link do anúncio (até 30 dias depois do clique) ou com o cupom da
+        Os anúncios são feitos pela equipe Restora360. Contam para a campanha os pedidos feitos pelo link do anúncio (até 30 dias depois do clique) ou com o cupom da
         campanha, sem cancelados. Faturamento = o que o cliente pagou. Cliente novo = primeiro pedido na loja.
       </p>
     </>

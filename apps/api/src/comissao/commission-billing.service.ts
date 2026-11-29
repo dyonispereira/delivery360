@@ -12,7 +12,7 @@ import { blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, mo
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 const ONLINE_PROVIDERS = ['asaas', 'fake'];
 
-/** Conta Asaas da GestorPec, dona da Delivery360 (emite a fatura da comissão). Chave só no ambiente. */
+/** Conta Asaas da GestorPec, dona da Restora360 (emite a fatura da comissão). Chave só no ambiente. */
 export const platformAsaas = (env: Record<string, string | undefined> = process.env) => {
   const apiKey = env.ASAAS_PLATFORM_API_KEY?.trim();
   return apiKey ? { apiKey, sandbox: env.ASAAS_PLATFORM_SANDBOX === 'true' } : null;
@@ -97,7 +97,7 @@ export class CommissionBillingService {
     return { month, canClose: canClose(month), rows };
   }
 
-  /** Fecha o mês: cria uma fatura por restaurante (com comissão) e envia a cobrança ao Asaas da Delivery360. */
+  /** Fecha o mês: cria uma fatura por restaurante (com comissão) e envia a cobrança ao Asaas da Restora360. */
   async generate(actorId: string, month: string) {
     if (!canClose(month)) throw new BadRequestException('Só dá para fechar um mês que já terminou.');
     const s = await this.settings();
@@ -137,7 +137,7 @@ export class CommissionBillingService {
     return this.list(month);
   }
 
-  /** Envia (ou reenvia) a cobrança ao Asaas da Delivery360. Erro fica anotado na fatura, sem derrubar as outras. */
+  /** Envia (ou reenvia) a cobrança ao Asaas da Restora360. Erro fica anotado na fatura, sem derrubar as outras. */
   async bill(invoiceId: string) {
     const inv = await this.prisma.commissionInvoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { tenant: true } });
     if (inv.externalId || inv.status !== 'OPEN') return inv;
@@ -162,7 +162,7 @@ export class CommissionBillingService {
         billingType: 'UNDEFINED',
         value: inv.amountCents / 100,
         dueDate: inv.dueDate.toISOString().slice(0, 10),
-        description: `Comissão Delivery360 · ${inv.salesCount} vendas fora do Asaas em ${monthLabel(inv.month)}`,
+        description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${monthLabel(inv.month)}`,
         externalReference: inv.id,
       });
       return this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { externalId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, billingError: null } });
@@ -191,7 +191,7 @@ export class CommissionBillingService {
     return { checked: open.length, paid };
   }
 
-  /** Aviso de pagamento do Asaas da Delivery360. */
+  /** Aviso de pagamento do Asaas da Restora360. */
   async webhook(token: string | undefined, body: { event?: string; payment?: { id?: string } }) {
     const expected = process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN ?? '';
     const a = Buffer.from(token ?? '');

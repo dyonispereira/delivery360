@@ -22,7 +22,7 @@ for (const [city, coordinates] of cities) {
     url.searchParams.set('generate_hints', 'false');
     const response = await fetch(url, {
       signal: AbortSignal.timeout(10_000),
-      headers: { 'user-agent': 'Delivery360-route-check/1.0 (+https://github.com/dyonispereira/delivery360)' },
+      headers: { 'user-agent': 'Restora360-route-check/1.0 (+https://github.com/dyonispereira/delivery360)' },
     });
     const result = await response.json();
     const route = result.routes?.[0];

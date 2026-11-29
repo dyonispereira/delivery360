@@ -22,7 +22,7 @@ interface TenantCampaign {
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 
 /**
- * Campanhas da Delivery360 que passam nesta loja. O restaurante não edita nenhuma;
+ * Campanhas da Restora360 que passam nesta loja. O restaurante não edita nenhuma;
  * só pode sair (e voltar) das que têm cupom com custo para ele.
  */
 export function CampaignsPanel({ canEdit }: { canEdit: boolean }) {
@@ -52,9 +52,9 @@ export function CampaignsPanel({ canEdit }: { canEdit: boolean }) {
   return (
     <div className="card max-w-3xl space-y-4">
       <div>
-        <h2 className="font-semibold">Campanhas da Delivery360 na sua loja</h2>
+        <h2 className="font-semibold">Campanhas da Restora360 na sua loja</h2>
         <p className="text-sm text-zinc-500">
-          A Delivery360 cria os banners que aparecem no topo da sua loja. Os de divulgação ficam sempre. Se a campanha tem cupom com custo para você, dá para
+          A Restora360 cria os banners que aparecem no topo da sua loja. Os de divulgação ficam sempre. Se a campanha tem cupom com custo para você, dá para
           recusar aqui.
         </p>
       </div>

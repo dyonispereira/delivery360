@@ -18,7 +18,7 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - pedido.recebido   → a receber na conta do canal (1.2 loja, 1.3 iFood, 1.6 99Food, 1.7 Keeta) com a forma de pagamento
  *                       (PIX/cartão online já entra baixado; pago no app vence no dia do repasse do app),
  *                       taxa da forma de pagamento 2.3, comissão do app 2.2, imposto sobre a venda 2.1
- *                       e comissão da Delivery360 2.6 (split do Asaas, já descontada)
+ *                       e comissão da Restora360 2.6 (split do Asaas, já descontada)
  * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega)
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
@@ -177,11 +177,11 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           await this.upsert(tx, t, `order:${order.id}:coupon360`, {
             type: 'RECEIVABLE',
             code: '1.2',
-            description: `Desconto bancado pela Delivery360 · pedido #${order.number}`,
-            counterparty: 'Delivery360',
+            description: `Desconto bancado pela Restora360 · pedido #${order.number}`,
+            counterparty: 'Restora360',
             amountCents: from360,
             day,
-            // A Delivery360 repassa depois: fica em aberto até o repasse.
+            // A Restora360 repassa depois: fica em aberto até o repasse.
             status: 'OPEN',
             source: 'cardapio',
             channel: 'LOJA',
@@ -205,14 +205,14 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             channel: 'LOJA',
           });
         }
-        // Comissão da Delivery360 (split do Asaas): sai da conta do restaurante junto com o recebimento.
+        // Comissão da Restora360 (split do Asaas): sai da conta do restaurante junto com o recebimento.
         // A venda continua pelo valor que o cliente pagou (contas a receber e caixa batem com o pedido).
         if (order.platformFeeCents > 0 && !dineIn) {
           await this.upsert(tx, t, `order:${order.id}:platform`, {
             type: 'PAYABLE',
             code: '2.6',
-            description: `Taxa da plataforma Delivery360 · pedido #${order.number}`,
-            counterparty: 'Delivery360',
+            description: `Taxa da plataforma Restora360 · pedido #${order.number}`,
+            counterparty: 'Restora360',
             amountCents: order.platformFeeCents,
             day,
             status: 'PAID',
@@ -283,7 +283,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           },
           data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
         });
-        // Estorno no Asaas devolve também o split: a comissão da Delivery360 sai junto.
+        // Estorno no Asaas devolve também o split: a comissão da Restora360 sai junto.
         await tx.financialEntry.updateMany({
           where: { tenantId: t, externalKey: `order:${String(p.orderId)}:platform`, status: { not: 'CANCELLED' } },
           data: { status: 'CANCELLED', notes: 'Pedido cancelado: comissão estornada' },
@@ -308,15 +308,15 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       case 'comissao.fatura_gerada': {
-        // Fatura da Delivery360 (comissão das vendas fora do Asaas): conta a pagar do restaurante, dedução 2.6.
+        // Fatura da Restora360 (comissão das vendas fora do Asaas): conta a pagar do restaurante, dedução 2.6.
         const inv = await tx.commissionInvoice.findUnique({ where: { id: String(p.invoiceId) } });
         if (!inv) return;
         await tx.financialEntry.deleteMany({ where: { tenantId: t, externalKey: `cominv:${inv.id}:platform`, status: 'CANCELLED' } });
         await this.upsert(tx, t, `cominv:${inv.id}:platform`, {
           type: 'PAYABLE',
           code: '2.6',
-          description: `Comissão Delivery360 · ${inv.salesCount} vendas fora do Asaas em ${inv.month.slice(5)}/${inv.month.slice(0, 4)}`,
-          counterparty: 'Delivery360',
+          description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${inv.month.slice(5)}/${inv.month.slice(0, 4)}`,
+          counterparty: 'Restora360',
           amountCents: inv.amountCents,
           day: `${inv.month}-01`,
           dueDay: inv.dueDate.toISOString().slice(0, 10),
@@ -335,7 +335,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
       case 'comissao.fatura_cancelada': {
         await tx.financialEntry.updateMany({
           where: { tenantId: t, externalKey: `cominv:${String(p.invoiceId)}:platform`, status: { not: 'CANCELLED' } },
-          data: { status: 'CANCELLED', notes: 'Fatura da Delivery360 cancelada' },
+          data: { status: 'CANCELLED', notes: 'Fatura da Restora360 cancelada' },
         });
         return;
       }

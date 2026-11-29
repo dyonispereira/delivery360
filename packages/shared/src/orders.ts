@@ -105,7 +105,7 @@ export interface PublicStore {
   zones: { id: string; name: string; feeCents: number }[];
   /** Cupons que a loja mostra para todos (os outros só com o código). */
   coupons: PublicCoupon[];
-  /** Descontos especiais automáticos (impulso Delivery360): o cliente não faz nada, o carrinho já desconta. */
+  /** Descontos especiais automáticos (impulso Restora360): o cliente não faz nada, o carrinho já desconta. */
   offers: PublicOffer[];
   /** Banners das campanhas: divulgação da rede intercalada com as ofertas da loja. */
   banners: PublicBanner[];
@@ -119,7 +119,7 @@ export interface PublicBanner {
   /** Cupom da campanha: tocar no banner já aplica no carrinho. */
   couponCode: string | null;
   label: string | null;
-  /** true = divulgação da Delivery360 em todas as lojas. */
+  /** true = divulgação da Restora360 em todas as lojas. */
   network: boolean;
   /** A arte já tem o texto: mostrar a imagem inteira, sem título por cima. */
   fullArt?: boolean;
@@ -160,7 +160,7 @@ export interface OrderQuote {
   discountCents: number;
   /** promoExcluded: o cupom não vale nos itens em promoção do carrinho. */
   coupon: { code: string; label: string; discountCents: number; promoExcluded: boolean } | null;
-  /** Desconto especial automático (impulso Delivery360), somado ao cupom. */
+  /** Desconto especial automático (impulso Restora360), somado ao cupom. */
   platformDiscountCents: number;
   /** Fidelidade: saldo do cliente, clube, prêmio escolhido e indicação. */
   loyalty?: QuoteLoyalty;

@@ -63,7 +63,7 @@ function RateForm({ initial, onSave, onReset, saving }: { initial: { bps: number
         <button type="button" className="btn-ghost" disabled={saving} onClick={onReset}>Usar o padrão</button>
       )}
       <p className="w-full text-xs text-zinc-500">
-        {invalid ? 'Use até 20% e até R$ 20,00.' : `${commissionLabel(rate)}. Num pedido de R$ 50,00, a Delivery360 recebe ${formatBRL(commissionCents(5000, rate))}.`}
+        {invalid ? 'Use até 20% e até R$ 20,00.' : `${commissionLabel(rate)}. Num pedido de R$ 50,00, a Restora360 recebe ${formatBRL(commissionCents(5000, rate))}.`}
       </p>
     </form>
   );

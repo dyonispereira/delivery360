@@ -43,7 +43,7 @@ export default function TenantsPage() {
         <div aria-hidden className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-black/20 blur-3xl" />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
           <div className="animate-slide-in">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/80">Carteira Delivery360</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/80">Carteira Restora360</p>
             <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Restaurantes</h1>
             <p className="mt-1 max-w-md text-sm text-white/85">Ative módulos, acompanhe o plano e entre no sistema de cada cliente.</p>
           </div>

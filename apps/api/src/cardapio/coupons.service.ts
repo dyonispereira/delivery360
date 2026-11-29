@@ -51,12 +51,12 @@ export class CouponsService {
   }
 
   /**
-   * Criado pela equipe Delivery360 = impulso Delivery360: bancado por nós, entra sozinho nos pedidos (sem código)
+   * Criado pela equipe Restora360 = impulso Restora360: bancado por nós, entra sozinho nos pedidos (sem código)
    * e soma com o cupom do restaurante. O restaurante vê, mas não altera nem apaga.
    */
   private guard(user: AuthUser, coupon: { fundedBy: string }) {
     if (coupon.fundedBy === 'PLATFORM' && !user.staffRole) {
-      throw new ForbiddenException('Este cupom é bancado pela Delivery360. Para mudar, fale com a gente.');
+      throw new ForbiddenException('Este cupom é bancado pela Restora360. Para mudar, fale com a gente.');
     }
   }
 
@@ -170,7 +170,7 @@ export class CouponsService {
     const clash = await this.prisma.campaign.count({
       where: { couponCode: code.toUpperCase(), OR: [{ tenantIds: { isEmpty: true } }, { tenantIds: { has: tenantId } }] },
     });
-    if (clash) throw new ConflictException('Esse código já é de uma campanha da Delivery360. Escolha outro.');
+    if (clash) throw new ConflictException('Esse código já é de uma campanha da Restora360. Escolha outro.');
   }
 
   private duplicate(e: unknown) {
