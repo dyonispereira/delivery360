@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, apiBlobUrl } from '@/lib/api';
 import { br, monthLabel, shiftMonth, todayStr } from './shared';
 import { ROLES, SECTORS, mergeOptions } from '@delivery360/shared';
 import { Combobox } from '@/components/combobox';
@@ -766,9 +766,28 @@ function PayrollView() {
     setError(null);
     try {
       setP(await api<Payroll>(`/gestao/payroll/${month}/${kind}`, { method: 'POST', tenant: true }));
-      setNotice(kind === 'close' ? 'Folha fechada. As contas estão em Contas a pagar.' : 'Folha reaberta.');
+      setNotice(kind === 'close' ? 'Folha fechada. As contas estão em Contas a pagar e os recibos já podem ser impressos (abaixo).' : 'Folha reaberta.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro.');
+    }
+  }
+
+  /** PDF abre numa aba nova (imprimir/salvar); Excel baixa o arquivo. */
+  async function file(path: string, download?: string) {
+    setError(null);
+    const tab = download ? null : window.open('', '_blank');
+    try {
+      const url = await apiBlobUrl(`/gestao/payroll/${month}/${path}`);
+      if (download) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = download;
+        a.click();
+      } else if (tab) tab.location.href = url;
+      else window.location.href = url;
+    } catch (e) {
+      tab?.close();
+      setError(e instanceof Error ? e.message : 'Não foi possível gerar o arquivo.');
     }
   }
 
@@ -804,6 +823,33 @@ function PayrollView() {
             <Stat label="Benefícios e reserva férias/13º" value={p.totals.benefitsCents + p.totals.provisionCents} />
             <Stat label="Custo total da equipe" value={p.totals.costCents} strong />
           </div>
+          <div className="grid gap-3 md:grid-cols-2" aria-label="Recibos e relatórios">
+            <div className="card flex flex-wrap items-center gap-3 py-4">
+              <div className="min-w-48 flex-1">
+                <div className="text-sm font-semibold">Recibos de pagamento</div>
+                <div className="text-xs text-zinc-500">
+                  {open ? 'Saem depois de fechar a folha.' : 'Duas vias por funcionário, para assinar. Um só: botão Recibo na linha.'}
+                </div>
+              </div>
+              <button className="btn-primary" disabled={open} onClick={() => file('recibos.pdf')}>Imprimir recibos (PDF)</button>
+            </div>
+            <div className="card flex flex-wrap items-center gap-3 py-4">
+              <div className="min-w-48 flex-1">
+                <div className="text-sm font-semibold">Relatórios da folha</div>
+                <div className="text-xs text-zinc-500">
+                  Analítico: uma linha por pessoa. Detalhado: rubricas e faltas de cada um.{open && ' Com a folha aberta, sai como prévia.'}
+                </div>
+              </div>
+              <div className="grid grid-cols-[auto_auto_auto] items-center gap-x-2 gap-y-1 text-sm">
+                <span className="text-xs text-zinc-500">Analítico</span>
+                <button className="btn-ghost px-3 py-1" onClick={() => file('relatorio.pdf?tipo=analitico')}>PDF</button>
+                <button className="btn-ghost px-3 py-1" onClick={() => file('relatorio.xlsx?tipo=analitico', `folha-${month}-analitico.xlsx`)}>Excel</button>
+                <span className="text-xs text-zinc-500">Detalhado</span>
+                <button className="btn-ghost px-3 py-1" onClick={() => file('relatorio.pdf?tipo=detalhado')}>PDF</button>
+                <button className="btn-ghost px-3 py-1" onClick={() => file('relatorio.xlsx?tipo=detalhado', `folha-${month}-detalhado.xlsx`)}>Excel</button>
+              </div>
+            </div>
+          </div>
           <div className="card overflow-x-auto p-0">
             <table className="w-full min-w-[1000px] text-sm">
               <thead className="bg-zinc-50 text-xs text-zinc-500">
@@ -826,7 +872,14 @@ function PayrollView() {
                 {p.items.map((i) => (
                   <tr key={i.id} className="border-t border-zinc-100">
                     <td className="min-w-44 px-3 py-2">
-                      <div className="whitespace-nowrap font-medium">{i.employee.name}</div>
+                      <div className="flex items-center gap-2">
+                        <span className="whitespace-nowrap font-medium">{i.employee.name}</span>
+                        {!open && (
+                          <button className="rounded-md border border-zinc-200 px-1.5 py-0.5 text-[11px] text-zinc-600 hover:border-orange-300" onClick={() => file(`recibos.pdf?funcionario=${i.employeeId}`)} aria-label={`Recibo de ${i.employee.name}`}>
+                            Recibo
+                          </button>
+                        )}
+                      </div>
                       <div className="text-xs text-zinc-500">{i.employee.role} · {TYPE_LABEL[i.employee.type]}</div>
                     </td>
                     <td className="px-2 py-2 text-right">

@@ -77,7 +77,8 @@ function toBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {
 
 /** Recibos de pagamento: uma folha A4 por funcionário, com duas vias (empresa e funcionário) para assinar. */
 export function receiptsPdf(d: PayrollDocData): Promise<Buffer> {
-  const doc = new PDFDocument({ size: 'A4', margin: 36, autoFirstPage: false, info: { Title: `Recibos de pagamento ${monthName(d.month)}` } });
+  // Margem pequena: o desenho é posicionado à mão e não pode empurrar texto para outra página.
+  const doc = new PDFDocument({ size: 'A4', margin: 10, autoFirstPage: false, info: { Title: `Recibos de pagamento ${monthName(d.month)}` } });
   const done = toBuffer(doc);
   const W = doc.page ? doc.page.width : 595.28;
   const H = 841.89;
@@ -86,7 +87,7 @@ export function receiptsPdf(d: PayrollDocData): Promise<Buffer> {
     drawReceipt(doc, d, i, 36, 'Via da empresa');
     doc.moveTo(20, H / 2).lineTo(W - 20, H / 2).dash(4, { space: 4 }).lineWidth(0.5).strokeColor('#999').stroke().undash().strokeColor('#000');
     doc.font('Helvetica').fontSize(7).fillColor('#999').text('corte aqui', 0, H / 2 - 9, { width: W, align: 'center' }).fillColor('#000');
-    drawReceipt(doc, d, i, H / 2 + 18, 'Via do funcionário');
+    drawReceipt(doc, d, i, H / 2 + 14, 'Via do funcionário');
   }
   if (d.items.length === 0) doc.addPage().font('Helvetica').fontSize(12).text('Não há funcionários nesta folha.');
   doc.end();
@@ -97,7 +98,7 @@ function drawReceipt(doc: PDFKit.PDFDocument, d: PayrollDocData, i: PayrollDocIt
   const L = 36;
   const W = 595.28 - 72;
   const e = i.employee;
-  doc.lineWidth(0.8).roundedRect(L, top, W, 384, 6).stroke();
+  doc.lineWidth(0.8).roundedRect(L, top, W, 370, 6).stroke();
   let y = top + 12;
   doc.font('Helvetica-Bold').fontSize(13).text('RECIBO DE PAGAMENTO DE SALÁRIO', L + 12, y, { width: W - 24 });
   doc.font('Helvetica').fontSize(8).fillColor('#666').text(via, L + 12, y + 3, { width: W - 24, align: 'right' }).fillColor('#000');
@@ -148,7 +149,7 @@ function drawReceipt(doc: PDFKit.PDFDocument, d: PayrollDocData, i: PayrollDocIt
     doc.text(formatBRL(l.cents), cols[3].x + 3, y, { width: cols[3].w - 6, align: 'right' });
     y += 13;
   }
-  y = Math.max(y, top + 240);
+  y = Math.max(y, top + 230);
   doc.moveTo(L + 12, y).lineTo(L + W - 12, y).lineWidth(0.4).stroke();
   y += 4;
   const sumE = earnings.reduce((t, l) => t + l.cents, 0);
@@ -171,11 +172,11 @@ function drawReceipt(doc: PDFKit.PDFDocument, d: PayrollDocData, i: PayrollDocIt
       y,
       { width: W - 24 },
     );
-  y = top + 336;
+  y = top + 322;
   doc.font('Helvetica').fontSize(9).text('Data: ____/____/________', L + 12, y);
   doc.moveTo(L + 250, y + 10).lineTo(L + W - 12, y + 10).lineWidth(0.6).stroke();
   doc.fontSize(8).text(`Assinatura: ${e.name}`, L + 250, y + 14, { width: W - 262, align: 'center' });
-  doc.fontSize(6.5).fillColor('#888').text('Recibo gerencial. Descontos legais (INSS e IRRF) conforme holerite do contador.', L + 12, top + 372, { width: W - 24 }).fillColor('#000');
+  doc.fontSize(6.5).fillColor('#888').text('Recibo gerencial. Descontos legais (INSS e IRRF) conforme holerite do contador.', L + 12, top + 356, { width: W - 24, lineBreak: false }).fillColor('#000');
 }
 
 // ---------- Relatório em PDF ----------

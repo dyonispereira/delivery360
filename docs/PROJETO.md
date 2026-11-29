@@ -107,6 +107,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     + `mergeOptions` no shared) que aceitam inserir valor novo; Salvar trava durante o envio (sem cadastro em dobro).
     Escala: vários dias soltos de uma vez (`POST /gestao/absences/days`) e painel de folgas do mês para imprimir/PDF
     ou mandar no grupo do WhatsApp (`FolgasBoard`, impressão via `.print-only-area` no `globals.css`).
+  - **Pessoas > Folha do mês: recibos e relatórios** (PR #53): com a folha fechada, `GET /gestao/payroll/:month/recibos.pdf`
+    (A4, duas vias para assinar, valor por extenso em `gestao/extenso.ts`; `?funcionario=` para um só). Relatórios
+    `relatorio.pdf` e `relatorio.xlsx` com `?tipo=analitico|detalhado` (folha aberta sai como prévia). Geração em
+    `gestao/payroll-docs.ts` (pdfkit + exceljs).
 - **Admin Delivery360** (`/admin`): restaurantes, módulos por cliente, usuários e campanhas da rede.
 
 ### 3.3 Papéis
