@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { seedShowcaseDeliveries } from './showcase-deliveries';
+import { seedPassword } from '../src/config/env';
 
 /**
  * Loja modelo "Fornalha Pizzaria" (fictícia): vitrine completa para apresentar o Delivery360.
@@ -75,7 +76,7 @@ export async function seedShowcase(prisma: PrismaClient) {
   });
   const tenantId = tenant.id;
   const email = process.env.SEED_SHOWCASE_EMAIL ?? 'dono@fornalha.local';
-  const password = process.env.SEED_DEMO_PASSWORD ?? 'demo1234';
+  const password = seedPassword('SEED_DEMO_PASSWORD', 'demo1234');
   const owner = await prisma.user.upsert({
     where: { email },
     update: {},
