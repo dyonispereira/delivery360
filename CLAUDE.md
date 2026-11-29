@@ -44,6 +44,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 ## Regras do dono (Dyonis): não quebrar
 1. **Caixa e contas a receber = valor que o cliente pagou de fato.** Descontos, cupons e fidelidade aparecem só como dedução na DRE (2.4).
 2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Restora360 não guarda dinheiro.
+   - Comissão da Restora360: split do Asaas (`payments/commission.service.ts`, `/admin/comissao`), DRE 2.6; regra pura em `@delivery360/shared` (`commissionCents`). Vendas fora do Asaas: fatura mensal pelo Asaas da GestorPec (`src/comissao/`).
 3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API).
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;

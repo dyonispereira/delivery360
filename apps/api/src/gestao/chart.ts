@@ -33,6 +33,7 @@ export const DEFAULT_ACCOUNTS: [code: string, name: string][] = [
   ['2.3', 'Taxas de cartão e PIX'],
   ['2.4', 'Descontos e cupons'],
   ['2.5', 'Cancelamentos e devoluções'],
+  ['2.6', 'Taxa da plataforma (Restora360)'],
   ['3.1', 'Alimentos'],
   ['3.2', 'Bebidas'],
   ['3.3', 'Embalagens'],

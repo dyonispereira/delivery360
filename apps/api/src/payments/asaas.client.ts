@@ -94,12 +94,25 @@ export class AsaasClient {
     return r.data[0]?.id ?? null;
   }
 
-  async createCustomer(input: { name: string; cpfCnpj: string; mobilePhone: string; externalReference?: string }) {
+  async createCustomer(input: { name: string; cpfCnpj: string; mobilePhone?: string; email?: string; externalReference?: string }) {
     const r = await this.call<{ id: string }>('POST', '/customers', { ...input, notificationDisabled: true });
     return r.id;
   }
 
-  createPayment(input: { customer: string; billingType: 'PIX' | 'CREDIT_CARD'; value: number; dueDate: string; description: string; externalReference?: string }) {
+  /**
+   * Cria a cobrança. Com split, o Asaas separa o valor fixo (em reais) e manda para a carteira indicada
+   * (a da Restora360) quando o pagamento cai; o resto fica na conta do restaurante.
+   */
+  createPayment(input: {
+    customer: string;
+    /** UNDEFINED: o pagador escolhe boleto, Pix ou cartão na fatura do Asaas. */
+    billingType: 'PIX' | 'CREDIT_CARD' | 'UNDEFINED';
+    value: number;
+    dueDate: string;
+    description: string;
+    externalReference?: string;
+    split?: { walletId: string; fixedValue: number; description?: string }[];
+  }) {
     return this.call<AsaasPayment>('POST', '/payments', input);
   }
 
