@@ -68,11 +68,18 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     throw new ApiError(0, 'Não foi possível conectar ao servidor.');
   }
 
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: { message?: string | string[] } | null = null;
+  try {
+    const text = await res.text();
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    if (res.ok) throw new ApiError(res.status, 'O servidor retornou uma resposta inválida.');
+    // Proxies podem devolver texto ou HTML. Preserve o status e trate o erro abaixo.
+  }
   if (!res.ok) {
     const raw = data?.message;
-    const message = Array.isArray(raw) ? raw.join(' ') : raw || 'Erro inesperado.';
+    const message = Array.isArray(raw) ? raw.join(' ') : raw ||
+      (res.status >= 500 ? 'O servidor não conseguiu responder. Verifique a operação antes de tentar de novo.' : 'Erro inesperado.');
     if (res.status === 401 && token) {
       session.clear();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
