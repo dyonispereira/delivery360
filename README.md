@@ -1,4 +1,4 @@
-# Restora360
+# Restora360 (repositório delivery360)
 
 Sistema modular de gestão para restaurantes e deliverys: loja online com pedido e pagamento,
 painel de pedidos, cozinha, entregas com motoboys, gestão (funcionários, folha, folgas, financeiro, DRE)

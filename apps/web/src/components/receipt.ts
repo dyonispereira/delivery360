@@ -1,7 +1,7 @@
 'use client';
 
 import QRCode from 'qrcode';
-import { formatAccessKey, formatBRL, formatDocument, type Receipt } from '@delivery360/shared';
+import { BRAND_SIGNATURE, formatAccessKey, formatBRL, formatDocument, type Receipt } from '@delivery360/shared';
 import { apiBlobUrl } from '@/lib/api';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -60,7 +60,7 @@ export async function receiptHtml(r: Receipt): Promise<string> {
           : ''
     }
     ${r.footer ? `<div class="c s">${esc(r.footer)}</div>` : ''}
-    <div class="c s">Restora360</div>`;
+    <div class="c s">${BRAND_SIGNATURE}</div>`;
   const copies = Array.from({ length: Math.max(1, r.copies) }, () => `<section>${one}</section>`).join('<div class="cut"></div>');
   return `<!doctype html><html><head><meta charset="utf-8"><title>${r.kind === 'NFCE' ? 'NFC-e' : 'Cupom'} ${r.number}</title><style>
     @page { size: ${w}mm auto; margin: 2mm; }

@@ -1,4 +1,4 @@
-# Restora360: panorama do projeto
+# Restora360 (repo delivery360): panorama do projeto
 
 Documento para passar a qualquer chat (Claude, ChatGPT etc.) e ele entender o projeto sem ler o código.
 Atualizado em 28/11/2026. Repositório: github.com/dyonispereira/delivery360.
@@ -7,7 +7,7 @@ Atualizado em 28/11/2026. Repositório: github.com/dyonispereira/delivery360.
 
 ## 1. O que é
 
-Restora360 é um sistema modular para restaurantes e deliverys, vendido por uma empresa de gestão (do Dyonis) que vai
+Restora360 é um sistema modular para restaurantes e deliverys, da GestorPec (empresa do Dyonis), que vai
 além do "gestor de iFood". Ela junta:
 
 - **Venda:** loja online própria (Cardápio Digital), salão com garçom, PDV de balcão, iFood, 99Food e Keeta.
