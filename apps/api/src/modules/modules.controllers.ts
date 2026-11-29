@@ -25,12 +25,3 @@ export class EntregasController {
     return { module: MODULES.entregas.code, tenantId: t.tenantId, ok: true };
   }
 }
-
-@RequireModule('trafego')
-@Controller('trafego')
-export class TrafegoController {
-  @Get('status')
-  status(@CurrentTenant() t: TenantContext) {
-    return { module: MODULES.trafego.code, tenantId: t.tenantId, ok: true };
-  }
-}
