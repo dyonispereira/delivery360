@@ -43,7 +43,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   private need() {
-    if (!this.provider) throw new BadRequestException('O WhatsApp ainda não está disponível neste servidor. Fale com a Delivery360.');
+    if (!this.provider) throw new BadRequestException('O WhatsApp ainda não está disponível neste servidor. Fale com a Restora360.');
     return this.provider;
   }
 

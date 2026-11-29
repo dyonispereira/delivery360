@@ -5,7 +5,7 @@ import { ErrorBox } from '@/components/ui';
 import { TrafficReportView } from '@/components/traffic-report';
 import { useCurrentTenant } from '../tenant-context';
 
-/** Marketing (tráfego pago): o dono vê o resultado das campanhas que a equipe Delivery360 roda. */
+/** Marketing (tráfego pago): o dono vê o resultado das campanhas que a equipe Restora360 roda. */
 export default function TrafegoPage() {
   const tenant = useCurrentTenant();
   if (!tenant.activeModules.includes('trafego'))

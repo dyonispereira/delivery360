@@ -6,7 +6,7 @@ export interface CreateChargeInput {
   method: 'PIX' | 'CREDIT_CARD';
   description: string;
   allowPixInvoiceFallback?: boolean;
-  /** Comissão da Delivery360 nesta venda (centavos), separada pelo split do gateway. */
+  /** Comissão da Restora360 nesta venda (centavos), separada pelo split do gateway. */
   platformFeeCents?: number;
   customer: {
     name: string;
@@ -38,7 +38,7 @@ export interface PaymentGateway {
   readonly name: string;
   /** O gateway exige CPF/CNPJ do pagador. */
   readonly requiresDocument: boolean;
-  /** Consegue separar a comissão da Delivery360 na cobrança (split). */
+  /** Consegue separar a comissão da Restora360 na cobrança (split). */
   readonly canSplit: boolean;
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
   /** Cancela a cobrança que venceu sem pagamento, para ninguém pagar um pedido já cancelado. */
@@ -88,7 +88,7 @@ export class FakePaymentGateway implements PaymentGateway {
     return {
       externalId,
       platformFeeCents,
-      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${externalId}5204000053039865406${(input.amountCents / 100).toFixed(2)}5802BR5913DELIVERY360TESTE6009SAO PAULO`,
+      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${externalId}5204000053039865406${(input.amountCents / 100).toFixed(2)}5802BR5913RESTORA360 TESTE6009SAO PAULO`,
       expiresAt: expirationFor('PIX'),
     };
   }
@@ -109,7 +109,7 @@ export class AsaasGateway implements PaymentGateway {
   readonly name = 'asaas';
   readonly requiresDocument = true;
 
-  /** walletId: carteira da Delivery360 que recebe a comissão (null = não cobra comissão). */
+  /** walletId: carteira da Restora360 que recebe a comissão (null = não cobra comissão). */
   constructor(
     private readonly client: AsaasClient,
     private readonly walletId: string | null = null,
@@ -122,12 +122,12 @@ export class AsaasGateway implements PaymentGateway {
 
   /**
    * Cria a cobrança com o split da comissão. Se o Asaas recusar o split (ex.: carteira errada no ambiente),
-   * cria sem comissão: a venda do restaurante nunca para por causa da Delivery360.
+   * cria sem comissão: a venda do restaurante nunca para por causa da Restora360.
    */
   private async createWithSplit(base: Parameters<AsaasClient['createPayment']>[0], feeCents: number) {
     if (!this.walletId || feeCents <= 0) return { payment: await this.client.createPayment(base), feeCents: 0 };
     try {
-      const split = [{ walletId: this.walletId, fixedValue: feeCents / 100, description: 'Comissão Delivery360' }];
+      const split = [{ walletId: this.walletId, fixedValue: feeCents / 100, description: 'Comissão Restora360' }];
       return { payment: await this.client.createPayment({ ...base, split }), feeCents };
     } catch (e) {
       if (!(e instanceof AsaasError) || e.status >= 500 || !/split|wallet|carteira/i.test(e.message)) throw e;

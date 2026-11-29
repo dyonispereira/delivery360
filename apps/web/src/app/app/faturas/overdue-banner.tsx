@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 
-/** Aviso no topo do painel quando há fatura da Delivery360 em atraso. */
+/** Aviso no topo do painel quando há fatura da Restora360 em atraso. */
 export function OverdueBanner({ tenantId }: { tenantId: string }) {
   const [state, setState] = useState<{ overdue: boolean; blocked: boolean } | null>(null);
   useEffect(() => {
@@ -16,8 +16,8 @@ export function OverdueBanner({ tenantId }: { tenantId: string }) {
   return (
     <div className={`mb-4 rounded-xl p-3 text-sm ${state.blocked ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}>
       {state.blocked
-        ? 'A loja online está pausada por fatura da Delivery360 em atraso. '
-        : 'Você tem fatura da Delivery360 em atraso. '}
+        ? 'A loja online está pausada por fatura da Restora360 em atraso. '
+        : 'Você tem fatura da Restora360 em atraso. '}
       <Link href="/app/faturas" className="font-semibold underline">Ver faturas</Link>
     </div>
   );

@@ -110,6 +110,6 @@ export async function receiptPdf(r: Receipt): Promise<Buffer> {
     hr();
   }
   if (r.footer) center(r.footer, small);
-  center('Delivery360', small);
+  center('Restora360', small);
   }
 }

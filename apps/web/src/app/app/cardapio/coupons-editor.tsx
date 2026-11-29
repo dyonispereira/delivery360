@@ -121,7 +121,7 @@ function toBody(f: Form, boost: boolean): Record<string, unknown> | string {
   const minOrderCents = f.minOrder.trim() ? parseBRL(f.minOrder) : 0;
   if (minOrderCents === null) return 'Pedido mínimo inválido.';
   return {
-    // Impulso Delivery360 não tem código para o cliente (o servidor gera um interno).
+    // Impulso Restora360 não tem código para o cliente (o servidor gera um interno).
     code: boost ? undefined : f.code.trim().toUpperCase(),
     description: f.description.trim(),
     type: f.type,
@@ -157,7 +157,7 @@ type MenuCategory = { id: string; name: string; products: { id: string; name: st
 
 /**
  * Cupons do restaurante. No painel do restaurante usa o restaurante atual;
- * no admin da Delivery360 recebe o tenantId do cadastro aberto.
+ * no admin da Restora360 recebe o tenantId do cadastro aberto.
  */
 export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit: boolean; tenantId?: string; platform?: boolean }) {
   const tenant = tenantId ?? true;
@@ -167,7 +167,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  /** O formulário aberto é de impulso Delivery360 (novo pela equipe, ou edição de um impulso). */
+  /** O formulário aberto é de impulso Restora360 (novo pela equipe, ou edição de um impulso). */
   const [boost, setBoost] = useState(false);
 
   const load = () => api<Coupon[]>('/cardapio/coupons', { tenant }).then(setCoupons).catch((e) => setError(e.message));
@@ -225,8 +225,8 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
             <h2 className="font-semibold">Cupons da loja</h2>
             <p className="text-sm text-zinc-500">
               O cliente digita o código no carrinho. Os marcados como &quot;Na loja&quot; aparecem para todos no topo do cardápio. O desconto dos cupons
-              do restaurante entra no financeiro em 2.4 Descontos e cupons. O impulso Delivery360 entra sozinho nos pedidos, soma com o cupom e vira valor a
-              receber da Delivery360.
+              do restaurante entra no financeiro em 2.4 Descontos e cupons. O impulso Restora360 entra sozinho nos pedidos, soma com o cupom e vira valor a
+              receber da Restora360.
             </p>
           </div>
           {canEdit && !form && (
@@ -254,11 +254,11 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
       {form && (
         <form onSubmit={save} className="card space-y-4">
           <h3 className="font-semibold">
-            {boost ? (editing ? 'Editar impulso Delivery360' : 'Novo impulso Delivery360') : editing ? `Editar ${form.code}` : 'Novo cupom'}
+            {boost ? (editing ? 'Editar impulso Restora360' : 'Novo impulso Restora360') : editing ? `Editar ${form.code}` : 'Novo cupom'}
           </h3>
           {boost && (
             <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-              Impulso é um desconto automático bancado pela Delivery360: entra sozinho em todo pedido que se encaixa, sem código, e soma com o cupom do
+              Impulso é um desconto automático bancado pela Restora360: entra sozinho em todo pedido que se encaixa, sem código, e soma com o cupom do
               restaurante. O restaurante recebe de nós o valor do desconto.
             </p>
           )}
@@ -414,7 +414,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{c.label}</span>
                   {c.fundedBy === 'PLATFORM' ? (
-                    <Badge tone="amber">Impulso Delivery360 · bancado por nós</Badge>
+                    <Badge tone="amber">Impulso Restora360 · bancado por nós</Badge>
                   ) : c.public ? (
                     <Badge tone="green">Na loja</Badge>
                   ) : (

@@ -6,7 +6,7 @@ import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dayLabel, INVOICE_STATUS, InvoiceOrders, monthLabel, type Invoice, type InvoiceDetail } from './invoice-parts';
 
-/** Dono: faturas mensais da comissão da Delivery360 sobre as vendas que não passaram pelo Asaas. */
+/** Dono: faturas mensais da comissão da Restora360 sobre as vendas que não passaram pelo Asaas. */
 export default function InvoicesPage() {
   const [data, setData] = useState<{ invoices: Invoice[]; blocked: boolean; blockAfterDays: number | null } | null>(null);
   const [open, setOpen] = useState<InvoiceDetail | null>(null);
@@ -29,7 +29,7 @@ export default function InvoicesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold">Faturas Delivery360</h1>
+        <h1 className="text-xl font-semibold">Faturas Restora360</h1>
         <p className="text-sm text-zinc-500">
           Comissão sobre as vendas que não passaram pelo Pix ou cartão do site: maquininha, dinheiro, balcão, totem pago no caixa e salão. Nas vendas pelo site, a comissão já sai
           na hora pelo Asaas. Pague pelo link da fatura (boleto, Pix ou cartão). No financeiro, ela aparece em contas a pagar (2.6 Taxa da plataforma).

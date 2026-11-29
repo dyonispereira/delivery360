@@ -304,7 +304,7 @@ export class GestaoService {
     const rows = SALES_CHANNELS.map((channel) => {
       const sales = entries.filter((e) => e.channel === channel && kind(e.externalKey) === 'sale');
       const revenueCents = sales.reduce((t, e) => t + e.amountCents, 0);
-      // Comissão do app (iFood, 99, Keeta) ou, na loja própria, a taxa da plataforma Delivery360.
+      // Comissão do app (iFood, 99, Keeta) ou, na loja própria, a taxa da plataforma Restora360.
       const commissionCents = sumOf(entries, channel, 'commission') + sumOf(entries, channel, 'platform');
       const feeCents = sumOf(entries, channel, 'fee');
       const taxCents = sumOf(entries, channel, 'tax');

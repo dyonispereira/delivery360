@@ -102,8 +102,8 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     ...tenant.activeModules
       .filter((m) => m !== 'gestao' || tenant.role !== 'STAFF')
       .map((m) => ({ href: MODULES[m].path, label: MODULES[m].name })),
-    // Faturas da comissão da Delivery360 (vendas fora do Asaas): só dono e gerente.
-    ...(ownerOrManager ? [{ href: '/app/faturas', label: 'Faturas Delivery360' }] : []),
+    // Faturas da comissão da Restora360 (vendas fora do Asaas): só dono e gerente.
+    ...(ownerOrManager ? [{ href: '/app/faturas', label: 'Faturas Restora360' }] : []),
   ];
   const initials = user.name
     .split(/\s+/)
@@ -161,7 +161,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-sm font-bold text-zinc-900">{initials}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold text-white">{user.name}</div>
-                    <div className="text-xs text-zinc-400">{tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Delivery360'}</div>
+                    <div className="text-xs text-zinc-400">{tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Restora360'}</div>
                   </div>
                   <button className="rounded-lg p-2 text-zinc-400 transition hover:bg-white/10 hover:text-white" onClick={logout} title="Sair" aria-label="Sair">
                     <Icon name="logout" />

@@ -3,7 +3,7 @@ import { SessionProvider } from '@/lib/session-context';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Delivery360',
+  title: 'Restora360',
   description: 'Gestão completa para restaurantes e deliverys',
 };
 

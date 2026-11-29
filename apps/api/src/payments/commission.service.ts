@@ -2,12 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { commissionCents, type CommissionRate } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Carteira (walletId) da Delivery360 no Asaas que recebe a comissão. Fica só em variável de ambiente. */
+/** Carteira (walletId) da Restora360 no Asaas que recebe a comissão. Fica só em variável de ambiente. */
 export const platformWalletId = (sandbox: boolean, env: Record<string, string | undefined> = process.env) =>
   (sandbox ? env.ASAAS_PLATFORM_WALLET_ID_SANDBOX : env.ASAAS_PLATFORM_WALLET_ID)?.trim() || null;
 
 /**
- * Comissão da Delivery360 por venda online.
+ * Comissão da Restora360 por venda online.
  * Padrão da rede (PlatformSettings) ou o valor próprio do restaurante (Tenant.commissionBps/commissionFixedCents).
  */
 @Injectable()

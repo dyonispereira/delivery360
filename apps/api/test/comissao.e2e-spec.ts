@@ -20,7 +20,7 @@ const { CommissionBillingService } = require('../src/comissao/commission-billing
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { previousMonth } = require('../src/comissao/billing-rules');
 
-describe('Comissão da Delivery360 por venda online (e2e)', () => {
+describe('Comissão da Restora360 por venda online (e2e)', () => {
   let app: INestApplication;
   let prisma: InstanceType<typeof PrismaService>;
   let adminToken: string;
@@ -96,7 +96,7 @@ describe('Comissão da Delivery360 por venda online (e2e)', () => {
     const sale = await prisma.financialEntry.findFirstOrThrow({ where: { tenantId, externalKey: `order:${ids.pix}:sale` } });
     expect(sale.amountCents).toBe(5000);
     const fee = await prisma.financialEntry.findFirstOrThrow({ where: { tenantId, externalKey: `order:${ids.pix}:platform` }, include: { account: true } });
-    expect(fee).toMatchObject({ type: 'PAYABLE', amountCents: 150, status: 'PAID', counterparty: 'Delivery360' });
+    expect(fee).toMatchObject({ type: 'PAYABLE', amountCents: 150, status: 'PAID', counterparty: 'Restora360' });
     expect(fee.account.code).toBe('2.6');
   });
 

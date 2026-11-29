@@ -38,7 +38,7 @@ export default function LoginPage() {
           <BrandMark className="h-14 w-14 rounded-2xl" />
           <div>
             <h1 className="text-3xl font-black tracking-tight">
-              Delivery<span className="text-fire">360</span>
+              Restora<span className="text-fire">360</span>
             </h1>
             <p className="text-sm text-zinc-400">Seu restaurante inteiro, num lugar só.</p>
           </div>

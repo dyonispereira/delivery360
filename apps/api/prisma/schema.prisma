@@ -1,4 +1,4 @@
-// Núcleo (core) do Delivery360: restaurantes (tenants), módulos, planos, usuários,
+// Núcleo (core) do Restora360: restaurantes (tenants), módulos, planos, usuários,
 // auditoria e fila de eventos entre módulos.
 // Regra: toda tabela de negócio dos módulos terá a coluna tenant_id.
 
@@ -41,10 +41,10 @@ model Tenant {
   status    TenantStatus @default(ACTIVE)
   planId    String?      @map("plan_id") @db.Uuid
   plan      Plan?        @relation(fields: [planId], references: [id])
-  /// Comissão da Delivery360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
+  /// Comissão da Restora360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
   commissionBps        Int? @map("commission_bps")
   commissionFixedCents Int? @map("commission_fixed_cents")
-  /// Cadastro do restaurante como cliente no Asaas da Delivery360 (para a fatura mensal da comissão).
+  /// Cadastro do restaurante como cliente no Asaas da Restora360 (para a fatura mensal da comissão).
   platformCustomerId   String? @map("platform_customer_id")
   commissionInvoices   CommissionInvoice[]
   createdAt DateTime     @default(now()) @map("created_at")
@@ -484,9 +484,9 @@ model Order {
   /// Cupom de campanha da rede (o código fica em couponCode e o desconto inteiro em discountCents).
   campaignId            String?              @map("campaign_id") @db.Uuid
   campaign              Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
-  /// Parte de discountCents bancada pela Delivery360 (campanha mista ou 100% nossa).
+  /// Parte de discountCents bancada pela Restora360 (campanha mista ou 100% nossa).
   couponPlatformCents   Int                  @default(0) @map("coupon_platform_cents")
-  /// Impulso Delivery360: desconto automático bancado pela Delivery360 (soma com o cupom do restaurante).
+  /// Impulso Restora360: desconto automático bancado pela Restora360 (soma com o cupom do restaurante).
   platformDiscountCents Int                  @default(0) @map("platform_discount_cents")
   platformCouponId      String?              @map("platform_coupon_id") @db.Uuid
   platformCoupon        Coupon?              @relation("PlatformBoost", fields: [platformCouponId], references: [id], onDelete: SetNull)
@@ -505,7 +505,7 @@ model Order {
   /// Indique e Ganhe: desconto do primeiro pedido de quem chegou por indicação.
   referralDiscountCents Int                  @default(0) @map("referral_discount_cents")
   totalCents            Int                  @map("total_cents")
-  /// Comissão da Delivery360 nesta venda online (o Asaas separa na hora pelo split). Despesa 2.6 no DRE do restaurante.
+  /// Comissão da Restora360 nesta venda online (o Asaas separa na hora pelo split). Despesa 2.6 no DRE do restaurante.
   platformFeeCents      Int                  @default(0) @map("platform_fee_cents")
   /// Venda que não passou pelo Asaas (maquininha, dinheiro, balcão, salão): comissão cobrada na fatura mensal.
   commissionInvoiceId   String?              @map("commission_invoice_id") @db.Uuid
@@ -746,7 +746,7 @@ model Payment {
   @@map("payments")
 }
 
-/// Configurações gerais da Delivery360 (uma linha só, id "default").
+/// Configurações gerais da Restora360 (uma linha só, id "default").
 model PlatformSettings {
   id                   String   @id @default("default")
   /// Comissão padrão por venda online, em pontos-base (250 = 2,5%) e centavos.
@@ -768,8 +768,8 @@ enum CommissionInvoiceStatus {
   CANCELLED
 }
 
-/// Fatura mensal da comissão da Delivery360 sobre as vendas que não passaram pelo Asaas.
-/// Cobrada pelo Asaas da GestorPec (empresa dona da Delivery360): boleto, Pix ou cartão, o restaurante escolhe.
+/// Fatura mensal da comissão da Restora360 sobre as vendas que não passaram pelo Asaas.
+/// Cobrada pelo Asaas da GestorPec (empresa dona da Restora360): boleto, Pix ou cartão, o restaurante escolhe.
 model CommissionInvoice {
   id             String                  @id @default(uuid()) @db.Uuid
   tenantId       String                  @map("tenant_id") @db.Uuid
@@ -783,7 +783,7 @@ model CommissionInvoice {
   fixedCents     Int                     @map("fixed_cents")
   status         CommissionInvoiceStatus @default(OPEN)
   dueDate        DateTime                @map("due_date") @db.Date
-  /// Cobrança no Asaas da Delivery360. Vazio = ainda não enviada (ver billingError).
+  /// Cobrança no Asaas da Restora360. Vazio = ainda não enviada (ver billingError).
   externalId     String?                 @unique @map("external_id")
   invoiceUrl     String?                 @map("invoice_url")
   billingError   String?                 @map("billing_error")
@@ -1304,8 +1304,8 @@ enum CouponFunding {
   MIXED
 }
 
-/// Campanha da rede, criada pela equipe Delivery360: banner nas lojas participantes e, se tiver código,
-/// um cupom que o cliente usa em qualquer uma delas. O custo do desconto se divide entre a Delivery360 e o restaurante.
+/// Campanha da rede, criada pela equipe Restora360: banner nas lojas participantes e, se tiver código,
+/// um cupom que o cliente usa em qualquer uma delas. O custo do desconto se divide entre a Restora360 e o restaurante.
 model Campaign {
   id                 String     @id @default(uuid()) @db.Uuid
   title              String
@@ -1334,7 +1334,7 @@ model Campaign {
   maxUsesPerCustomer Int?       @default(1) @map("max_uses_per_customer")
   firstOrderOnly     Boolean    @default(false) @map("first_order_only")
   combinesWithPromo  Boolean    @default(false) @map("combines_with_promo")
-  /// Parte do desconto bancada pela Delivery360, em pontos-base (10000 = 100% nossa; 0 = 100% do restaurante).
+  /// Parte do desconto bancada pela Restora360, em pontos-base (10000 = 100% nossa; 0 = 100% do restaurante).
   platformShareBps   Int        @default(10000) @map("platform_share_bps")
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
@@ -1376,9 +1376,9 @@ model Coupon {
   combinesWithPromo  Boolean       @default(false) @map("combines_with_promo")
   /// Só vale para estes produtos ou combos (vazio = pedido inteiro).
   productIds         String[]      @default([]) @map("product_ids")
-  /// Quem paga o desconto. PLATFORM = impulso Delivery360: criado pela nossa equipe, entra sozinho
+  /// Quem paga o desconto. PLATFORM = impulso Restora360: criado pela nossa equipe, entra sozinho
   /// (sem código) nos pedidos que se encaixam e soma com o cupom do restaurante. O restaurante
-  /// recebe o valor da Delivery360 e não pode alterar o impulso.
+  /// recebe o valor da Restora360 e não pode alterar o impulso.
   fundedBy           CouponFunding @default(RESTAURANT) @map("funded_by")
   /// Aparece na faixa de cupons da loja (falso = só quem tem o código).
   public             Boolean       @default(false)
@@ -1506,7 +1506,7 @@ model LoyaltyTransaction {
 
 model Upload {
   id          String   @id @default(uuid()) @db.Uuid
-  /// Restaurante dono da foto; vazio = equipe Delivery360 (banners de campanha).
+  /// Restaurante dono da foto; vazio = equipe Restora360 (banners de campanha).
   tenantId    String?  @map("tenant_id") @db.Uuid
   mime        String
   bytes       Bytes
@@ -1723,7 +1723,7 @@ model IfoodCatalogLink {
 }
 
 // =====================================================================
-// Tráfego pago: a equipe Delivery360 roda os anúncios; o restaurante só vê o resultado
+// Tráfego pago: a equipe Restora360 roda os anúncios; o restaurante só vê o resultado
 // =====================================================================
 
 enum AdPlatform {

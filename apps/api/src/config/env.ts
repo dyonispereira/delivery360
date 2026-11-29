@@ -44,13 +44,13 @@ export function checkEnv(env: Env = process.env): EnvCheck {
     if (w) problem(`PAYMENTS_SECRET ${w}.`);
   }
 
-  // Carteira da Delivery360 no Asaas que recebe a comissão (split). Sem ela, nenhuma comissão é cobrada.
+  // Carteira da Restora360 no Asaas que recebe a comissão (split). Sem ela, nenhuma comissão é cobrada.
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   for (const name of ['ASAAS_PLATFORM_WALLET_ID', 'ASAAS_PLATFORM_WALLET_ID_SANDBOX'] as const) {
     const v = env[name]?.trim();
     if (v && !UUID_RE.test(v)) problem(`${name} não parece um walletId do Asaas (formato xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx).`);
   }
-  // Asaas da própria Delivery360: emite a fatura mensal da comissão das vendas fora do Asaas.
+  // Asaas da própria Restora360: emite a fatura mensal da comissão das vendas fora do Asaas.
   if (env.ASAAS_PLATFORM_API_KEY && !env.ASAAS_PLATFORM_WEBHOOK_TOKEN) {
     warnings.push('ASAAS_PLATFORM_API_KEY sem ASAAS_PLATFORM_WEBHOOK_TOKEN: a baixa das faturas só acontece pelo botão "Atualizar pagamentos".');
   }
@@ -58,7 +58,7 @@ export function checkEnv(env: Env = process.env): EnvCheck {
     const w = weak(env.ASAAS_PLATFORM_WEBHOOK_TOKEN);
     if (w) problem(`ASAAS_PLATFORM_WEBHOOK_TOKEN ${w}.`);
   }
-  if (prod && !env.ASAAS_PLATFORM_WALLET_ID) warnings.push('ASAAS_PLATFORM_WALLET_ID não foi definida: a comissão da Delivery360 não será cobrada nas vendas online.');
+  if (prod && !env.ASAAS_PLATFORM_WALLET_ID) warnings.push('ASAAS_PLATFORM_WALLET_ID não foi definida: a comissão da Restora360 não será cobrada nas vendas online.');
 
   if (env.WHATSAPP_API_URL && !env.WHATSAPP_API_KEY) problem('WHATSAPP_API_URL foi definida sem WHATSAPP_API_KEY.');
   if (env.WHATSAPP_PILOT_WEBHOOK_TOKEN) {

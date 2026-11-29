@@ -16,7 +16,7 @@ export const asaasWebhookUrl = (tenantId: string) => {
 
 /**
  * Conta de pagamento de cada restaurante. Hoje: Asaas, com o dinheiro caindo direto na conta do restaurante
- * (a Delivery360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
+ * (a Restora360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
  */
 @Injectable()
 export class PaymentAccountsService {
@@ -62,7 +62,7 @@ export class PaymentAccountsService {
       /** Sem conta, a loja usa o Pix de teste (só em ambiente de teste). */
       testPixAvailable: this.fakeEnabled(),
       webhookUrlConfigured: !!asaasWebhookUrl(tenantId),
-      /** Comissão da Delivery360 por venda online (o Asaas separa na hora). Mostrada ao dono com transparência. */
+      /** Comissão da Restora360 por venda online (o Asaas separa na hora). Mostrada ao dono com transparência. */
       commission: await this.commissionInfo(tenantId, a?.sandbox ?? false),
     };
   }
@@ -77,7 +77,7 @@ export class PaymentAccountsService {
   async connect(tenantId: string, userId: string, dto: { apiKey: string; sandbox: boolean }) {
     const apiKey = dto.apiKey.trim();
     const url = asaasWebhookUrl(tenantId);
-    if (!url) throw new BadRequestException('O endereço público da API não está configurado (PUBLIC_API_URL). Fale com a Delivery360.');
+    if (!url) throw new BadRequestException('O endereço público da API não está configurado (PUBLIC_API_URL). Fale com a Restora360.');
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
     const client = this.client(apiKey, dto.sandbox);
     const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });

@@ -18,9 +18,9 @@ A porta 5001 permite manter o teste do Rio na porta 5000. Na API local, use `DEL
 
 1. Crie um **Private Service** Docker na mesma região e no mesmo workspace da API, usando este repositório.
 2. Use `infra/osrm` como contexto Docker e `infra/osrm/Dockerfile` como Dockerfile, ambos relativos à raiz do repositório. O processo do contêiner escuta na porta 5000. A construção baixa e processa o recorte, e a imagem final carrega apenas os dados de roteamento.
-3. Copie o endereço interno do serviço em **Connect → Internal**. Na API do Delivery360, defina `DELIVERY_ROUTING_URL=http://<endereço-interno>:5000`, incluindo a porta uma única vez, e faça o deploy da API.
+3. Copie o endereço interno do serviço em **Connect → Internal**. Na API do Restora360, defina `DELIVERY_ROUTING_URL=http://<endereço-interno>:5000`, incluindo a porta uma única vez, e faça o deploy da API.
 4. Em um ambiente na rede privada do Render, execute `node infra/osrm/check-mt.mjs <URL-interna-do-OSRM>`. Cada registro da tabela deve mostrar OK.
-5. Em cada cidade, valide no Delivery360 um pedido com destino confirmado e um motoboy com GPS recente. Confira a linha contínua pelas ruas, o rastreio no link do cliente e a atualização da próxima parada depois de confirmar a entrega. Na PWA, também confira a retomada ao voltar de outro aplicativo.
+5. Em cada cidade, valide no Restora360 um pedido com destino confirmado e um motoboy com GPS recente. Confira a linha contínua pelas ruas, o rastreio no link do cliente e a atualização da próxima parada depois de confirmar a entrega. Na PWA, também confira a retomada ao voltar de outro aplicativo.
 
 O teste automatizado usa apenas coordenadas públicas e valida o cálculo de rota. A etapa em loja depende de pedidos de teste, pontos e aparelhos da operação.
 

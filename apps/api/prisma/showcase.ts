@@ -5,7 +5,7 @@ import { seedShowcaseDeliveries } from './showcase-deliveries';
 import { seedPassword } from '../src/config/env';
 
 /**
- * Loja modelo "Fornalha Pizzaria" (fictícia): vitrine completa para apresentar o Delivery360.
+ * Loja modelo "Fornalha Pizzaria" (fictícia): vitrine completa para apresentar o Restora360.
  * Logo, capa, fotos dos produtos e banners ficam em apps/web/public/vitrine/fornalha (gerados por
  * apps/web/scripts/vitrine/render.mjs). Roda com SEED_DEMO=true; cria uma vez e, a cada início,
  * completa os pedidos dos últimos dias para "Mais pedidos" e a nota da loja não sumirem.

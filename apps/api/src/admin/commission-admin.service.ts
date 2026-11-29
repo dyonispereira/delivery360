@@ -10,7 +10,7 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Início do dia em Brasília (UTC−3 fixo). */
 const startOfDay = (day: string) => new Date(`${day}T03:00:00.000Z`);
 
-/** Admin: comissão da Delivery360 (padrão, por restaurante) e o relatório do que ela tem a receber. */
+/** Admin: comissão da Restora360 (padrão, por restaurante) e o relatório do que ela tem a receber. */
 @Injectable()
 export class CommissionAdminService {
   constructor(

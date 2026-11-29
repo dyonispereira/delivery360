@@ -124,7 +124,7 @@ export class PublicController {
     return this.orders.asaasWebhook(tenantId, token, body);
   }
 
-  /** Aviso de pagamento do Asaas da Delivery360 (fatura da comissão). Header asaas-access-token = ASAAS_PLATFORM_WEBHOOK_TOKEN. */
+  /** Aviso de pagamento do Asaas da Restora360 (fatura da comissão). Header asaas-access-token = ASAAS_PLATFORM_WEBHOOK_TOKEN. */
   @SkipThrottle()
   @Post('webhooks/asaas-platform')
   @HttpCode(200)

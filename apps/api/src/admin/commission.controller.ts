@@ -5,7 +5,7 @@ import { CommissionAdminService } from './commission-admin.service';
 import { BillingSettingsDto, CloseMonthDto, CommissionRateDto, TenantCommissionDto } from './commission.dto';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 
-/** Comissão da Delivery360 (split do Asaas). Só o super admin mexe em dinheiro da rede. */
+/** Comissão da Restora360 (split do Asaas). Só o super admin mexe em dinheiro da rede. */
 @StaffOnly('SUPER_ADMIN')
 @Controller('admin/commission')
 export class CommissionController {

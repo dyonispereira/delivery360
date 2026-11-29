@@ -5,7 +5,7 @@ import { platformWalletId } from './commission.service';
 
 const WALLET = '48548710-9baa-4ec1-a11f-9010193527c6';
 
-describe('comissão da Delivery360', () => {
+describe('comissão da Restora360', () => {
   it('percentual + fixo sobre o que o cliente pagou, com teto de metade da venda', () => {
     expect(commissionCents(5000, { bps: 200, fixedCents: 50 })).toBe(150); // 2% de R$ 50 + R$ 0,50
     expect(commissionCents(3333, { bps: 250, fixedCents: 0 })).toBe(83);
@@ -40,7 +40,7 @@ describe('comissão da Delivery360', () => {
       return { bodies, client: new AsaasClient('k', true, fetchImpl) };
     }
 
-    it('manda o valor fixo em reais para a carteira da Delivery360 (Pix e cartão)', async () => {
+    it('manda o valor fixo em reais para a carteira da Restora360 (Pix e cartão)', async () => {
       const a = asaas();
       const gw = new AsaasGateway(a.client, WALLET);
       expect(gw.canSplit).toBe(true);
@@ -48,7 +48,7 @@ describe('comissão da Delivery360', () => {
       const card = await gw.createCharge({ amountCents: 5000, method: 'CREDIT_CARD', description: 'P', platformFeeCents: 150, customer });
       expect(pix.platformFeeCents).toBe(150);
       expect(card.platformFeeCents).toBe(150);
-      expect(a.bodies[0].split).toEqual([{ walletId: WALLET, fixedValue: 1.5, description: 'Comissão Delivery360' }]);
+      expect(a.bodies[0].split).toEqual([{ walletId: WALLET, fixedValue: 1.5, description: 'Comissão Restora360' }]);
       expect(a.bodies[1].split).toEqual(a.bodies[0].split);
     });
 

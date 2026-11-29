@@ -1,4 +1,4 @@
-# Segurança do Delivery360
+# Segurança do Restora360
 
 Análise feita em 29/11/2026, antes de colocar o sistema em produção (PR #56).
 Para o passo a passo de colocar no ar, veja o guia de produção (`guias/colocar-no-ar.md`).
