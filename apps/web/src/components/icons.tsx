@@ -1,4 +1,4 @@
-/** Ícones de traço simples (desenho próprio da Delivery360). */
+/** Ícones de traço simples (desenho próprio da Restora360). */
 
 const paths = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
@@ -44,7 +44,7 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
   );
 }
 
-/** Marca Delivery360: chama estilizada dentro de um quadrado com degradê quente. */
+/** Marca Restora360: chama estilizada dentro de um quadrado com degradê quente. */
 export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
     <span className={`relative inline-flex shrink-0 items-center justify-center rounded-xl bg-[image:var(--grad-fire)] text-white shadow-[0_6px_16px_-6px_rgba(255,122,26,0.8)] ${className}`}>
@@ -65,7 +65,7 @@ export function Wordmark({ dark = false }: { dark?: boolean }) {
     <span className="flex items-center gap-2.5">
       <BrandMark />
       <span className={`text-lg font-extrabold tracking-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
-        Delivery<span className="text-fire">360</span>
+        Restora<span className="text-fire">360</span>
       </span>
     </span>
   );

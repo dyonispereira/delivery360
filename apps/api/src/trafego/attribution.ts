@@ -1,6 +1,6 @@
 /**
  * Tráfego pago (regras puras, sem banco).
- * A equipe Delivery360 lança os números do anúncio (investimento, impressões, alcance, cliques) por dia;
+ * A equipe Restora360 lança os números do anúncio (investimento, impressões, alcance, cliques) por dia;
  * os pedidos contam para a campanha pelo link (utm_campaign) ou pelo cupom divulgado no anúncio.
  * Valores em centavos. Faturamento = o que o cliente pagou (`totalCents`), igual ao caixa.
  * Fuso: Brasília (UTC−3 fixo), os mesmos utilitários dos indicadores.

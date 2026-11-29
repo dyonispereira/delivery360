@@ -113,7 +113,7 @@ export function WhatsappAccount({ canDisconnect }: { canDisconnect: boolean }) {
       </ul>
 
       {!status.available && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">O envio pelo WhatsApp ainda não está ligado neste servidor. Fale com a Delivery360.</p>
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">O envio pelo WhatsApp ainda não está ligado neste servidor. Fale com a Restora360.</p>
       )}
 
       {status.status === 'DISCONNECTED' && (

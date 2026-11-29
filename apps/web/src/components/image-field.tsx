@@ -32,7 +32,7 @@ async function shrink(file: File, max: number): Promise<string> {
 
 /**
  * Campo de imagem: enviar foto do computador ou celular (reduzida antes de subir) ou colar um link.
- * `endpoint`: '/cardapio/uploads' (restaurante) ou '/admin/uploads' (equipe Delivery360).
+ * `endpoint`: '/cardapio/uploads' (restaurante) ou '/admin/uploads' (equipe Restora360).
  */
 export function ImageField({
   id,

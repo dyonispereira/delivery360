@@ -14,7 +14,7 @@ export interface Slide {
   bg: string;
   /** Ilustração do lado direito. */
   art: React.ReactNode;
-  /** Imagem de fundo (campanhas da Delivery360). */
+  /** Imagem de fundo (campanhas da Restora360). */
   imageUrl?: string;
 }
 

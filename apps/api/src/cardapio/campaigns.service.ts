@@ -18,19 +18,19 @@ export const campaignForTenant = (tenantId: string): Prisma.CampaignWhereInput =
 export const campaignRule = (c: Campaign): CouponRule => ({ ...c, code: c.couponCode ?? '', productIds: [] });
 
 /**
- * Só a Delivery360 cria e altera banners. O restaurante pode sair apenas das campanhas cujo cupom custa algo
- * para ele (100% dele ou misto); banner de divulgação e cupom 100% Delivery360 ficam sempre.
+ * Só a Restora360 cria e altera banners. O restaurante pode sair apenas das campanhas cujo cupom custa algo
+ * para ele (100% dele ou misto); banner de divulgação e cupom 100% Restora360 ficam sempre.
  */
 export const canOptOut = (c: Pick<Campaign, 'couponCode' | 'platformShareBps'>) => !!c.couponCode && c.platformShareBps < 10_000;
 
-/** Parte do desconto bancada pela Delivery360 (o restante é do restaurante). */
+/** Parte do desconto bancada pela Restora360 (o restante é do restaurante). */
 export const platformPart = (discountCents: number, shareBps: number) => Math.round((discountCents * shareBps) / 10_000);
 
 export const fundedByShare = (shareBps: number) => (shareBps >= 10_000 ? 'PLATFORM' : shareBps <= 0 ? 'RESTAURANT' : 'MIXED');
 
 /**
- * Campanhas da rede: a equipe Delivery360 cria o banner (e, se quiser, um cupom) e escolhe as lojas.
- * O custo do cupom se divide entre a Delivery360 e o restaurante conforme platformShareBps.
+ * Campanhas da rede: a equipe Restora360 cria o banner (e, se quiser, um cupom) e escolhe as lojas.
+ * O custo do cupom se divide entre a Restora360 e o restaurante conforme platformShareBps.
  */
 @Injectable()
 export class CampaignsService {
@@ -139,7 +139,7 @@ export class CampaignsService {
     });
     if (!c) throw new NotFoundException('Campanha não encontrada.');
     if (!participating && !canOptOut(c)) {
-      throw new ForbiddenException('Esta campanha não tem custo para você: a Delivery360 banca tudo, por isso ela fica na sua loja.');
+      throw new ForbiddenException('Esta campanha não tem custo para você: a Restora360 banca tudo, por isso ela fica na sua loja.');
     }
     const out = new Set(c.optedOutTenantIds);
     if (participating) out.delete(tenantId);

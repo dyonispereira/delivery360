@@ -335,7 +335,7 @@ export class ChannelOrderDto {
 const COUPON_CODE = /^[A-Za-z0-9_-]{3,20}$/;
 
 export class CouponDto {
-  /** Obrigatório no cupom do restaurante; no impulso Delivery360 é gerado. */
+  /** Obrigatório no cupom do restaurante; no impulso Restora360 é gerado. */
   @IsOptional() @IsString() @Matches(COUPON_CODE, { message: 'Código: de 3 a 20 letras ou números, sem espaços.' }) code?: string;
   @IsOptional() @IsString() @MaxLength(120) description?: string;
   @IsIn(['PERCENT', 'FIXED', 'FREE_DELIVERY']) type: 'PERCENT' | 'FIXED' | 'FREE_DELIVERY';
@@ -407,7 +407,7 @@ export class ComboDto {
   @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ComboStepDto) steps: ComboStepDto[];
 }
 
-// ---------- Campanhas da rede (equipe Delivery360) ----------
+// ---------- Campanhas da rede (equipe Restora360) ----------
 
 export class CampaignDto {
   @IsString() @MaxLength(60) title: string;
@@ -432,7 +432,7 @@ export class CampaignDto {
   @IsOptional() @IsInt() @Min(1) @Max(1000) maxUsesPerCustomer?: number | null;
   @IsOptional() @IsBoolean() firstOrderOnly?: boolean;
   @IsOptional() @IsBoolean() combinesWithPromo?: boolean;
-  /** Parte do desconto bancada pela Delivery360 (10000 = 100%; 0 = tudo do restaurante). */
+  /** Parte do desconto bancada pela Restora360 (10000 = 100%; 0 = tudo do restaurante). */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) platformShareBps?: number;
 }
 

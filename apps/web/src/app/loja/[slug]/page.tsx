@@ -1433,7 +1433,7 @@ function couponFinePrint(c: PublicCoupon) {
 }
 
 /** Faixa de cupons no topo da loja, com cara de ticket. */
-/** Banners das campanhas (criados pela Delivery360). Passa sozinho; o que tem cupom aplica ao tocar. */
+/** Banners das campanhas (criados pela Restora360). Passa sozinho; o que tem cupom aplica ao tocar. */
 function BannerCarousel({ banners, onPick }: { banners: PublicBanner[]; onPick: (code: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);

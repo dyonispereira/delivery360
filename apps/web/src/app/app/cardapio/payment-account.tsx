@@ -95,7 +95,7 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
       )}
 
       {!status.webhookUrlConfigured && (
-        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">O endereço público da API não está configurado. Fale com a Delivery360 antes de conectar.</p>
+        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">O endereço público da API não está configurado. Fale com a Restora360 antes de conectar.</p>
       )}
 
       <ErrorBox message={error} />
@@ -139,7 +139,7 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
               </button>
             )}
           </div>
-          <p className="text-xs text-zinc-500">A chave fica guardada cifrada e não aparece de novo, nem para a equipe Delivery360.</p>
+          <p className="text-xs text-zinc-500">A chave fica guardada cifrada e não aparece de novo, nem para a equipe Restora360.</p>
         </form>
       )}
 

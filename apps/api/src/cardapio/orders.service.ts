@@ -184,7 +184,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         orderBy: { _sum: { quantity: 'desc' } },
         take: 12,
       }),
-      // Cupons que a loja mostra na faixa (os outros só funcionam para quem tem o código) e os impulsos Delivery360.
+      // Cupons que a loja mostra na faixa (os outros só funcionam para quem tem o código) e os impulsos Restora360.
       this.prisma.coupon.findMany({
         where: {
           tenantId,
@@ -203,7 +203,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           },
         },
       }),
-      // Banners das campanhas da rede (criados pela equipe Delivery360).
+      // Banners das campanhas da rede (criados pela equipe Restora360).
       this.campaigns.banners(tenantId, now),
       this.payments.gatewayFor(tenantId),
     ]);
@@ -457,7 +457,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       campaignId: string | null;
       code: string;
       discountCents: number;
-      /** Parte do desconto bancada pela Delivery360 (campanha). */
+      /** Parte do desconto bancada pela Restora360 (campanha). */
       platformCents: number;
       fundedBy: 'RESTAURANT' | 'PLATFORM' | 'MIXED';
       label: string;
@@ -506,7 +506,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // Fidelidade (bancada pelo restaurante): clube, indicação e prêmio trocado por pontos.
     const loyalty = await this.loyaltyFor(tenantId, input, phone, priced, coupon?.discountCents ?? 0);
 
-    // Impulso Delivery360: entra sozinho, o maior que se encaixar, e soma com o cupom do restaurante.
+    // Impulso Restora360: entra sozinho, o maior que se encaixar, e soma com o cupom do restaurante.
     let boost: { id: string; label: string; discountCents: number } | null = null;
     const boosts = await this.prisma.coupon.findMany({ where: { tenantId, fundedBy: 'PLATFORM', active: true } });
     for (const b of boosts) {
@@ -642,7 +642,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       deliveryFeeCents: priced.deliveryFeeCents,
       discountCents: coupon?.discountCents ?? 0,
       coupon: coupon ? { code: coupon.code, label: coupon.label, discountCents: coupon.discountCents, promoExcluded: coupon.promoExcluded } : null,
-      /** Desconto especial automático (impulso Delivery360). */
+      /** Desconto especial automático (impulso Restora360). */
       platformDiscountCents: boost?.discountCents ?? 0,
       loyalty: {
         points: loyalty.balance,

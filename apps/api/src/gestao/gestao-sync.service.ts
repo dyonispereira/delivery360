@@ -176,11 +176,11 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           await this.upsert(tx, t, `order:${order.id}:coupon360`, {
             type: 'RECEIVABLE',
             code: '1.2',
-            description: `Desconto bancado pela Delivery360 · pedido #${order.number}`,
-            counterparty: 'Delivery360',
+            description: `Desconto bancado pela Restora360 · pedido #${order.number}`,
+            counterparty: 'Restora360',
             amountCents: from360,
             day,
-            // A Delivery360 repassa depois: fica em aberto até o repasse.
+            // A Restora360 repassa depois: fica em aberto até o repasse.
             status: 'OPEN',
             source: 'cardapio',
             channel: 'LOJA',

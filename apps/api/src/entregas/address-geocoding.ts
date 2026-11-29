@@ -77,7 +77,7 @@ export async function geocodeAddress(endpoint: URL, input: DeliveryAddress): Pro
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(5_000), redirect: 'error',
-      headers: { 'user-agent': 'Delivery360-geocoding/1.0 (+https://github.com/dyonispereira/delivery360)' },
+      headers: { 'user-agent': 'Restora360-geocoding/1.0 (+https://github.com/dyonispereira/delivery360)' },
     });
     if (!response.ok) return { kind: 'RETRY' };
     const hits = await response.json() as SearchHit[];

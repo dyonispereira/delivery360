@@ -67,7 +67,7 @@ interface Form {
   firstOrderOnly: boolean;
   combinesWithPromo: boolean;
   funding: Funding;
-  /** % bancado pela Delivery360 quando misto. */
+  /** % bancado pela Restora360 quando misto. */
   share: string;
 }
 
@@ -167,7 +167,7 @@ function toBody(f: Form): Record<string, unknown> | string {
   let platformShareBps = f.funding === 'PLATFORM' ? 10_000 : 0;
   if (f.funding === 'MIXED') {
     const s = Number(f.share.replace(',', '.'));
-    if (!(s > 0 && s < 100)) return 'No misto, a parte da Delivery360 fica entre 1% e 99%.';
+    if (!(s > 0 && s < 100)) return 'No misto, a parte da Restora360 fica entre 1% e 99%.';
     platformShareBps = Math.round(s * 100);
   }
   const minOrderCents = f.minOrder.trim() ? parseBRL(f.minOrder) : 0;
@@ -187,7 +187,7 @@ function toBody(f: Form): Record<string, unknown> | string {
   };
 }
 
-/** Campanhas da rede: banners que a Delivery360 roda nas lojas, com ou sem cupom. */
+/** Campanhas da rede: banners que a Restora360 roda nas lojas, com ou sem cupom. */
 export default function CampaignsPage() {
   const [data, setData] = useState<{ campaigns: Campaign[]; tenants: Tenant[] } | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -246,7 +246,7 @@ export default function CampaignsPage() {
         <div className="flex-1">
           <h1 className="text-xl font-semibold">Campanhas</h1>
           <p className="max-w-2xl text-sm text-zinc-500">
-            Banners que a Delivery360 roda no topo das lojas. A divulgação vale para todas as lojas e fica sempre. A oferta de uma loja pode ter cupom pago pelo
+            Banners que a Restora360 roda no topo das lojas. A divulgação vale para todas as lojas e fica sempre. A oferta de uma loja pode ter cupom pago pelo
             restaurante ou misto, e nesse caso o restaurante pode recusar. Na loja, os banners da rede se intercalam com os da própria loja.
           </p>
         </div>
@@ -390,7 +390,7 @@ export default function CampaignsPage() {
                     <div className="flex flex-wrap gap-2">
                       {(
                         [
-                          ['PLATFORM', '100% Delivery360'],
+                          ['PLATFORM', '100% Restora360'],
                           ['MIXED', 'Misto'],
                           ['RESTAURANT', '100% restaurante'],
                         ] as const
@@ -402,13 +402,13 @@ export default function CampaignsPage() {
                     </div>
                     {form.funding === 'MIXED' && (
                       <label className="flex items-center gap-2 text-sm">
-                        Delivery360 paga
+                        Restora360 paga
                         <input className="input w-20" inputMode="decimal" value={form.share} onChange={(e) => set({ share: e.target.value })} />% e o restaurante o resto
                       </label>
                     )}
                     <p className="text-xs text-zinc-500">
                       {form.funding === 'PLATFORM'
-                        ? 'O restaurante recebe o desconto da Delivery360 e não pode recusar a campanha.'
+                        ? 'O restaurante recebe o desconto da Restora360 e não pode recusar a campanha.'
                         : 'A parte do restaurante entra no financeiro dele em 2.4 Descontos e cupons. Ele pode recusar a campanha no painel.'}
                     </p>
                   </fieldset>
@@ -457,7 +457,7 @@ export default function CampaignsPage() {
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
                 <Stat label="Pedidos" value={String(c.uses)} />
                 <Stat label="Vendas" value={formatBRL(c.salesCents)} />
-                <Stat label="Custo Delivery360" value={formatBRL(c.platformCostCents)} />
+                <Stat label="Custo Restora360" value={formatBRL(c.platformCostCents)} />
               </div>
             )}
             {c.optedOut.length > 0 && <p className="text-xs text-amber-700">Recusaram: {c.optedOut.map((t) => t.name).join(', ')}</p>}

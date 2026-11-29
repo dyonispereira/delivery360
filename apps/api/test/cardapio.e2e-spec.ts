@@ -361,7 +361,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(onlyRefri.body.message).toBe('Este cupom vale só para Calabresa. Coloque no carrinho para usar.');
     await owner().delete(`/cardapio/products/${refri}`);
 
-    // Impulso Delivery360 (criado pela equipe no cadastro do restaurante): sem código, entra sozinho,
+    // Impulso Restora360 (criado pela equipe no cadastro do restaurante): sem código, entra sozinho,
     // soma com o cupom do restaurante, e o restaurante não mexe nem paga.
     const staff = as(adminToken);
     const d360 = await staff.post('/cardapio/coupons').send({ type: 'FIXED', value: 800, productIds: [ids.pizza], maxUsesPerCustomer: null });
@@ -393,7 +393,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(bBy('sale')).toMatchObject({ amountCents: bRow.totalCents });
     expect(bBy('gross')).toMatchObject({ amountCents: 1000 });
     expect(bBy('coupon')).toMatchObject({ amountCents: 1000, account: { code: '2.4' } });
-    expect(bBy('coupon360')).toMatchObject({ type: 'RECEIVABLE', amountCents: 800, status: 'OPEN', counterparty: 'Delivery360', account: { code: '1.2' } });
+    expect(bBy('coupon360')).toMatchObject({ type: 'RECEIVABLE', amountCents: 800, status: 'OPEN', counterparty: 'Restora360', account: { code: '1.2' } });
     const boostRow = (await owner().get('/cardapio/coupons')).body.find((c: { id: string }) => c.id === d360.body.id);
     expect(boostRow).toMatchObject({ uses: 1, discountGivenCents: 800 });
     expect((await staff.delete(`/cardapio/coupons/${d360.body.id}`)).body).toEqual({ deleted: false, deactivated: true });
@@ -405,14 +405,14 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(off.body.message).toContain('não está mais valendo');
   });
 
-  it('campanhas da rede: banner da Delivery360 em todas as lojas, cupom com custo dividido e saída só do que custa', async () => {
+  it('campanhas da rede: banner da Restora360 em todas as lojas, cupom com custo dividido e saída só do que custa', async () => {
     const staff = as(adminToken);
     const suffix = crypto.randomUUID().slice(0, 6).toUpperCase();
     const code = `REDE${suffix}`;
     const img = 'https://cdn.delivery360.test/banner.png';
     expect((await owner().post('/admin/campaigns').send({ title: 'X', imageUrl: img })).status).toBe(403);
 
-    const network = await staff.post('/admin/campaigns').send({ title: 'Peça pela Delivery360', subtitle: 'Seu delivery favorito', imageUrl: img });
+    const network = await staff.post('/admin/campaigns').send({ title: 'Peça pela Restora360', subtitle: 'Seu delivery favorito', imageUrl: img });
     expect(network.status).toBe(201);
     expect(network.body).toMatchObject({ couponCode: null, tenantIds: [], platformShareBps: 10000 });
     // Código igual ao cupom próprio da loja participante é recusado.
@@ -438,7 +438,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       expect.objectContaining({ id: store.body.id, network: false, couponCode: code, label: '20% off até R$ 30,00' }),
     ]);
 
-    // 2 pizzas = 116,00; 20% = 23,20 (metade da Delivery360, metade do restaurante).
+    // 2 pizzas = 116,00; 20% = 23,20 (metade da Restora360, metade do restaurante).
     const q = (await http().post(`/public/stores/${slug}/quote`).send({ type: 'DELIVERY', zoneId: ids.centro, items: orderBody().items, couponCode: code })).body;
     expect(q).toMatchObject({ discountCents: 2320, platformDiscountCents: 0, totalCents: 11600 + 600 - 2320, coupon: { code } });
     const order = await http()
@@ -457,7 +457,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(by('sale')).toMatchObject({ amountCents: row.totalCents });
     expect(by('gross')).toMatchObject({ amountCents: 1160 });
     expect(by('coupon')).toMatchObject({ amountCents: 1160, account: { code: '2.4' } });
-    expect(by('coupon360')).toMatchObject({ amountCents: 1160, counterparty: 'Delivery360', account: { code: '1.2' } });
+    expect(by('coupon360')).toMatchObject({ amountCents: 1160, counterparty: 'Restora360', account: { code: '1.2' } });
 
     // Painel do restaurante: vê as campanhas; só pode sair da que custa para ele.
     const mine = (await owner().get('/cardapio/campaigns')).body;

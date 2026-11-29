@@ -64,7 +64,7 @@ export class AsaasClient {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
         signal,
-        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Delivery360', access_token: this.apiKey },
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Restora360', access_token: this.apiKey },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
@@ -125,7 +125,7 @@ export class AsaasClient {
 
   async createWebhook(input: { url: string; email: string; authToken: string }) {
     const r = await this.call<{ id: string }>('POST', '/webhooks', {
-      name: 'Delivery360',
+      name: 'Restora360',
       url: input.url,
       email: input.email,
       authToken: input.authToken,

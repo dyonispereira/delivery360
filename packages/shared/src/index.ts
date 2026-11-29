@@ -10,3 +10,4 @@ export * from './salao';
 export * from './pdv';
 export * from './totem';
 export * from './org-chart';
+export * from './brand';

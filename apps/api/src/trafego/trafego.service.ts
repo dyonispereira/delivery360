@@ -21,7 +21,7 @@ export function monthRange(month: string) {
 }
 
 /**
- * Tráfego pago: a equipe Delivery360 cadastra as campanhas e lança os números do anúncio;
+ * Tráfego pago: a equipe Restora360 cadastra as campanhas e lança os números do anúncio;
  * o restaurante vê o resultado cruzado com os pedidos reais (link com utm_campaign ou cupom).
  */
 @Injectable()
@@ -46,7 +46,7 @@ export class TrafegoService {
     return c;
   }
 
-  // ---------- Equipe Delivery360 ----------
+  // ---------- Equipe Restora360 ----------
 
   async list(actor: AuthUser, tenantId: string) {
     const t = await this.assertCanManage(actor, tenantId);

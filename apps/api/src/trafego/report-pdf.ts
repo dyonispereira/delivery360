@@ -121,7 +121,7 @@ export function trafficReportPdf(store: string, month: string, r: TrafficReport)
   y = Math.max(y + 10, doc.page.height - 110);
   doc.fillColor(MUTED).font('Helvetica').fontSize(7.5).text(
     'Pedidos e faturamento das campanhas: pedidos feitos pelo link do anúncio ou com o cupom da campanha, sem cancelados (valor que o cliente pagou). ' +
-      'ROAS = faturamento ÷ investimento. Cliente novo = primeiro pedido na loja. Campanhas gerenciadas pela equipe Delivery360.',
+      'ROAS = faturamento ÷ investimento. Cliente novo = primeiro pedido na loja. Campanhas gerenciadas pela equipe Restora360.',
     left,
     y,
     { width },

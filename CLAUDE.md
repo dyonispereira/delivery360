@@ -1,4 +1,4 @@
-# Delivery360: guia rápido para o Claude
+# Restora360 (repo delivery360): guia rápido para o Claude
 
 Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do produto está em `docs/PROJETO.md`.
 
@@ -42,7 +42,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 
 ## Regras do dono (Dyonis): não quebrar
 1. **Caixa e contas a receber = valor que o cliente pagou de fato.** Descontos, cupons e fidelidade aparecem só como dedução na DRE (2.4).
-2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Delivery360 não guarda dinheiro.
+2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Restora360 não guarda dinheiro.
 3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API).
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;

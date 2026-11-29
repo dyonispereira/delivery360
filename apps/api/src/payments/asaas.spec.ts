@@ -31,7 +31,7 @@ describe('Asaas', () => {
 
     expect(r).toMatchObject({ externalId: 'pay_1', pixCopyPaste: '000201pix', pixQrImage: 'iVBOR', gatewayCustomerId: 'cus_1' });
     expect(asaas.calls[0].url).toBe('https://api-sandbox.asaas.com/v3/customers?cpfCnpj=52998224725&limit=1');
-    expect(asaas.calls[0].headers).toMatchObject({ access_token: '$aact_test_key', 'User-Agent': 'Delivery360' });
+    expect(asaas.calls[0].headers).toMatchObject({ access_token: '$aact_test_key', 'User-Agent': 'Restora360' });
     expect(asaas.calls[1].body).toMatchObject({ name: 'Ana', cpfCnpj: '52998224725', mobilePhone: '11987654321', notificationDisabled: true });
     expect(asaas.calls[2].body).toEqual({ customer: 'cus_1', billingType: 'PIX', value: 52.9, dueDate: todayInBrazil(), description: 'Pedido Pizzaria' });
   });

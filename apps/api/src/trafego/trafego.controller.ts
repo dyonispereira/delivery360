@@ -42,7 +42,7 @@ export class TrafegoController {
   }
 }
 
-/** Equipe Delivery360: cadastra as campanhas de cada loja e lança os números do anúncio. */
+/** Equipe Restora360: cadastra as campanhas de cada loja e lança os números do anúncio. */
 @StaffOnly()
 @Controller('admin/trafego')
 export class AdminTrafegoController {
