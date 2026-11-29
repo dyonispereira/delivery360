@@ -102,6 +102,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - margem dos produtos e canais de venda (repasses);
   - impostos e taxas;
   - pessoas: funcionários, folgas e folha gerencial.
+  - **Pessoas > Funcionários e escala** (PR #48): botões Editar e Excluir (`DELETE /gestao/employees/:id`; quem já está
+    em folha fechada não sai, a tela pede "Desligar"); Cargo e Setor são listas com busca (`<Combobox>`, `ROLES`/`SECTORS`
+    + `mergeOptions` no shared) que aceitam inserir valor novo; Salvar trava durante o envio (sem cadastro em dobro).
+    Escala: vários dias soltos de uma vez (`POST /gestao/absences/days`) e painel de folgas do mês para imprimir/PDF
+    ou mandar no grupo do WhatsApp (`FolgasBoard`, impressão via `.print-only-area` no `globals.css`).
 - **Admin Delivery360** (`/admin`): restaurantes, módulos por cliente, usuários e campanhas da rede.
 
 ### 3.3 Papéis

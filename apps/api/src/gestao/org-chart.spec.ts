@@ -1,4 +1,4 @@
-import { orgTree, sectorSummary, wouldCycle, type OrgPerson } from '@delivery360/shared';
+import { mergeOptions, orgTree, sectorSummary, wouldCycle, type OrgPerson } from '@delivery360/shared';
 
 const p = (id: string, managerId: string | null, sector: string | null = null, active = true): OrgPerson => ({ id, name: id, role: 'x', sector, managerId, active });
 
@@ -26,5 +26,11 @@ describe('organograma', () => {
       { sector: 'Salão', people: 1, monthlyCents: 200_000 },
       { sector: 'Sem setor', people: 1, monthlyCents: 200_000 },
     ]);
+  });
+});
+
+describe('mergeOptions (listas de cargo e setor)', () => {
+  it('junta sugestões e valores usados, sem repetir por maiúscula ou acento, em ordem', () => {
+    expect(mergeOptions(['Cozinha', 'Salão'], ['cozinha', 'Salao', ' Forno ', null, '', 'Caixa'])).toEqual(['Caixa', 'Cozinha', 'Forno', 'Salão']);
   });
 });
