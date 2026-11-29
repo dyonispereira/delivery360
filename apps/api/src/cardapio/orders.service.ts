@@ -15,6 +15,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
+import { CommissionService } from '../payments/commission.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
@@ -85,6 +86,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly payments: PaymentAccountsService,
     private readonly campaigns: CampaignsService,
+    private readonly commission: CommissionService,
   ) {}
 
   onModuleInit() {
@@ -682,6 +684,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           method: card ? 'CREDIT_CARD' : 'PIX',
           allowPixInvoiceFallback: !card,
           description: `Pedido ${store.displayName}`,
+          // Comissão da Delivery360: o Asaas separa na hora (split) e o resto cai na conta do restaurante.
+          platformFeeCents: gateway.canSplit ? await this.commission.feeFor(tenantId, totalCents) : 0,
           customer: {
             name: dto.customer.name.trim(),
             phone,
@@ -738,6 +742,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           couponFundedBy: coupon?.fundedBy ?? null,
           campaignId: coupon?.campaignId ?? null,
           couponPlatformCents: coupon?.platformCents ?? 0,
+          platformFeeCents: charge?.platformFeeCents ?? 0,
           platformDiscountCents: boost?.discountCents ?? 0,
           platformCouponId: boost?.id ?? null,
           loyaltyDiscountCents: loyalty.totalCents,

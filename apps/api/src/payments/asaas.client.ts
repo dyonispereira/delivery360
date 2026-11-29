@@ -99,7 +99,19 @@ export class AsaasClient {
     return r.id;
   }
 
-  createPayment(input: { customer: string; billingType: 'PIX' | 'CREDIT_CARD'; value: number; dueDate: string; description: string; externalReference?: string }) {
+  /**
+   * Cria a cobrança. Com split, o Asaas separa o valor fixo (em reais) e manda para a carteira indicada
+   * (a da Delivery360) quando o pagamento cai; o resto fica na conta do restaurante.
+   */
+  createPayment(input: {
+    customer: string;
+    billingType: 'PIX' | 'CREDIT_CARD';
+    value: number;
+    dueDate: string;
+    description: string;
+    externalReference?: string;
+    split?: { walletId: string; fixedValue: number; description?: string }[];
+  }) {
     return this.call<AsaasPayment>('POST', '/payments', input);
   }
 

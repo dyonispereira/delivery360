@@ -5,6 +5,7 @@ import { AuditService } from '../core/audit.service';
 import { AsaasClient, AsaasError, type FetchLike } from './asaas.client';
 import { AsaasGateway, FakePaymentGateway, type PaymentGateway } from './payment-gateway';
 import { open, seal } from './secret-box';
+import { platformWalletId } from './commission.service';
 
 /** Endereço que o Asaas chama a cada pagamento (precisa ser público). */
 export const asaasWebhookUrl = (tenantId: string) => {
@@ -38,7 +39,11 @@ export class PaymentAccountsService {
   /** Gateway que recebe o Pix desta loja, ou null se a loja ainda não pode receber online. */
   async gatewayFor(tenantId: string): Promise<PaymentGateway | null> {
     const account = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
-    if (account) return new AsaasGateway(this.client(open(account.apiKeyEncrypted), account.sandbox));
+    if (account) {
+      return new AsaasGateway(this.client(open(account.apiKeyEncrypted), account.sandbox), platformWalletId(account.sandbox), (msg) =>
+        this.logger.error(`Asaas recusou o split da comissão (loja ${tenantId}); cobrança criada sem comissão: ${msg}`),
+      );
+    }
     return this.fakeEnabled() ? new FakePaymentGateway() : null;
   }
 

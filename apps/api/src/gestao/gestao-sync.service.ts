@@ -17,7 +17,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  *
  * - pedido.recebido   → a receber na conta do canal (1.2 loja, 1.3 iFood, 1.6 99Food, 1.7 Keeta) com a forma de pagamento
  *                       (PIX/cartão online já entra baixado; pago no app vence no dia do repasse do app),
- *                       taxa da forma de pagamento 2.3, comissão do app 2.2 e imposto sobre a venda 2.1
+ *                       taxa da forma de pagamento 2.3, comissão do app 2.2, imposto sobre a venda 2.1
+ *                       e comissão da Delivery360 2.6 (split do Asaas, já descontada)
  * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega)
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
@@ -204,6 +205,22 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             channel: 'LOJA',
           });
         }
+        // Comissão da Delivery360 (split do Asaas): sai da conta do restaurante junto com o recebimento.
+        // A venda continua pelo valor que o cliente pagou (contas a receber e caixa batem com o pedido).
+        if (order.platformFeeCents > 0 && !dineIn) {
+          await this.upsert(tx, t, `order:${order.id}:platform`, {
+            type: 'PAYABLE',
+            code: '2.6',
+            description: `Taxa da plataforma Delivery360 · pedido #${order.number}`,
+            counterparty: 'Delivery360',
+            amountCents: order.platformFeeCents,
+            day,
+            status: 'PAID',
+            source: 'cardapio',
+            paymentMethod: method,
+            channel: 'LOJA',
+          });
+        }
         const tax = Math.round((order.totalCents * rates.salesTaxBps) / 10_000);
         if (tax > 0) {
           await this.upsert(tx, t, `order:${order.id}:tax`, {
@@ -265,6 +282,11 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             status: 'OPEN',
           },
           data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
+        });
+        // Estorno no Asaas devolve também o split: a comissão da Delivery360 sai junto.
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${String(p.orderId)}:platform`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Pedido cancelado: comissão estornada' },
         });
         if (sale.status === 'OPEN') {
           await tx.financialEntry.update({ where: { id: sale.id }, data: { status: 'CANCELLED', notes: 'Pedido cancelado' } });
@@ -425,6 +447,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         customerName: true,
         tableName: true,
         totalCents: true,
+        platformFeeCents: true,
         channelLink: { select: { externalAmounts: true } },
         promoDiscountCents: true,
         discountCents: true,

@@ -41,6 +41,9 @@ model Tenant {
   status    TenantStatus @default(ACTIVE)
   planId    String?      @map("plan_id") @db.Uuid
   plan      Plan?        @relation(fields: [planId], references: [id])
+  /// Comissão da Delivery360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
+  commissionBps        Int? @map("commission_bps")
+  commissionFixedCents Int? @map("commission_fixed_cents")
   createdAt DateTime     @default(now()) @map("created_at")
   updatedAt DateTime     @updatedAt @map("updated_at")
 
@@ -499,6 +502,8 @@ model Order {
   /// Indique e Ganhe: desconto do primeiro pedido de quem chegou por indicação.
   referralDiscountCents Int                  @default(0) @map("referral_discount_cents")
   totalCents            Int                  @map("total_cents")
+  /// Comissão da Delivery360 nesta venda online (o Asaas separa na hora pelo split). Despesa 2.6 no DRE do restaurante.
+  platformFeeCents      Int                  @default(0) @map("platform_fee_cents")
   paymentMethod         PaymentMethod        @map("payment_method")
   /// De onde veio o pedido (loja própria ou app de delivery).
   channel               SalesChannel         @default(LOJA)
@@ -732,6 +737,17 @@ model Payment {
 
   @@unique([provider, externalId])
   @@map("payments")
+}
+
+/// Configurações gerais da Delivery360 (uma linha só, id "default").
+model PlatformSettings {
+  id                   String   @id @default("default")
+  /// Comissão padrão por venda online, em pontos-base (250 = 2,5%) e centavos.
+  commissionBps        Int      @default(0) @map("commission_bps")
+  commissionFixedCents Int      @default(0) @map("commission_fixed_cents")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  @@map("platform_settings")
 }
 
 /// Conta do gateway de pagamento do restaurante (Asaas): o Pix cai direto nela.
