@@ -65,3 +65,10 @@ Observações:
 - É uma conexão não oficial (como Anota AI e outros fazem). Use um número do restaurante e evite mandar mensagens em massa, para o WhatsApp não bloquear o número.
 - Se o WhatsApp cair, os avisos esperam na fila por até 2 horas e saem em ordem quando ele volta. O painel mostra "Desconectado".
 - Em desenvolvimento, `WHATSAPP_FAKE_ENABLED=true` simula a conexão (o QR "conecta" sozinho) e não manda nada de verdade.
+
+## Endereço da marca
+
+A marca pública é **Restora360** e o domínio adquirido é `restora360.com.br`.
+Aponte o domínio para o projeto do site quando estiver pronto para publicação.
+O serviço de homologação, o endereço público da API e o webhook do Asaas continuam usando os valores
+já cadastrados. Se a API mudar de endereço, atualize os URLs no ambiente e nos provedores em conjunto.

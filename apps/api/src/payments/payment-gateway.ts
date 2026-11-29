@@ -88,7 +88,7 @@ export class FakePaymentGateway implements PaymentGateway {
     return {
       externalId,
       platformFeeCents,
-      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${externalId}5204000053039865406${(input.amountCents / 100).toFixed(2)}5802BR5913DELIVERY360TESTE6009SAO PAULO`,
+      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${externalId}5204000053039865406${(input.amountCents / 100).toFixed(2)}5802BR5913RESTORA360 TESTE6009SAO PAULO`,
       expiresAt: expirationFor('PIX'),
     };
   }
