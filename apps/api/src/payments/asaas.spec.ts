@@ -36,6 +36,25 @@ describe('Asaas', () => {
     expect(asaas.calls[2].body).toEqual({ customer: 'cus_1', billingType: 'PIX', value: 52.9, dueDate: todayInBrazil(), description: 'Pedido Pizzaria' });
   });
 
+  it('mantém a mesma cobrança Pix quando o QR falha e a loja pode abrir a fatura', async () => {
+    const invoiceUrl = 'https://sandbox.asaas.com/i/teste';
+    const asaas = fakeAsaas({
+      'POST /payments': () => [200, { id: 'pay_1', invoiceUrl }],
+      'GET /payments/pay_1/pixQrCode': () => [500, { errors: [{ description: 'QR indisponível' }] }],
+    });
+    const gateway = new AsaasGateway(new AsaasClient('test', true, asaas.fetchImpl));
+    const input = {
+      amountCents: 15890, method: 'PIX' as const, description: 'Pedido',
+      customer: { name: 'Ana', phone: '11987654321', document: '52998224725', gatewayCustomerId: 'cus_1' },
+    };
+
+    await expect(gateway.createCharge({ ...input, allowPixInvoiceFallback: true })).resolves.toMatchObject({
+      externalId: 'pay_1', checkoutUrl: invoiceUrl,
+    });
+    expect(asaas.calls.map(({ method }) => method)).toEqual(['POST', 'GET']);
+    await expect(gateway.createCharge(input)).rejects.toThrow('QR indisponível');
+  });
+
   it('cartão transparente: aprovado devolve a taxa; em análise fica pendente; recusado vira erro; sem resposta consulta antes', async () => {
     const input = {
       card: { holderName: 'ANA', number: '4539656048392220', expiryMonth: '12', expiryYear: '2035', ccv: '123' },

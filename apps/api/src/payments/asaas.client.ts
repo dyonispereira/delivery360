@@ -8,7 +8,7 @@ export class AsaasError extends Error {
   }
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   ok: boolean;
   status: number;
   text(): Promise<string>;
@@ -58,19 +58,25 @@ export class AsaasClient {
     this.base = sandbox ? ASAAS_URL.sandbox : ASAAS_URL.production;
   }
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     let res;
     try {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
+        signal,
         headers: { 'Content-Type': 'application/json', 'User-Agent': 'Delivery360', access_token: this.apiKey },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
       throw new AsaasError('Não foi possível falar com o Asaas agora. Tente de novo em instantes.', 503);
     }
-    const text = await res.text();
-    const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    let json: Record<string, unknown>;
+    try {
+      const text = await res.text();
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      throw new AsaasError('O Asaas não retornou uma resposta válida.', res.ok ? 502 : res.status);
+    }
     if (!res.ok) {
       if (res.status === 401) throw new AsaasError('Chave da API do Asaas inválida ou de outro ambiente (sandbox x produção).', 401);
       const errors = (json.errors as { description?: string }[] | undefined) ?? [];
@@ -110,7 +116,7 @@ export class AsaasClient {
   }
 
   pixQrCode(id: string) {
-    return this.call<{ encodedImage: string; payload: string; expirationDate?: string }>('GET', `/payments/${encodeURIComponent(id)}/pixQrCode`);
+    return this.call<{ encodedImage: string; payload: string; expirationDate?: string }>('GET', `/payments/${encodeURIComponent(id)}/pixQrCode`, undefined, AbortSignal.timeout(5_000));
   }
 
   deletePayment(id: string) {

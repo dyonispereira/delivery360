@@ -178,28 +178,36 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
       {pix && order.status === 'AWAITING_PAYMENT' && (
         <section className="card space-y-3">
           <h2 className="font-semibold">Pague com PIX para confirmar</h2>
-          <p className="text-sm text-zinc-600">
-            {order.payment?.pixQrImage ? 'Aponte a câmera do app do banco para o QR Code ou copie o código e cole em “PIX copia e cola”.' : 'Copie o código abaixo e cole no app do seu banco, em “PIX copia e cola”.'}
-            {order.payment?.expiresAt && (
-              <> O código vale até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</>
-            )}
-          </p>
-          {order.payment?.pixQrImage && <PixQr image={order.payment.pixQrImage} />}
-          <textarea readOnly className="input font-mono text-xs" rows={3} value={order.payment?.pixCopyPaste ?? ''} />
-          <button
-            className="btn-primary w-full"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(order.payment?.pixCopyPaste ?? '');
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2500);
-              } catch {
-                /* sem permissão de área de transferência: o cliente copia manualmente */
-              }
-            }}
-          >
-            {copied ? 'Copiado!' : 'Copiar código PIX'}
-          </button>
+          {order.payment?.pixCheckoutUrl && !order.payment.pixCopyPaste ? (
+            <a className="btn-primary block text-center" href={order.payment.pixCheckoutUrl} target="_blank" rel="noopener noreferrer">
+              Abrir Pix no Asaas
+            </a>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-600">
+                {order.payment?.pixQrImage ? 'Aponte a câmera do app do banco para o QR Code ou copie o código e cole em “PIX copia e cola”.' : 'Copie o código abaixo e cole no app do seu banco, em “PIX copia e cola”.'}
+                {order.payment?.expiresAt && (
+                  <> O código vale até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</>
+                )}
+              </p>
+              {order.payment?.pixQrImage && <PixQr image={order.payment.pixQrImage} />}
+              <textarea readOnly className="input font-mono text-xs" rows={3} value={order.payment?.pixCopyPaste ?? ''} />
+              <button
+                className="btn-primary w-full"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(order.payment?.pixCopyPaste ?? '');
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2500);
+                  } catch {
+                    /* sem permissão de área de transferência: o cliente copia manualmente */
+                  }
+                }}
+              >
+                {copied ? 'Copiado!' : 'Copiar código PIX'}
+              </button>
+            </>
+          )}
           <p className="text-xs text-zinc-500">Esta página atualiza sozinha quando o pagamento for confirmado.</p>
           {order.payment?.canSimulate && (
             <button className="btn-ghost w-full" disabled={simulating} onClick={simulate}>
