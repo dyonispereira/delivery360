@@ -105,3 +105,35 @@ body {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Impressão do painel de folgas: só a área marcada com .print-only-area sai no papel. */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-only-area,
+  .print-only-area * {
+    visibility: visible;
+  }
+  /* Corta o resto da tela para não sair página em branco. */
+  html:has(.print-only-area),
+  html:has(.print-only-area) body {
+    height: 100%;
+    overflow: hidden;
+    background: #fff;
+  }
+  .print-only-area {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: 100%;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+}

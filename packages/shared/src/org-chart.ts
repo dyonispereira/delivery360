@@ -17,6 +17,20 @@ export interface OrgNode<T extends OrgPerson = OrgPerson> {
 /** Setores sugeridos na tela (a loja pode digitar outro). */
 export const SECTORS = ['Gestão', 'Cozinha', 'Salão', 'Caixa e balcão', 'Delivery', 'Limpeza', 'Administrativo'] as const;
 
+/** Cargos sugeridos na tela (a loja pode inserir outro). */
+export const ROLES = ['Gerente', 'Cozinheiro', 'Pizzaiolo', 'Auxiliar de cozinha', 'Chapeiro', 'Garçom', 'Atendente', 'Caixa', 'Motoboy', 'Auxiliar de limpeza'] as const;
+
+/** Junta as sugestões com o que a loja já usa, sem repetir (ignora maiúsculas e acentos) e em ordem alfabética. */
+export function mergeOptions(base: readonly string[], used: (string | null | undefined)[]): string[] {
+  const key = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+  const seen = new Map<string, string>();
+  for (const v of [...base, ...used]) {
+    const t = v?.trim();
+    if (t && !seen.has(key(t))) seen.set(key(t), t);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
 /** Colocar `managerId` como chefe de `id` criaria um ciclo (a pessoa acabaria chefe de si mesma)? */
 export function wouldCycle(people: Pick<OrgPerson, 'id' | 'managerId'>[], id: string, managerId: string | null): boolean {
   const byId = new Map(people.map((p) => [p.id, p]));

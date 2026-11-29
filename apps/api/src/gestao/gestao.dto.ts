@@ -120,6 +120,14 @@ export class AbsenceDto {
   @IsOptional() @IsString() @MaxLength(200) notes?: string;
 }
 
+/** Vários dias soltos de uma vez (ex.: folgas nos dias 3, 10 e 24). */
+export class AbsenceDaysDto {
+  @IsUUID() employeeId: string;
+  @IsIn(['FOLGA', 'FERIAS', 'ATESTADO', 'FALTA']) kind: 'FOLGA' | 'FERIAS' | 'ATESTADO' | 'FALTA';
+  @IsArray() @ArrayMinSize(1, { message: 'Escolha pelo menos um dia.' }) @ArrayMaxSize(62) @Matches(DATE, { each: true, ...DATE_MSG }) dates: string[];
+  @IsOptional() @IsString() @MaxLength(200) notes?: string;
+}
+
 export class MonthParam {
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Mês inválido (use AAAA-MM).' }) month: string;
 }

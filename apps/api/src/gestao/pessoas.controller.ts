@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { AbsenceDto, EmployeeDto, MonthParam, PayrollItemDto, PeriodQuery, UpdateEmployeeDto } from './gestao.dto';
+import { AbsenceDaysDto, AbsenceDto, EmployeeDto, MonthParam, PayrollItemDto, PeriodQuery, UpdateEmployeeDto } from './gestao.dto';
 import { PessoasService } from './pessoas.service';
 
 const UUID = new ParseUUIDPipe();
@@ -28,6 +28,12 @@ export class PessoasController {
     return this.pessoas.updateEmployee(t.tenantId, u.id, id, dto);
   }
 
+  /** Exclui de vez. Se já entrou em folha fechada, a API recusa e a tela sugere desligar. */
+  @Delete('employees/:id')
+  deleteEmployee(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.pessoas.deleteEmployee(t.tenantId, u.id, id);
+  }
+
   @Get('absences')
   absences(@CurrentTenant() t: TenantContext, @Query() q: PeriodQuery) {
     return this.pessoas.absences(t.tenantId, q.from, q.to);
@@ -36,6 +42,11 @@ export class PessoasController {
   @Post('absences')
   createAbsence(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: AbsenceDto) {
     return this.pessoas.createAbsence(t.tenantId, u.id, dto);
+  }
+
+  @Post('absences/days')
+  createAbsenceDays(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: AbsenceDaysDto) {
+    return this.pessoas.createAbsenceDays(t.tenantId, u.id, dto);
   }
 
   @Delete('absences/:id')
