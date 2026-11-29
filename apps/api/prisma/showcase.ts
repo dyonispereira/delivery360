@@ -62,7 +62,8 @@ export async function seedShowcase(prisma: PrismaClient) {
   if (existing) {
     await addExtras(prisma, existing.tenantId);
     await topUpOrders(prisma, existing.tenantId);
-    return seedShowcaseDeliveries(prisma, existing.tenantId);
+    await seedShowcaseDeliveries(prisma, existing.tenantId);
+    return seedTraffic(prisma, existing.tenantId);
   }
 
   const plan = await prisma.plan.findUniqueOrThrow({ where: { name: 'Gestão 360' }, include: { modules: true } });
@@ -244,6 +245,7 @@ export async function seedShowcase(prisma: PrismaClient) {
   await addExtras(prisma, tenantId);
   await topUpOrders(prisma, tenantId);
   await seedShowcaseDeliveries(prisma, tenantId);
+  await seedTraffic(prisma, tenantId);
   console.log(`Loja modelo criada: /loja/${SHOWCASE_SLUG} (dono: ${email})`);
 }
 
@@ -358,6 +360,50 @@ async function addExtras(prisma: PrismaClient, tenantId: string) {
   // Totem de demonstração com endereço fixo: /totem/<slug>?t=<FORNALHA_TOTEM_ID> (pedido real, paga no caixa).
   if (!(await prisma.totem.findFirst({ where: { tenantId } }))) {
     await prisma.totem.create({ data: { id: FORNALHA_TOTEM_ID, tenantId, name: 'Totem da entrada' } });
+  }
+}
+
+/**
+ * Tráfego pago de demonstração (só na primeira vez): duas campanhas com números dos últimos 45 dias
+ * e parte dos pedidos da loja marcada como vinda do link do anúncio, para o painel "Resultado das campanhas" ter o que mostrar.
+ */
+async function seedTraffic(prisma: PrismaClient, tenantId: string) {
+  if (await prisma.adCampaign.findFirst({ where: { tenantId } })) return;
+  if (!(await prisma.order.count({ where: { tenantId } }))) return;
+  const day = (n: number) => new Date(new Date(Date.now() - 3 * 3600_000 - n * DAY).toISOString().slice(0, 10) + 'T00:00:00Z');
+  const meta = await prisma.adCampaign.create({
+    data: { tenantId, name: 'Pizza de sexta (Instagram)', platform: 'META', utmCampaign: 'pizza-sexta', startsAt: day(45), notes: 'Demonstração' },
+  });
+  const google = await prisma.adCampaign.create({
+    data: { tenantId, name: 'Busca "pizzaria perto de mim"', platform: 'GOOGLE', utmCampaign: 'google-busca', startsAt: day(30), notes: 'Demonstração' },
+  });
+  let seed = 777;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const rows: { campaignId: string; date: Date; spendCents: number; impressions: number; reach: number; clicks: number }[] = [];
+  for (let n = 45; n >= 1; n--) {
+    const weekend = [0, 5, 6].includes(day(n).getUTCDay());
+    const spend = Math.round((weekend ? 1400 : 800) * (0.8 + rnd() * 0.4));
+    const impressions = Math.round(spend * (2.2 + rnd()));
+    rows.push({ campaignId: meta.id, date: day(n), spendCents: spend, impressions, reach: Math.round(impressions * 0.68), clicks: Math.round(impressions * (0.018 + rnd() * 0.01)) });
+    if (n <= 30) {
+      const g = Math.round(600 * (0.8 + rnd() * 0.4));
+      const gi = Math.round(g * (0.5 + rnd() * 0.3));
+      rows.push({ campaignId: google.id, date: day(n), spendCents: g, impressions: gi, reach: Math.round(gi * 0.9), clicks: Math.round(gi * (0.06 + rnd() * 0.03)) });
+    }
+  }
+  await prisma.adMetric.createMany({ data: rows });
+  // Parte dos pedidos da loja própria no período vem dos anúncios.
+  const orders = await prisma.order.findMany({
+    where: { tenantId, channel: 'LOJA', type: { not: 'DINE_IN' }, totemId: null, utmCampaign: null, createdAt: { gte: day(45) } },
+    select: { id: true, createdAt: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  for (const [i, o] of orders.entries()) {
+    const tag = i % 3 === 0 ? 'pizza-sexta' : i % 5 === 1 && o.createdAt >= day(30) ? 'google-busca' : null;
+    if (tag) await prisma.order.update({ where: { id: o.id }, data: { utmCampaign: tag, utmSource: tag === 'pizza-sexta' ? 'meta' : 'google' } });
   }
 }
 

@@ -14,7 +14,7 @@ além do "gestor de iFood". Ela junta:
 - **Operação:** painel de pedidos, cozinha (KDS), impressão térmica, entregas com motoboy e mapa ao vivo.
 - **Gestão:** ficha técnica e CMV, margem por produto e por canal, financeiro (contas a pagar e receber), DRE,
   funcionários, folgas e folha.
-- **Marketing:** cupons, campanhas da rede, fidelidade (pontos, clube, indicação) e tráfego pago (em construção).
+- **Marketing:** cupons, campanhas da rede, fidelidade (pontos, clube, indicação) e tráfego pago (resultado das campanhas, PR #54).
 
 **Diferencial:** "não só vende mais, mostra quanto você ganhou em cada pedido". Concorrentes como Anota AI, degusta.ai
 e Saipos vendem o pedido; a Delivery360 mostra o lucro real (ficha técnica, taxa de cada canal, DRE e caixa que bate).
@@ -107,7 +107,16 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     + `mergeOptions` no shared) que aceitam inserir valor novo; Salvar trava durante o envio (sem cadastro em dobro).
     Escala: vários dias soltos de uma vez (`POST /gestao/absences/days`) e painel de folgas do mês para imprimir/PDF
     ou mandar no grupo do WhatsApp (`FolgasBoard`, impressão via `.print-only-area` no `globals.css`).
+- **Tráfego (dono e gerente, módulo `trafego`)** (PR #54, `/app/trafego`): "Resultado das campanhas". A equipe Delivery360
+  roda os anúncios (Meta/Google); o dono só vê investimento, pedidos e faturamento das campanhas, clientes novos, custo
+  por pedido, ROAS, alcance e cliques, com gráfico por dia/semana/mês e **relatório mensal em PDF**
+  (`GET /trafego/resultados?from&to`, `GET /trafego/relatorio.pdf?month=AAAA-MM`). Pedido conta para a campanha pelo
+  link `?utm_campaign=<código>` (a loja guarda o clique por 30 dias) ou pelo cupom da campanha dentro das datas.
+  Regras puras em `trafego/attribution.ts`; tabelas `ad_campaigns` e `ad_metrics` (números por dia).
 - **Admin Delivery360** (`/admin`): restaurantes, módulos por cliente, usuários e campanhas da rede.
+- **Admin > Tráfego pago** (`/admin/trafego`, PR #54): por restaurante, cadastra campanhas (código do link, cupom, datas),
+  copia o link do anúncio, lança números por dia à mão ou por planilha CSV (`data;campanha;investimento;impressoes;alcance;cliques`,
+  `POST /admin/trafego/:tenantId/importar`, nada grava se houver erro) e vê o mesmo painel/PDF do dono.
 
 ### 3.3 Papéis
 - Dono (OWNER).
@@ -197,6 +206,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #36, #37 | Totem real: cadastro, pedido com senha e comer aqui/levar, paga no caixa (sem maquininha), fila no PDV, cozinha; receita em 1.9 Totem |
 | #47 | Entregas e motoboys por dia/semana/mês, organograma, relação de funcionários e franquia simulada Pizza Cerrado (6 unidades em MT) |
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
+| #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
 ---
@@ -208,8 +218,9 @@ Lista de diferenças para a degusta.ai, um item por vez:
 2. ~~Pedido agendado~~ (feito)
 3. ~~PDV e NFC-e~~ (PR #32; falta escolher o **emissor real** de NFC-e: Focus NFe recomendado, ou Nuvem Fiscal ou PlugNotas)
 4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); falta a ligação real (conta de parceiro, OAuth, catálogo real, confirmar/despachar pela API)
-5. **Marketing extra:** domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
-6. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
+5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
+6. **Marketing extra:** domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
+7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
 
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.
 
