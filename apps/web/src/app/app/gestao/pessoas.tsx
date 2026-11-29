@@ -5,7 +5,8 @@ import { formatBRL, parseBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { br, monthLabel, shiftMonth, todayStr } from './shared';
-import { SECTORS } from '@delivery360/shared';
+import { ROLES, SECTORS, mergeOptions } from '@delivery360/shared';
+import { Combobox } from '@/components/combobox';
 import { Organograma } from './organograma';
 
 type EmploymentType = 'CLT' | 'PJ' | 'DIARISTA' | 'ESTAGIO';
@@ -115,6 +116,18 @@ function Team() {
     void load();
   }, [load]);
 
+  async function remove(e: Employee) {
+    if (!window.confirm(`Excluir ${e.name} (${e.role})? As folgas lançadas dele também saem. Isso não pode ser desfeito.`)) return;
+    setError(null);
+    try {
+      await api(`/gestao/employees/${e.id}`, { method: 'DELETE', tenant: true });
+      if (editing?.id === e.id) setEditing(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao excluir.');
+    }
+  }
+
   if (!list) return error ? <ErrorBox message={error} /> : <Spinner />;
   const monthly = list.filter((e) => e.active).reduce((t, e) => t + (e.type === 'DIARISTA' ? 0 : e.salaryCents), 0);
   return (
@@ -132,17 +145,17 @@ function Team() {
           </div>
           <button className="btn-primary" onClick={() => setEditing({ type: 'CLT', admissionDate: todayStr() })}>+ Funcionário</button>
         </div>
+        {error && <div className="px-4"><ErrorBox message={error} /></div>}
         {list.length === 0 ? (
           <p className="px-4 pb-6 text-sm text-zinc-500">Cadastre a equipe para montar a escala e a folha do mês.</p>
         ) : (
           <ul className="divide-y divide-zinc-100">
             {list.map((e) => (
-              <li key={e.id}>
-                <button className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-zinc-50" onClick={() => setEditing(e)}>
-                  <div className="flex-1">
+              <li key={e.id} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${editing?.id === e.id ? 'bg-amber-50' : ''}`}>
+                  <div className="min-w-0 flex-1">
                     <div className={`font-medium ${e.active ? '' : 'text-zinc-400 line-through'}`}>{e.name}</div>
                     <div className="text-xs text-zinc-500">
-                      {e.role} · {TYPE_LABEL[e.type]}
+                      {e.role}{e.sector && ` · ${e.sector}`} · {TYPE_LABEL[e.type]}
                       {e.weeklyDayOff !== null && ` · folga ${WEEKDAYS[e.weeklyDayOff].toLowerCase()}`}
                       {e.terminationDate && ` · desligado em ${br(e.terminationDate)}`}
                     </div>
@@ -157,7 +170,10 @@ function Team() {
                   <div className="text-right text-sm">
                     {e.type === 'DIARISTA' ? `${formatBRL(e.dailyRateCents)}/dia` : formatBRL(e.salaryCents)}
                   </div>
-                </button>
+                  <div className="flex gap-1">
+                    <button className="btn-ghost px-3 py-1 text-sm" onClick={() => setEditing(e)} aria-label={`Editar ${e.name}`}>Editar</button>
+                    <button className="btn-ghost px-3 py-1 text-sm text-red-600" onClick={() => remove(e)} aria-label={`Excluir ${e.name}`}>Excluir</button>
+                  </div>
               </li>
             ))}
           </ul>
@@ -199,6 +215,10 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
     managerId: employee.managerId ?? '',
   });
   const [error, setError] = useState<string | null>(null);
+  // Trava o botão enquanto salva: evita cadastrar em dobro com dois cliques.
+  const [saving, setSaving] = useState(false);
+  const roles = mergeOptions(ROLES, people.map((p) => p.role));
+  const sectors = mergeOptions(SECTORS, people.map((p) => p.sector));
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const daily = f.type === 'DIARISTA';
 
@@ -222,12 +242,15 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
       sector: f.sector.trim() || null,
       managerId: f.managerId || null,
     };
+    if (saving) return;
+    setSaving(true);
     try {
       if (isNew) await api('/gestao/employees', { method: 'POST', tenant: true, body });
       else await api(`/gestao/employees/${employee.id}`, { method: 'PATCH', tenant: true, body });
       await onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+      setSaving(false);
     }
   }
 
@@ -252,7 +275,9 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
       </div>
       <Field label="Nome" id="emp-name"><input id="emp-name" className="input" required value={f.name} onChange={set('name')} /></Field>
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Cargo" id="emp-role"><input id="emp-role" className="input" required placeholder="Ex.: Cozinheiro" value={f.role} onChange={set('role')} /></Field>
+        <Field label="Cargo" id="emp-role">
+          <Combobox id="emp-role" required placeholder="Digite para buscar" value={f.role} onChange={(v) => setF((x) => ({ ...x, role: v }))} options={roles} />
+        </Field>
         <Field label="Contratação" id="emp-type">
           <select id="emp-type" className="input" value={f.type} onChange={set('type')}>
             {(Object.keys(TYPE_LABEL) as EmploymentType[]).map((t) => (
@@ -277,12 +302,7 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
       )}
       <div className="grid grid-cols-2 gap-2">
         <Field label="Setor" id="emp-sector">
-          <input id="emp-sector" className="input" list="emp-sectors" placeholder="Ex.: Cozinha" value={f.sector} onChange={set('sector')} />
-          <datalist id="emp-sectors">
-            {SECTORS.map((x) => (
-              <option key={x} value={x} />
-            ))}
-          </datalist>
+          <Combobox id="emp-sector" placeholder="Digite para buscar" value={f.sector} onChange={(v) => setF((x) => ({ ...x, sector: v }))} options={sectors} />
         </Field>
         <Field label="Responde a" id="emp-manager">
           <select id="emp-manager" className="input" value={f.managerId} onChange={set('managerId')}>
@@ -311,7 +331,7 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
       <Field label="Observações" id="emp-notes"><textarea id="emp-notes" className="input" rows={2} value={f.notes} onChange={set('notes')} /></Field>
       <ErrorBox message={error} />
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary">Salvar</button>
+        <button className="btn-primary disabled:opacity-60" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
         {!isNew && !employee.terminationDate && (
           <button type="button" className="btn-ghost text-red-600" onClick={() => terminate()}>Desligar</button>
         )}
@@ -339,7 +359,13 @@ function Schedule() {
   const [employees, setEmployees] = useState<Employee[] | null>(null);
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [form, setForm] = useState({ employeeId: '', kind: 'FOLGA' as AbsenceKind, startDate: todayStr(), endDate: todayStr(), notes: '' });
+  // "dias" = vários dias soltos marcados no calendário; "periodo" = De/Até seguidos.
+  const [mode, setMode] = useState<'dias' | 'periodo'>('dias');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [board, setBoard] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [y, m] = month.split('-').map(Number);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const from = `${month}-01`;
@@ -363,13 +389,29 @@ function Schedule() {
 
   async function add(e: React.FormEvent) {
     e.preventDefault();
+    if (saving) return;
     setError(null);
+    setNotice(null);
+    if (mode === 'dias' && picked.length === 0) return setError('Toque nos dias do calendário para marcar.');
+    setSaving(true);
     try {
-      await api('/gestao/absences', { method: 'POST', tenant: true, body: { ...form, notes: form.notes || undefined } });
+      if (mode === 'dias') {
+        const r = await api<{ created: number; skipped: number }>('/gestao/absences/days', {
+          method: 'POST',
+          tenant: true,
+          body: { employeeId: form.employeeId, kind: form.kind, dates: picked, notes: form.notes || undefined },
+        });
+        setNotice(`${r.created} dia(s) lançado(s).${r.skipped ? ` ${r.skipped} já tinha(m) lançamento e não mudou.` : ''}`);
+        setPicked([]);
+      } else {
+        await api('/gestao/absences', { method: 'POST', tenant: true, body: { ...form, notes: form.notes || undefined } });
+      }
       setForm({ ...form, notes: '' });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -395,41 +437,124 @@ function Schedule() {
     return { text: '', tone: '', absence: null };
   };
   const today = todayStr();
+  const chosen = team.find((e) => e.id === form.employeeId);
+  const togglePick = (d: string) => setPicked((p) => (p.includes(d) ? p.filter((x) => x !== d) : [...p, d].sort()));
+  const goMonth = (n: number) => {
+    setPicked([]);
+    setMonth(shiftMonth(`${month}-01`, n).slice(0, 7));
+  };
   const offToday = team.filter((e) => today >= from && today <= to && cell(e, today).text);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(`${month}-01`, -1).slice(0, 7))} aria-label="Mês anterior">‹</button>
+        <button className="btn-ghost px-3 py-1" onClick={() => goMonth(-1)} aria-label="Mês anterior">‹</button>
         <h2 className="min-w-44 text-center text-lg font-semibold">{monthLabel(`${month}-01`)}</h2>
-        <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(`${month}-01`, 1).slice(0, 7))} aria-label="Próximo mês">›</button>
-        {offToday.length > 0 && <span className="ml-auto text-sm text-zinc-600">Fora hoje: {offToday.map((e) => e.name.split(' ')[0]).join(', ')}</span>}
+        <button className="btn-ghost px-3 py-1" onClick={() => goMonth(1)} aria-label="Próximo mês">›</button>
+        {offToday.length > 0 && <span className="text-sm text-zinc-600">Fora hoje: {offToday.map((e) => e.name.split(' ')[0]).join(', ')}</span>}
+        <button className="btn-ghost ml-auto" onClick={() => setBoard(!board)}>{board ? 'Fechar painel' : 'Painel de folgas (imprimir / WhatsApp)'}</button>
       </div>
 
-      <form onSubmit={add} className="card grid gap-2 sm:grid-cols-[1.4fr_1fr_8.5rem_8.5rem_1fr_auto] sm:items-end" aria-label="Lançar folga">
-        <Field label="Funcionário" id="ab-emp">
-          <select id="ab-emp" className="input" required value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })}>
-            <option value="">Escolha</option>
-            {team.filter((e) => e.active).map((e) => (
-              <option key={e.id} value={e.id}>{e.name}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Tipo" id="ab-kind">
-          <select id="ab-kind" className="input" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as AbsenceKind })}>
-            {(Object.keys(KIND) as AbsenceKind[]).map((k) => (
-              <option key={k} value={k}>{KIND[k].label}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="De" id="ab-start">
-          <input id="ab-start" type="date" className="input" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value, endDate: e.target.value > form.endDate ? e.target.value : form.endDate })} />
-        </Field>
-        <Field label="Até" id="ab-end"><input id="ab-end" type="date" className="input" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></Field>
-        <Field label="Observação" id="ab-notes"><input id="ab-notes" className="input" placeholder="Opcional" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
-        <button className="btn-primary">Lançar</button>
+      <form onSubmit={add} className="card space-y-3" aria-label="Lançar folga">
+        <div className="grid gap-2 sm:grid-cols-[1.4fr_1fr_1.2fr] sm:items-end">
+          <Field label="Funcionário" id="ab-emp">
+            <select
+              id="ab-emp"
+              className="input"
+              required
+              value={form.employeeId}
+              onChange={(e) => {
+                setPicked([]);
+                setForm({ ...form, employeeId: e.target.value });
+              }}
+            >
+              <option value="">Escolha</option>
+              {team.filter((e) => e.active).map((e) => (
+                <option key={e.id} value={e.id}>{e.name}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Tipo" id="ab-kind">
+            <select id="ab-kind" className="input" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as AbsenceKind })}>
+              {(Object.keys(KIND) as AbsenceKind[]).map((k) => (
+                <option key={k} value={k}>{KIND[k].label}</option>
+              ))}
+            </select>
+          </Field>
+          <div>
+            <span className="text-xs text-zinc-500">Como marcar</span>
+            <div className="flex gap-1">
+              {(
+                [
+                  ['dias', 'Vários dias soltos'],
+                  ['periodo', 'Período seguido'],
+                ] as const
+              ).map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setMode(k)} className={`flex-1 rounded-xl px-2 py-2 text-sm ${mode === k ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-700'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        {mode === 'periodo' ? (
+          <div className="grid grid-cols-2 gap-2 sm:w-80">
+            <Field label="De" id="ab-start">
+              <input id="ab-start" type="date" className="input" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value, endDate: e.target.value > form.endDate ? e.target.value : form.endDate })} />
+            </Field>
+            <Field label="Até" id="ab-end"><input id="ab-end" type="date" className="input" value={form.endDate} onChange={(e) => setForm({ ...form, endDate: e.target.value })} /></Field>
+          </div>
+        ) : (
+          <div>
+            <div className="mb-1 text-xs text-zinc-500">
+              {chosen ? `Toque nos dias para marcar ou desmarcar · ${picked.length} marcado(s)` : 'Escolha o funcionário e depois toque nos dias'}
+            </div>
+            <div className="grid max-w-md grid-cols-7 gap-1 text-center text-xs" role="group" aria-label="Dias do mês">
+              {'DSTQQSS'.split('').map((d, i) => (
+                <div key={i} className={i === 0 ? 'text-red-600' : 'text-zinc-500'}>{d}</div>
+              ))}
+              {Array.from({ length: weekday(from) }, (_, i) => <div key={`v${i}`} />)}
+              {dates.map((d) => {
+                const c = chosen ? cell(chosen, d) : null;
+                const on = picked.includes(d);
+                const out = !!chosen && (d < chosen.admissionDate || (!!chosen.terminationDate && d > chosen.terminationDate));
+                const blocked = !chosen || !!c?.absence || out;
+                const tone = on
+                  ? 'border-[var(--brand)] bg-[var(--brand)] font-semibold text-white'
+                  : c?.absence
+                    ? `border-transparent ${c.tone}`
+                    : c?.text === 'F'
+                      ? 'border-transparent bg-zinc-200 text-zinc-600'
+                      : 'border-zinc-200 bg-white hover:border-orange-300';
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={blocked}
+                    aria-pressed={on}
+                    aria-label={`Dia ${Number(d.slice(8))}`}
+                    title={c?.absence ? `Já lançado: ${KIND[c.absence.kind].label}` : c?.text === 'F' ? 'Folga fixa' : undefined}
+                    onClick={() => togglePick(d)}
+                    className={`h-9 rounded-lg border text-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${tone}`}
+                  >
+                    {Number(d.slice(8))}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="min-w-56 flex-1">
+            <Field label="Observação" id="ab-notes"><input id="ab-notes" className="input" placeholder="Opcional" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+          </div>
+          <button className="btn-primary" disabled={saving}>{saving ? 'Lançando...' : mode === 'dias' && picked.length > 1 ? `Lançar ${picked.length} dias` : 'Lançar'}</button>
+        </div>
       </form>
+      {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</div>}
       <ErrorBox message={error} />
+
+      {board && team.length > 0 && <FolgasBoard month={month} dates={dates} team={team} cell={cell} weekday={weekday} />}
 
       {team.length === 0 ? (
         <div className="card py-10 text-center text-sm text-zinc-500">Nenhum funcionário neste mês.</div>
@@ -487,6 +612,121 @@ function Schedule() {
     </div>
   );
 }
+
+// ---------- Painel de folgas (quadro de gestão à vista) ----------
+
+type OffKind = AbsenceKind | 'FIXA';
+const OFF_LABEL: Record<OffKind, string> = { FIXA: 'folga', FOLGA: 'folga', FERIAS: 'férias', ATESTADO: 'atestado', FALTA: 'falta' };
+
+/** Quem está fora em cada dia do mês: calendário para imprimir e resumo para o grupo do WhatsApp. */
+function FolgasBoard({
+  month,
+  dates,
+  team,
+  cell,
+  weekday,
+}: {
+  month: string;
+  dates: string[];
+  team: Employee[];
+  cell: (e: Employee, d: string) => { text: string; absence: Absence | null };
+  weekday: (d: string) => number;
+}) {
+  const [copied, setCopied] = useState(false);
+  const what = (e: Employee, d: string): OffKind | null => {
+    const c = cell(e, d);
+    if (c.absence) return c.absence.kind;
+    return c.text === 'F' ? 'FIXA' : null;
+  };
+  const weeks: (string | null)[][] = [];
+  let row: (string | null)[] = Array(weekday(dates[0])).fill(null);
+  for (const d of dates) {
+    row.push(d);
+    if (row.length === 7) {
+      weeks.push(row);
+      row = [];
+    }
+  }
+  if (row.length) weeks.push([...row, ...Array(7 - row.length).fill(null)]);
+
+  // Resumo por funcionário: "Joao: 2, 9, 16 (folga) · 20, 21 (férias)".
+  const lines = team.map((e) => {
+    const groups = new Map<string, number[]>();
+    for (const d of dates) {
+      const k = what(e, d);
+      if (k) groups.set(OFF_LABEL[k], [...(groups.get(OFF_LABEL[k]) ?? []), Number(d.slice(8))]);
+    }
+    return { name: e.name, days: [...groups].map(([k, ds]) => `${ds.join(', ')} (${k})`).join(' · ') || 'sem folgas lançadas' };
+  });
+  const title = `Escala de folgas · ${monthLabel(`${month}-01`)}`;
+  const text = [`*${title}*`, '', ...lines.map((l) => `*${l.name}*: ${l.days}`)].join('\n');
+
+  return (
+    <div className="card print-only-area space-y-3">
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <p className="flex-1 text-sm text-zinc-600">Para o quadro da equipe: imprima (ou salve em PDF) ou mande o resumo no grupo do WhatsApp.</p>
+        <button className="btn-ghost" onClick={() => window.print()}>Imprimir / PDF</button>
+        <button
+          className="btn-ghost"
+          onClick={() =>
+            navigator.clipboard.writeText(text).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            )
+          }
+        >
+          {copied ? 'Texto copiado' : 'Copiar texto'}
+        </button>
+        <a className="btn-primary" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+      </div>
+      <h3 className="text-lg font-bold">{title}</h3>
+      <table className="w-full table-fixed border-collapse text-xs">
+        <thead>
+          <tr>
+            {WEEKDAYS.map((d, i) => (
+              <th key={d} className={`border border-zinc-200 bg-zinc-50 py-1 font-semibold ${i === 0 ? 'text-red-600' : ''}`}>{d}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {weeks.map((w, i) => (
+            <tr key={i}>
+              {w.map((d, j) => (
+                <td key={j} className={`h-20 border border-zinc-200 p-1 align-top ${d ? '' : 'bg-zinc-50'}`}>
+                  {d && (
+                    <>
+                      <div className="text-right font-semibold text-zinc-500">{Number(d.slice(8))}</div>
+                      <ul className="space-y-0.5">
+                        {team.map((e) => {
+                          const k = what(e, d);
+                          if (!k) return null;
+                          return (
+                            <li key={e.id} className={`truncate rounded px-1 ${k === 'FIXA' ? 'bg-zinc-200 text-zinc-700' : KIND[k].tone}`}>
+                              {e.name.split(' ')[0]}
+                              {k !== 'FIXA' && k !== 'FOLGA' && ` (${OFF_LABEL[k]})`}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <ul className="grid gap-1 text-sm sm:grid-cols-2">
+        {lines.map((l) => (
+          <li key={l.name + l.days}>
+            <b>{l.name}</b>: {l.days}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 
 // ---------- Folha do mês ----------
 
