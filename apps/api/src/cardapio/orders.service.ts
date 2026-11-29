@@ -680,6 +680,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       ? await this.charge(gateway, {
           amountCents: totalCents,
           method: card ? 'CREDIT_CARD' : 'PIX',
+          allowPixInvoiceFallback: !card,
           description: `Pedido ${store.displayName}`,
           customer: {
             name: dto.customer.name.trim(),
@@ -867,6 +868,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             status: payment.status,
             pixCopyPaste: payment.status === 'PENDING' ? payment.pixCopyPaste : null,
             pixQrImage: payment.status === 'PENDING' ? payment.pixQrImage : null,
+            pixCheckoutUrl: payment.status === 'PENDING' && payment.method === 'PIX' ? payment.checkoutUrl : null,
             // Checkout transparente: o cartão é digitado na própria loja, sem link para a página do gateway.
             cardForm: payment.status === 'PENDING' && payment.method === 'CREDIT_CARD',
             expiresAt: payment.expiresAt,

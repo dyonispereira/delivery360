@@ -5,6 +5,7 @@ export interface CreateChargeInput {
   amountCents: number;
   method: 'PIX' | 'CREDIT_CARD';
   description: string;
+  allowPixInvoiceFallback?: boolean;
   customer: {
     name: string;
     phone: string;
@@ -20,7 +21,7 @@ export interface ChargeResult {
   pixCopyPaste?: string;
   /** PNG em base64. */
   pixQrImage?: string;
-  /** Cartão: página do gateway (reserva; a loja usa o checkout transparente, veja payCard). */
+  /** Página do gateway para concluir o pagamento se necessário. */
   checkoutUrl?: string;
   expiresAt?: Date;
   gatewayCustomerId?: string;
@@ -117,15 +118,16 @@ export class AsaasGateway implements PaymentGateway {
       if (!payment.invoiceUrl) throw new AsaasError('O Asaas não devolveu a página de pagamento do cartão.', 502);
       return { externalId: payment.id, checkoutUrl: payment.invoiceUrl, expiresAt: expirationFor('CREDIT_CARD'), gatewayCustomerId: customer };
     }
-    const qr = await this.client.pixQrCode(payment.id);
-    return {
-      externalId: payment.id,
-      pixCopyPaste: qr.payload,
-      pixQrImage: qr.encodedImage,
-      // O prazo da loja é curto (o pedido espera pagamento); depois disso a cobrança é cancelada no Asaas.
-      expiresAt: expirationFor('PIX'),
-      gatewayCustomerId: customer,
-    };
+    // O prazo da loja é curto; depois disso a cobrança pendente é cancelada no Asaas.
+    const charge = { externalId: payment.id, expiresAt: expirationFor('PIX'), gatewayCustomerId: customer };
+    try {
+      const qr = await this.client.pixQrCode(payment.id);
+      if (!qr?.payload) throw new AsaasError('O Asaas não devolveu o código Pix.', 502);
+      return { ...charge, pixCopyPaste: qr.payload, pixQrImage: qr.encodedImage };
+    } catch (error) {
+      if (!(error instanceof AsaasError) || !input.allowPixInvoiceFallback || !payment.invoiceUrl) throw error;
+      return { ...charge, checkoutUrl: payment.invoiceUrl };
+    }
   }
 
   async cancelCharge(externalId: string) {
