@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { formatBRL, ORDER_STATUS_LABELS, parseBRL, PAYMENT_METHOD_LABELS, RATING_LABELS, type OrderStatus, type OrderTracking } from '@delivery360/shared';
+import { formatBRL, ORDER_STATUS_LABELS, parseBRL, PAYMENT_METHOD_LABELS, RATING_LABELS, TIP_MAX_CENTS, TIP_MIN_CENTS, type OrderStatus, type OrderTracking } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { LiveMap } from '@/components/live-map';
@@ -410,7 +410,7 @@ function RatingCard({ order, code, onSaved }: { order: OrderTracking; code: stri
   );
 }
 
-const TIP_PRESETS = [300, 500, 1000];
+const TIP_PRESETS = [TIP_MIN_CENTS, 1000, 1500];
 
 /** Gorjeta para o motoboy por PIX. O restaurante recebe e repassa ao entregador. */
 function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string; onSaved: (o: OrderTracking) => void }) {
@@ -477,6 +477,10 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
 
   const customCents = custom ? parseBRL(custom) : null;
   const chosen = amount ?? customCents;
+  const validAmount = chosen !== null && chosen >= TIP_MIN_CENTS && chosen <= TIP_MAX_CENTS;
+  const amountError = custom.trim() && !validAmount
+    ? `Informe um valor de ${formatBRL(TIP_MIN_CENTS)} a ${formatBRL(TIP_MAX_CENTS)}.`
+    : null;
   const askCpf = !!error?.includes('CPF') || cpf !== '';
   return (
     <section className="card space-y-3">
@@ -493,6 +497,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
             onClick={() => {
               setAmount(c);
               setCustom('');
+              setError((current) => current?.includes('CPF') ? current : null);
             }}
           >
             {formatBRL(c)}
@@ -507,6 +512,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
           onChange={(e) => {
             setCustom(e.target.value);
             setAmount(null);
+            setError((current) => current?.includes('CPF') ? current : null);
           }}
         />
       </div>
@@ -516,10 +522,10 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
           <input className="input mt-1" inputMode="numeric" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(e.target.value)} />
         </label>
       )}
-      <ErrorBox message={error} />
+      <ErrorBox message={amountError ?? error} />
       <button
         className="btn-primary w-full"
-        disabled={busy || !chosen}
+        disabled={busy || !validAmount}
         onClick={() => void call('/tip', { amountCents: chosen, ...(cpf.trim() ? { document: cpf.trim() } : {}) })}
       >
         {busy ? 'Gerando PIX...' : chosen ? `Dar ${formatBRL(chosen)} de gorjeta` : 'Escolha um valor'}

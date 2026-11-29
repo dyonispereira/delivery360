@@ -1,3 +1,4 @@
+import { formatBRL, TIP_MAX_CENTS, TIP_MIN_CENTS } from '@delivery360/shared';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -240,8 +241,10 @@ export class RateOrderDto {
 }
 
 export class TipDto {
-  /** De R$ 1 a R$ 200. */
-  @IsInt() @Min(100, { message: 'A gorjeta mínima é R$ 1,00.' }) @Max(20_000, { message: 'A gorjeta máxima é R$ 200,00.' }) amountCents: number;
+  @IsInt()
+  @Min(TIP_MIN_CENTS, { message: `A gorjeta mínima é ${formatBRL(TIP_MIN_CENTS)}.` })
+  @Max(TIP_MAX_CENTS, { message: `A gorjeta máxima é ${formatBRL(TIP_MAX_CENTS)}.` })
+  amountCents: number;
   /** CPF de quem paga (quando a loja usa Asaas e o pedido ainda não tem). */
   @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
