@@ -76,3 +76,25 @@ services:
         sync: false
       - key: WHATSAPP_API_KEY
         sync: false
+
+  # Site institucional (restora360.com.br e www): estático, pasta /site, sem build. Ver docs/site-institucional.md.
+  - type: web
+    name: restora360-site
+    runtime: static
+    branch: main
+    buildCommand: echo "site estatico, sem build"
+    staticPublishPath: ./site
+    pullRequestPreviewsEnabled: false
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /img/*
+        name: Cache-Control
+        value: public, max-age=604800
+      - path: /vendor/*
+        name: Cache-Control
+        value: public, max-age=2592000, immutable
