@@ -8,6 +8,7 @@ import { GestaoSyncService } from '../gestao/gestao-sync.service';
 import { GestaoService } from '../gestao/gestao.service';
 import { PessoasService } from '../gestao/pessoas.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { seedPassword } from '../config/env';
 import { SIM_EMAIL, simulatePizzaria } from './pizzaria';
 
 async function main() {
@@ -18,7 +19,7 @@ async function main() {
     const sync = app.get(GestaoSyncService, { strict: false });
     const gestao = app.get(GestaoService, { strict: false });
     const pessoas = app.get(PessoasService, { strict: false });
-    const password = process.env.SEED_SIMULATION_PASSWORD || 'simulacao123';
+    const password = seedPassword('SEED_SIMULATION_PASSWORD', 'simulacao123');
     const started = Date.now();
     const created = await simulatePizzaria(
       prisma,

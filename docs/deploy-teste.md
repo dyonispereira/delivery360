@@ -19,8 +19,8 @@ As senhas são geradas pelo Render. Veja em **delivery360 > Environment**:
 | --- | --- | --- |
 | Super admin | `admin@delivery360.app` | `SEED_ADMIN_PASSWORD` |
 | Dono da Pizzaria Demo | `dono@pizzaria-demo.local` | `SEED_DEMO_PASSWORD` |
-| Dono da Pizzaria Simulada | `dono@pizzaria-simulada.local` | `SEED_SIMULATION_PASSWORD` (sem a variável: `simulacao123`) |
-| Dono da franquia Pizza Cerrado (6 unidades em MT) | `dono@pizzacerrado.local` | `SEED_FRANQUIA_PASSWORD` (sem a variável: `franquia123`) |
+| Dono da Pizzaria Simulada | `dono@pizzaria-simulada.local` | `SEED_SIMULATION_PASSWORD` |
+| Dono da franquia Pizza Cerrado (6 unidades em MT) | `dono@pizzacerrado.local` | `SEED_FRANQUIA_PASSWORD` |
 | Dono da Fornalha Pizzaria (loja modelo) | `dono@fornalha.local` | `SEED_DEMO_PASSWORD` |
 
 Loja de demonstração: `<link>/loja/pizzaria-demo`. O PIX é simulado (botão "Simular pagamento").

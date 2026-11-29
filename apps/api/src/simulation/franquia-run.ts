@@ -14,6 +14,7 @@ import { GestaoSyncService } from '../gestao/gestao-sync.service';
 import { GestaoService } from '../gestao/gestao.service';
 import { PessoasService } from '../gestao/pessoas.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { seedPassword } from '../config/env';
 import { FRANQUIA_EMAIL, FRANQUIA_UNITS, franquiaUnit } from './franquia';
 import { simulatePizzaria } from './pizzaria';
 
@@ -31,7 +32,7 @@ async function main() {
     const sync = app.get(GestaoSyncService, { strict: false });
     const gestao = app.get(GestaoService, { strict: false });
     const pessoas = app.get(PessoasService, { strict: false });
-    const password = process.env.SEED_FRANQUIA_PASSWORD || 'franquia123';
+    const password = seedPassword('SEED_FRANQUIA_PASSWORD', 'franquia123');
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     for (const base of units) {
       const started = Date.now();

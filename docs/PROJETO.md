@@ -233,6 +233,7 @@ Outras pendências:
 - Loja modelo: `/loja/fornalha`. Dono `dono@fornalha.local` (senha na variável `SEED_DEMO_PASSWORD` do Render).
   A Fornalha já vem com NFC-e em homologação para testar o PDV.
 - As senhas ficam no Render (Environment). Nunca coloque senhas ou chaves em chat.
+- Segurança e checklist de produção: `SEGURANCA.md`. Com `NODE_ENV=production` a API não sobe com segredo fraco, simulador ligado ou CORS aberto (`apps/api/src/config/env.ts`).
 - Guia de deploy: `docs/deploy-teste.md`.
 
 ---

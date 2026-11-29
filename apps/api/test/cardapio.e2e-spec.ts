@@ -592,7 +592,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       if (path.endsWith('/pixQrCode')) return reply(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126pix${path}` });
       return reply(404, { errors: [{ description: 'rota desconhecida' }] });
     };
-    const key = '$aact_YTU5YTE0M2M2N2I4MTliNzk0YTI5N2U5MzdjNWZmNDQ6OjAwMDAwMDAwMDAwMDAwNjc5NDQ6OiRhYWNoX2MxOTJhZTk1';
+    const key = '$aact_FALSA_SO_PARA_TESTE_0000000000000000000000ZTk1';
 
     expect((await owner().get('/cardapio/payments/account')).body).toMatchObject({ connected: false, testPixAvailable: true, webhookUrlConfigured: true });
     expect((await as(staffToken).put('/cardapio/payments/account/asaas').send({ apiKey: key, sandbox: true })).status).toBe(403);
@@ -607,7 +607,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const hook = calls.find((c) => c.method === 'POST' && c.path === '/webhooks')!;
     expect(hook.body).toMatchObject({ url: `https://loja.delivery360.test/api/public/webhooks/asaas/${tenantId}`, email: 'dono@bella.test', events: ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'] });
     const stored = await prisma.paymentAccount.findUniqueOrThrow({ where: { tenantId } });
-    expect(stored.apiKeyEncrypted).not.toContain('YTU5');
+    expect(stored.apiKeyEncrypted).not.toContain('FALSA');
     expect(stored.webhookToken).toBe(hook.body!.authToken);
 
     const menu = (await http().get(`/public/stores/${slug}`)).body;
