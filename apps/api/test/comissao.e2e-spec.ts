@@ -15,6 +15,10 @@ const { setupApp } = require('../src/setup-app');
 const { PrismaService } = require('../src/prisma/prisma.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { CommissionBillingService } = require('../src/comissao/commission-billing.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { previousMonth } = require('../src/comissao/billing-rules');
 
 describe('Comissão da Delivery360 por venda online (e2e)', () => {
   let app: INestApplication;
@@ -28,6 +32,7 @@ describe('Comissão da Delivery360 por venda online (e2e)', () => {
   const admin = () => ({
     get: (url: string) => http().get(url).set('Authorization', `Bearer ${adminToken}`),
     put: (url: string) => http().put(url).set('Authorization', `Bearer ${adminToken}`),
+    post: (url: string) => http().post(url).set('Authorization', `Bearer ${adminToken}`),
   });
   const owner = () => ({
     get: (url: string) => http().get(url).set('Authorization', `Bearer ${ownerToken}`).set('x-tenant-id', tenantId),
@@ -59,6 +64,8 @@ describe('Comissão da Delivery360 por venda online (e2e)', () => {
   });
 
   afterAll(async () => {
+    delete process.env.ASAAS_PLATFORM_API_KEY;
+    delete process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN;
     await prisma.platformSettings.deleteMany();
     await app.close();
   });
@@ -114,5 +121,106 @@ describe('Comissão da Delivery360 por venda online (e2e)', () => {
   it('o dono vê a comissão na tela de pagamento online', async () => {
     const st = (await owner().get('/cardapio/payments/account')).body;
     expect(st.commission).toMatchObject({ label: '2% + R$ 0,50' });
+  });
+
+  describe('fatura mensal das vendas fora do Asaas', () => {
+    const month = previousMonth();
+    const asaasCalls: { method: string; url: string; body?: Record<string, unknown> }[] = [];
+    const lastMonth = new Date(`${month}-15T15:00:00Z`);
+
+    beforeAll(async () => {
+      process.env.ASAAS_PLATFORM_API_KEY = '$aact_gestorpec_teste';
+      process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN = 'w'.repeat(40);
+      app.get(CommissionBillingService).fetchImpl = async (url: string, init: { method: string; body?: string }) => {
+        const body = init.body ? JSON.parse(init.body) : undefined;
+        asaasCalls.push({ method: init.method, url, body });
+        const json = url.includes('/customers?') ? { data: [] } : url.endsWith('/customers') ? { id: 'cus_rest' } : init.method === 'DELETE' ? { deleted: true } : { id: `pay_${asaasCalls.length}`, status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/fatura' };
+        return { ok: true, status: 200, text: async () => JSON.stringify(json) };
+      };
+      // Vendas do mês passado: duas em dinheiro (entram), uma Pix paga (já teve split, fica fora), uma cancelada (fora).
+      const cash1 = await order('CASH_ON_DELIVERY');
+      const cash2 = await order('CASH_ON_DELIVERY');
+      const canc = await order('CASH_ON_DELIVERY');
+      await prisma.order.updateMany({ where: { trackingCode: canc.body.trackingCode }, data: { status: 'CANCELLED' } });
+      await prisma.order.updateMany({ where: { tenantId }, data: { createdAt: lastMonth } });
+      ids.cash1 = cash1.body.trackingCode;
+      ids.cash2 = cash2.body.trackingCode;
+    });
+
+    it('prévia: só as vendas fora do Asaas, com a mesma taxa', async () => {
+      const r = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body;
+      const row = r.rows.find((x: { tenantId: string }) => x.tenantId === tenantId);
+      expect(row).toMatchObject({ sales: 3, salesCents: 15000, commissionCents: 450, invoiced: false, hasCnpj: false });
+      expect(r.canClose).toBe(true);
+    });
+
+    it('não fecha o mês corrente', async () => {
+      const now = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date()).slice(0, 7);
+      expect((await admin().post('/admin/commission/billing/close').send({ month: now })).status).toBe(400);
+    });
+
+    it('sem CNPJ a fatura fica sem cobrança; com CNPJ reenvia ao Asaas da GestorPec', async () => {
+      const list = (await admin().post('/admin/commission/billing/close').send({ month })).body;
+      const inv = list.find((i: { tenantId: string }) => i.tenantId === tenantId);
+      expect(inv).toMatchObject({ salesCount: 3, salesCents: 15000, amountCents: 450, sent: false, status: 'OPEN' });
+      expect(inv.billingError).toContain('CNPJ');
+      ids.inv = inv.id;
+      // Fechar de novo não duplica.
+      await admin().post('/admin/commission/billing/close').send({ month });
+      expect(await prisma.commissionInvoice.count({ where: { tenantId, month } })).toBe(1);
+
+      await http().patch(`/admin/tenants/${tenantId}`).set('Authorization', `Bearer ${adminToken}`).send({ cnpj: '11222333000181' });
+      const sent = (await admin().post(`/admin/commission/invoices/${inv.id}/send`)).body;
+      expect(sent).toMatchObject({ sent: true, billingError: null, invoiceUrl: 'https://sandbox.asaas.com/i/fatura' });
+      const pay = asaasCalls.find((c) => c.method === 'POST' && c.url.endsWith('/payments'));
+      expect(pay?.url).toContain('api.asaas.com/v3'); // ASAAS_PLATFORM_SANDBOX não ligado = produção
+      expect(pay?.body).toMatchObject({ customer: 'cus_rest', billingType: 'UNDEFINED', value: 4.5, externalReference: inv.id });
+    });
+
+    it('relatório da fatura: cada venda com a origem; o dono vê só as dele', async () => {
+      const d = (await admin().get(`/admin/commission/invoices/${ids.inv}`)).body;
+      expect(d.orders).toHaveLength(3);
+      expect(d.orders[0]).toMatchObject({ origin: 'Cardápio Digital', totalCents: 5000, commissionCents: 150 });
+      const mine = (await owner().get('/commission-invoices')).body;
+      expect(mine.invoices.map((i: { id: string }) => i.id)).toEqual([ids.inv]);
+      expect(mine.blocked).toBe(false);
+      expect((await owner().get(`/commission-invoices/${ids.inv}`)).body.orders).toHaveLength(3);
+    });
+
+    it('financeiro do restaurante: conta a pagar 2.6 em aberto; o webhook da GestorPec dá baixa', async () => {
+      const sync = app.get(GestaoSyncService);
+      await sync.processPending(tenantId);
+      const key = `cominv:${ids.inv}:platform`;
+      expect(await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: key } })).toMatchObject({ status: 'OPEN', amountCents: 450 });
+      const ext = (await prisma.commissionInvoice.findUniqueOrThrow({ where: { id: ids.inv } })).externalId;
+      expect((await http().post('/public/webhooks/asaas-platform').set('asaas-access-token', 'errado').send({ event: 'PAYMENT_RECEIVED', payment: { id: ext } })).status).toBe(401);
+      await http().post('/public/webhooks/asaas-platform').set('asaas-access-token', 'w'.repeat(40)).send({ event: 'PAYMENT_RECEIVED', payment: { id: ext } }).expect(200);
+      expect((await admin().get(`/admin/commission/invoices/${ids.inv}`)).body.invoice.status).toBe('PAID');
+      await sync.processPending(tenantId);
+      expect(await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: key } })).toMatchObject({ status: 'PAID' });
+    });
+
+    it('atraso: aviso para o dono e bloqueio só se ligado', async () => {
+      // Nova fatura vencida há 20 dias.
+      await prisma.commissionInvoice.update({ where: { id: ids.inv }, data: { status: 'OPEN', dueDate: new Date(Date.now() - 20 * 86_400_000) } });
+      let mine = (await owner().get('/commission-invoices')).body;
+      expect(mine).toMatchObject({ overdue: true, blocked: false });
+      expect((await order('PIX')).status).toBe(201);
+      await admin().put('/admin/commission/billing/settings').send({ invoiceDueDays: 5, blockOnOverdue: true, blockAfterDays: 10 }).expect(200);
+      mine = (await owner().get('/commission-invoices')).body;
+      expect(mine.blocked).toBe(true);
+      const blocked = await order('PIX');
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.message).toContain('não está recebendo pedidos');
+      await admin().put('/admin/commission/billing/settings').send({ invoiceDueDays: 5, blockOnOverdue: false, blockAfterDays: 10 });
+    });
+
+    it('cancelar libera as vendas para uma nova fatura', async () => {
+      const c = (await admin().post(`/admin/commission/invoices/${ids.inv}/cancel`)).body;
+      expect(c.status).toBe('CANCELLED');
+      expect(await prisma.order.count({ where: { commissionInvoiceId: ids.inv } })).toBe(0);
+      const list = (await admin().post('/admin/commission/billing/close').send({ month })).body;
+      expect(list.find((i: { tenantId: string }) => i.tenantId === tenantId)).toMatchObject({ amountCents: 450, status: 'OPEN', sent: true });
+    });
   });
 });

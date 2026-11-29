@@ -307,6 +307,38 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         });
         return;
       }
+      case 'comissao.fatura_gerada': {
+        // Fatura da Delivery360 (comissão das vendas fora do Asaas): conta a pagar do restaurante, dedução 2.6.
+        const inv = await tx.commissionInvoice.findUnique({ where: { id: String(p.invoiceId) } });
+        if (!inv) return;
+        await tx.financialEntry.deleteMany({ where: { tenantId: t, externalKey: `cominv:${inv.id}:platform`, status: 'CANCELLED' } });
+        await this.upsert(tx, t, `cominv:${inv.id}:platform`, {
+          type: 'PAYABLE',
+          code: '2.6',
+          description: `Comissão Delivery360 · ${inv.salesCount} vendas fora do Asaas em ${inv.month.slice(5)}/${inv.month.slice(0, 4)}`,
+          counterparty: 'Delivery360',
+          amountCents: inv.amountCents,
+          day: `${inv.month}-01`,
+          dueDay: inv.dueDate.toISOString().slice(0, 10),
+          status: 'OPEN',
+          source: 'plataforma',
+        });
+        return;
+      }
+      case 'comissao.fatura_paga': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `cominv:${String(p.invoiceId)}:platform`, status: 'OPEN' },
+          data: { status: 'PAID', paidAt: toDbDate(String(p.day ?? day)) },
+        });
+        return;
+      }
+      case 'comissao.fatura_cancelada': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `cominv:${String(p.invoiceId)}:platform`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Fatura da Delivery360 cancelada' },
+        });
+        return;
+      }
       case 'entrega.concluida': {
         const fee = Number(p.courierFeeCents ?? 0);
         if (!fee) return;

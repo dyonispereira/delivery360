@@ -1,14 +1,18 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { CurrentUser, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { CommissionAdminService } from './commission-admin.service';
-import { CommissionRateDto, TenantCommissionDto } from './commission.dto';
+import { BillingSettingsDto, CloseMonthDto, CommissionRateDto, TenantCommissionDto } from './commission.dto';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 
 /** Comissão da Delivery360 (split do Asaas). Só o super admin mexe em dinheiro da rede. */
 @StaffOnly('SUPER_ADMIN')
 @Controller('admin/commission')
 export class CommissionController {
-  constructor(private readonly svc: CommissionAdminService) {}
+  constructor(
+    private readonly svc: CommissionAdminService,
+    private readonly billing: CommissionBillingService,
+  ) {}
 
   @Get()
   settings() {
@@ -28,5 +32,62 @@ export class CommissionController {
   @Get('report')
   report(@Query('from') from: string, @Query('to') to: string) {
     return this.svc.report(from ?? '', to ?? '');
+  }
+
+  // ---------- Fatura mensal (vendas fora do Asaas) ----------
+
+  @Get('billing/settings')
+  billingSettings() {
+    return this.billing.settings();
+  }
+
+  @Put('billing/settings')
+  setBillingSettings(@CurrentUser() actor: AuthUser, @Body() dto: BillingSettingsDto) {
+    return this.billing.setSettings(actor.id, dto);
+  }
+
+  @Get('billing/preview')
+  preview(@Query('month') month: string) {
+    return this.billing.preview(month ?? '');
+  }
+
+  @Post('billing/close')
+  close(@CurrentUser() actor: AuthUser, @Body() dto: CloseMonthDto) {
+    return this.billing.generate(actor.id, dto.month);
+  }
+
+  @Post('billing/refresh')
+  @HttpCode(200)
+  refresh() {
+    return this.billing.refresh();
+  }
+
+  @Get('invoices')
+  invoices(@Query('month') month?: string) {
+    return this.billing.list(month || undefined);
+  }
+
+  @Get('invoices/:id')
+  invoice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.detail(id);
+  }
+
+  @Post('invoices/:id/send')
+  @HttpCode(200)
+  send(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.resend(id);
+  }
+
+  @Post('invoices/:id/paid')
+  @HttpCode(200)
+  async paid(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    await this.billing.markPaid(id, actor.id);
+    return this.billing.one(id);
+  }
+
+  @Post('invoices/:id/cancel')
+  @HttpCode(200)
+  cancel(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.cancel(id, actor.id);
   }
 }

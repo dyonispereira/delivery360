@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 import { MAX_COMMISSION_BPS, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
 
 export class CommissionRateDto {
@@ -19,4 +19,20 @@ export class TenantCommissionDto {
 
   @IsOptional() @IsInt() @Min(0) @Max(MAX_COMMISSION_FIXED_CENTS, { message: 'O valor fixo máximo é R$ 20,00.' })
   fixedCents?: number;
+}
+
+export class BillingSettingsDto {
+  @IsInt() @Min(1) @Max(30, { message: 'O prazo máximo é 30 dias.' })
+  invoiceDueDays: number;
+
+  @IsBoolean()
+  blockOnOverdue: boolean;
+
+  @IsInt() @Min(1) @Max(90)
+  blockAfterDays: number;
+}
+
+export class CloseMonthDto {
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Informe o mês no formato AAAA-MM.' })
+  month: string;
 }

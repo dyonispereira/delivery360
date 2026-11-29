@@ -1,0 +1,34 @@
+import { blockedByOverdue, canClose, daysLate, dueDay, monthRange, previousMonth } from './billing-rules';
+
+const at = (iso: string) => new Date(iso);
+
+describe('fatura mensal da comissão', () => {
+  it('mês em Brasília (UTC−3)', () => {
+    expect(monthRange('2026-11')).toEqual({ gte: at('2026-11-01T03:00:00Z'), lt: at('2026-12-01T03:00:00Z') });
+    expect(monthRange('2026-12').lt).toEqual(at('2027-01-01T03:00:00Z'));
+  });
+
+  it('mês anterior e só fecha mês que acabou', () => {
+    expect(previousMonth(at('2026-12-01T02:59:00Z'))).toBe('2026-10'); // ainda 30/11 em Brasília
+    expect(previousMonth(at('2027-01-05T12:00:00Z'))).toBe('2026-12');
+    expect(canClose('2026-11', at('2026-12-01T03:00:00Z'))).toBe(true);
+    expect(canClose('2026-11', at('2026-11-30T23:00:00Z'))).toBe(false);
+    expect(canClose('2026-13', at('2027-05-01T12:00:00Z'))).toBe(false);
+  });
+
+  it('vencimento e atraso', () => {
+    const now = at('2026-12-01T12:00:00Z');
+    expect(dueDay(5, now)).toBe('2026-12-06');
+    expect(daysLate({ status: 'OPEN', dueDate: '2026-11-25' }, now)).toBe(6);
+    expect(daysLate({ status: 'OPEN', dueDate: at('2026-12-06T00:00:00Z') }, now)).toBe(0);
+    expect(daysLate({ status: 'PAID', dueDate: '2026-11-01' }, now)).toBe(0);
+  });
+
+  it('bloqueio só quando ligado e passado o prazo', () => {
+    const now = at('2026-12-20T12:00:00Z');
+    const inv = [{ status: 'OPEN', dueDate: '2026-12-06' }]; // 14 dias
+    expect(blockedByOverdue(inv, { blockOnOverdue: false, blockAfterDays: 10 }, now)).toBe(false);
+    expect(blockedByOverdue(inv, { blockOnOverdue: true, blockAfterDays: 10 }, now)).toBe(true);
+    expect(blockedByOverdue(inv, { blockOnOverdue: true, blockAfterDays: 20 }, now)).toBe(false);
+  });
+});

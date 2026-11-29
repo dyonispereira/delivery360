@@ -16,6 +16,7 @@ import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
 import { CommissionService } from '../payments/commission.service';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
@@ -87,6 +88,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly payments: PaymentAccountsService,
     private readonly campaigns: CampaignsService,
     private readonly commission: CommissionService,
+    private readonly billing: CommissionBillingService,
   ) {}
 
   onModuleInit() {
@@ -665,6 +667,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
 
+    // Bloqueio por atraso na fatura da Delivery360: só se ligado no admin (desligado por padrão).
+    if (await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');

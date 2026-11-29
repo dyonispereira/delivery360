@@ -1,0 +1,316 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { timingSafeEqual } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import { commissionCents, orderOrigin, PAYMENT_METHOD_LABELS } from '@delivery360/shared';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../core/audit.service';
+import { EventsService } from '../core/events.service';
+import { CommissionService } from '../payments/commission.service';
+import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
+import { blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange } from './billing-rules';
+
+const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
+const ONLINE_PROVIDERS = ['asaas', 'fake'];
+
+/** Conta Asaas da própria Delivery360 (emite a fatura da comissão). Chave só no ambiente. */
+export const platformAsaas = (env: Record<string, string | undefined> = process.env) => {
+  const apiKey = env.ASAAS_PLATFORM_API_KEY?.trim();
+  return apiKey ? { apiKey, sandbox: env.ASAAS_PLATFORM_SANDBOX === 'true' } : null;
+};
+
+/**
+ * Fatura mensal da comissão sobre as vendas que NÃO passaram pelo Asaas do restaurante
+ * (maquininha, dinheiro, balcão/PDV, totem pago no caixa, salão). Nas vendas online o split já separou a comissão.
+ * Apps de delivery (iFood, 99, Keeta) ficam fora: a venda é do app.
+ */
+@Injectable()
+export class CommissionBillingService {
+  private readonly log = new Logger(CommissionBillingService.name);
+  /** Troca nos testes para não chamar o Asaas de verdade. */
+  fetchImpl: FetchLike | undefined;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly events: EventsService,
+    private readonly commission: CommissionService,
+  ) {}
+
+  private client() {
+    const cfg = platformAsaas();
+    return cfg ? new AsaasClient(cfg.apiKey, cfg.sandbox, this.fetchImpl) : null;
+  }
+
+  async settings() {
+    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    return {
+      invoiceDueDays: s?.invoiceDueDays ?? 5,
+      blockOnOverdue: s?.blockOnOverdue ?? false,
+      blockAfterDays: s?.blockAfterDays ?? 10,
+      asaasConfigured: !!platformAsaas(),
+      webhookConfigured: !!process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN,
+    };
+  }
+
+  async setSettings(actorId: string, dto: { invoiceDueDays: number; blockOnOverdue: boolean; blockAfterDays: number }) {
+    const before = await this.settings();
+    await this.prisma.platformSettings.upsert({ where: { id: 'default' }, update: dto, create: { id: 'default', ...dto } });
+    await this.audit.log({ userId: actorId, action: 'commission.billing_settings', entity: 'platform_settings', entityId: 'default', before, after: dto });
+    return this.settings();
+  }
+
+  /** Vendas do mês que entram na fatura (ainda não faturadas). */
+  private eligible(month: string, tenantId?: string): Prisma.OrderWhereInput {
+    return {
+      ...(tenantId ? { tenantId } : {}),
+      createdAt: monthRange(month),
+      channel: 'LOJA',
+      status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] },
+      commissionInvoiceId: null,
+      platformFeeCents: 0,
+      payments: { none: { status: 'PAID', provider: { in: ONLINE_PROVIDERS } } },
+    };
+  }
+
+  /** Prévia por restaurante: quantas vendas fora do Asaas e quanto daria a comissão. */
+  async preview(month: string) {
+    if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
+    const [orders, invoices, tenants] = await Promise.all([
+      this.prisma.order.findMany({ where: this.eligible(month), select: { tenantId: true, totalCents: true } }),
+      this.prisma.commissionInvoice.findMany({ where: { month, status: { not: 'CANCELLED' } }, select: { tenantId: true } }),
+      this.prisma.tenant.findMany({ select: { id: true, name: true, cnpj: true }, orderBy: { name: 'asc' } }),
+    ]);
+    const rows = [];
+    for (const t of tenants) {
+      const mine = orders.filter((o) => o.tenantId === t.id);
+      const rate = await this.commission.rateFor(t.id);
+      rows.push({
+        tenantId: t.id,
+        name: t.name,
+        hasCnpj: !!t.cnpj,
+        invoiced: invoices.some((i) => i.tenantId === t.id),
+        sales: mine.length,
+        salesCents: mine.reduce((s, o) => s + o.totalCents, 0),
+        commissionCents: mine.reduce((s, o) => s + commissionCents(o.totalCents, rate), 0),
+      });
+    }
+    return { month, canClose: canClose(month), rows };
+  }
+
+  /** Fecha o mês: cria uma fatura por restaurante (com comissão) e envia a cobrança ao Asaas da Delivery360. */
+  async generate(actorId: string, month: string) {
+    if (!canClose(month)) throw new BadRequestException('Só dá para fechar um mês que já terminou.');
+    const s = await this.settings();
+    const tenants = await this.prisma.tenant.findMany({ select: { id: true } });
+    const created: string[] = [];
+    for (const { id: tenantId } of tenants) {
+      const rate = await this.commission.rateFor(tenantId);
+      const id = await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.commissionInvoice.findUnique({ where: { tenantId_month: { tenantId, month } } });
+        if (existing && existing.status !== 'CANCELLED') return null;
+        const orders = await tx.order.findMany({ where: this.eligible(month, tenantId), select: { id: true, totalCents: true } });
+        const lines = orders.map((o) => ({ id: o.id, totalCents: o.totalCents, fee: commissionCents(o.totalCents, rate) })).filter((l) => l.fee > 0);
+        if (!lines.length) return null;
+        if (existing) await tx.commissionInvoice.delete({ where: { id: existing.id } });
+        const inv = await tx.commissionInvoice.create({
+          data: {
+            tenantId,
+            month,
+            salesCount: lines.length,
+            salesCents: lines.reduce((t, l) => t + l.totalCents, 0),
+            amountCents: lines.reduce((t, l) => t + l.fee, 0),
+            bps: rate.bps,
+            fixedCents: rate.fixedCents,
+            dueDate: new Date(`${dueDay(s.invoiceDueDays)}T00:00:00Z`),
+          },
+        });
+        for (const l of lines) {
+          await tx.order.updateMany({ where: { id: l.id, commissionInvoiceId: null }, data: { commissionInvoiceId: inv.id, offlineCommissionCents: l.fee } });
+        }
+        await this.events.publish(tenantId, 'comissao.fatura_gerada', { invoiceId: inv.id }, tx);
+        return inv.id;
+      });
+      if (id) created.push(id);
+    }
+    await this.audit.log({ userId: actorId, action: 'commission.close_month', entity: 'commission_invoice', entityId: month, after: { invoices: created.length } });
+    for (const id of created) await this.bill(id);
+    return this.list(month);
+  }
+
+  /** Envia (ou reenvia) a cobrança ao Asaas da Delivery360. Erro fica anotado na fatura, sem derrubar as outras. */
+  async bill(invoiceId: string) {
+    const inv = await this.prisma.commissionInvoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { tenant: true } });
+    if (inv.externalId || inv.status !== 'OPEN') return inv;
+    const client = this.client();
+    const fail = (billingError: string) => this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { billingError } });
+    if (!client) return fail('Asaas da Delivery360 não configurado (ASAAS_PLATFORM_API_KEY).');
+    if (!inv.tenant.cnpj) return fail('Restaurante sem CNPJ cadastrado: preencha no admin e reenvie.');
+    try {
+      let customer = inv.tenant.platformCustomerId ?? (await client.findCustomerByDocument(inv.tenant.cnpj));
+      if (!customer) {
+        customer = await client.createCustomer({
+          name: inv.tenant.legalName || inv.tenant.name,
+          cpfCnpj: inv.tenant.cnpj,
+          email: inv.tenant.email ?? undefined,
+          mobilePhone: inv.tenant.phone?.replace(/\D/g, '') || undefined,
+          externalReference: inv.tenant.id,
+        });
+      }
+      if (customer !== inv.tenant.platformCustomerId) await this.prisma.tenant.update({ where: { id: inv.tenant.id }, data: { platformCustomerId: customer } });
+      const payment = await client.createPayment({
+        customer,
+        billingType: 'UNDEFINED',
+        value: inv.amountCents / 100,
+        dueDate: inv.dueDate.toISOString().slice(0, 10),
+        description: `Comissão Delivery360 · ${inv.salesCount} vendas fora do Asaas em ${monthLabel(inv.month)}`,
+        externalReference: inv.id,
+      });
+      return this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { externalId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, billingError: null } });
+    } catch (e) {
+      if (!(e instanceof AsaasError)) throw e;
+      this.log.warn(`Fatura ${inv.id}: Asaas recusou a cobrança: ${e.message}`);
+      return fail(`Asaas: ${e.message}`);
+    }
+  }
+
+  async resend(invoiceId: string) {
+    await this.bill(invoiceId);
+    return this.one(invoiceId);
+  }
+
+  /** Confere no Asaas as faturas em aberto (caso algum aviso de pagamento não tenha chegado). */
+  async refresh() {
+    const client = this.client();
+    if (!client) throw new BadRequestException('Asaas da Delivery360 não configurado (ASAAS_PLATFORM_API_KEY).');
+    const open = await this.prisma.commissionInvoice.findMany({ where: { status: 'OPEN', externalId: { not: null } } });
+    let paid = 0;
+    for (const inv of open) {
+      const p = await client.getPayment(inv.externalId!).catch(() => null);
+      if (p && PAID_STATUSES.includes(p.status)) paid += (await this.markPaid(inv.id)) ? 1 : 0;
+    }
+    return { checked: open.length, paid };
+  }
+
+  /** Aviso de pagamento do Asaas da Delivery360. */
+  async webhook(token: string | undefined, body: { event?: string; payment?: { id?: string } }) {
+    const expected = process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN ?? '';
+    const a = Buffer.from(token ?? '');
+    const b = Buffer.from(expected);
+    if (!expected || a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Token do webhook inválido.');
+    if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '') || !body.payment?.id) return { received: true };
+    const inv = await this.prisma.commissionInvoice.findUnique({ where: { externalId: body.payment.id } });
+    if (inv) await this.markPaid(inv.id);
+    return { received: true };
+  }
+
+  /** Marca paga (idempotente). Também usado quando o restaurante pagou por fora. */
+  async markPaid(invoiceId: string, actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.commissionInvoice.updateMany({ where: { id: invoiceId, status: 'OPEN' }, data: { status: 'PAID', paidAt: new Date() } });
+      if (!count) return false;
+      const inv = await tx.commissionInvoice.findUniqueOrThrow({ where: { id: invoiceId } });
+      await this.events.publish(inv.tenantId, 'comissao.fatura_paga', { invoiceId, day: brazilDay() }, tx);
+      if (actorId) await this.audit.log({ tenantId: inv.tenantId, userId: actorId, action: 'commission.invoice_paid', entity: 'commission_invoice', entityId: invoiceId }, tx);
+      return true;
+    });
+  }
+
+  /** Cancela: tira a cobrança do Asaas e libera as vendas para entrar numa nova fatura. */
+  async cancel(invoiceId: string, actorId: string) {
+    const inv = await this.prisma.commissionInvoice.findUnique({ where: { id: invoiceId } });
+    if (!inv) throw new NotFoundException('Fatura não encontrada.');
+    if (inv.status !== 'OPEN') throw new ConflictException('Só dá para cancelar fatura em aberto.');
+    if (inv.externalId) {
+      const client = this.client();
+      if (client) await client.deletePayment(inv.externalId).catch((e) => this.log.warn(`Não consegui cancelar a cobrança ${inv.externalId} no Asaas: ${e.message}`));
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.commissionInvoice.update({ where: { id: invoiceId }, data: { status: 'CANCELLED' } });
+      await tx.order.updateMany({ where: { commissionInvoiceId: invoiceId }, data: { commissionInvoiceId: null, offlineCommissionCents: 0 } });
+      await this.events.publish(inv.tenantId, 'comissao.fatura_cancelada', { invoiceId }, tx);
+      await this.audit.log({ tenantId: inv.tenantId, userId: actorId, action: 'commission.invoice_cancel', entity: 'commission_invoice', entityId: invoiceId }, tx);
+    });
+    return this.one(invoiceId);
+  }
+
+  private view(inv: Prisma.CommissionInvoiceGetPayload<{ include: { tenant: { select: { name: true } } } }>) {
+    const late = daysLate(inv);
+    return {
+      id: inv.id,
+      tenantId: inv.tenantId,
+      tenantName: inv.tenant.name,
+      month: inv.month,
+      salesCount: inv.salesCount,
+      salesCents: inv.salesCents,
+      amountCents: inv.amountCents,
+      bps: inv.bps,
+      fixedCents: inv.fixedCents,
+      status: late > 0 ? ('OVERDUE' as const) : inv.status,
+      daysLate: late,
+      dueDate: inv.dueDate.toISOString().slice(0, 10),
+      invoiceUrl: inv.invoiceUrl,
+      sent: !!inv.externalId,
+      billingError: inv.billingError,
+      paidAt: inv.paidAt,
+      createdAt: inv.createdAt,
+    };
+  }
+
+  async list(month?: string, tenantId?: string) {
+    const rows = await this.prisma.commissionInvoice.findMany({
+      where: { ...(month ? { month } : {}), ...(tenantId ? { tenantId } : {}) },
+      include: { tenant: { select: { name: true } } },
+      orderBy: [{ month: 'desc' }, { tenant: { name: 'asc' } }],
+      take: 500,
+    });
+    return rows.map((r) => this.view(r));
+  }
+
+  async one(invoiceId: string, tenantId?: string) {
+    const inv = await this.prisma.commissionInvoice.findUnique({ where: { id: invoiceId }, include: { tenant: { select: { name: true } } } });
+    if (!inv || (tenantId && inv.tenantId !== tenantId)) throw new NotFoundException('Fatura não encontrada.');
+    return this.view(inv);
+  }
+
+  /** Relatório da fatura: cada venda considerada, com a origem (regra do Dyonis) e a comissão. */
+  async detail(invoiceId: string, tenantId?: string) {
+    const invoice = await this.one(invoiceId, tenantId);
+    const orders = await this.prisma.order.findMany({
+      where: { commissionInvoiceId: invoiceId },
+      select: { number: true, createdAt: true, type: true, channel: true, totemId: true, paymentMethod: true, customerName: true, tableName: true, totalCents: true, offlineCommissionCents: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    return {
+      invoice,
+      orders: orders.map((o) => ({
+        number: o.number,
+        createdAt: o.createdAt,
+        origin: orderOrigin(o.type, o.channel, !!o.totemId),
+        payment: o.type === 'COUNTER' || o.type === 'DINE_IN' || o.totemId ? 'No caixa' : PAYMENT_METHOD_LABELS[o.paymentMethod],
+        customer: o.tableName ?? o.customerName,
+        totalCents: o.totalCents,
+        commissionCents: o.offlineCommissionCents,
+      })),
+    };
+  }
+
+  /** Para o painel do restaurante: faturas, atraso e se a loja online está bloqueada. */
+  async forTenant(tenantId: string) {
+    const [invoices, s] = await Promise.all([this.list(undefined, tenantId), this.settings()]);
+    const open = invoices.filter((i) => i.status === 'OPEN' || i.status === 'OVERDUE');
+    return {
+      invoices,
+      overdue: open.some((i) => i.daysLate > 0),
+      blocked: blockedByOverdue(open.map((i) => ({ status: 'OPEN', dueDate: i.dueDate })), s),
+      blockAfterDays: s.blockOnOverdue ? s.blockAfterDays : null,
+    };
+  }
+
+  /** Bloqueio por atraso (desligado por padrão). */
+  async isBlocked(tenantId: string) {
+    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'default' } });
+    if (!s?.blockOnOverdue) return false;
+    const open = await this.prisma.commissionInvoice.findMany({ where: { tenantId, status: 'OPEN' }, select: { status: true, dueDate: true } });
+    return blockedByOverdue(open, s);
+  }
+}

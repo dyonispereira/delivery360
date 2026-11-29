@@ -5,6 +5,7 @@ import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto, TotemO
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { normalizePhone } from '../cardapio/order-pricing';
 
 /** Rotas abertas da loja online (sem login). */
@@ -15,6 +16,7 @@ export class PublicController {
     private readonly orders: OrdersService,
     private readonly loyalty: LoyaltyService,
     private readonly totem: TotemService,
+    private readonly billing: CommissionBillingService,
   ) {}
 
   /** Totem de autoatendimento: nome, se está ligado e os modos de consumo. */
@@ -120,5 +122,13 @@ export class PublicController {
     @Body() body: { event?: string; payment?: { id?: string; value?: number; netValue?: number } },
   ) {
     return this.orders.asaasWebhook(tenantId, token, body);
+  }
+
+  /** Aviso de pagamento do Asaas da Delivery360 (fatura da comissão). Header asaas-access-token = ASAAS_PLATFORM_WEBHOOK_TOKEN. */
+  @SkipThrottle()
+  @Post('webhooks/asaas-platform')
+  @HttpCode(200)
+  asaasPlatformWebhook(@Headers('asaas-access-token') token: string | undefined, @Body() body: { event?: string; payment?: { id?: string } }) {
+    return this.billing.webhook(token, body);
   }
 }

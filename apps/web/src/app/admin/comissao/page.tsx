@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { commissionCents, commissionLabel, formatBRL, MAX_COMMISSION_BPS, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { MonthlyBilling } from './billing';
 
 interface Settings {
   default: { bps: number; fixedCents: number; label: string };
@@ -106,7 +107,7 @@ export default function CommissionPage() {
       <div>
         <h1 className="text-xl font-semibold">Comissão por venda</h1>
         <p className="text-sm text-zinc-500">
-          Em cada venda paga pelo site (Pix ou cartão), o Asaas separa a comissão na hora e manda para a carteira da Delivery360. O resto cai na conta do restaurante.
+          Em cada venda paga pelo site (Pix ou cartão), o Asaas separa a comissão na hora e manda para a carteira da GestorPec. O resto cai na conta do restaurante.
         </p>
       </div>
 
@@ -132,7 +133,7 @@ export default function CommissionPage() {
 
       <section className="card space-y-3 p-0">
         <div className="flex flex-wrap items-end gap-3 px-4 pt-4">
-          <h2 className="mr-auto font-semibold">A receber por restaurante</h2>
+          <h2 className="mr-auto font-semibold">Split nas vendas online, por restaurante</h2>
           <label className="label">
             De
             <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -204,6 +205,8 @@ export default function CommissionPage() {
           </div>
         )}
       </section>
+
+      <MonthlyBilling />
     </div>
   );
 }
