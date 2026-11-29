@@ -21,6 +21,7 @@ interface TenantDetail extends TenantSummary {
   phone: string | null;
   email: string | null;
   modules: TenantModuleState[];
+  store: { slug: string } | null;
   users: { id: string; name: string; email: string; active: boolean; role: TenantRole }[];
   accountManagers: { id: string; name: string; email: string }[];
 }
@@ -36,6 +37,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -91,7 +93,14 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
           </p>
         </div>
         <Badge tone={STATUS_TONE[tenant.status]}>{STATUS_LABEL[tenant.status]}</Badge>
-        <button className="btn-primary ml-auto" onClick={enterAsClient}>Entrar como cliente</button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {tenant.store && (
+            <Link className="btn-ghost" href={`/loja/${encodeURIComponent(tenant.store.slug)}`} target="_blank" rel="noopener noreferrer">
+              Abrir loja pública
+            </Link>
+          )}
+          <button className="btn-primary" onClick={enterAsClient}>Inspecionar painel do restaurante</button>
+        </div>
       </div>
 
       <ErrorBox message={error} />
@@ -138,13 +147,26 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
           ) : (
             <ul className="divide-y divide-zinc-100">
               {tenant.users.map((u) => (
-                <li key={u.id} className="flex items-center gap-3 py-2 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium">{u.name}</div>
-                    <div className="truncate text-xs text-zinc-500">{u.email}</div>
+                <li key={u.id} className="py-2 text-sm">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium">{u.name}</div>
+                      <div className="truncate text-xs text-zinc-500">{u.email}</div>
+                    </div>
+                    <Badge>{TENANT_ROLE_LABELS[u.role]}</Badge>
+                    {isSuper && editingUserId !== u.id && (
+                      <button className="text-xs font-medium hover:underline" disabled={busy} onClick={() => setEditingUserId(u.id)}>
+                        Editar
+                      </button>
+                    )}
+                    <button className="text-xs text-red-600 hover:underline" disabled={busy || editingUserId === u.id} onClick={() => removeUser(u.id)}>Remover</button>
                   </div>
-                  <Badge>{TENANT_ROLE_LABELS[u.role]}</Badge>
-                  <button className="text-xs text-red-600 hover:underline" disabled={busy} onClick={() => removeUser(u.id)}>Remover</button>
+                  {isSuper && editingUserId === u.id && (
+                    <EditUserForm tenantId={id} user={u} onClose={() => setEditingUserId(null)} onDone={(updated) => {
+                      setTenant(updated);
+                      setEditingUserId(null);
+                    }} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -195,6 +217,63 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
         </section>
       )}
     </div>
+  );
+}
+
+function EditUserForm({ tenantId, user, onDone, onClose }: {
+  tenantId: string;
+  user: TenantDetail['users'][number];
+  onDone: (tenant: TenantDetail) => void;
+  onClose: () => void;
+}) {
+  const [form, setForm] = useState({ name: user.name, email: user.email, role: user.role, password: '' });
+  const [visible, setVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  return (
+    <form className="mt-3 space-y-3 rounded-xl border border-zinc-200 p-3" onSubmit={async (event) => {
+      event.preventDefault();
+      setBusy(true);
+      setError(null);
+      try {
+        onDone(await api<TenantDetail>(`/admin/tenants/${tenantId}/users/${user.id}`, {
+          method: 'PATCH',
+          body: { ...form, name: form.name.trim(), email: form.email.trim(), password: form.password || undefined },
+        }));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Erro ao salvar usuário.');
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <fieldset disabled={busy} className="space-y-3">
+        <label className="label">Nome
+          <input className="input" required minLength={2} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </label>
+        <label className="label">E-mail
+          <input className="input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+        </label>
+        <label className="label">Função no restaurante
+          <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as TenantRole })}>
+            {TENANT_ROLES.map((role) => <option key={role} value={role}>{TENANT_ROLE_LABELS[role]}</option>)}
+          </select>
+        </label>
+        <label className="label">Nova senha
+          <input className="input" type={visible ? 'text' : 'password'} autoComplete="new-password"
+            minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+        </label>
+        <button type="button" className="text-xs underline" onClick={() => setVisible(!visible)}>
+          {visible ? 'Ocultar nova senha' : 'Mostrar nova senha'}
+        </button>
+        <p className="text-xs text-zinc-500">Deixe em branco para manter a senha. Nome, e-mail e senha valem para todos os restaurantes vinculados à conta.</p>
+        <ErrorBox message={error} />
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className="btn-primary">{busy ? 'Salvando…' : 'Salvar usuário'}</button>
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+        </div>
+      </fieldset>
+    </form>
   );
 }
 

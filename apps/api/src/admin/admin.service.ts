@@ -26,6 +26,7 @@ import {
   CreateTenantDto,
   SetModuleDto,
   UpdateTenantDto,
+  UpdateTenantUserDto,
 } from './admin.dto';
 
 const moduleRowSelect = { moduleCode: true, active: true, startsAt: true, endsAt: true } as const;
@@ -104,8 +105,13 @@ export class AdminService {
         accountManagers: { select: { user: { select: { id: true, name: true, email: true } } } },
       },
     });
+    const store = await this.prisma.store.findUnique({
+      where: { tenantId },
+      select: { slug: true },
+    });
     return {
       ...this.toSummary(t),
+      store,
       phone: t.phone,
       email: t.email,
       modules: this.moduleStates(t.modules),
@@ -252,6 +258,39 @@ export class AdminService {
         tx,
       );
     });
+    return this.getTenant(actor, tenantId);
+  }
+
+  async updateTenantUser(actor: AuthUser, tenantId: string, userId: string, dto: UpdateTenantUserDto) {
+    if (actor.staffRole !== 'SUPER_ADMIN') throw new ForbiddenException();
+    const name = dto.name.trim();
+    const email = dto.email.trim().toLowerCase();
+    if (name.length < 2) throw new BadRequestException('Informe um nome válido.');
+    if (dto.password && Buffer.byteLength(dto.password, 'utf8') > 72) {
+      throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
+    }
+    const passwordHash = dto.password ? await bcrypt.hash(dto.password, 10) : undefined;
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const where = { userId_tenantId: { userId, tenantId } };
+        const membership = await tx.membership.findUnique({
+          where,
+          select: { user: { select: { staffRole: true } } },
+        });
+        if (!membership) throw new NotFoundException('Usuário não vinculado a este restaurante.');
+        if (membership.user.staffRole) throw new ForbiddenException('Esta conta pertence à equipe interna.');
+
+        await tx.membership.update({ where, data: { role: dto.role } });
+        await tx.user.update({ where: { id: userId }, data: { name, email, passwordHash } });
+        await this.audit.log({
+          tenantId, userId: actor.id, action: 'membership.update', entity: 'membership', entityId: userId,
+          after: { name, email, role: dto.role, passwordChanged: Boolean(passwordHash) },
+        }, tx);
+      });
+    } catch (err) {
+      throw this.mapUniqueError(err, 'Este e-mail já pertence a outra conta.');
+    }
     return this.getTenant(actor, tenantId);
   }
 
