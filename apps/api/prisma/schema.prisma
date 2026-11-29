@@ -82,6 +82,7 @@ model Tenant {
   fiscalSettings   FiscalSettings?
   fiscalDocuments  FiscalDocument[]
   totems           Totem[]
+  adCampaigns      AdCampaign[]
 
   @@map("tenants")
 }
@@ -569,6 +570,7 @@ model Order {
   @@index([platformCouponId])
   @@index([campaignId])
   @@index([tabId])
+  @@index([tenantId, utmCampaign])
   @@map("orders")
 }
 
@@ -1655,4 +1657,54 @@ model IfoodCatalogLink {
   @@id([tenantId, kind, externalId])
   @@unique([tenantId, kind, localId])
   @@map("ifood_catalog_links")
+}
+
+// =====================================================================
+// Tráfego pago: a equipe Delivery360 roda os anúncios; o restaurante só vê o resultado
+// =====================================================================
+
+enum AdPlatform {
+  META
+  GOOGLE
+  TIKTOK
+  OTHER
+}
+
+/// Campanha de anúncio (Meta, Google...) rodada pela nossa equipe para um restaurante.
+/// Os pedidos contam para a campanha pelo link (?utm_campaign=<utmCampaign>) ou pelo cupom divulgado no anúncio.
+model AdCampaign {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @map("tenant_id") @db.Uuid
+  name        String
+  platform    AdPlatform @default(META)
+  /// Código que vai no link da loja (minúsculo, sem espaço). Ex.: pizza-sexta.
+  utmCampaign String     @map("utm_campaign")
+  /// Cupom divulgado no anúncio (opcional). Pedido com esse cupom dentro das datas da campanha também conta.
+  couponCode  String?    @map("coupon_code")
+  startsAt    DateTime?  @map("starts_at") @db.Date
+  endsAt      DateTime?  @map("ends_at") @db.Date
+  notes       String?
+  active      Boolean    @default(true)
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  metrics     AdMetric[]
+
+  @@unique([tenantId, utmCampaign])
+  @@map("ad_campaigns")
+}
+
+/// Números do anúncio num dia (lançados à mão ou por planilha; depois virão da API do Meta/Google).
+model AdMetric {
+  id          String     @id @default(uuid()) @db.Uuid
+  campaignId  String     @map("campaign_id") @db.Uuid
+  date        DateTime   @db.Date
+  spendCents  Int        @default(0) @map("spend_cents")
+  impressions Int        @default(0)
+  reach       Int        @default(0)
+  clicks      Int        @default(0)
+  campaign    AdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, date])
+  @@map("ad_metrics")
 }
