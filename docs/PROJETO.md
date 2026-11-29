@@ -46,6 +46,7 @@ Referências de mercado:
 | WhatsApp | Evolution API (número da loja via QR Code) |
 | NFC-e | Interface pronta, emissor **simulado** (o emissor real ainda vai ser escolhido) |
 | Hospedagem de teste | Render, plano grátis: https://delivery360-wgi4.onrender.com (deploy manual) |
+| Produção (piloto) | Serviço e banco pagos separados do teste, domínio próprio: passo a passo em `docs/colocar-no-ar.md` |
 | Testes | Jest: cerca de 110 unitários e 119 e2e; o CI roda em todo PR |
 
 Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em português simples.
@@ -233,7 +234,7 @@ Outras pendências:
 - Loja modelo: `/loja/fornalha`. Dono `dono@fornalha.local` (senha na variável `SEED_DEMO_PASSWORD` do Render).
   A Fornalha já vem com NFC-e em homologação para testar o PDV.
 - As senhas ficam no Render (Environment). Nunca coloque senhas ou chaves em chat.
-- Guia de deploy: `docs/deploy-teste.md`.
+- Guia de deploy: `docs/deploy-teste.md` (teste) e `docs/colocar-no-ar.md` (produção do piloto).
 
 ---
 

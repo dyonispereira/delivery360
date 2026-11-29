@@ -1,5 +1,7 @@
 # Link de teste no Render
 
+
+Para a produção do restaurante piloto (serviço e banco pagos, domínio próprio), siga `docs/colocar-no-ar.md`.
 Um serviço só (API + site) e um banco Postgres, nos planos grátis do Render. Serve para testar e
 mostrar ao restaurante piloto; não é a hospedagem de produção.
 
