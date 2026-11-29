@@ -30,6 +30,7 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     post: (url: string) => http().post(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
     put: (url: string) => http().put(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
     patch: (url: string) => http().patch(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
+    delete: (url: string) => http().delete(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
   });
   const owner = () => as(ownerToken);
   const staff = () => as(staffToken);
@@ -169,5 +170,29 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     const dec = (await owner().get('/gestao/payroll/2026-12')).body;
     expect(dec.items.find((i: { employeeId: string }) => i.employeeId === emp.caio)).toBeUndefined();
     expect((await owner().get('/gestao/payroll/2026-13')).status).toBe(400);
+  });
+
+  it('exclui cadastro em dobro; quem já está em folha fechada só pode ser desligado', async () => {
+    const body = { name: 'Joao', role: 'Cozinheiro', type: 'CLT', salaryCents: 250_000, admissionDate: '2026-11-01', managerId: emp.ana };
+    const a = (await owner().post('/gestao/employees').send(body)).body.id;
+    const b = (await owner().post('/gestao/employees').send(body)).body.id;
+    await owner().post('/gestao/absences').send({ employeeId: b, kind: 'FOLGA', startDate: '2026-11-20', endDate: '2026-11-20' });
+    await owner().get('/gestao/payroll/2026-11'); // rascunho com a linha dele
+    await owner().patch(`/gestao/employees/${a}`).send({ managerId: b });
+
+    expect((await staff().delete(`/gestao/employees/${b}`)).status).toBe(403);
+    expect((await owner().delete(`/gestao/employees/${b}`)).body).toEqual({ ok: true });
+    const list = (await owner().get('/gestao/employees')).body as { id: string; managerId: string | null }[];
+    expect(list.find((e) => e.id === b)).toBeUndefined();
+    expect(list.find((e) => e.id === a)?.managerId).toBeNull();
+    expect((await owner().delete(`/gestao/employees/${b}`)).status).toBe(404);
+
+    // Ana entrou na folha de 10/2026: fecha e tenta excluir.
+    expect((await owner().post(`/gestao/payroll/${M}/close`)).status).toBe(200);
+    const res = await owner().delete(`/gestao/employees/${emp.ana}`);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain('Desligar');
+    await owner().post(`/gestao/payroll/${M}/reopen`);
+    await owner().delete(`/gestao/employees/${a}`);
   });
 });

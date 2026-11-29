@@ -28,6 +28,12 @@ export class PessoasController {
     return this.pessoas.updateEmployee(t.tenantId, u.id, id, dto);
   }
 
+  /** Exclui de vez. Se já entrou em folha fechada, a API recusa e a tela sugere desligar. */
+  @Delete('employees/:id')
+  deleteEmployee(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.pessoas.deleteEmployee(t.tenantId, u.id, id);
+  }
+
   @Get('absences')
   absences(@CurrentTenant() t: TenantContext, @Query() q: PeriodQuery) {
     return this.pessoas.absences(t.tenantId, q.from, q.to);

@@ -104,6 +104,24 @@ export class PessoasService {
     return employeeView(e);
   }
 
+  /**
+   * Exclui o funcionário (ex.: cadastro em dobro). Folgas e linhas de folha em rascunho saem junto;
+   * quem respondia a ele passa a responder ao dono. Se já está numa folha fechada (virou conta a pagar
+   * e DRE), não apaga: o histórico precisa ficar, então o caminho é desligar.
+   */
+  async deleteEmployee(tenantId: string, userId: string, id: string) {
+    const before = await this.employee(tenantId, id);
+    const closed = await this.prisma.payrollItem.findFirst({ where: { employeeId: id, payroll: { status: 'CLOSED' } }, include: { payroll: true } });
+    if (closed) {
+      throw new ConflictException(
+        `${before.name} já está na folha fechada de ${monthLabel(closed.payroll.month)}. Para manter o histórico, use "Desligar" em vez de excluir.`,
+      );
+    }
+    await this.prisma.employee.delete({ where: { id } });
+    await this.audit.log({ tenantId, userId, action: 'employee.delete', entity: 'employee', entityId: id, before: employeeView(before) });
+    return { ok: true };
+  }
+
   // ---------- Folgas, férias, atestados e faltas ----------
 
   async absences(tenantId: string, from: string, to: string) {
