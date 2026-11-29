@@ -83,6 +83,8 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selected, setSelected] = useState<PublicProduct | null>(null);
   const [checkout, setCheckout] = useState(false);
+  const [table, setTable] = useState<TableMode | null>(null);
+  const [tableOrdering, setTableOrdering] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [tab, setTab] = useState<'inicio' | 'promos' | 'pedidos'>('inicio');
   const [query, setQuery] = useState('');
@@ -102,10 +104,17 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     api<PublicLoyalty>(`/public/stores/${encodeURIComponent(slug)}/fidelidade${phone.length >= 10 ? `?telefone=${phone}` : ''}`)
       .then(setLoyalty)
       .catch(() => setLoyalty(null));
-    api<PublicStore>(`/public/stores/${encodeURIComponent(slug)}`)
-      .then(setData)
+    const tableId = new URLSearchParams(window.location.search).get('mesa');
+    const storePath = `/public/stores/${encodeURIComponent(slug)}`;
+    Promise.all([
+      api<PublicStore>(storePath),
+      tableId ? api<Omit<TableMode, 'id'>>(`${storePath}/tables/${encodeURIComponent(tableId)}`) : null,
+    ]).then(([menu, info]) => {
+      setTable(info && tableId ? { ...info, id: tableId } : null);
+      setData(menu);
+    })
       .catch((e: ApiError) => setError(e.status === 404 ? 'Loja não encontrada.' : e.message));
-    setCart(load<CartItem[]>(cartKey(slug), []));
+    setCart(tableId ? [] : load<CartItem[]>(cartKey(slug), []));
     const orders = load<PastOrder[]>(ordersKey(slug), []);
     setPast(orders);
     if (orders[0]) {
@@ -127,7 +136,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
 
   const updateCart = (next: CartItem[]) => {
     setCart(next);
-    save(cartKey(slug), next);
+    if (!table) save(cartKey(slug), next);
   };
   const addToCart = (item: CartItem) => {
     updateCart([...cart, item]);
@@ -140,6 +149,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   };
   /** Cupom tocado na faixa da loja: fica guardado e entra sozinho no carrinho. */
   const pickCoupon = (code: string) => {
+    if (table) return;
     chooseCoupon(code);
     if (cart.length) setCheckout(true);
     else setToast(`Cupom ${code} guardado. Ele entra no carrinho.`);
@@ -194,13 +204,26 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     : data.categories;
   const canSchedule = !!store.schedule?.days.length;
   // Loja fechada que agenda: o cliente monta o pedido e escolhe o horário no carrinho.
-  const canOrder = store.isOpen || canSchedule;
+  const canOrder = table ? table.canOrder && tableOrdering : (store.isOpen || canSchedule);
   const offerFor = (id: string) => data.offers.find((o) => o.productIds.includes(id));
   const combos = data.categories.flatMap((c) => c.products).filter((p) => p.isCombo && p.available);
   const storeWide = data.offers.filter((o) => o.productIds.length === 0);
 
   return (
     <main className="mx-auto min-h-screen max-w-2xl bg-white pb-36">
+      {table && (
+        <section className="space-y-2 border-b border-zinc-200 bg-orange-50 px-4 py-3">
+          <p className="font-bold">{table.name}</p>
+          <p className="text-sm text-zinc-600">{table.canOrder ? 'Consulte o cardápio ou faça seu pedido e pague por Pix.' : 'Cardápio disponível para consulta. Para pedir, fale com a equipe.'}</p>
+          {table.canOrder && (
+            <button type="button" className={tableOrdering ? 'btn-ghost' : 'btn-primary'} onClick={() => {
+              setTableOrdering(!tableOrdering);
+              setSelected(null);
+              setCheckout(false);
+            }}>{tableOrdering ? 'Somente consultar cardápio' : 'Fazer pedido na mesa'}</button>
+          )}
+        </section>
+      )}
       {tab === 'inicio' ? (
         <>
           <StoreHeader store={store} />
@@ -454,7 +477,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         <MyOrders slug={slug} past={past} canOrder={canOrder} storeName={store.displayName} onReorder={reorder} />
       )}
 
-      {count > 0 && !checkout && (
+      {count > 0 && !checkout && (!table || tableOrdering) && (
         <div className="fixed inset-x-0 bottom-16 z-20 px-3">
           <button
             className="mx-auto flex w-full max-w-2xl items-center justify-between rounded-2xl bg-[var(--brand)] px-4 py-3.5 font-semibold text-white shadow-lg"
@@ -502,7 +525,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         </div>
       )}
 
-      {selected && (
+      {selected && (!table || canOrder) && (
         <ProductModal
           product={selected}
           lookup={(id) => products.get(id)}
@@ -514,7 +537,10 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         />
       )}
 
-      {checkout && (
+      {checkout && table && tableOrdering && (
+        <TableCheckout slug={slug} table={table} cart={cart} onCart={updateCart} onClose={() => setCheckout(false)} />
+      )}
+      {checkout && !table && (
         <Checkout
           slug={slug}
           data={data}
@@ -969,6 +995,76 @@ function ProductModal({
         Alguma observação?
       </label>
       <textarea id="notes" className="input" rows={2} maxLength={300} placeholder="Ex.: sem cebola" value={notes} onChange={(e) => setNotes(e.target.value)} />
+    </Sheet>
+  );
+}
+
+type TableMode = { id: string; name: string; canOrder: boolean; requiresDocument: boolean };
+
+function TableCheckout({ slug, table, cart, onCart, onClose }: {
+  slug: string; table: TableMode; cart: CartItem[]; onCart: (cart: CartItem[]) => void; onClose: () => void;
+}) {
+  const router = useRouter();
+  const request = useRef<{ id: string; signature: string } | null>(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [document, setDocument] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const total = cart.reduce((sum, item) => sum + item.unitPriceCents * item.quantity, 0);
+
+  async function submit() {
+    if (busy || !cart.length) return;
+    setError(null);
+    setBusy(true);
+    const payload = {
+      expectedTotalCents: total,
+      customer: { name: name.trim(), phone, ...(table.requiresDocument ? { document } : {}) },
+      items: cart.map(({ productId, quantity, optionIds, notes }) => ({ productId, quantity, optionIds, notes: notes || undefined })),
+    };
+    try {
+      const signature = JSON.stringify(payload);
+      if (request.current?.signature !== signature) request.current = { id: crypto.randomUUID(), signature };
+      const order = await api<OrderTracking>(`/public/stores/${encodeURIComponent(slug)}/tables/${encodeURIComponent(table.id)}/orders`, {
+        method: 'POST', body: { ...payload, requestId: request.current.id },
+      });
+      onCart([]);
+      router.push(`/pedido/${order.trackingCode}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title={`Pedido · ${table.name}`} onClose={onClose} footer={
+      <button type="button" className="btn-primary w-full" disabled={busy || !cart.length || name.trim().length < 2 || phone.replace(/\D/g, '').length < 10 || (table.requiresDocument && document.replace(/\D/g, '').length < 11)} onClick={submit}>
+        {busy ? 'Gerando Pix…' : `Pagar ${formatBRL(total)} por Pix`}
+      </button>
+    }>
+      <ul className="divide-y divide-zinc-100">
+        {cart.map((item) => (
+          <li key={item.key} className="flex items-center justify-between gap-2 py-2 text-sm">
+            <div>
+              <strong>{item.quantity}× {item.name}</strong>
+              {item.optionNames.length > 0 && <p className="text-zinc-500">{item.optionNames.join(', ')}</p>}
+              <p>{formatBRL(item.unitPriceCents * item.quantity)}</p>
+            </div>
+            <button type="button" className="btn-ghost" disabled={busy} onClick={() => {
+              const next = cart.filter((entry) => entry.key !== item.key);
+              onCart(next);
+              if (!next.length) onClose();
+            }}>Remover</button>
+          </li>
+        ))}
+      </ul>
+      <div className="space-y-2">
+        <label className="label">Seu nome<input className="input" value={name} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
+        <label className="label">Telefone com DDD<input className="input" value={phone} type="tel" autoComplete="tel" onChange={(e) => setPhone(e.target.value)} /></label>
+        {table.requiresDocument && <label className="label">CPF ou CNPJ<input className="input" inputMode="numeric" value={document} onChange={(e) => setDocument(e.target.value)} /></label>}
+        <p className="text-xs text-zinc-600">O Pix paga os itens deste pedido. A cozinha recebe o pedido após a confirmação.</p>
+        <ErrorBox message={error} />
+      </div>
     </Sheet>
   );
 }

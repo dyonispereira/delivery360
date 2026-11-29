@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { Public } from '../access/access.decorators';
-import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
+import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto, TotemOrderDto, TablePixOrderDto } from '../cardapio/cardapio.dto';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
@@ -28,6 +28,17 @@ export class PublicController {
   @Post('stores/:slug/totem/:id/orders')
   totemOrder(@Param('slug') slug: string, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: TotemOrderDto) {
     return this.totem.createOrder(slug, id, dto);
+  }
+
+  @Get('stores/:slug/tables/:id')
+  tableInfo(@Param('slug') slug: string, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.orders.publicTable(slug, id);
+  }
+
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 60_000 } })
+  @Post('stores/:slug/tables/:id/orders')
+  tableOrder(@Param('slug') slug: string, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: TablePixOrderDto) {
+    return this.orders.createTablePixOrder(slug, id, dto);
   }
 
   @Get('stores/:slug')

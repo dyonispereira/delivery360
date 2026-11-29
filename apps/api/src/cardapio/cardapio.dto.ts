@@ -3,6 +3,7 @@ import {
   ArrayMinSize,
   ArrayMaxSize,
   IsArray,
+  IsDefined,
   IsBoolean,
   IsIn,
   IsInt,
@@ -212,6 +213,13 @@ export class CreateOrderDto {
   @IsOptional() @IsUUID() rewardId?: string;
   /** Indique e Ganhe: código de quem indicou (vem do link ?indicacao=). */
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
+}
+
+export class TablePixOrderDto {
+  @IsUUID() requestId: string;
+  @IsInt() @Min(1) @Max(MAX_CENTS) expectedTotalCents: number;
+  @IsDefined() @ValidateNested() @Type(() => CustomerInputDto) customer: CustomerInputDto;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
 }
 
 /** Prévia da conta no carrinho (sem criar pedido). */

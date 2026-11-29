@@ -12,6 +12,8 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
   const [name, setName] = useState('');
   const [fee, setFee] = useState(String(feeBps / 100).replace('.', ','));
   const [error, setError] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ name: string; url: string; image: string } | null>(null);
+  const [qrMessage, setQrMessage] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -109,7 +111,12 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
         ) : (
           <ul className="divide-y divide-zinc-100">
             {active.map((t) => (
-              <TableRow key={t.id} table={t} onRename={(n) => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'PATCH', tenant: true, body: { name: n } }))} onRemove={() => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'DELETE', tenant: true }), `${t.name} removida.`)} />
+              <TableRow key={t.id} table={t} onQr={() => {
+                setError(null);
+                setQrMessage('');
+                void api<NonNullable<typeof qr>>(`/cardapio/salao/tables/${t.id}/qr?origin=${encodeURIComponent(window.location.origin)}`, { tenant: true })
+                  .then(setQr).catch((e: Error) => setError(e.message));
+              }} onRename={(n) => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'PATCH', tenant: true, body: { name: n } }))} onRemove={() => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'DELETE', tenant: true }), `${t.name} removida.`)} />
             ))}
           </ul>
         )}
@@ -126,15 +133,49 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
           </div>
         )}
       </section>
+      {qr && (
+        <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 p-4" onClick={() => setQr(null)}>
+          <section role="dialog" aria-modal="true" aria-label={`QR Code da ${qr.name}`} className="card w-full max-w-sm space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-bold">QR Code · {qr.name}</h2>
+              <button type="button" className="btn-ghost" onClick={() => setQr(null)}>Fechar</button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={qr.image} alt={`QR Code da ${qr.name}`} className="mx-auto w-56 rounded-xl border border-zinc-200" />
+            <input readOnly value={qr.url} aria-label="Link da mesa" className="input" onFocus={(e) => e.target.select()} />
+            {['localhost', '127.0.0.1', '[::1]'].includes(new URL(qr.url).hostname) && <p className="text-xs text-amber-800">Este link funciona somente neste computador. Gere o QR pelo endereço público antes de imprimir.</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary" onClick={() => {
+                if (!navigator.clipboard) { setQrMessage('Selecione e copie o link acima.'); return; }
+                void navigator.clipboard.writeText(qr.url).then(() => setQrMessage('Link copiado.')).catch(() => setQrMessage('Selecione e copie o link acima.'));
+              }}>Copiar link</button>
+              <button type="button" className="btn-ghost" onClick={async () => {
+                try {
+                  const png = await (await fetch(qr.image)).blob();
+                  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+                  setQrMessage('Imagem copiada.');
+                } catch {
+                  setQrMessage('Use Baixar PNG para salvar a imagem.');
+                }
+              }}>Copiar imagem</button>
+              <a className="btn-ghost" href={qr.image} download={`qr-${qr.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`}>Baixar PNG</a>
+              <a className="btn-ghost" href={`https://wa.me/?text=${encodeURIComponent(`${qr.name} · Cardápio e pedidos
+${qr.url}`)}`} target="_blank" rel="noreferrer">Enviar link pelo WhatsApp</a>
+            </div>
+            <p className="text-xs text-zinc-600">Baixe o PNG para colocar o código na arte da mesa ou anexá-lo no WhatsApp.</p>
+            {qrMessage && <p role="status" className="text-sm text-zinc-700">{qrMessage}</p>}
+          </section>
+        </div>
+      )}
     </>
   );
 }
 
-function TableRow({ table, onRename, onRemove }: { table: SalaoTable; onRename: (name: string) => void; onRemove: () => void }) {
+function TableRow({ table, onQr, onRename, onRemove }: { table: SalaoTable; onQr: () => void; onRename: (name: string) => void; onRemove: () => void }) {
   const [edit, setEdit] = useState(false);
   const [name, setName] = useState(table.name);
   return (
-    <li className="flex items-center gap-2 py-2">
+    <li className="flex flex-wrap items-center gap-2 py-2">
       {edit ? (
         <>
           <input className="input flex-1" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Nome da mesa" />
@@ -153,6 +194,7 @@ function TableRow({ table, onRename, onRemove }: { table: SalaoTable; onRename: 
         <>
           <span className="flex-1 font-medium">{table.name}</span>
           {table.tab && <span className="text-xs text-orange-700">conta aberta</span>}
+          <button type="button" className="btn-ghost py-1.5 text-xs" onClick={onQr}>QR Code</button>
           <button className="btn-ghost py-1.5 text-xs" onClick={() => setEdit(true)}>
             Renomear
           </button>

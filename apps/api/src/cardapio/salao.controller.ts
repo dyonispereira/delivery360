@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
+import QRCode from 'qrcode';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles, WaiterAllowed } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,6 +32,30 @@ export class SalaoController {
   @Get('tables/all')
   allTables(@CurrentTenant() t: TenantContext) {
     return this.salao.listTables(t.tenantId, true);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Get('tables/:id/qr')
+  async tableQr(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Query('origin') origin: string) {
+    const [table, store] = await Promise.all([
+      this.prisma.diningTable.findFirst({ where: { id, tenantId: t.tenantId, active: true }, select: { name: true } }),
+      this.prisma.store.findUnique({ where: { tenantId: t.tenantId }, select: { slug: true } }),
+    ]);
+    if (!table || !store) throw new NotFoundException('Mesa não encontrada.');
+    let base: URL;
+    try {
+      base = new URL(origin);
+      if (!['https:', 'http:'].includes(base.protocol) || origin !== base.origin) throw new Error();
+    } catch {
+      throw new BadRequestException('Endereço do site inválido.');
+    }
+    const url = new URL(`/loja/${encodeURIComponent(store.slug)}`, base);
+    url.searchParams.set('mesa', id);
+    return {
+      name: table.name,
+      url: url.href,
+      image: await QRCode.toDataURL(url.href, { width: 1024, margin: 4, errorCorrectionLevel: 'M' }),
+    };
   }
 
   @TenantRoles('OWNER', 'MANAGER')

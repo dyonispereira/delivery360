@@ -51,7 +51,7 @@ export class SalaoService {
       serviceFeeBps: store?.serviceFeeBps ?? 0,
       tables: tables.map((t) => {
         const tab = t.tabs[0];
-        const live = tab?.orders.filter((o) => o.status !== 'CANCELLED') ?? [];
+        const live = tab?.orders.filter((o) => o.status !== 'CANCELLED' && o.status !== 'AWAITING_PAYMENT') ?? [];
         return {
           id: t.id,
           name: t.name,
@@ -273,7 +273,7 @@ export class SalaoService {
     if (!tab) throw new NotFoundException('Conta não encontrada.');
     const feeBps = store?.serviceFeeBps ?? 0;
     const open = tab.status === 'OPEN';
-    const subtotalCents = open ? tab.orders.filter((o) => o.status !== 'CANCELLED').reduce((s, o) => s + o.totalCents, 0) : tab.subtotalCents;
+    const subtotalCents = open ? tab.orders.filter((o) => o.status !== 'CANCELLED' && o.status !== 'AWAITING_PAYMENT').reduce((s, o) => s + o.totalCents, 0) : tab.subtotalCents;
     const serviceFeeCents = open ? (tab.serviceFee ? serviceFee(subtotalCents, feeBps) : 0) : tab.serviceFeeCents;
     const totalCents = subtotalCents + serviceFeeCents;
     const paidCents = tab.payments.reduce((s, p) => s + p.amountCents, 0);
@@ -307,7 +307,7 @@ export class SalaoService {
       serviceFee: tab.serviceFee,
       serviceFeeCents,
       totalCents,
-      payments: tab.payments.map((p) => ({ id: p.id, method: p.method, amountCents: p.amountCents, label: p.label, createdAt: p.createdAt.toISOString() })),
+      payments: tab.payments.map((p) => ({ id: p.id, method: p.method, amountCents: p.amountCents, label: p.label, online: !!p.onlinePaymentId, createdAt: p.createdAt.toISOString() })),
       paidCents,
       remainingCents,
       paymentMethod: tab.paymentMethod,
@@ -356,6 +356,7 @@ export class SalaoService {
       await this.lockOpenTab(tx, tenantId, tabId);
       const p = await tx.tabPayment.findFirst({ where: { id: paymentId, tabId, tenantId } });
       if (!p) throw new NotFoundException('Pagamento não encontrado.');
+      if (p.onlinePaymentId) throw new ConflictException('Este Pix foi confirmado pelo provedor e não pode ser excluído manualmente.');
       await tx.tabPayment.delete({ where: { id: p.id } });
       await this.audit.log({ tenantId, userId, action: 'tab.payment_removed', entity: 'table_tab', entityId: tabId, before: { paymentId: p.id, method: p.method, amountCents: p.amountCents } }, tx);
     });
@@ -373,6 +374,9 @@ export class SalaoService {
       await this.lockOpenTab(tx, tenantId, tabId);
       if (dto.serviceFee !== undefined) await tx.tableTab.update({ where: { id: tabId }, data: { serviceFee: dto.serviceFee } });
       let state = await this.loadTab(tx, tenantId, tabId);
+      if (state.tab.orders.some((o) => o.status === 'AWAITING_PAYMENT')) {
+        throw new ConflictException('Há um Pix pendente nesta mesa. Aguarde a confirmação ou a expiração.');
+      }
       if (dto.paymentMethod && state.paidCents === 0 && state.remainingCents > 0) {
         await tx.tabPayment.create({ data: { tenantId, tabId, method: dto.paymentMethod, amountCents: state.remainingCents, userId } });
         state = await this.loadTab(tx, tenantId, tabId);

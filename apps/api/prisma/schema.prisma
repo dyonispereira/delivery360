@@ -646,6 +646,7 @@ model TabPayment {
   method      PaymentMethod
   amountCents Int           @map("amount_cents")
   /// Quem pagou, se o garçom anotou (ex.: "João").
+  onlinePaymentId String?   @unique @map("online_payment_id") @db.Uuid
   label       String?
   userId      String?       @map("user_id") @db.Uuid
   createdAt   DateTime      @default(now()) @map("created_at")

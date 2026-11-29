@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -264,4 +265,39 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect((await waiter().get('/cardapio/salao/tables')).body.tables.map((t: { name: string }) => t.name)).toEqual(['Mesa 2', 'Mesa 3']);
     expect((await owner().delete(`/cardapio/salao/tables/${ids.mesa2}`)).body).toEqual({ deleted: true, archived: false });
   });
+  it('QR por mesa abre o cardápio e o Pix confirmado lança uma rodada e uma baixa na mesma comanda', async () => {
+    const table = (await owner().post('/cardapio/salao/tables').send({ name: 'Mesa QR' }).expect(201)).body;
+    const qr = (await owner().get(`/cardapio/salao/tables/${table.id}/qr`).query({ origin: 'https://delivery.example' }).expect(200)).body;
+    const url = new URL(qr.url);
+    expect(url.searchParams.get('mesa')).toBe(table.id);
+    expect(qr.image).toMatch(/^data:image\/png;base64,/);
+    const route = `/public/stores/${url.pathname.split('/').at(-1)}/tables/${table.id}`;
+    expect((await http().get(route).expect(200)).body.name).toBe('Mesa QR');
+    await owner().put('/cardapio/store').send({ isOpen: true, paymentMethods: ['PIX'] }).expect(200);
+    expect((await http().get(route).expect(200)).body.canOrder).toBe(true);
+
+    const payload = {
+      requestId: randomUUID(), expectedTotalCents: 700,
+      customer: { name: 'Cliente QR', phone: '11998765432' },
+      items: [{ productId: ids.refri, quantity: 1 }],
+    };
+    await http().post(route + '/orders').send({ ...payload, expectedTotalCents: 1 }).expect(409);
+    const first = (await http().post(route + '/orders').send(payload).expect(201)).body;
+    const retry = (await http().post(route + '/orders').send(payload).expect(201)).body;
+    expect(first).toMatchObject({ type: 'DINE_IN', status: 'AWAITING_PAYMENT', tableName: table.name, totalCents: 700 });
+    expect(retry.trackingCode).toBe(first.trackingCode);
+    const pending = (await owner().get(`/cardapio/salao/tables/${table.id}/tab`).expect(200)).body;
+    expect(pending.subtotalCents).toBe(0);
+    await owner().post(`/cardapio/salao/tabs/${pending.id}/close`).send({ serviceFee: false }).expect(409);
+
+    await http().post(`/public/orders/${first.trackingCode}/simulate-payment`).expect(200);
+    expect((await http().get(`/public/orders/${first.trackingCode}`).expect(200)).body.status).toBe('PAID');
+    const ready = (await owner().get(`/cardapio/salao/tables/${table.id}/tab`).expect(200)).body;
+    expect(ready.subtotalCents).toBe(700);
+    expect(ready.payments).toHaveLength(1);
+    expect(ready.payments[0]).toMatchObject({ method: 'PIX', amountCents: 700 });
+    await owner().delete(`/cardapio/salao/tabs/${ready.id}/payments/${ready.payments[0].id}`).expect(409);
+    await owner().post(`/cardapio/salao/tabs/${ready.id}/close`).send({ serviceFee: false }).expect(201);
+  }, 20_000);
+
 });

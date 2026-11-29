@@ -17,7 +17,7 @@ import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { AsaasError } from '../payments/asaas.client';
-import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
+import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TablePixOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
 import { LoyaltyError, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
@@ -659,6 +659,108 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private async findPublicTable(slug: string, id: string) {
+    const store = await this.findPublicStore(slug);
+    const table = await this.prisma.diningTable.findFirst({
+      where: { id, tenantId: store.tenantId, active: true },
+      select: { id: true, name: true },
+    });
+    if (!table) throw new NotFoundException('Mesa não encontrada ou desativada.');
+    return { store, table };
+  }
+
+  async publicTable(slug: string, id: string) {
+    const { store, table } = await this.findPublicTable(slug, id);
+    const gateway = store.isOpen && store.paymentMethods.includes('PIX') ? await this.payments.gatewayFor(store.tenantId) : null;
+    return { name: table.name, canOrder: !!gateway, requiresDocument: !!gateway?.requiresDocument };
+  }
+
+  async createTablePixOrder(slug: string, tableId: string, dto: TablePixOrderDto) {
+    const { store, table } = await this.findPublicTable(slug, tableId);
+    const { tenantId } = store;
+    const phone = normalizePhone(dto.customer.phone);
+    if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
+    const externalId = `mesa-${tableId}-${dto.requestId}`;
+    const findExisting = (db: Prisma.TransactionClient) => db.order.findFirst({
+      where: { tenantId, externalId, channel: 'LOJA', type: 'DINE_IN', customerPhone: phone },
+      select: { trackingCode: true },
+    });
+    const existing = await findExisting(this.prisma);
+    if (existing) return this.getTracking(existing.trackingCode);
+    if (!store.isOpen || !store.paymentMethods.includes('PIX')) throw new ConflictException('Pedidos por Pix na mesa estão indisponíveis.');
+    const gateway = await this.payments.gatewayFor(tenantId);
+    if (!gateway) throw new ConflictException('A loja ainda não recebe Pix online.');
+    const document = normalizeDocument(dto.customer.document);
+    if (gateway.requiresDocument && !document) throw new BadRequestException('Informe um CPF válido para pagar com Pix.');
+    const { priced, costOf } = await this.priceStaffItems(tenantId, dto.items);
+    if (priced.subtotalCents !== dto.expectedTotalCents) throw new ConflictException('O preço mudou. Atualize o cardápio antes de pagar.');
+
+    const name = dto.customer.name.trim();
+    const known = await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } } });
+    const charge = await this.charge(gateway, {
+      method: 'PIX', amountCents: priced.subtotalCents, description: `Pedido ${store.displayName} · ${table.name}`,
+      customer: { name, phone, document, gatewayCustomerId: known?.document === document ? known?.gatewayCustomerId ?? null : null },
+    });
+    const cancelCharge = async () => {
+      if (gateway.name === 'fake') return;
+      try {
+        await gateway.cancelCharge(charge.externalId);
+      } catch {
+        this.log.warn('Não foi possível cancelar uma cobrança de mesa que não foi usada.');
+      }
+    };
+    let created = false;
+    let order: { trackingCode: string };
+    try {
+      order = await this.withOrderNumber(tenantId, async (tx, number) => {
+        const retry = await findExisting(tx);
+        if (retry) { created = false; return retry; }
+        const rows = await tx.$queryRaw<{ name: string }[]>`SELECT name FROM dining_tables WHERE id = ${table.id}::uuid AND tenant_id = ${tenantId}::uuid AND active = true FOR UPDATE`;
+        if (!rows.length) throw new NotFoundException('Mesa desativada.');
+        let tab = await tx.tableTab.findUnique({ where: { openKey: table.id } });
+        if (tab) {
+          const locked = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM table_tabs WHERE id = ${tab.id}::uuid FOR UPDATE`;
+          if (locked[0]?.status !== 'OPEN') tab = null;
+        }
+        tab ??= await tx.tableTab.create({ data: { tenantId, tableId: table.id, tableName: rows[0].name, openKey: table.id } });
+        const customer = await tx.customer.upsert({
+          where: { tenantId_phone: { tenantId, phone } },
+          update: { name, ...(document ? { document } : {}), gatewayCustomerId: charge.gatewayCustomerId ?? null },
+          create: { tenantId, phone, name, document, gatewayCustomerId: charge.gatewayCustomerId ?? null },
+        });
+        const row = await tx.order.create({
+          data: {
+            tenantId, number, trackingCode: trackingCode(), customerId: customer.id,
+            externalId, channel: 'LOJA', type: 'DINE_IN', status: 'AWAITING_PAYMENT',
+            customerName: name, customerPhone: phone, tabId: tab.id, tableName: tab.tableName, waiterName: tab.waiterName,
+            subtotalCents: priced.subtotalCents, promoDiscountCents: priced.promoDiscountCents,
+            deliveryFeeCents: 0, totalCents: priced.subtotalCents, paymentMethod: 'PIX',
+            items: { create: priced.items.map((i) => ({
+              productId: i.productId, name: i.name, unitPriceCents: i.unitPriceCents, listUnitPriceCents: i.listUnitPriceCents,
+              unitCostCents: costOf(i.productId, i.options.map((o) => o.optionId)), quantity: i.quantity, notes: i.notes,
+              totalCents: i.totalCents, options: { create: i.options.map((o) => ({
+                optionId: o.optionId, groupName: o.groupName, name: o.name, priceCents: o.priceCents,
+              })) },
+            })) },
+            statusHistory: { create: { status: 'AWAITING_PAYMENT', note: 'QR da mesa · aguardando Pix' } },
+            payments: { create: {
+              tenantId, provider: gateway.name, method: 'PIX', amountCents: priced.subtotalCents,
+              externalId: charge.externalId, pixCopyPaste: charge.pixCopyPaste, pixQrImage: charge.pixQrImage, expiresAt: charge.expiresAt,
+            } },
+          },
+          select: { trackingCode: true },
+        });
+        created = true;
+        return row;
+      });
+    } catch (error) {
+      await cancelCharge();
+      throw error;
+    }
+    if (!created) await cancelCharge();
+    return this.getTracking(order.trackingCode);
+  }
+
   async createPublicOrder(slug: string, dto: CreateOrderDto) {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
@@ -832,6 +934,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       createdAt: order.createdAt,
       scheduledFor: order.scheduledFor,
       customerName: order.customerName,
+      tableName: order.tableName,
       address:
         order.type === 'DELIVERY'
           ? { street: order.addressStreet, number: order.addressNumber, complement: order.addressComplement, zone: order.deliveryZoneName }
@@ -1057,12 +1160,24 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (payment.status !== 'PENDING' || payment.order.status !== 'AWAITING_PAYMENT') {
         throw new ConflictException('Este pagamento não pode mais ser confirmado.');
       }
+      const tableTabId = payment.order.type === 'DINE_IN' ? payment.order.tabId : null;
+      if (tableTabId) {
+        const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM table_tabs WHERE id = ${tableTabId}::uuid FOR UPDATE`;
+        if (rows[0]?.status !== 'OPEN') throw new ConflictException('Esta conta já foi fechada.');
+      }
       // Atualização condicional: se dois webhooks chegarem juntos, só um vence.
       const updated = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date(), feeCents } });
       if (updated.count === 0) return;
       await tx.order.update({ where: { id: payment.orderId }, data: { status: 'PAID' } });
       await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'PAID', note: 'Pagamento confirmado' } });
-      await this.publishReceived(tx, payment.orderId, payment.tenantId, payment.amountCents, payment.method);
+      if (tableTabId) {
+        await tx.tabPayment.create({ data: {
+          tenantId: payment.tenantId, tabId: tableTabId, method: payment.method, amountCents: payment.amountCents,
+          onlinePaymentId: payment.id, label: `Pix online · pedido #${payment.order.number}`,
+        } });
+      } else {
+        await this.publishReceived(tx, payment.orderId, payment.tenantId, payment.amountCents, payment.method);
+      }
     });
   }
 
@@ -1204,6 +1319,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId } });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
     if (order.status === to) return order;
+    if (to === 'CANCELLED' && order.type === 'DINE_IN' && order.externalId?.startsWith('mesa-')) {
+      throw new ConflictException('Pedido com Pix online. Use o fluxo de estorno do provedor antes de corrigir a comanda.');
+    }
     if (!canTransition(order.type, order.status, to)) {
       throw new ConflictException(`Não é possível passar o pedido #${order.number} para este status agora.`);
     }

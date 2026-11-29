@@ -209,6 +209,7 @@ export interface OrderTracking {
   /** Pedido agendado: quando o cliente quer receber/retirar. */
   scheduledFor?: string | null;
   customerName: string;
+  tableName?: string | null;
   address: { street: string; number: string; complement: string | null; zone: string } | null;
   items: {
     /** Para o "Pedir de novo" (null se o produto foi apagado). */

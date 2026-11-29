@@ -788,15 +788,17 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
                   {p.label && <span className="text-zinc-500"> · {p.label}</span>}
                 </span>
                 <b>{formatBRL(p.amountCents)}</b>
-                <button
-                  className="rounded-full px-2 py-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
-                  disabled={busy}
-                  onClick={() => void call(`/cardapio/salao/tabs/${t.id}/payments/${p.id}`, { method: 'DELETE' })}
-                  aria-label={`Estornar pagamento ${i + 1}`}
-                  title="Estornar (lançado errado)"
-                >
-                  ✕
-                </button>
+                {!p.online && (
+                  <button
+                    className="rounded-full px-2 py-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                    disabled={busy}
+                    onClick={() => void call(`/cardapio/salao/tabs/${t.id}/payments/${p.id}`, { method: 'DELETE' })}
+                    aria-label={`Estornar pagamento ${i + 1}`}
+                    title="Estornar (lançado errado)"
+                  >
+                    ✕
+                  </button>
+                )}
               </li>
             ))}
           </ul>
