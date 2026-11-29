@@ -767,7 +767,18 @@ model WhatsappAccount {
   updatedAt     DateTime  @updatedAt @map("updated_at")
   tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  pilotReceipts WhatsappPilotReceipt[]
+
   @@map("whatsapp_accounts")
+}
+
+model WhatsappPilotReceipt {
+  accountId String          @map("account_id") @db.Uuid
+  messageId String          @map("message_id")
+  account   WhatsappAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@id([accountId, messageId])
+  @@map("whatsapp_pilot_receipts")
 }
 
 // ---------- Entregas ----------

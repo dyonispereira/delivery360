@@ -1,0 +1,66 @@
+import { UnauthorizedException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { WhatsappPilotController } from './whatsapp-pilot.controller';
+import { WhatsappService } from './whatsapp.service';
+
+describe('Piloto do WhatsApp', () => {
+  const savedEnv = process.env;
+  const sendText = jest.fn();
+  const findUnique = jest.fn();
+  const createMany = jest.fn();
+  const controller = new WhatsappPilotController(
+    { whatsappAccount: { findUnique }, whatsappPilotReceipt: { createMany } } as unknown as PrismaService,
+    { provider: { sendText } } as unknown as WhatsappService,
+  );
+  const event = {
+    event: 'messages.upsert',
+    instance: 'loja-teste',
+    data: {
+      key: { id: 'message-1', fromMe: false, remoteJid: '5565999991234@s.whatsapp.net' },
+      message: { conversation: 'Oi' },
+    },
+  };
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    process.env = {
+      ...savedEnv,
+      WHATSAPP_PILOT_WEBHOOK_TOKEN: 'segredo-piloto',
+      WHATSAPP_PILOT_STORE_SLUG: 'fornalha-teste',
+      WHATSAPP_PILOT_TESTER_PHONE: '65999991234',
+      PUBLIC_WEB_URL: 'https://site.example',
+    };
+    findUnique.mockResolvedValue({
+      id: 'account-id', status: 'CONNECTED',
+      tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha' } },
+    });
+    createMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+  });
+
+  afterEach(() => { process.env = savedEnv; });
+
+  it('responde com o cardápio da loja uma vez para cada mensagem', async () => {
+    await expect(controller.receive('segredo-piloto', event)).resolves.toEqual({ accepted: true });
+    await expect(controller.receive('segredo-piloto', event)).resolves.toEqual({ accepted: false });
+    expect(sendText).toHaveBeenCalledTimes(1);
+    expect(sendText).toHaveBeenCalledWith('loja-teste', '5565999991234', expect.stringContaining('https://site.example/loja/fornalha-teste'));
+  });
+
+  it('rejeita o webhook sem credencial válida', async () => {
+    await expect(controller.receive('errado', event)).rejects.toThrow(UnauthorizedException);
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it('ignora mensagens da própria loja e de remetentes fora do piloto', async () => {
+    for (const key of [{ ...event.data.key, fromMe: true }, { ...event.data.key, remoteJid: '5565999999999@s.whatsapp.net' }]) {
+      await expect(controller.receive('segredo-piloto', { ...event, data: { ...event.data, key } })).resolves.toEqual({ accepted: false });
+    }
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('ignora instâncias de outras lojas', async () => {
+    findUnique.mockResolvedValue({ id: 'other', status: 'CONNECTED', tenant: { store: { slug: 'outra-loja' } } });
+    await expect(controller.receive('segredo-piloto', event)).resolves.toEqual({ accepted: false });
+    expect(sendText).not.toHaveBeenCalled();
+  });
+});
