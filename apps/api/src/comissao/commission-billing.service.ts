@@ -10,7 +10,6 @@ import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.clien
 import { blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange } from './billing-rules';
 
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
-const ONLINE_PROVIDERS = ['asaas', 'fake'];
 
 /** Conta Asaas da GestorPec, dona da Restora360 (emite a fatura da comissão). Chave só no ambiente. */
 export const platformAsaas = (env: Record<string, string | undefined> = process.env) => {
@@ -59,7 +58,7 @@ export class CommissionBillingService {
     return this.settings();
   }
 
-  /** Vendas do mês que entram na fatura (ainda não faturadas). */
+  /** Vendas do mês que entram na fatura (ainda não faturadas e sem split). */
   private eligible(month: string, tenantId?: string): Prisma.OrderWhereInput {
     return {
       ...(tenantId ? { tenantId } : {}),
@@ -67,12 +66,13 @@ export class CommissionBillingService {
       channel: 'LOJA',
       status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] },
       commissionInvoiceId: null,
+      // Sem comissão no split: vendas fora do Asaas e vendas online em que o split não saiu
+      // (carteira da GestorPec não configurada, taxa 0 na hora ou Asaas recusou).
       platformFeeCents: 0,
-      payments: { none: { status: 'PAID', provider: { in: ONLINE_PROVIDERS } } },
     };
   }
 
-  /** Prévia por restaurante: quantas vendas fora do Asaas e quanto daria a comissão. */
+  /** Prévia por restaurante: quantas vendas sem split e quanto daria a comissão. */
   async preview(month: string) {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
     const [orders, invoices, tenants] = await Promise.all([
@@ -162,7 +162,7 @@ export class CommissionBillingService {
         billingType: 'UNDEFINED',
         value: inv.amountCents / 100,
         dueDate: inv.dueDate.toISOString().slice(0, 10),
-        description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${monthLabel(inv.month)}`,
+        description: `Comissão Restora360 · ${inv.salesCount} vendas sem split em ${monthLabel(inv.month)}`,
         externalReference: inv.id,
       });
       return this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { externalId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, billingError: null } });
