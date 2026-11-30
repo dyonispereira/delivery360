@@ -17,9 +17,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (loading) return;
     if (!user) router.replace('/login');
     else if (!user.staffRole) router.replace('/app');
+    else if (user.staffRole === 'SELLER') router.replace('/vendas');
   }, [user, loading, router]);
 
-  if (loading || !user?.staffRole) return <Spinner />;
+  if (loading || !user?.staffRole || user.staffRole === 'SELLER') return <Spinner />;
 
   const isSuper = user.staffRole === 'SUPER_ADMIN';
   const links = [
@@ -27,6 +28,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { href: '/admin/campanhas', label: 'Campanhas', icon: 'megaphone' as IconName, show: true },
     { href: '/admin/trafego', label: 'Tráfego pago', icon: 'chart' as IconName, show: true },
     { href: '/admin/planos', label: 'Planos', icon: 'ticket' as IconName, show: isSuper },
+    { href: '/admin/vendas', label: 'Vendas', icon: 'chart' as IconName, show: isSuper },
     { href: '/admin/financeiro', label: 'Financeiro', icon: 'money' as IconName, show: isSuper },
     { href: '/admin/comissao', label: 'Comissão', icon: 'wallet' as IconName, show: isSuper },
     { href: '/admin/equipe', label: 'Equipe', icon: 'users' as IconName, show: isSuper },

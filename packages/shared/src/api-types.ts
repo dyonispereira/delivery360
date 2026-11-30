@@ -1,7 +1,8 @@
 import type { ModuleCode } from './modules';
 import type { StaffRole, TenantRole } from './roles';
 
-export type TenantStatus = 'ACTIVE' | 'SUSPENDED' | 'CANCELLED';
+/** ONBOARDING = contrato fechado, aguardando implantação (a equipe ainda está configurando). */
+export type TenantStatus = 'ACTIVE' | 'ONBOARDING' | 'SUSPENDED' | 'CANCELLED';
 
 export interface LoginResponse {
   accessToken: string;

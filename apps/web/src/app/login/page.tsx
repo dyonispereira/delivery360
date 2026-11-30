@@ -20,7 +20,7 @@ export default function LoginPage() {
     setError(null);
     try {
       const user = await login(email, password);
-      router.replace(user.staffRole ? '/admin' : '/app');
+      router.replace(user.staffRole === 'SELLER' ? '/vendas' : user.staffRole ? '/admin' : '/app');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao entrar.');
     } finally {

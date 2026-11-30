@@ -82,8 +82,8 @@ export class UpdateTenantDto {
   email?: string;
 
   @IsOptional()
-  @IsIn(['ACTIVE', 'SUSPENDED', 'CANCELLED'])
-  status?: 'ACTIVE' | 'SUSPENDED' | 'CANCELLED';
+  @IsIn(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELLED'])
+  status?: 'ACTIVE' | 'ONBOARDING' | 'SUSPENDED' | 'CANCELLED';
 }
 
 export class SetPlanDto {
@@ -197,8 +197,8 @@ export class CreateStaffDto {
   @MinLength(8, { message: 'A senha precisa ter pelo menos 8 caracteres.' })
   password: string;
 
-  @IsIn(['SUPER_ADMIN', 'ACCOUNT_MANAGER'])
-  staffRole: 'SUPER_ADMIN' | 'ACCOUNT_MANAGER';
+  @IsIn(['SUPER_ADMIN', 'ACCOUNT_MANAGER', 'SELLER'])
+  staffRole: 'SUPER_ADMIN' | 'ACCOUNT_MANAGER' | 'SELLER';
 }
 
 export class SetAccountManagersDto {

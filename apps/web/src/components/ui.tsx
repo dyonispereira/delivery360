@@ -24,8 +24,8 @@ export function Badge({ children, tone = 'zinc' }: { children: React.ReactNode; 
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
-export const STATUS_LABEL = { ACTIVE: 'Ativo', SUSPENDED: 'Suspenso', CANCELLED: 'Cancelado' } as const;
-export const STATUS_TONE = { ACTIVE: 'green', SUSPENDED: 'amber', CANCELLED: 'red' } as const;
+export const STATUS_LABEL = { ACTIVE: 'Ativo', ONBOARDING: 'Aguardando implantação', SUSPENDED: 'Suspenso', CANCELLED: 'Cancelado' } as const;
+export const STATUS_TONE = { ACTIVE: 'green', ONBOARDING: 'amber', SUSPENDED: 'amber', CANCELLED: 'red' } as const;
 
 export function Toggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (

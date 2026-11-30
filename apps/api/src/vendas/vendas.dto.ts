@@ -1,0 +1,87 @@
+import { Type } from 'class-transformer';
+import { IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+
+export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
+
+export class LeadDto {
+  @IsString()
+  @Length(2, 120, { message: 'Informe o nome do restaurante.' })
+  restaurantName: string;
+
+  @IsString()
+  @Length(2, 120, { message: 'Informe o nome do contato.' })
+  contactName: string;
+
+  @IsString()
+  @Matches(/^[\d\s()+-]{10,20}$/, { message: 'WhatsApp inválido.' })
+  phone: string;
+
+  @IsOptional()
+  @IsEmail({}, { message: 'E-mail inválido.' })
+  email?: string;
+
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @IsString() @MaxLength(80) source?: string;
+  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}
+
+export class UpdateLeadDto extends LeadDto {
+  @IsIn(LEAD_STATUSES)
+  status: (typeof LEAD_STATUSES)[number];
+
+  @IsOptional() @IsString() @MaxLength(300) lostReason?: string;
+}
+
+export class ProposalDto {
+  @IsOptional()
+  @IsUUID()
+  planId?: string;
+
+  @IsArray()
+  @IsString({ each: true })
+  moduleCodes: string[];
+
+  @IsInt() @Min(0) discountMonthlyCents: number;
+  @IsInt() @Min(0) discountSetupCents: number;
+}
+
+/** Dados do contratante, preenchidos pelo cliente na página da proposta. */
+export class CustomerDataDto {
+  @IsString() @Length(2, 160, { message: 'Informe a razão social.' }) legalName: string;
+  @IsString() @Matches(/^\d{14}$/, { message: 'CNPJ precisa ter 14 números.' }) cnpj: string;
+  @IsString() @Length(2, 120, { message: 'Informe o nome do responsável.' }) responsibleName: string;
+  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) responsibleCpf: string;
+  @IsEmail({}, { message: 'E-mail inválido.' }) responsibleEmail: string;
+  @IsString() @Matches(/^\d{10,13}$/, { message: 'WhatsApp inválido.' }) responsiblePhone: string;
+  @IsString() @Length(5, 300, { message: 'Informe o endereço.' }) address: string;
+
+  /** Senha de acesso ao sistema (o login é o e-mail acima). */
+  @IsString()
+  @MinLength(8, { message: 'A senha precisa ter pelo menos 8 caracteres.' })
+  @MaxLength(72)
+  password: string;
+}
+
+export class SalesSettingsDto {
+  @IsInt() @Min(0) @Max(10_000) maxDiscountBps: number;
+  @IsInt() @Min(0) @Max(10_000) sellerCommissionBps: number;
+  @IsInt() @Min(1) @Max(90) proposalValidDays: number;
+  @IsOptional() @IsString() @MaxLength(50_000) contractTemplate?: string;
+}
+
+class CardDto {
+  @IsString() @Length(2, 80) holderName: string;
+  @IsString() @Matches(/^\d{13,19}$/) number: string;
+  @IsString() @Matches(/^\d{2}$/) expiryMonth: string;
+  @IsString() @Matches(/^\d{4}$/) expiryYear: string;
+  @IsString() @Matches(/^\d{3,4}$/) ccv: string;
+}
+
+export class PayCardDto {
+  @ValidateNested()
+  @Type(() => CardDto)
+  card: CardDto;
+
+  @IsString() @Matches(/^\d{8}$/, { message: 'CEP precisa ter 8 números.' }) postalCode: string;
+  @IsString() @Length(1, 10) addressNumber: string;
+}

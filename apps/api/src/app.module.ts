@@ -1,4 +1,5 @@
 import { ComissaoModule } from './comissao/comissao.module';
+import { VendasModule } from './vendas/vendas.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
@@ -31,6 +32,7 @@ import { TrafegoModule } from './trafego/trafego.module';
     BusinessModulesModule,
     PaymentsModule,
     ComissaoModule,
+    VendasModule,
     WhatsappModule,
     UploadsModule,
     CardapioModule,

@@ -18,6 +18,8 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
   const pathname = usePathname();
   const [tenant, setTenant] = useState<CurrentTenant | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Venda fechada pelo portal de vendas, ainda em implantação: mostra o aviso em vez do sistema. */
+  const [onboarding, setOnboarding] = useState<string | null>(null);
 
   const loadTenant = useCallback(async (tenantId: string) => {
     setError(null);
@@ -43,6 +45,10 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       return;
     }
     session.setTenantId(tenantId);
+    if (!user.staffRole && user.tenants.find((t) => t.id === tenantId)?.status === 'ONBOARDING') {
+      setOnboarding(user.tenants.find((t) => t.id === tenantId)?.name ?? '');
+      return;
+    }
     void loadTenant(tenantId);
   }, [user, loading, router, loadTenant]);
 
@@ -58,6 +64,18 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
   }
 
   if (loading) return <Spinner />;
+  if (onboarding !== null)
+    return (
+      <div className="mx-auto max-w-md space-y-4 p-6 pt-16 text-center">
+        <div className="flex justify-center"><Wordmark /></div>
+        <div className="card space-y-2">
+          <h1 className="text-xl font-semibold">Bem-vindo{onboarding ? `, ${onboarding}` : ''}!</h1>
+          <p className="text-sm text-zinc-600">Contrato fechado. Nossa equipe está configurando o seu sistema (aguardando implantação).</p>
+          <p className="text-sm text-zinc-600">Avisamos pelo WhatsApp assim que estiver liberado. Aí é só entrar de novo com este e-mail e senha.</p>
+        </div>
+        <button className="btn-ghost" onClick={logout}>Sair</button>
+      </div>
+    );
   if (error)
     return (
       <div className="mx-auto max-w-md space-y-3 p-6">

@@ -40,6 +40,8 @@ export class CommissionBillingService {
   private readonly log = new Logger(CommissionBillingService.name);
   /** Troca nos testes para não chamar o Asaas de verdade. */
   fetchImpl: FetchLike | undefined;
+  /** Pagamento do Asaas da GestorPec que não é fatura mensal (ex.: fechamento do portal de vendas). */
+  onOtherPayment: ((paymentId: string) => Promise<void>) | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -246,6 +248,7 @@ export class CommissionBillingService {
     if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '') || !body.payment?.id) return { received: true };
     const inv = await this.prisma.commissionInvoice.findUnique({ where: { externalId: body.payment.id } });
     if (inv) await this.markPaid(inv.id);
+    else await this.onOtherPayment?.(body.payment.id);
     return { received: true };
   }
 

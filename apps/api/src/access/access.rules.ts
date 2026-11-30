@@ -32,7 +32,7 @@ export interface TenantAccessInput {
   membershipRole: TenantRole | null;
   /** Se o restaurante está na carteira do gestor de conta. */
   isAssignedAccountManager: boolean;
-  tenantStatus: 'ACTIVE' | 'SUSPENDED' | 'CANCELLED';
+  tenantStatus: 'ACTIVE' | 'ONBOARDING' | 'SUSPENDED' | 'CANCELLED';
 }
 
 export type TenantAccessResult =

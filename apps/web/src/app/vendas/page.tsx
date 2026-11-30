@@ -1,0 +1,425 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { formatBRL } from '@delivery360/shared';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { Wordmark } from '@/components/icons';
+import { api } from '@/lib/api';
+import { useSession } from '@/lib/session-context';
+
+type LeadStatus = 'NEW' | 'CONTACT' | 'PROPOSAL' | 'WON' | 'LOST';
+type ProposalStatus = 'DRAFT' | 'SENT' | 'SIGNING' | 'SIGNED' | 'PAID' | 'CANCELLED';
+
+interface Lead {
+  id: string;
+  restaurantName: string;
+  contactName: string;
+  phone: string;
+  email: string | null;
+  city: string | null;
+  source: string | null;
+  notes: string | null;
+  status: LeadStatus;
+  lostReason: string | null;
+  updatedAt: string;
+  seller: { id: string; name: string };
+  lastProposal?: { status: ProposalStatus; monthlyCents: number; discountMonthlyCents: number } | null;
+}
+interface Proposal {
+  id: string;
+  status: ProposalStatus;
+  planName: string | null;
+  items: { kind: 'plan' | 'module'; name: string; monthlyCents: number; setupCents: number }[];
+  monthlyCents: number;
+  setupCents: number;
+  discountMonthlyCents: number;
+  discountSetupCents: number;
+  closingCents: number;
+  monthlyNetCents: number;
+  validUntil: string | null;
+  link: string;
+  createdAt: string;
+  contract: { status: string; signedAt: string | null } | null;
+  charges: { status: string; valueCents: number; paidAt: string | null }[];
+}
+interface LeadDetail extends Lead {
+  tenant: { id: string; name: string; status: string } | null;
+  proposals: Proposal[];
+}
+interface Catalog {
+  plans: { id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean }[];
+  modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean }[];
+}
+
+const STATUS: Record<LeadStatus, { label: string; tone: 'zinc' | 'green' | 'amber' | 'red' }> = {
+  NEW: { label: 'Novo', tone: 'zinc' },
+  CONTACT: { label: 'Em contato', tone: 'amber' },
+  PROPOSAL: { label: 'Proposta enviada', tone: 'amber' },
+  WON: { label: 'Ganho', tone: 'green' },
+  LOST: { label: 'Perdido', tone: 'red' },
+};
+const PROPOSAL_STATUS: Record<ProposalStatus, string> = {
+  DRAFT: 'Rascunho',
+  SENT: 'Enviada ao cliente',
+  SIGNING: 'Aguardando assinatura',
+  SIGNED: 'Assinada, aguardando pagamento',
+  PAID: 'Paga',
+  CANCELLED: 'Cancelada',
+};
+
+const emptyLead = { restaurantName: '', contactName: '', phone: '', email: '', city: '', source: '', notes: '' };
+const toCents = (v: string) => Math.round(Number(v.replace(/\./g, '').replace(',', '.') || 0) * 100);
+
+/** Portal do vendedor: leads, funil e montagem da proposta na hora do fechamento. */
+export default function VendasPage() {
+  const { user, loading, logout } = useSession();
+  const router = useRouter();
+  const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [filter, setFilter] = useState<LeadStatus | ''>('');
+  const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [showNew, setShowNew] = useState(false);
+  const [form, setForm] = useState(emptyLead);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user) router.replace('/login');
+    else if (user.staffRole !== 'SELLER' && user.staffRole !== 'SUPER_ADMIN') router.replace(user.staffRole ? '/admin' : '/app');
+  }, [user, loading, router]);
+
+  const load = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (filter) params.set('status', filter);
+    if (q.trim()) params.set('q', q.trim());
+    try {
+      setLeads(await api<Lead[]>(`/sales/leads?${params}`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao carregar.');
+    }
+  }, [filter, q]);
+
+  useEffect(() => {
+    if (user?.staffRole === 'SELLER' || user?.staffRole === 'SUPER_ADMIN') void load();
+  }, [user, load]);
+
+  async function createLead(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const lead = await api<Lead>('/sales/leads', { method: 'POST', body: { ...form, email: form.email || undefined } });
+      setForm(emptyLead);
+      setShowNew(false);
+      await load();
+      setSelected(lead.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading || !user || (user.staffRole !== 'SELLER' && user.staffRole !== 'SUPER_ADMIN')) return <Spinner />;
+
+  const counts = (leads ?? []).reduce<Record<string, number>>((acc, l) => ({ ...acc, [l.status]: (acc[l.status] ?? 0) + 1 }), {});
+
+  return (
+    <div className="min-h-screen bg-zinc-50">
+      <header className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3">
+        <div className="flex items-center gap-3">
+          <Wordmark />
+          <span className="text-sm font-medium text-zinc-500">Portal de vendas</span>
+        </div>
+        <div className="flex items-center gap-3 text-sm">
+          {user.staffRole === 'SUPER_ADMIN' && (
+            <a className="btn-ghost" href="/admin/vendas">Painel de vendas</a>
+          )}
+          <span className="hidden text-zinc-500 sm:inline">{user.name}</span>
+          <button className="btn-ghost" onClick={logout}>Sair</button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-4 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={`btn-ghost ${filter === '' ? 'ring-2 ring-zinc-300' : ''}`} onClick={() => setFilter('')}>Todos</button>
+          {(Object.keys(STATUS) as LeadStatus[]).map((s) => (
+            <button key={s} className={`btn-ghost ${filter === s ? 'ring-2 ring-zinc-300' : ''}`} onClick={() => setFilter(s)}>
+              {STATUS[s].label}{!filter && counts[s] ? ` (${counts[s]})` : ''}
+            </button>
+          ))}
+          <input className="input ml-auto w-full sm:w-64" placeholder="Buscar restaurante, contato ou WhatsApp" value={q} onChange={(e) => setQ(e.target.value)} />
+          <button className="btn-primary" onClick={() => setShowNew((v) => !v)}>{showNew ? 'Fechar' : 'Novo lead'}</button>
+        </div>
+        <ErrorBox message={error} />
+
+        {showNew && (
+          <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <input className="input" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
+            <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
+            <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
+            <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>
+          </form>
+        )}
+
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <div className="card divide-y divide-zinc-100 p-0">
+            {leads === null ? (
+              <Spinner />
+            ) : leads.length === 0 ? (
+              <p className="p-4 text-sm text-zinc-500">Nenhum lead por aqui. Clique em &quot;Novo lead&quot; para começar.</p>
+            ) : (
+              leads.map((l) => (
+                <button key={l.id} onClick={() => setSelected(l.id)} className={`block w-full px-4 py-3 text-left hover:bg-zinc-50 ${selected === l.id ? 'bg-zinc-50' : ''}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium">{l.restaurantName}</span>
+                    <Badge tone={STATUS[l.status].tone}>{STATUS[l.status].label}</Badge>
+                  </div>
+                  <div className="mt-0.5 text-xs text-zinc-500">
+                    {l.contactName} · {l.city ?? 'sem cidade'}
+                    {l.lastProposal && l.lastProposal.status !== 'CANCELLED' ? ` · ${formatBRL(l.lastProposal.monthlyCents - l.lastProposal.discountMonthlyCents)}/mês` : ''}
+                    {user.staffRole === 'SUPER_ADMIN' ? ` · ${l.seller.name}` : ''}
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+          {selected ? <LeadPanel key={selected} id={selected} onChanged={load} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver os detalhes e montar a proposta.</div>}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const [lead, setLead] = useState<LeadDetail | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [maxDiscountBps, setMaxDiscountBps] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [planId, setPlanId] = useState<string>('');
+  const [mods, setMods] = useState<string[]>([]);
+  const [discMonthly, setDiscMonthly] = useState('');
+  const [discSetup, setDiscSetup] = useState('');
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setLead(await api<LeadDetail>(`/sales/leads/${id}`));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao carregar.');
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+    void api<Catalog>('/sales/catalog').then(setCatalog).catch(() => undefined);
+    void api<{ maxDiscountBps: number }>('/sales/settings').then((s) => setMaxDiscountBps(s.maxDiscountBps)).catch(() => undefined);
+  }, [load]);
+
+  const plan = catalog?.plans.find((p) => p.id === planId) ?? null;
+  const preview = useMemo(() => {
+    if (!catalog) return null;
+    const inPlan = new Set(plan?.modules ?? []);
+    const extras = catalog.modules.filter((m) => mods.includes(m.code) && !inPlan.has(m.code));
+    const monthly = (plan?.monthlyCents ?? 0) + extras.reduce((s, m) => s + m.monthlyCents, 0);
+    const setup = (plan?.setupCents ?? 0) + extras.reduce((s, m) => s + m.setupCents, 0);
+    const dm = toCents(discMonthly);
+    const ds = toCents(discSetup);
+    return { extras, monthly, setup, dm, ds, closing: Math.max(0, setup - ds) + Math.max(0, monthly - dm) };
+  }, [catalog, plan, mods, discMonthly, discSetup]);
+
+  async function setStatus(status: LeadStatus) {
+    if (!lead || saving) return;
+    const lostReason = status === 'LOST' ? window.prompt('Por que perdemos este lead?') ?? '' : undefined;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/sales/leads/${id}`, {
+        method: 'PUT',
+        body: { restaurantName: lead.restaurantName, contactName: lead.contactName, phone: lead.phone, email: lead.email ?? undefined, city: lead.city ?? undefined, source: lead.source ?? undefined, notes: lead.notes ?? undefined, status, lostReason },
+      });
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createProposal() {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/sales/leads/${id}/proposals`, {
+        method: 'POST',
+        body: { planId: planId || undefined, moduleCodes: mods, discountMonthlyCents: toCents(discMonthly), discountSetupCents: toCents(discSetup) },
+      });
+      setDiscMonthly('');
+      setDiscSetup('');
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao gerar a proposta.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function cancel(p: Proposal) {
+    if (saving || !window.confirm('Cancelar esta proposta? O link para o cliente deixa de funcionar.')) return;
+    setSaving(true);
+    try {
+      await api(`/sales/proposals/${p.id}/cancel`, { method: 'POST' });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao cancelar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copy(link: string) {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(link);
+    } catch {
+      window.prompt('Copie o link:', link);
+    }
+  }
+
+  if (!lead) return <div className="card">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
+  const closed = lead.status === 'WON';
+  const whats = (p: Proposal) =>
+    `https://wa.me/55${lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${lead.contactName}! Segue a proposta da Restora360 para o ${lead.restaurantName}. Por este link você confere os valores, assina o contrato e faz o pagamento: ${p.link}`)}`;
+
+  return (
+    <div className="space-y-4">
+      <div className="card space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">{lead.restaurantName}</h2>
+          <Badge tone={STATUS[lead.status].tone}>{STATUS[lead.status].label}</Badge>
+        </div>
+        <p className="text-sm text-zinc-600">
+          {lead.contactName} · <a className="underline" href={`https://wa.me/55${lead.phone.replace(/^55/, '')}`} target="_blank" rel="noreferrer">{lead.phone}</a>
+          {lead.email ? ` · ${lead.email}` : ''} {lead.city ? ` · ${lead.city}` : ''} {lead.source ? ` · origem: ${lead.source}` : ''}
+        </p>
+        {lead.notes && <p className="whitespace-pre-line text-sm text-zinc-500">{lead.notes}</p>}
+        {lead.lostReason && <p className="text-sm text-red-600">Motivo da perda: {lead.lostReason}</p>}
+        {closed ? (
+          <p className="rounded bg-green-50 p-2 text-sm text-green-800">
+            Venda fechada! Acesso criado para <b>{lead.tenant?.name}</b>, {lead.tenant?.status === 'ONBOARDING' ? 'aguardando implantação pela equipe.' : 'já liberado.'}
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {lead.status !== 'CONTACT' && <button className="btn-ghost" disabled={saving} onClick={() => setStatus('CONTACT')}>Marcar em contato</button>}
+            {lead.status !== 'LOST' && <button className="btn-ghost" disabled={saving} onClick={() => setStatus('LOST')}>Marcar como perdido</button>}
+          </div>
+        )}
+        <ErrorBox message={error} />
+      </div>
+
+      {!closed && catalog && (
+        <div className="card space-y-3">
+          <h3 className="font-semibold">Montar proposta</h3>
+          <div>
+            <span className="label">Plano</span>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className={`flex cursor-pointer items-start gap-2 rounded border p-2 text-sm ${planId === '' ? 'border-zinc-900' : 'border-zinc-200'}`}>
+                <input type="radio" checked={planId === ''} onChange={() => setPlanId('')} />
+                <span>Sem plano (só módulos avulsos)</span>
+              </label>
+              {catalog.plans.filter((p) => p.active).map((p) => (
+                <label key={p.id} className={`flex cursor-pointer items-start gap-2 rounded border p-2 text-sm ${planId === p.id ? 'border-zinc-900' : 'border-zinc-200'}`}>
+                  <input type="radio" checked={planId === p.id} onChange={() => setPlanId(p.id)} />
+                  <span>
+                    <b>{p.name}</b> {p.highlight && <Badge tone="green">destaque</Badge>}
+                    <span className="block text-zinc-500">{formatBRL(p.monthlyCents)}/mês{p.setupCents ? ` + ${formatBRL(p.setupCents)} implantação` : ''}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="label">Módulos avulsos</span>
+            <div className="grid gap-1 sm:grid-cols-2">
+              {catalog.modules.filter((m) => m.active).map((m) => {
+                const included = plan?.modules.includes(m.code);
+                return (
+                  <label key={m.code} className={`flex items-center gap-2 text-sm ${included ? 'text-zinc-400' : ''}`}>
+                    <input
+                      type="checkbox"
+                      disabled={included}
+                      checked={included || mods.includes(m.code)}
+                      onChange={(e) => setMods((cur) => (e.target.checked ? [...cur, m.code] : cur.filter((c) => c !== m.code)))}
+                    />
+                    {m.name} {included ? '(no plano)' : `· ${formatBRL(m.monthlyCents)}/mês${m.setupCents ? ` + ${formatBRL(m.setupCents)}` : ''}`}
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>
+              <span className="label">Desconto na mensalidade (R$)</span>
+              <input className="input" inputMode="decimal" placeholder="0,00" value={discMonthly} onChange={(e) => setDiscMonthly(e.target.value)} />
+            </label>
+            <label>
+              <span className="label">Desconto na implantação (R$)</span>
+              <input className="input" inputMode="decimal" placeholder="0,00" value={discSetup} onChange={(e) => setDiscSetup(e.target.value)} />
+            </label>
+          </div>
+          <p className="text-xs text-zinc-500">
+            {maxDiscountBps > 0 ? `Você pode dar até ${(maxDiscountBps / 100).toLocaleString('pt-BR')}% de desconto sem aprovação.` : 'Desconto só com aprovação do admin.'}
+          </p>
+          {preview && (
+            <div className="rounded bg-zinc-50 p-3 text-sm">
+              <div className="flex justify-between"><span>Mensalidade</span><b>{formatBRL(Math.max(0, preview.monthly - preview.dm))}</b></div>
+              <div className="flex justify-between"><span>Implantação</span><b>{formatBRL(Math.max(0, preview.setup - preview.ds))}</b></div>
+              <div className="mt-1 flex justify-between border-t border-zinc-200 pt-1"><span>Cliente paga no fechamento (implantação + 1ª mensalidade)</span><b>{formatBRL(preview.closing)}</b></div>
+            </div>
+          )}
+          <button className="btn-primary" disabled={saving || (!planId && mods.length === 0)} onClick={createProposal}>
+            {saving ? 'Gerando...' : 'Gerar proposta e link para o cliente'}
+          </button>
+        </div>
+      )}
+
+      {lead.proposals.length > 0 && (
+        <div className="card space-y-3">
+          <h3 className="font-semibold">Propostas</h3>
+          {lead.proposals.map((p) => (
+            <div key={p.id} className={`rounded border border-zinc-200 p-3 text-sm ${p.status === 'CANCELLED' ? 'opacity-50' : ''}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b>{p.items.map((i) => i.name).join(' + ')}</b>
+                <Badge tone={p.status === 'PAID' ? 'green' : p.status === 'CANCELLED' ? 'red' : 'amber'}>{PROPOSAL_STATUS[p.status]}</Badge>
+              </div>
+              <p className="text-zinc-600">
+                {formatBRL(p.monthlyNetCents)}/mês · fechamento {formatBRL(p.closingCents)}
+                {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
+                {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
+              </p>
+              {!['CANCELLED', 'PAID'].includes(p.status) && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <a className="btn-primary" href={whats(p)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+                  <button className="btn-ghost" onClick={() => copy(p.link)}>{copied === p.link ? 'Link copiado!' : 'Copiar link'}</button>
+                  <a className="btn-ghost" href={p.link} target="_blank" rel="noreferrer">Abrir</a>
+                  <button className="btn-ghost text-red-600" disabled={saving} onClick={() => cancel(p)}>Cancelar</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
