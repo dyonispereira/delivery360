@@ -1,6 +1,6 @@
 # Portal de vendas (time comercial da GestorPec)
 
-PR #64. Depende do PR #65 (planos e módulos com preço, `Tenant.billingStartsAt`).
+PR #64 (anual à vista: PR #68). Depende do PR #65 (planos e módulos com preço, `Tenant.billingStartsAt`).
 
 ## Para que serve
 O vendedor capta o restaurante, monta o pacote na hora (um plano pronto ou módulos avulsos),
@@ -22,6 +22,20 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 6. **Acesso**: pago → cria o restaurante com status `ONBOARDING`, plano, módulos contratados, `billingStartsAt` = 1 mês
    depois do pagamento (da 2ª mensalidade em diante vai na fatura mensal) e o dono com a senha que ele escolheu.
    O dono entra e vê "estamos configurando". A equipe libera em `/admin/vendas` (Fila de implantação → Liberar acesso).
+
+## Anual à vista (PR #68)
+- Na montagem da proposta aparecem dois cards: **Anual à vista** (destaque, vem primeiro no celular) e **Mensal**.
+- Conta: 12 × mensalidade do pacote (plano + avulsos fora do plano), menos o % anual, arredondado uma vez no total.
+  A implantação fica fora da base e soma no "Total a pagar hoje". No anual não tem desconto em R$ na mensalidade.
+- Limites em Admin → Vendas → "Desconto anual à vista": oferta padrão 35%, vendedor até 40%, super admin até 45%.
+  O servidor confere a ordem (padrão ≤ vendedor ≤ admin, máx. 90%) e quem aplica.
+- A proposta congela modalidade, %, valor de tabela e total. Proposta antiga continua mensal.
+- Contrato: a cláusula 2 usa `{{condicao}}` (modalidade, referência, desconto, economia, 12 meses e total). Modelo próprio sem `{{condicao}}` recebe a condição no fim.
+- Pagamento só depois de assinar, numa cobrança única no Asaas (`venda:<id>`): um Pix, cartão em uma vez.
+  Cliques repetidos, pedidos simultâneos e webhooks repetidos não criam outra cobrança nem outro restaurante.
+- Pago: `prepaidUntil` = `billingStartsAt` = 12 meses depois (fuso de Brasília, fim de mês sem pular).
+  A fatura mensal não cobra o pacote pago até lá; módulo ligado depois e comissão sobre vendas seguem normais.
+- Recorrência automática no cartão/Pix do mensal: fica para depois (não prometer na tela).
 
 ## Admin (`/admin/vendas`, super admin)
 - Números do período: vendas, recebido no fechamento, mensalidade nova, aguardando implantação.

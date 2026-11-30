@@ -137,3 +137,9 @@ body {
     margin: 10mm;
   }
 }
+
+/* Valor que muda na proposta: sobe de leve e aparece (só com movimento liberado, via motion-safe). */
+@keyframes price-pop {
+  from { opacity: 0.35; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}

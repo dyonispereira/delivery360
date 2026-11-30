@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { formatBRL } from '@delivery360/shared';
+import { annualQuote, bpsLabel, formatBRL, type BillingMode } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { ContractActions } from './contrato-presencial';
+import { BillingChoice, modeLabel } from './modalidade';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 
@@ -38,6 +39,8 @@ interface Proposal {
   discountSetupCents: number;
   closingCents: number;
   monthlyNetCents: number;
+  billingMode?: BillingMode;
+  annual?: { discountBps: number; listCents: number; totalCents: number; savingsCents: number; perMonthCents: number; months: number } | null;
   validUntil: string | null;
   link: string;
   createdAt: string;
@@ -203,6 +206,9 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [maxDiscountBps, setMaxDiscountBps] = useState(0);
+  const [annualLimits, setAnnualLimits] = useState({ defaultBps: 3500, maxBps: 4000 });
+  const [mode, setMode] = useState<BillingMode>('ANNUAL');
+  const [annualPct, setAnnualPct] = useState('35');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [planId, setPlanId] = useState<string>('');
@@ -222,20 +228,30 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   useEffect(() => {
     void load();
     void api<Catalog>('/sales/catalog').then(setCatalog).catch(() => undefined);
-    void api<{ maxDiscountBps: number }>('/sales/settings').then((s) => setMaxDiscountBps(s.maxDiscountBps)).catch(() => undefined);
+    void api<{ maxDiscountBps: number; annualDefaultBps: number; annualMaxBps: number }>('/sales/settings')
+      .then((s) => {
+        setMaxDiscountBps(s.maxDiscountBps);
+        setAnnualLimits({ defaultBps: s.annualDefaultBps, maxBps: s.annualMaxBps });
+        setAnnualPct(String(s.annualDefaultBps / 100).replace('.', ','));
+      })
+      .catch(() => undefined);
   }, [load]);
 
   const plan = catalog?.plans.find((p) => p.id === planId) ?? null;
+  const annualBps = Math.max(0, Math.round((Number(annualPct.replace(',', '.')) || 0) * 100));
+  const annualOver = annualBps > annualLimits.maxBps;
   const preview = useMemo(() => {
     if (!catalog) return null;
     const inPlan = new Set(plan?.modules ?? []);
     const extras = catalog.modules.filter((m) => mods.includes(m.code) && !inPlan.has(m.code));
     const monthly = (plan?.monthlyCents ?? 0) + extras.reduce((s, m) => s + m.monthlyCents, 0);
     const setup = (plan?.setupCents ?? 0) + extras.reduce((s, m) => s + m.setupCents, 0);
-    const dm = toCents(discMonthly);
+    const dm = mode === 'ANNUAL' ? 0 : toCents(discMonthly);
     const ds = toCents(discSetup);
-    return { extras, monthly, setup, dm, ds, closing: Math.max(0, setup - ds) + Math.max(0, monthly - dm) };
-  }, [catalog, plan, mods, discMonthly, discSetup]);
+    const setupNet = Math.max(0, setup - ds);
+    const annual = annualQuote(monthly, annualBps, setupNet);
+    return { extras, monthly, setup, setupNet, dm, ds, annual, closing: mode === 'ANNUAL' ? annual.dueTodayCents : setupNet + Math.max(0, monthly - dm) };
+  }, [catalog, plan, mods, discMonthly, discSetup, mode, annualBps]);
 
   async function setStatus(status: LeadStatus) {
     if (!lead || saving) return;
@@ -263,7 +279,11 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
     try {
       await api(`/sales/leads/${id}/proposals`, {
         method: 'POST',
-        body: { planId: planId || undefined, moduleCodes: mods, discountMonthlyCents: toCents(discMonthly), discountSetupCents: toCents(discSetup) },
+        body: {
+          planId: planId || undefined, moduleCodes: mods, billingMode: mode,
+          discountMonthlyCents: mode === 'ANNUAL' ? 0 : toCents(discMonthly), discountSetupCents: toCents(discSetup),
+          ...(mode === 'ANNUAL' ? { annualDiscountBps: annualBps } : {}),
+        },
       });
       setDiscMonthly('');
       setDiscSetup('');
@@ -369,28 +389,60 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
               })}
             </div>
           </div>
+          {preview && preview.monthly > 0 && (
+            <div className="space-y-2">
+              <span className="label">Modalidade (mostre ao cliente)</span>
+              <BillingChoice mode={mode} onChange={setMode} monthlyCents={preview.monthly} setupCents={preview.setupNet} annualBps={annualBps} monthlyDiscountCents={preview.dm} />
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <label>
-              <span className="label">Desconto na mensalidade (R$)</span>
-              <input className="input" inputMode="decimal" placeholder="0,00" value={discMonthly} onChange={(e) => setDiscMonthly(e.target.value)} />
-            </label>
+            {mode === 'ANNUAL' ? (
+              <label>
+                <span className="label">Desconto anual à vista (%)</span>
+                <input className="input" inputMode="decimal" value={annualPct} onChange={(e) => setAnnualPct(e.target.value)} aria-invalid={annualOver} />
+                <span className={`mt-1 block text-xs ${annualOver ? 'text-red-600' : 'text-zinc-500'}`}>
+                  Oferta padrão {bpsLabel(annualLimits.defaultBps)}. Você pode ir até {bpsLabel(annualLimits.maxBps)}.
+                  {annualOver ? ' Acima disso, só o super admin.' : ''}
+                </span>
+              </label>
+            ) : (
+              <label>
+                <span className="label">Desconto na mensalidade (R$)</span>
+                <input className="input" inputMode="decimal" placeholder="0,00" value={discMonthly} onChange={(e) => setDiscMonthly(e.target.value)} />
+              </label>
+            )}
             <label>
               <span className="label">Desconto na implantação (R$)</span>
               <input className="input" inputMode="decimal" placeholder="0,00" value={discSetup} onChange={(e) => setDiscSetup(e.target.value)} />
             </label>
           </div>
           <p className="text-xs text-zinc-500">
-            {maxDiscountBps > 0 ? `Você pode dar até ${(maxDiscountBps / 100).toLocaleString('pt-BR')}% de desconto sem aprovação.` : 'Desconto só com aprovação do admin.'}
+            {maxDiscountBps > 0 ? `Desconto em R$: até ${(maxDiscountBps / 100).toLocaleString('pt-BR')}% sem aprovação.` : 'Desconto em R$ só com aprovação do admin.'}
+            {mode === 'ANNUAL' ? ' No anual não tem desconto na mensalidade: o desconto é o percentual anual.' : ''}
           </p>
           {preview && (
-            <div className="rounded bg-zinc-50 p-3 text-sm">
-              <div className="flex justify-between"><span>Mensalidade</span><b>{formatBRL(Math.max(0, preview.monthly - preview.dm))}</b></div>
-              <div className="flex justify-between"><span>Implantação</span><b>{formatBRL(Math.max(0, preview.setup - preview.ds))}</b></div>
-              <div className="mt-1 flex justify-between border-t border-zinc-200 pt-1"><span>Cliente paga no fechamento (implantação + 1ª mensalidade)</span><b>{formatBRL(preview.closing)}</b></div>
+            <div className="rounded-xl bg-zinc-50 p-3 text-sm">
+              <div className="mb-1 flex justify-between"><span>Modalidade escolhida</span><b className={mode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(mode)}</b></div>
+              {mode === 'ANNUAL' ? (
+                <>
+                  <div className="flex justify-between"><span>Mensalidade de referência</span><span>{formatBRL(preview.monthly)}/mês</span></div>
+                  <div className="flex justify-between"><span>12 meses sem desconto</span><span>{formatBRL(preview.annual.listCents)}</span></div>
+                  <div className="flex justify-between"><span>Desconto anual ({bpsLabel(annualBps)})</span><span>− {formatBRL(preview.annual.savingsCents)}</span></div>
+                  <div className="flex justify-between"><span>Plano anual (cobre 12 meses)</span><b>{formatBRL(preview.annual.totalCents)}</b></div>
+                  <div className="flex justify-between"><span>Implantação</span><b>{formatBRL(preview.setupNet)}</b></div>
+                  <div className="mt-1 flex justify-between border-t border-zinc-200 pt-1"><span>Total a pagar hoje (uma cobrança)</span><b>{formatBRL(preview.closing)}</b></div>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between"><span>Mensalidade</span><b>{formatBRL(Math.max(0, preview.monthly - preview.dm))}</b></div>
+                  <div className="flex justify-between"><span>Implantação</span><b>{formatBRL(preview.setupNet)}</b></div>
+                  <div className="mt-1 flex justify-between border-t border-zinc-200 pt-1"><span>Cliente paga no fechamento (implantação + 1ª mensalidade)</span><b>{formatBRL(preview.closing)}</b></div>
+                </>
+              )}
             </div>
           )}
-          <button className="btn-primary" disabled={saving || (!planId && mods.length === 0)} onClick={createProposal}>
-            {saving ? 'Gerando...' : 'Gerar proposta e link para o cliente'}
+          <button className="btn-primary" disabled={saving || (!planId && mods.length === 0) || (mode === 'ANNUAL' && annualOver)} onClick={createProposal}>
+            {saving ? 'Gerando...' : mode === 'ANNUAL' ? 'Gerar proposta anual à vista' : 'Gerar proposta mensal'}
           </button>
         </div>
       )}
@@ -405,7 +457,10 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
                 <Badge tone={p.status === 'PAID' ? 'green' : p.status === 'CANCELLED' ? 'red' : 'amber'}>{PROPOSAL_STATUS[p.status]}</Badge>
               </div>
               <p className="text-zinc-600">
-                {formatBRL(p.monthlyNetCents)}/mês · fechamento {formatBRL(p.closingCents)}
+                <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
+                {p.billingMode === 'ANNUAL' && p.annual
+                  ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
+                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
                 {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
                 {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
               </p>

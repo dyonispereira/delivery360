@@ -9,14 +9,17 @@ import { api } from '@/lib/api';
 interface Overview {
   settings: { maxDiscountBps: number; sellerCommissionBps: number; asaasConfigured: boolean };
   sellers: { id: string; name: string; email: string; active: boolean; staffRole: string; funnel: Record<string, number>; closed: number; salesCents: number; commissionCents: number }[];
-  closed: { id: string; paidAt: string; valueCents: number; restaurantName: string; tenantId: string | null; planName: string | null; monthlyNetCents: number; seller: string }[];
-  open: { id: string; leadId: string; restaurantName: string; seller: string; status: string; contract: string | null; charge: string | null; closingCents: number; updatedAt: string }[];
+  closed: { id: string; paidAt: string; valueCents: number; restaurantName: string; tenantId: string | null; planName: string | null; monthlyNetCents: number; seller: string; billingMode?: 'MONTHLY' | 'ANNUAL' }[];
+  open: { id: string; leadId: string; restaurantName: string; seller: string; status: string; contract: string | null; charge: string | null; closingCents: number; billingMode?: 'MONTHLY' | 'ANNUAL'; updatedAt: string }[];
   onboarding: { id: string; name: string; since: string; seller: string | null }[];
 }
 interface Settings {
   maxDiscountBps: number;
   sellerCommissionBps: number;
   proposalValidDays: number;
+  annualDefaultBps: number;
+  annualSellerMaxBps: number;
+  annualAdminMaxBps: number;
   contractTemplate: string;
   customTemplate: boolean;
 }
@@ -35,7 +38,7 @@ export default function AdminVendasPage() {
   const [to, setTo] = useState(today());
   const [data, setData] = useState<Overview | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [form, setForm] = useState({ maxDiscount: '', sellerCommission: '', validDays: '7', template: '' });
+  const [form, setForm] = useState({ maxDiscount: '', sellerCommission: '', validDays: '7', annualDefault: '35', annualSeller: '40', annualAdmin: '45', template: '' });
   const [showTemplate, setShowTemplate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -56,7 +59,8 @@ export default function AdminVendasPage() {
   useEffect(() => {
     void api<Settings>('/admin/sales/settings').then((s) => {
       setSettings(s);
-      setForm({ maxDiscount: pct(s.maxDiscountBps), sellerCommission: pct(s.sellerCommissionBps), validDays: String(s.proposalValidDays), template: s.contractTemplate });
+      setForm({ maxDiscount: pct(s.maxDiscountBps), sellerCommission: pct(s.sellerCommissionBps), validDays: String(s.proposalValidDays),
+        annualDefault: pct(s.annualDefaultBps), annualSeller: pct(s.annualSellerMaxBps), annualAdmin: pct(s.annualAdminMaxBps), template: s.contractTemplate });
     });
   }, []);
 
@@ -69,7 +73,8 @@ export default function AdminVendasPage() {
     try {
       const s = await api<Settings>('/admin/sales/settings', {
         method: 'PUT',
-        body: { maxDiscountBps: toBps(form.maxDiscount), sellerCommissionBps: toBps(form.sellerCommission), proposalValidDays: Number(form.validDays), contractTemplate: form.template },
+        body: { maxDiscountBps: toBps(form.maxDiscount), sellerCommissionBps: toBps(form.sellerCommission), proposalValidDays: Number(form.validDays),
+          annualDefaultBps: toBps(form.annualDefault), annualSellerMaxBps: toBps(form.annualSeller), annualAdminMaxBps: toBps(form.annualAdmin), contractTemplate: form.template },
       });
       setSettings(s);
       setMsg('Regras salvas.');
@@ -194,7 +199,7 @@ export default function AdminVendasPage() {
               <tr key={p.id}>
                 <td className="py-1.5">{p.restaurantName}</td>
                 <td>{p.seller}</td>
-                <td><Badge tone={p.status === 'SIGNED' ? 'green' : 'amber'}>{STATUS[p.status] ?? p.status}</Badge>{p.charge === 'OVERDUE' && <Badge tone="red">pagamento vencido</Badge>}</td>
+                <td>{p.billingMode === 'ANNUAL' && <Badge tone="green">anual</Badge>} <Badge tone={p.status === 'SIGNED' ? 'green' : 'amber'}>{STATUS[p.status] ?? p.status}</Badge>{p.charge === 'OVERDUE' && <Badge tone="red">pagamento vencido</Badge>}</td>
                 <td className="text-right">{formatBRL(p.closingCents)}</td>
                 <td className="text-right">{br(p.updatedAt)}</td>
               </tr>
@@ -208,14 +213,14 @@ export default function AdminVendasPage() {
         <h2 className="mb-2 font-semibold">Vendas fechadas no período</h2>
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500">
-            <tr><th className="py-1">Data</th><th>Restaurante</th><th>Pacote</th><th>Vendedor</th><th className="text-right">Mensalidade</th><th className="text-right">Pago no fechamento</th></tr>
+            <tr><th className="py-1">Data</th><th>Restaurante</th><th>Pacote</th><th>Vendedor</th><th className="text-right" title="No anual, o valor pago dividido por 12">Mensalidade</th><th className="text-right">Pago no fechamento</th></tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
             {data.closed.map((c) => (
               <tr key={c.id}>
                 <td className="py-1.5">{br(c.paidAt)}</td>
                 <td>{c.tenantId ? <Link className="underline" href={`/admin/restaurantes/${c.tenantId}`}>{c.restaurantName}</Link> : c.restaurantName}</td>
-                <td>{c.planName ?? 'Módulos avulsos'}</td>
+                <td>{c.planName ?? 'Módulos avulsos'}{c.billingMode === 'ANNUAL' && <> <Badge tone="green">anual à vista</Badge></>}</td>
                 <td>{c.seller}</td>
                 <td className="text-right">{formatBRL(c.monthlyNetCents)}</td>
                 <td className="text-right">{formatBRL(c.valueCents)}</td>
@@ -234,11 +239,21 @@ export default function AdminVendasPage() {
             <label><span className="label">Comissão do vendedor (% do fechamento)</span><input className="input" inputMode="decimal" value={form.sellerCommission} onChange={(e) => setForm({ ...form, sellerCommission: e.target.value })} /></label>
             <label><span className="label">Validade da proposta (dias)</span><input className="input" type="number" min={1} max={90} value={form.validDays} onChange={(e) => setForm({ ...form, validDays: e.target.value })} /></label>
           </div>
+          <fieldset className="space-y-2 rounded-xl border border-orange-200 bg-orange-50/40 p-3">
+            <legend className="px-1 text-sm font-semibold">Desconto anual à vista</legend>
+            <p className="text-xs text-zinc-600">Vale só para o plano anual pago de uma vez, sobre 12 mensalidades do pacote (a implantação fica fora). Não depende do desconto máximo acima.</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label><span className="label">Oferta padrão (%)</span><input className="input" inputMode="decimal" value={form.annualDefault} onChange={(e) => setForm({ ...form, annualDefault: e.target.value })} /></label>
+              <label><span className="label">Limite do vendedor (%)</span><input className="input" inputMode="decimal" value={form.annualSeller} onChange={(e) => setForm({ ...form, annualSeller: e.target.value })} /></label>
+              <label><span className="label">Limite do super admin (%)</span><input className="input" inputMode="decimal" value={form.annualAdmin} onChange={(e) => setForm({ ...form, annualAdmin: e.target.value })} /></label>
+            </div>
+            <p className="text-xs text-zinc-500">A ordem precisa ser: padrão ≤ vendedor ≤ super admin. Acima do limite do vendedor, só o super admin aplica.</p>
+          </fieldset>
           <button type="button" className="btn-ghost" onClick={() => setShowTemplate((v) => !v)}>{showTemplate ? 'Esconder modelo do contrato' : 'Editar modelo do contrato'}</button>
           {showTemplate && (
             <div className="space-y-1">
               <p className="text-xs text-zinc-500">
-                {settings.customTemplate ? 'Modelo próprio.' : 'Modelo padrão (RASCUNHO: revise com o jurídico).'} Campos: {'{{contratante}} {{cnpj}} {{responsavel}} {{cpf}} {{endereco}} {{itens}} {{mensalidade}} {{implantacao}} {{vendedor}} {{data}}'}
+                {settings.customTemplate ? 'Modelo próprio.' : 'Modelo padrão (RASCUNHO: revise com o jurídico).'} Campos: {'{{contratante}} {{cnpj}} {{responsavel}} {{cpf}} {{endereco}} {{itens}} {{mensalidade}} {{implantacao}} {{modalidade}} {{condicao}} {{vendedor}} {{data}}'}. {'Sem {{condicao}}, a condição de pagamento entra no fim.'}
               </p>
               <textarea className="input font-mono text-xs" rows={18} value={form.template} onChange={(e) => setForm({ ...form, template: e.target.value })} />
             </div>
