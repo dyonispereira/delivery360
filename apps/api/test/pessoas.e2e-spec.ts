@@ -208,4 +208,49 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     expect((await owner().post('/gestao/absences/days').send({ employeeId: emp.caio, kind: 'FOLGA', dates: ['2026-12-01'] })).status).toBe(400);
     expect((await owner().post('/gestao/absences/days').send({ employeeId: emp.ana, kind: 'FOLGA', dates: [] })).status).toBe(400);
   });
+
+  it('recibos e relatórios da folha em PDF e Excel', async () => {
+    const binary = (url: string) =>
+      owner()
+        .get(url)
+        .buffer(true)
+        .parse((res, cb) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => cb(null, Buffer.concat(chunks)));
+        });
+    // Folha em aberto: recibo não sai; relatório sai como prévia.
+    expect((await owner().get(`/gestao/payroll/${M}/recibos.pdf`)).status).toBe(409);
+    const prev = await binary(`/gestao/payroll/${M}/relatorio.pdf`);
+    expect(prev.status).toBe(200);
+    expect((prev.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+
+    expect((await owner().post(`/gestao/payroll/${M}/close`)).status).toBe(200);
+    const all = await binary(`/gestao/payroll/${M}/recibos.pdf`);
+    expect(all.status).toBe(200);
+    expect(all.headers['content-type']).toContain('application/pdf');
+    const one = await binary(`/gestao/payroll/${M}/recibos.pdf?funcionario=${emp.ana}`);
+    expect(one.status).toBe(200);
+    expect((one.body as Buffer).length).toBeLessThan((all.body as Buffer).length);
+    expect((await owner().get(`/gestao/payroll/${M}/recibos.pdf?funcionario=nao-e-uuid`)).status).toBe(400);
+
+    for (const tipo of ['analitico', 'detalhado']) {
+      const pdf = await binary(`/gestao/payroll/${M}/relatorio.pdf?tipo=${tipo}`);
+      expect((pdf.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
+      const xlsx = await binary(`/gestao/payroll/${M}/relatorio.xlsx?tipo=${tipo}`);
+      expect(xlsx.status).toBe(200);
+      expect(xlsx.headers['content-disposition']).toContain(`folha-${M}-${tipo}.xlsx`);
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const ExcelJS = require('exceljs');
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(xlsx.body);
+      const ws = wb.worksheets[0];
+      const names: string[] = [];
+      ws.eachRow((r: { getCell: (n: number) => { value: unknown } }) => names.push(String(r.getCell(1).value)));
+      expect(names).toContain('Ana Cozinheira');
+    }
+    expect((await owner().get(`/gestao/payroll/${M}/relatorio.pdf?tipo=x`)).status).toBe(400);
+    expect((await staff().get(`/gestao/payroll/${M}/relatorio.xlsx`)).status).toBe(403);
+    await owner().post(`/gestao/payroll/${M}/reopen`);
+  });
 });

@@ -6,6 +6,7 @@ import { fromDbDate, localDate, toDbDate } from './chart';
 import { GestaoSyncService } from './gestao-sync.service';
 import { AbsenceDaysDto, AbsenceDto, EmployeeDto, PayrollItemDto, UpdateEmployeeDto } from './gestao.dto';
 import { calcPayroll, monthDays } from './payroll';
+import type { PayrollDocData } from './payroll-docs';
 import { wouldCycle } from '@delivery360/shared';
 
 const TYPE_LABEL = { CLT: 'CLT', PJ: 'PJ', DIARISTA: 'diarista', ESTAGIO: 'estágio' } as const;
@@ -318,6 +319,42 @@ export class PessoasService {
     ]);
     await this.audit.log({ tenantId, userId, action: 'payroll.reopen', entity: 'payroll', entityId: payroll.id, after: { month, removed: entries.length } });
     return this.payroll(tenantId, month);
+  }
+
+  // ---------- Recibos e relatórios ----------
+
+  /** Dados para recibos e relatórios da folha. Recibo só com a folha fechada; relatório aberto sai como prévia. */
+  async payrollDocs(tenantId: string, month: string, forReceipts: boolean, employeeId?: string): Promise<PayrollDocData> {
+    const view = await this.payroll(tenantId, month);
+    if (forReceipts && view.status !== 'CLOSED') throw new ConflictException('Feche a folha do mês para gerar os recibos.');
+    const first = `${month}-01`;
+    const last = `${month}-${String(monthDays(month)).padStart(2, '0')}`;
+    const ids = view.items.map((i) => i.employeeId);
+    const [tenant, people, absences] = await Promise.all([
+      this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { name: true, legalName: true, cnpj: true } }),
+      this.prisma.employee.findMany({ where: { tenantId, id: { in: ids } } }),
+      this.prisma.absence.findMany({
+        where: { tenantId, employeeId: { in: ids }, startDate: { lte: toDbDate(last) }, endDate: { gte: toDbDate(first) } },
+        orderBy: { startDate: 'asc' },
+      }),
+    ]);
+    let items = view.items.map((i) => {
+      const e = people.find((p) => p.id === i.employeeId)!;
+      return {
+        ...i,
+        employee: { id: e.id, name: e.name, role: e.role, sector: e.sector, type: e.type, document: e.document, pixKey: e.pixKey },
+        absences: absences
+          .filter((a) => a.employeeId === e.id)
+          .map((a) => ({ kind: a.kind, startDate: fromDbDate(a.startDate), endDate: fromDbDate(a.endDate), notes: a.notes })),
+      };
+    });
+    if (employeeId) {
+      items = items.filter((i) => i.employeeId === employeeId);
+      if (items.length === 0) throw new NotFoundException('Funcionário não está na folha deste mês.');
+    }
+    // Recibo só para quem tem algo a receber.
+    if (forReceipts) items = items.filter((i) => i.netCents > 0 || i.advanceCents > 0);
+    return { company: tenant, month, status: view.status, closedAt: view.closedAt, items, totals: view.totals };
   }
 
   // ---------- Auxiliares ----------
