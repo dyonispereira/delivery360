@@ -132,9 +132,12 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   `POST /admin/trafego/:tenantId/importar`, nada grava se houver erro) e vê o mesmo painel/PDF do dono.
 - **Portal de vendas** (PR #64, guia `docs/portal-vendas.md`): vendedor em `/vendas` cadastra leads (funil), monta o pacote
   (plano ou módulos avulsos, preços do cadastro de planos, desconto até o limite) e manda o link `/proposta/<token>` no WhatsApp.
-  O cliente preenche os dados e a senha, assina pela **Autentique** e paga implantação + 1ª mensalidade (Pix ou cartão, Asaas da GestorPec).
+  O vendedor coleta os dados, a senha e a **assinatura presencial** no celular (PDF salvo e enviado por e-mail, PR #67); o cliente paga implantação + 1ª mensalidade (Pix ou cartão, Asaas da GestorPec).
   Pago: cria o restaurante com status **ONBOARDING** (aguardando implantação), módulos contratados, `billingStartsAt` = 1 mês depois
   (da 2ª mensalidade em diante vai na fatura mensal) e o dono. Admin em `/admin/vendas`: vendedores, comissão, propostas, fila de implantação e "Liberar acesso".
+  **Anual à vista** (PR #69): 12 × mensalidade do pacote com desconto (padrão 35%, vendedor até 40%, super admin até 45%,
+  em Admin → Vendas), implantação fora da base, uma cobrança só no Asaas. Pago: `prepaidUntil` e `billingStartsAt` 12 meses
+  depois; a fatura mensal não cobra o pacote pago (`prepaidModuleCodes`) até lá. Regra pura `annualQuote` em `@delivery360/shared`.
 
 ### 3.3 Papéis
 - Dono (OWNER).
@@ -243,6 +246,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
 | #65 | Planos e módulos com preço, PDV e Salão como módulos próprios, mensalidade na fatura mensal, `/admin/planos`, `GET /public/catalog`, preços no site |
+| #69 | Plano anual à vista no portal de vendas: cards anual × mensal, limites 35/40/45%, cobrança única (Pix/cartão), 12 meses pagos sem fatura mensal |
 | #64 | Portal de vendas: leads, proposta, contrato Autentique, cobrança no fechamento (Asaas GestorPec), restaurante "aguardando implantação", `/vendas`, `/proposta/<token>`, `/admin/vendas` |
 | #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |

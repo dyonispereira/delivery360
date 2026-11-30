@@ -1,4 +1,4 @@
-import { billingStartDay, blockedByOverdue, canClose, daysInMonth, daysLate, dueDay, monthRange, planFeeCents, previousMonth } from './billing-rules';
+import { prepaidAwareFeeCents, billingStartDay, blockedByOverdue, canClose, daysInMonth, daysLate, dueDay, monthRange, planFeeCents, previousMonth } from './billing-rules';
 
 const at = (iso: string) => new Date(iso);
 
@@ -71,5 +71,17 @@ describe('preço do pacote (plano + módulos avulsos)', () => {
   it('economia do plano em relação aos avulsos', () => {
     expect(planSavingsCents({ name: 'X', monthlyCents: 18000, modules: ['cardapio', 'entregas'] }, [cardapio, entregas, redes])).toBe(2800);
     expect(planSavingsCents(plan, [cardapio])).toBe(0);
+  });
+
+  it('anual à vista: não cobra o pacote pago durante os 12 meses; volta proporcional no mês em que vence', () => {
+    const base = { monthlyCents: 14_900, uncoveredCents: 0, startDay: '2027-11-30', prepaidFromDay: '2026-11-30', prepaidUntilDay: '2027-11-30' };
+    for (const month of ['2026-11', '2026-12', '2027-06', '2027-10']) expect(prepaidAwareFeeCents({ ...base, month })).toBe(0);
+    expect(prepaidAwareFeeCents({ ...base, month: '2027-11' })).toBe(Math.round(14_900 / 30)); // só o dia 30
+    expect(prepaidAwareFeeCents({ ...base, month: '2027-12' })).toBe(14_900);
+  });
+
+  it('anual à vista: módulo ligado depois (fora do que foi pago) entra na fatura', () => {
+    const fee = prepaidAwareFeeCents({ monthlyCents: 14_900 + 9_900, uncoveredCents: 9_900, month: '2027-01', startDay: '2027-11-30', prepaidFromDay: '2026-11-30', prepaidUntilDay: '2027-11-30' });
+    expect(fee).toBe(9_900);
   });
 });

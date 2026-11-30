@@ -7,7 +7,7 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { CommissionService } from '../payments/commission.service';
 import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
-import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents } from './billing-rules';
+import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents, prepaidAwareFeeCents } from './billing-rules';
 
 type TenantBilling = Prisma.TenantGetPayload<{ select: CommissionBillingService['tenantBillingSelect'] }>;
 
@@ -100,6 +100,16 @@ export class CommissionBillingService {
     const planName = pkg.label || t.plan?.name || null;
     if (t.status !== 'ACTIVE' || !pkg.monthlyCents) return { planName, planFeeCents: 0 };
     const start = t.billingStartsAt ? brazilDay(t.billingStartsAt) : billingStartDay(t.createdAt, trialDays);
+    if (t.prepaidUntil) {
+      // Anual à vista: os 12 meses do pacote já foram pagos; só módulos ligados depois (fora do que foi pago) entram.
+      const covered = new Set(t.prepaidModuleCodes);
+      const uncoveredCents = pkg.extras.filter((m) => !covered.has(m.code)).reduce((sum, m) => sum + m.monthlyCents, 0);
+      const fee = prepaidAwareFeeCents({
+        monthlyCents: pkg.monthlyCents, uncoveredCents, month, startDay: start,
+        prepaidFromDay: brazilDay(t.createdAt), prepaidUntilDay: brazilDay(t.prepaidUntil),
+      });
+      return { planName, planFeeCents: fee };
+    }
     return { planName, planFeeCents: planFeeCents(pkg.monthlyCents, month, start) };
   }
 
@@ -110,6 +120,8 @@ export class CommissionBillingService {
     status: true,
     createdAt: true,
     billingStartsAt: true,
+    prepaidUntil: true,
+    prepaidModuleCodes: true,
     plan: { select: { name: true, monthlyCents: true, modules: { select: { moduleCode: true } } } },
     modules: { select: { moduleCode: true, active: true, endsAt: true, module: { select: { name: true, monthlyCents: true } } } },
   } as const;

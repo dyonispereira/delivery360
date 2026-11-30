@@ -24,6 +24,7 @@ export interface AsaasPayment {
   billingType: string;
   /** Página de pagamento do Asaas (fatura); no cartão, é onde o cliente digita os dados. */
   invoiceUrl?: string;
+  deleted?: boolean;
 }
 
 export interface CardData {
@@ -122,6 +123,12 @@ export class AsaasClient {
    */
   payWithCreditCard(id: string, input: { creditCard: CardData; creditCardHolderInfo: CardHolder; remoteIp: string }) {
     return this.call<AsaasPayment>('POST', `/payments/${encodeURIComponent(id)}/payWithCreditCard`, input);
+  }
+
+  /** Cobranças com a nossa referência (para não criar outra se a resposta da criação se perdeu). */
+  async findPaymentsByReference(externalReference: string) {
+    const r = await this.call<{ data: AsaasPayment[] }>('GET', `/payments?externalReference=${encodeURIComponent(externalReference)}&limit=10`);
+    return r.data ?? [];
   }
 
   getPayment(id: string) {

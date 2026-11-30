@@ -79,3 +79,25 @@ export function planFeeCents(monthlyCents: number, month: string, startDay: stri
   const days = total - Number(startDay.slice(8, 10)) + 1;
   return Math.round((monthlyCents * days) / total);
 }
+
+/**
+ * Mensalidade do mês para quem pagou um período à vista (anual do portal de vendas).
+ * - Até `prepaidUntilDay` (exclusivo): não cobra o pacote pago; cobra só módulos ligados depois que não estavam no pacote
+ *   (`uncoveredCents`), proporcional aos dias desde `prepaidFromDay`.
+ * - De `prepaidUntilDay` em diante: o pacote inteiro, como sempre (proporcional no mês em que volta).
+ */
+export function prepaidAwareFeeCents(input: {
+  monthlyCents: number;
+  uncoveredCents: number;
+  month: string;
+  startDay: string;
+  prepaidFromDay: string;
+  prepaidUntilDay: string;
+}) {
+  const { monthlyCents, uncoveredCents, month, startDay, prepaidFromDay, prepaidUntilDay } = input;
+  const during = uncoveredCents > 0 && prepaidUntilDay > prepaidFromDay
+    ? planFeeCents(uncoveredCents, month, prepaidFromDay) - planFeeCents(uncoveredCents, month, prepaidUntilDay)
+    : 0;
+  const after = planFeeCents(monthlyCents, month, startDay > prepaidUntilDay ? startDay : prepaidUntilDay);
+  return Math.max(0, during) + after;
+}

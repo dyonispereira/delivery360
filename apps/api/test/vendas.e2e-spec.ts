@@ -15,6 +15,10 @@ const { AppModule } = require('../src/app.module');
 const { setupApp } = require('../src/setup-app');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PrismaService } = require('../src/prisma/prisma.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { VendasService } = require('../src/vendas/vendas.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { annualQuote } = require('@delivery360/shared');
 
 describe('Portal de vendas (e2e)', () => {
   let app: INestApplication;
@@ -142,5 +146,185 @@ describe('Portal de vendas (e2e)', () => {
     expect((await as(sellerToken).put(`/sales/leads/${lead.id}`).send({ restaurantName: 'Outra', contactName: 'Zé', phone: '65988887777', status: 'WON' })).status).toBe(400);
     expect((await as(sellerToken).post(`/sales/proposals/${p.id}/cancel`)).status).toBe(200);
     expect((await http().get(`/public/sales/proposals/${token}`)).status).toBe(404);
+  });
+
+  describe('anual à vista', () => {
+    const asaas: { method: string; url: string; body?: Record<string, unknown> }[] = [];
+    const payments = new Map<string, { id: string; value: number; status: string; externalReference: string; invoiceUrl: string }>();
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    let n = 0;
+    const person = (k: string) => ({
+      ...customer, legalName: `Anual ${k} LTDA`, cnpj: `8${String(Date.now() + n++).slice(-13)}`, responsibleEmail: `anual-${k}-${Date.now()}@teste.test`,
+    });
+
+    beforeAll(() => {
+      process.env.ASAAS_PLATFORM_API_KEY = '$aact_gestorpec_teste';
+      process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN = 'w'.repeat(40);
+      // Asaas falso: nada sai do container; serve para contar quantas cobranças seriam criadas.
+      app.get(VendasService).fetchImpl = async (url: string, init: { method: string; body?: string }) => {
+        const body = init.body ? JSON.parse(init.body) : undefined;
+        asaas.push({ method: init.method, url, body });
+        const path = new URL(url).pathname.replace(/^\/(api\/)?v3/, '');
+        const q = new URL(url).searchParams;
+        let json: unknown;
+        if (path === '/customers' && init.method === 'GET') json = { data: [] };
+        else if (path === '/customers') json = { id: 'cus_venda' };
+        else if (path === '/payments' && init.method === 'GET') json = { data: [...payments.values()].filter((x) => x.externalReference === q.get('externalReference')) };
+        else if (path === '/payments') {
+          await wait(80); // deixa os pedidos simultâneos se cruzarem
+          const pay = { id: `pay_${payments.size + 1}`, value: body.value, status: 'PENDING', externalReference: body.externalReference, invoiceUrl: 'https://sandbox.asaas.com/i/x' };
+          payments.set(pay.id, pay);
+          json = pay;
+        } else if (path.endsWith('/pixQrCode')) json = { encodedImage: 'aW1n', payload: '000201pix' };
+        else if (path.endsWith('/payWithCreditCard')) {
+          await wait(80);
+          const pay = payments.get(path.split('/')[2])!;
+          pay.status = 'CONFIRMED';
+          json = pay;
+        } else if (path.startsWith('/payments/')) json = payments.get(path.split('/')[2]);
+        return { ok: true, status: 200, text: async () => JSON.stringify(json) };
+      };
+    });
+
+    afterAll(() => {
+      delete process.env.ASAAS_PLATFORM_API_KEY;
+      delete process.env.ASAAS_PLATFORM_WEBHOOK_TOKEN;
+      app.get(VendasService).fetchImpl = undefined;
+    });
+
+    const catalogPick = async () => {
+      const catalog = (await as(sellerToken).get('/sales/catalog')).body;
+      const plan = catalog.plans.find((p: { active: boolean; monthlyCents: number; setupCents: number }) => p.active && p.monthlyCents > 0 && p.setupCents > 0)
+        ?? catalog.plans.find((p: { active: boolean; monthlyCents: number }) => p.active && p.monthlyCents > 0);
+      const extra = catalog.modules.find((m: { code: string; active: boolean; monthlyCents: number }) => m.active && m.monthlyCents > 0 && !plan.modules.includes(m.code));
+      return { plan, extra };
+    };
+
+    const sign = async (proposalId: string, data: typeof customer) => {
+      const review = await as(sellerToken).post(`/sales/proposals/${proposalId}/contract/review`).send(data);
+      expect(review.status).toBe(201);
+      const s = await as(sellerToken).post(`/sales/proposals/${proposalId}/contract/sign`).send({
+        ...data, accepted: true, reviewHash: review.body.reviewHash, signature: [[[0.1, 0.4], [0.5, 0.2], [0.8, 0.7]]],
+      });
+      expect(s.status).toBe(201);
+      return prisma.salesContract.findFirstOrThrow({ where: { proposalId } });
+    };
+
+    it('admin configura 35/40/45% e o servidor confere a ordem dos limites', async () => {
+      const base = { maxDiscountBps: 1000, sellerCommissionBps: 500, proposalValidDays: 7 };
+      expect((await as(adminToken).put('/admin/sales/settings').send({ ...base, annualDefaultBps: 4200, annualSellerMaxBps: 4000, annualAdminMaxBps: 4500 })).status).toBe(400);
+      expect((await as(adminToken).put('/admin/sales/settings').send({ ...base, annualDefaultBps: 3500, annualSellerMaxBps: 4600, annualAdminMaxBps: 4500 })).status).toBe(400);
+      expect((await as(sellerToken).put('/admin/sales/settings').send({ ...base, annualDefaultBps: 3500 })).status).toBe(403);
+      const ok = await as(adminToken).put('/admin/sales/settings').send({ ...base, annualDefaultBps: 3500, annualSellerMaxBps: 4000, annualAdminMaxBps: 4500 });
+      expect(ok.status).toBe(200);
+      expect((await as(sellerToken).get('/sales/settings')).body).toMatchObject({ annualDefaultBps: 3500, annualMaxBps: 4000 });
+      expect((await as(adminToken).get('/sales/settings')).body).toMatchObject({ annualDefaultBps: 3500, annualMaxBps: 4500 });
+    });
+
+    it('vendedor começa em 35%, negocia até 40%; acima só o super admin, até 45%', async () => {
+      const { plan, extra } = await catalogPick();
+      const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Limites', contactName: 'Lu', phone: '65977776666' })).body;
+      const url = `/sales/leads/${lead.id}/proposals`;
+      const body = { planId: plan.id, moduleCodes: [extra.code], discountMonthlyCents: 0, discountSetupCents: 0, billingMode: 'ANNUAL' };
+      const def = (await as(sellerToken).post(url).send(body)).body;
+      const monthly = plan.monthlyCents + extra.monthlyCents;
+      expect(def).toMatchObject({ billingMode: 'ANNUAL', annual: { discountBps: 3500, listCents: monthly * 12, totalCents: annualQuote(monthly, 3500).totalCents, months: 12 } });
+      expect(def.closingCents).toBe(annualQuote(monthly, 3500, def.setupCents).dueTodayCents);
+      expect((await as(sellerToken).post(url).send({ ...body, annualDiscountBps: 4000 })).status).toBe(201);
+      const over = await as(sellerToken).post(url).send({ ...body, annualDiscountBps: 4001 });
+      expect(over.status).toBe(400);
+      expect(over.body.message).toContain('super admin');
+      // Desconto mensal não soma com o anual na mesma base.
+      expect((await as(sellerToken).post(url).send({ ...body, discountMonthlyCents: 100 })).status).toBe(400);
+      expect((await as(adminToken).post(url).send({ ...body, annualDiscountBps: 4500 })).status).toBe(201);
+      expect((await as(adminToken).post(url).send({ ...body, annualDiscountBps: 4501 })).status).toBe(400);
+    });
+
+    it('Pix: mesma condição na proposta, no contrato e no Asaas; uma cobrança e um restaurante mesmo com cliques e webhooks repetidos', async () => {
+      const { plan, extra } = await catalogPick();
+      const data = person('pix');
+      const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Sabor Anual', contactName: 'Rita', phone: '65999990000' })).body;
+      const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({
+        planId: plan.id, moduleCodes: [extra.code], discountMonthlyCents: 0, discountSetupCents: 0, billingMode: 'ANNUAL', annualDiscountBps: 4000,
+      })).body;
+      const q = annualQuote(plan.monthlyCents + extra.monthlyCents, 4000, p.setupCents);
+      const token = p.link.split('/proposta/')[1];
+
+      // Mudar o desconto padrão depois não mexe na proposta congelada.
+      await as(adminToken).put('/admin/sales/settings').send({ maxDiscountBps: 1000, sellerCommissionBps: 500, proposalValidDays: 7, annualDefaultBps: 3000, annualSellerMaxBps: 4000, annualAdminMaxBps: 4500 });
+      const view = (await http().get(`/public/sales/proposals/${token}`)).body;
+      expect(view).toMatchObject({ billingMode: 'ANNUAL', closingCents: q.dueTodayCents, annual: { discountBps: 4000, totalCents: q.totalCents, savingsCents: q.savingsCents, perMonthCents: q.perMonthCents, months: 12 } });
+      expect((await http().get(`/public/sales/proposals/${token}/pix`)).status).toBe(400); // antes de assinar
+
+      const contract = await sign(p.id, data);
+      const text = contract.body.replace(/ /g, ' ');
+      expect(text).toContain('anual à vista');
+      expect(text).toContain('Desconto anual: 40%');
+      expect(text).toContain('cobre 12 meses');
+      expect(text).toContain(`Total a pagar na assinatura: R$ ${(q.dueTodayCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`);
+      expect(Buffer.from(contract.signedPdf!).subarray(0, 4).toString()).toBe('%PDF');
+
+      // Cinco aberturas do Pix ao mesmo tempo: uma cobrança só no Asaas, no valor congelado.
+      const opened = await Promise.all(Array.from({ length: 5 }, () => http().get(`/public/sales/proposals/${token}/pix`)));
+      expect(opened.filter((r) => r.status === 200).length).toBeGreaterThanOrEqual(1);
+      opened.forEach((r) => expect([200, 409]).toContain(r.status));
+      const again = (await http().get(`/public/sales/proposals/${token}/pix`)).body;
+      expect(again).toMatchObject({ copyPaste: '000201pix', valueCents: q.dueTodayCents });
+      const created = asaas.filter((c) => c.method === 'POST' && c.url.endsWith('/payments') && c.body?.externalReference === `venda:${p.id}`);
+      expect(created).toHaveLength(1);
+      expect(created[0].body).toMatchObject({ value: q.dueTodayCents / 100, billingType: 'UNDEFINED' });
+      expect(created[0].body!.description).toContain('anual à vista (12 meses)');
+      expect(await prisma.salesCharge.count({ where: { proposalId: p.id } })).toBe(1);
+
+      // Cliente paga; o webhook chega três vezes ao mesmo tempo, mais a conferência da página.
+      const charge = await prisma.salesCharge.findFirstOrThrow({ where: { proposalId: p.id } });
+      payments.get(charge.asaasPaymentId!)!.status = 'RECEIVED';
+      const hook = () => http().post('/public/webhooks/asaas-platform').set('asaas-access-token', 'w'.repeat(40)).send({ event: 'PAYMENT_RECEIVED', payment: { id: charge.asaasPaymentId } });
+      await Promise.all([hook(), hook(), hook(), http().post(`/public/sales/proposals/${token}/check`)]);
+
+      const tenants = await prisma.tenant.findMany({ where: { cnpj: data.cnpj }, include: { modules: true } });
+      expect(tenants).toHaveLength(1);
+      const t = tenants[0];
+      expect(t.status).toBe('ONBOARDING');
+      const days = (t.billingStartsAt!.getTime() - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(364);
+      expect(days).toBeLessThan(367);
+      expect(t.prepaidUntil!.getTime()).toBe(t.billingStartsAt!.getTime());
+      expect([...t.prepaidModuleCodes].sort()).toEqual([...new Set([...plan.modules, extra.code])].sort());
+      expect(await prisma.salesCharge.count({ where: { proposalId: p.id } })).toBe(1);
+      expect((await http().get(`/public/sales/proposals/${token}`)).body).toMatchObject({ status: 'PAID', charge: { status: 'PAID' } });
+      // Depois de pago, abrir o Pix de novo não gera outra cobrança.
+      expect((await http().get(`/public/sales/proposals/${token}/pix`)).body).toEqual({ paid: true });
+      expect(asaas.filter((c) => c.method === 'POST' && c.url.endsWith('/payments') && c.body?.externalReference === `venda:${p.id}`)).toHaveLength(1);
+
+      // Painel: venda anual com o valor que entrou e mensalidade equivalente.
+      const ov = (await as(adminToken).get('/admin/sales/overview')).body;
+      const sale = ov.closed.find((s: { tenantId: string }) => s.tenantId === t.id);
+      expect(sale).toMatchObject({ billingMode: 'ANNUAL', valueCents: q.dueTodayCents, monthlyNetCents: Math.round(q.totalCents / 12) });
+    });
+
+    it('cartão em uma vez: cliques repetidos cobram uma vez só', async () => {
+      const { plan } = await catalogPick();
+      const data = person('cartao');
+      const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Cartão Anual', contactName: 'Rui', phone: '65999998888' })).body;
+      const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ planId: plan.id, moduleCodes: [], discountMonthlyCents: 0, discountSetupCents: 0, billingMode: 'ANNUAL' })).body;
+      const token = p.link.split('/proposta/')[1];
+      await sign(p.id, data);
+      await http().get(`/public/sales/proposals/${token}/pix`); // cria a cobrança única
+      const card = { card: { holderName: 'RUI TESTE', number: '4444444444444444', expiryMonth: '12', expiryYear: '2030', ccv: '123' }, postalCode: '78000000', addressNumber: '10' };
+      const tries = await Promise.all([1, 2, 3].map(() => http().post(`/public/sales/proposals/${token}/pay-card`).send(card)));
+      tries.forEach((r) => expect([200, 409]).toContain(r.status));
+      expect((await http().post(`/public/sales/proposals/${token}/pay-card`).send(card)).body).toMatchObject({ status: 'PAID' });
+      expect(asaas.filter((c) => c.url.endsWith('/payWithCreditCard') && c.body).length).toBe(1);
+      expect(asaas.filter((c) => c.method === 'POST' && c.url.endsWith('/payments') && c.body?.externalReference === `venda:${p.id}`)).toHaveLength(1);
+      expect(await prisma.tenant.count({ where: { cnpj: data.cnpj } })).toBe(1);
+    });
+
+    it('proposta antiga (sem modalidade) segue mensal', async () => {
+      const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Antiga', contactName: 'Ana', phone: '65911112222' })).body;
+      const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
+      expect(p.billingMode).toBe('MONTHLY');
+      expect(p.closingCents).toBe(p.monthlyCents + p.setupCents);
+    });
   });
 });

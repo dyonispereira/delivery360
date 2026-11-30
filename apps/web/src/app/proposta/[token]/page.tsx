@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { formatBRL } from '@delivery360/shared';
+import { bpsLabel, formatBRL, type BillingMode } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -20,6 +20,8 @@ interface View {
   discountMonthlyCents: number;
   discountSetupCents: number;
   closingCents: number;
+  billingMode?: BillingMode;
+  annual?: { discountBps: number; listCents: number; totalCents: number; savingsCents: number; perMonthCents: number; months: number } | null;
   charge: { status: string; valueCents: number; simulated: boolean } | null;
 }
 
@@ -95,6 +97,7 @@ export default function PropostaPage() {
   const step = view.status === 'PAID' ? 3 : view.status === 'SIGNED' ? 2 : view.status === 'SIGNING' ? 1 : 0;
   const monthlyNet = Math.max(0, view.monthlyCents - view.discountMonthlyCents);
   const setupNet = Math.max(0, view.setupCents - view.discountSetupCents);
+  const annual = view.billingMode === 'ANNUAL' && view.annual ? view.annual : null;
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -121,14 +124,35 @@ export default function PropostaPage() {
               </li>
             ))}
           </ul>
-          <div className="space-y-1 rounded bg-zinc-50 p-3 text-sm">
-            {view.discountMonthlyCents > 0 && <div className="flex justify-between text-green-700"><span>Desconto na mensalidade</span><span>− {formatBRL(view.discountMonthlyCents)}</span></div>}
-            {view.discountSetupCents > 0 && <div className="flex justify-between text-green-700"><span>Desconto na implantação</span><span>− {formatBRL(view.discountSetupCents)}</span></div>}
-            <div className="flex justify-between"><span>Mensalidade</span><b>{formatBRL(monthlyNet)}</b></div>
-            <div className="flex justify-between"><span>Implantação (uma vez)</span><b>{formatBRL(setupNet)}</b></div>
-            <div className="flex justify-between border-t border-zinc-200 pt-1 text-base"><span>Hoje você paga</span><b>{formatBRL(view.closingCents)}</b></div>
-            <p className="text-xs text-zinc-500">Implantação + 1ª mensalidade. As próximas mensalidades vêm na fatura mensal da Restora360.</p>
-          </div>
+          {annual ? (
+            <div className="rounded-2xl bg-[image:var(--grad-fire)] p-[2px]">
+              <div className="space-y-1 rounded-[14px] bg-white p-3 text-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold">Modalidade: anual à vista</span>
+                  <span className="rounded-full bg-[image:var(--grad-ember)] px-2 py-0.5 text-xs font-semibold text-white">12 meses</span>
+                </div>
+                <div className="flex justify-between"><span>Mensalidade de referência</span><span>{formatBRL(view.monthlyCents)}/mês</span></div>
+                <div className="flex justify-between"><span>12 meses sem desconto</span><s className="text-zinc-500">{formatBRL(annual.listCents)}</s></div>
+                <div className="flex justify-between text-green-700"><span>Desconto anual ({bpsLabel(annual.discountBps)})</span><span>− {formatBRL(annual.savingsCents)}</span></div>
+                <div className="flex justify-between"><span>Plano anual (cobre 12 meses)</span><b>{formatBRL(annual.totalCents)}</b></div>
+                <p className="text-xs text-zinc-500">Equivale a {formatBRL(annual.perMonthCents)} por mês. Você economiza {formatBRL(annual.savingsCents)} em 12 meses.</p>
+                {view.discountSetupCents > 0 && <div className="flex justify-between text-green-700"><span>Desconto na implantação</span><span>− {formatBRL(view.discountSetupCents)}</span></div>}
+                <div className="flex justify-between"><span>Implantação (uma vez, sem o desconto anual)</span><b>{formatBRL(setupNet)}</b></div>
+                <div className="flex justify-between border-t border-zinc-200 pt-1 text-base"><span>Total a pagar hoje</span><b className="text-[var(--brand)]">{formatBRL(view.closingCents)}</b></div>
+                <p className="text-xs text-zinc-500">Pagamento único, por Pix ou cartão em uma vez. Cobre 12 meses de uso: nesse período não vem mensalidade do pacote contratado.</p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-1 rounded bg-zinc-50 p-3 text-sm">
+              <div className="flex justify-between"><span>Modalidade</span><b>Mensal</b></div>
+              {view.discountMonthlyCents > 0 && <div className="flex justify-between text-green-700"><span>Desconto na mensalidade</span><span>− {formatBRL(view.discountMonthlyCents)}</span></div>}
+              {view.discountSetupCents > 0 && <div className="flex justify-between text-green-700"><span>Desconto na implantação</span><span>− {formatBRL(view.discountSetupCents)}</span></div>}
+              <div className="flex justify-between"><span>Mensalidade</span><b>{formatBRL(monthlyNet)}</b></div>
+              <div className="flex justify-between"><span>Implantação (uma vez)</span><b>{formatBRL(setupNet)}</b></div>
+              <div className="flex justify-between border-t border-zinc-200 pt-1 text-base"><span>Hoje você paga</span><b>{formatBRL(view.closingCents)}</b></div>
+              <p className="text-xs text-zinc-500">Implantação + 1ª mensalidade. As próximas mensalidades vêm na fatura mensal da Restora360.</p>
+            </div>
+          )}
         </section>
 
         <ErrorBox message={error} />
@@ -142,7 +166,7 @@ export default function PropostaPage() {
           </section>
         ) : view.status === 'SIGNED' ? (
           <section className="card space-y-3">
-            <h2 className="font-semibold">Contrato assinado! Agora o pagamento de {formatBRL(view.closingCents)}</h2>
+            <h2 className="font-semibold">Contrato assinado! Agora o pagamento de {formatBRL(view.closingCents)}{annual ? ' (anual à vista, pagamento único)' : ''}</h2>
             <div className="flex gap-2">
               <button className={payWith === 'pix' ? 'btn-primary' : 'btn-ghost'} onClick={() => setPayWith('pix')}>Pix</button>
               <button className={payWith === 'card' ? 'btn-primary' : 'btn-ghost'} onClick={() => setPayWith('card')}>Cartão de crédito</button>
@@ -177,7 +201,7 @@ export default function PropostaPage() {
             ) : (
               <div className="space-y-3">
                 <CardFields value={card} onChange={setCard} idPrefix="venda" />
-                <button className="btn-primary w-full" disabled={busy} onClick={payCard}>{busy ? 'Pagando...' : `Pagar ${formatBRL(view.closingCents)}`}</button>
+                <button className="btn-primary w-full" disabled={busy} onClick={payCard}>{busy ? 'Pagando...' : `Pagar ${formatBRL(view.closingCents)}${annual ? ' em uma vez' : ''}`}</button>
               </div>
             )}
           </section>

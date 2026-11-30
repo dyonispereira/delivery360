@@ -46,6 +46,10 @@ model Tenant {
   planId    String?      @map("plan_id") @db.Uuid
   /// Início da cobrança da mensalidade. Vazio = cadastro + dias de teste grátis (PlatformSettings.trialDays).
   billingStartsAt DateTime? @map("billing_starts_at")
+  /// Fim do período já pago à vista (anual). Até aqui a fatura mensal não cobra a mensalidade nem os módulos pagos.
+  prepaidUntil       DateTime? @map("prepaid_until")
+  /// Módulos cobertos pelo pagamento à vista (os ligados depois entram na fatura mensal normalmente).
+  prepaidModuleCodes String[]  @default([]) @map("prepaid_module_codes")
   plan      Plan?        @relation(fields: [planId], references: [id])
   /// Comissão da Restora360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
   commissionBps        Int? @map("commission_bps")
@@ -1841,6 +1845,11 @@ enum SalesContractStatus {
   CANCELLED
 }
 
+enum BillingMode {
+  MONTHLY
+  ANNUAL
+}
+
 enum SalesChargeStatus {
   PENDING
   PAID
@@ -1888,6 +1897,12 @@ model Proposal {
   monthlyCents         Int            @map("monthly_cents")
   setupCents           Int            @map("setup_cents")
   discountMonthlyCents Int            @default(0) @map("discount_monthly_cents")
+  /// Modalidade escolhida na proposta. Propostas antigas ficam MONTHLY (condição original).
+  billingMode          BillingMode    @default(MONTHLY) @map("billing_mode")
+  /// Anual à vista: desconto aplicado (pontos-base), 12 × mensalidade e total à vista, congelados na emissão.
+  annualDiscountBps    Int            @default(0) @map("annual_discount_bps")
+  annualListCents      Int            @default(0) @map("annual_list_cents")
+  annualTotalCents     Int            @default(0) @map("annual_total_cents")
   discountSetupCents   Int            @default(0) @map("discount_setup_cents")
   status               ProposalStatus @default(DRAFT)
   /// Link público da proposta (cliente vê, assina e paga).
@@ -1948,6 +1963,10 @@ model SalesCharge {
   status          SalesChargeStatus @default(PENDING)
   invoiceUrl      String?           @map("invoice_url")
   paidAt          DateTime?         @map("paid_at")
+  /// = proposalId enquanto a cobrança vale (pendente, vencida ou paga). Único: a mesma proposta não gera duas cobranças.
+  activeKey       String?           @unique @map("active_key")
+  /// Trava curta enquanto cria a cobrança no Asaas ou paga com cartão (cliques repetidos não cobram duas vezes).
+  lockUntil       DateTime?         @map("lock_until")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
   proposal        Proposal          @relation(fields: [proposalId], references: [id], onDelete: Cascade)
@@ -1966,6 +1985,10 @@ model SalesSettings {
   proposalValidDays Int     @default(7) @map("proposal_valid_days")
   /// Modelo do contrato com {{campos}}. Vazio = modelo padrão (rascunho para o jurídico).
   contractTemplate String?  @map("contract_template")
+  /// Anual à vista (pontos-base): oferta padrão, limite do vendedor e limite da condição excepcional do super admin.
+  annualDefaultBps   Int    @default(3500) @map("annual_default_bps")
+  annualSellerMaxBps Int    @default(4000) @map("annual_seller_max_bps")
+  annualAdminMaxBps  Int    @default(4500) @map("annual_admin_max_bps")
   updatedAt        DateTime @updatedAt @map("updated_at")
 
   @@map("sales_settings")

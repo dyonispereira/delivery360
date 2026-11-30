@@ -35,3 +35,43 @@ export function planSavingsCents(plan: PricedPlan, catalog: PricedModule[]) {
   const sum = catalog.filter((m) => plan.modules.includes(m.code)).reduce((s, m) => s + m.monthlyCents, 0);
   return Math.max(0, sum - plan.monthlyCents);
 }
+
+/** Modalidade de pagamento da venda: mensal (fluxo de sempre) ou anual à vista (12 meses numa cobrança só). */
+export type BillingMode = 'MONTHLY' | 'ANNUAL';
+
+export interface AnnualQuote {
+  /** 12 × mensalidade do pacote (plano + módulos avulsos da proposta), sem desconto. */
+  listCents: number;
+  /** Total anual à vista, com o desconto aplicado uma única vez sobre o total. */
+  totalCents: number;
+  savingsCents: number;
+  /** Só para mostrar: quanto o anual dá por mês. */
+  perMonthCents: number;
+  /** Implantação (fora da base do desconto anual). */
+  setupCents: number;
+  /** Total a pagar hoje = anual + implantação. */
+  dueTodayCents: number;
+}
+
+/**
+ * Anual à vista. Base do desconto = 12 × mensalidade do pacote; a implantação fica separada.
+ * Tudo em centavos, arredondado uma vez sobre o total anual (ex.: R$ 149 × 12 = R$ 1.788; 35% → R$ 1.162,20).
+ */
+export function annualQuote(monthlyCents: number, discountBps: number, setupCents = 0): AnnualQuote {
+  const monthly = Math.max(0, Math.round(monthlyCents));
+  const bps = Math.min(10_000, Math.max(0, Math.round(discountBps)));
+  const listCents = monthly * 12;
+  const totalCents = Math.round((listCents * (10_000 - bps)) / 10_000);
+  const setup = Math.max(0, Math.round(setupCents));
+  return {
+    listCents,
+    totalCents,
+    savingsCents: listCents - totalCents,
+    perMonthCents: Math.round(totalCents / 12),
+    setupCents: setup,
+    dueTodayCents: totalCents + setup,
+  };
+}
+
+/** "35%" / "37,5%" */
+export const bpsLabel = (bps: number) => `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
