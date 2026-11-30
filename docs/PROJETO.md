@@ -35,7 +35,7 @@ Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou de
 - Cobrança: a fatura mensal da GestorPec soma comissão das vendas fora do Asaas + mensalidade (a partir de
   `Tenant.billingStartsAt`, ou cadastro + 7 dias grátis; proporcional no 1º mês). No financeiro do restaurante:
   comissão em 2.6 e mensalidade em 8.2 Sistemas e softwares. Implantação (`setupCents`) é cobrada pelo portal de vendas.
-- Catálogo público para site e portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia).
+- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 149"; os demais são sob consulta.
 
 Referências de mercado:
 - Anota AI: R$ 250 a 390.

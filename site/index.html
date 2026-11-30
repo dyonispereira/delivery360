@@ -345,7 +345,8 @@
   </div>
 </section>
 
-<!-- PLANOS -->
+<!-- PLANOS: por decisão do Dyonis (30/11/2026) o site mostra só o preço de entrada (R$ 149); o resto é sob consulta.
+     Preços completos em /admin/planos e GET /public/catalog. -->
 <!-- Preços espelham o cadastro em /admin/planos (seed em apps/api/prisma/seed.ts). Mudou lá, mude aqui. -->
 <section class="section planos" id="planos">
   <div class="wrap">
@@ -353,11 +354,12 @@
       <p class="eyebrow">Planos</p>
       <h2>Comece pelo que precisa hoje.</h2>
       <p class="lead">Todos os planos com implantação feita pela nossa equipe e 7 dias grátis. Sem fidelidade: muda de plano quando quiser.</p>
+      <p class="price-hook">A partir de <b>R$ 149/mês</b>. Os sistemas de cardápio digital mais usados no Brasil cobram de R$ 190 a R$ 400 por mês.</p>
     </header>
     <div class="plans">
       <article class="plan" data-card>
         <h3>Cardápio Digital</h3>
-        <p class="price"><span>R$</span> 149<small>/mês</small></p>
+        <p class="price"><small class="from">a partir de</small><span>R$</span> 149<small>/mês</small></p>
         <p class="plan-desc">Para vender online com a sua cara.</p>
         <ul>
           <li>Loja online e QR Code</li><li>Pix e cartão na página</li><li>Cupons, combos e fidelidade</li><li>Pedido agendado</li><li>Painel de pedidos e cozinha</li><li>Status no WhatsApp da loja</li>
@@ -366,7 +368,7 @@
       </article>
       <article class="plan" data-card>
         <h3>Essencial</h3>
-        <p class="price"><span>R$</span> 289<small>/mês</small></p>
+        <p class="price price-ask">Sob consulta</p>
         <p class="plan-desc">A operação inteira num lugar.</p>
         <ul>
           <li>Tudo do Cardápio Digital</li><li>PDV com NFC-e e totem</li><li>Salão e garçom</li><li>Entregas e app do motoboy</li>
@@ -376,7 +378,7 @@
       <article class="plan plan-hot" data-card>
         <p class="badge">Mais completo</p>
         <h3>Gestão 360</h3>
-        <p class="price"><span>R$</span> 489<small>/mês</small></p>
+        <p class="price price-ask">Sob consulta</p>
         <p class="plan-desc">Para quem quer enxergar o lucro.</p>
         <ul>
           <li>Tudo do Essencial</li><li>Financeiro e DRE</li><li>Ficha técnica e margem</li><li>Equipe, escala e folha</li><li>Indicadores e curva ABC</li>
@@ -389,7 +391,7 @@
     <div class="plans">
       <article class="plan" data-card>
         <h3>Crescimento</h3>
-        <p class="price"><span>R$</span> 1.490<small>/mês + verba</small></p>
+        <p class="price price-ask">Sob consulta<small>+ verba de anúncio</small></p>
         <p class="plan-desc">Nossa equipe traz cliente novo.</p>
         <ul>
           <li>Tudo do Gestão 360</li><li>Anúncios no Instagram e no Google feitos por nós</li><li>Campanhas e cupons rastreados</li><li>Relatório mensal de resultado</li>
@@ -398,7 +400,7 @@
       </article>
       <article class="plan" data-card>
         <h3>Marketing 360</h3>
-        <p class="price"><span>R$</span> 2.990<small>/mês + verba</small></p>
+        <p class="price price-ask">Sob consulta<small>+ verba de anúncio</small></p>
         <p class="plan-desc">Sua marca cuidada de ponta a ponta.</p>
         <ul>
           <li>Tudo do Crescimento</li><li>Gestão do Instagram e do Facebook</li><li>12 posts e 12 stories por mês</li><li>4 vídeos curtos (Reels) por mês</li><li>Criativos dos anúncios</li><li>Reunião mensal de acompanhamento</li>
@@ -408,7 +410,7 @@
       <article class="plan plan-hot" data-card>
         <p class="badge">Com consultoria</p>
         <h3>Resultado 360</h3>
-        <p class="price"><span>R$</span> 4.290<small>/mês + verba</small></p>
+        <p class="price price-ask">Sob consulta<small>+ verba de anúncio</small></p>
         <p class="plan-desc">A gente senta com você para melhorar o lucro.</p>
         <ul>
           <li>Tudo do Marketing 360</li><li>1 reunião de consultoria por mês</li><li>Análise de vendas, custos, DRE e marketing</li><li>Plano de ação financeiro e estratégico</li>
@@ -419,16 +421,16 @@
 
     <div class="avulsos" data-reveal>
       <h3>Prefere montar o seu?</h3>
-      <p>Cada módulo também é vendido separado. Os planos saem mais baratos que somar os módulos.</p>
+      <p>Cada módulo também é vendido separado: você escolhe o que precisa e a gente monta a proposta. Os planos saem mais baratos que somar os módulos.</p>
       <ul>
-        <li><span>Cardápio Digital</span><b>R$ 149/mês</b></li>
-        <li><span>PDV, NFC-e e totem</span><b>R$ 79/mês</b></li>
-        <li><span>Salão e garçom</span><b>R$ 69/mês</b></li>
-        <li><span>Entregas</span><b>R$ 59/mês</b></li>
-        <li><span>Gestão financeira e de equipe</span><b>R$ 249/mês</b></li>
-        <li><span>Tráfego pago feito por nós</span><b>R$ 1.190/mês + verba</b></li>
-        <li><span>Redes sociais</span><b>R$ 1.490/mês</b></li>
-        <li><span>Consultoria mensal</span><b>R$ 1.490/mês</b></li>
+        <li><span>Cardápio Digital</span></li>
+        <li><span>PDV, NFC-e e totem</span></li>
+        <li><span>Salão e garçom</span></li>
+        <li><span>Entregas</span></li>
+        <li><span>Gestão financeira e de equipe</span></li>
+        <li><span>Tráfego pago feito por nós</span></li>
+        <li><span>Redes sociais</span></li>
+        <li><span>Consultoria mensal</span></li>
       </ul>
     </div>
     <p class="plans-foot" data-reveal>Em todos os planos: 2,89% por venda feita pelo sistema, já separado na hora do pagamento online. A verba de anúncio é paga direto ao Meta e ao Google.</p>
