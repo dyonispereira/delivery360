@@ -1,6 +1,6 @@
 # Portal de vendas (time comercial da GestorPec)
 
-PR #64 (anual à vista: PR #68). Depende do PR #65 (planos e módulos com preço, `Tenant.billingStartsAt`).
+PR #64 (anual à vista: PR #69). Depende do PR #65 (planos e módulos com preço, `Tenant.billingStartsAt`).
 
 ## Para que serve
 O vendedor capta o restaurante, monta o pacote na hora (um plano pronto ou módulos avulsos),
@@ -23,7 +23,7 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
    depois do pagamento (da 2ª mensalidade em diante vai na fatura mensal) e o dono com a senha que ele escolheu.
    O dono entra e vê "estamos configurando". A equipe libera em `/admin/vendas` (Fila de implantação → Liberar acesso).
 
-## Anual à vista (PR #68)
+## Anual à vista (PR #69)
 - Na montagem da proposta aparecem dois cards: **Anual à vista** (destaque, vem primeiro no celular) e **Mensal**.
 - Conta: 12 × mensalidade do pacote (plano + avulsos fora do plano), menos o % anual, arredondado uma vez no total.
   A implantação fica fora da base e soma no "Total a pagar hoje". No anual não tem desconto em R$ na mensalidade.
