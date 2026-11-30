@@ -80,9 +80,9 @@ export function MonthlyBilling() {
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="font-semibold">Fatura mensal: vendas fora do Asaas</h2>
+        <h2 className="font-semibold">Fatura mensal: vendas sem split</h2>
         <p className="text-sm text-zinc-500">
-          Maquininha, dinheiro, balcão, totem pago no caixa e salão não passam pelo Asaas do restaurante. No fechamento do mês, a mesma taxa vira uma fatura (boleto, Pix ou cartão)
+          Maquininha, dinheiro, balcão, totem pago no caixa e salão não passam pelo Asaas do restaurante (e vendas no site em que o split não saiu entram aqui também). No fechamento do mês, a mesma taxa vira uma fatura (boleto, Pix ou cartão)
           emitida pelo Asaas da GestorPec, com o relatório das vendas. Pedidos de iFood, 99 e Keeta ficam fora.
         </p>
       </div>

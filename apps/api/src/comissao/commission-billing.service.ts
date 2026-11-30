@@ -12,7 +12,6 @@ import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDa
 type TenantBilling = Prisma.TenantGetPayload<{ select: CommissionBillingService['tenantBillingSelect'] }>;
 
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
-const ONLINE_PROVIDERS = ['asaas', 'fake'];
 
 /** Conta Asaas da GestorPec, dona da Restora360 (emite a fatura da comissão). Chave só no ambiente. */
 export const platformAsaas = (env: Record<string, string | undefined> = process.env) => {
@@ -24,7 +23,7 @@ export const platformAsaas = (env: Record<string, string | undefined> = process.
 export function invoiceDescription(inv: { month: string; salesCount: number; planFeeCents: number; planName: string | null }) {
   const parts = [
     inv.planFeeCents > 0 ? `mensalidade ${inv.planName ?? ''}`.trim() : '',
-    inv.salesCount > 0 ? `comissão de ${inv.salesCount} vendas fora do Asaas` : '',
+    inv.salesCount > 0 ? `comissão de ${inv.salesCount} vendas sem split` : '',
   ].filter(Boolean);
   return `Restora360 ${monthLabel(inv.month)} · ${parts.join(' + ')}`;
 }
@@ -73,7 +72,7 @@ export class CommissionBillingService {
     return this.settings();
   }
 
-  /** Vendas do mês que entram na fatura (ainda não faturadas). */
+  /** Vendas do mês que entram na fatura (ainda não faturadas e sem split). */
   private eligible(month: string, tenantId?: string): Prisma.OrderWhereInput {
     return {
       ...(tenantId ? { tenantId } : {}),
@@ -81,8 +80,9 @@ export class CommissionBillingService {
       channel: 'LOJA',
       status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] },
       commissionInvoiceId: null,
+      // Sem comissão no split: vendas fora do Asaas e vendas online em que o split não saiu
+      // (carteira da GestorPec não configurada, taxa 0 na hora ou Asaas recusou).
       platformFeeCents: 0,
-      payments: { none: { status: 'PAID', provider: { in: ONLINE_PROVIDERS } } },
     };
   }
 
@@ -112,7 +112,7 @@ export class CommissionBillingService {
     modules: { select: { moduleCode: true, active: true, endsAt: true, module: { select: { name: true, monthlyCents: true } } } },
   } as const;
 
-  /** Prévia por restaurante: quantas vendas fora do Asaas e quanto daria a comissão. */
+  /** Prévia por restaurante: quantas vendas sem split, quanto daria a comissão e a mensalidade. */
   async preview(month: string) {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
     const [orders, invoices, tenants, s] = await Promise.all([
