@@ -71,6 +71,7 @@ CREATE TABLE "sales_contracts" (
     "proposal_id" UUID NOT NULL,
     "provider" TEXT NOT NULL,
     "external_id" TEXT,
+    "signer_ref" TEXT,
     "sign_url" TEXT,
     "body" TEXT NOT NULL,
     "status" "SalesContractStatus" NOT NULL DEFAULT 'PENDING',
@@ -95,6 +96,18 @@ CREATE TABLE "sales_charges" (
     "updated_at" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "sales_charges_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "sales_settings" (
+    "id" TEXT NOT NULL DEFAULT 'default',
+    "max_discount_bps" INTEGER NOT NULL DEFAULT 0,
+    "seller_commission_bps" INTEGER NOT NULL DEFAULT 0,
+    "proposal_valid_days" INTEGER NOT NULL DEFAULT 7,
+    "contract_template" TEXT,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "sales_settings_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateIndex

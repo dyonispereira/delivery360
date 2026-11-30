@@ -1919,6 +1919,8 @@ model SalesContract {
   /// autentique | fake (simulado, para testes)
   provider   String
   externalId String?             @unique @map("external_id")
+  /// Assinatura do cliente dentro do documento (public_id da Autentique).
+  signerRef  String?             @map("signer_ref")
   signUrl    String?             @map("sign_url")
   /// Texto do contrato como foi enviado.
   body       String
@@ -1946,4 +1948,20 @@ model SalesCharge {
   proposal        Proposal          @relation(fields: [proposalId], references: [id], onDelete: Cascade)
 
   @@map("sales_charges")
+}
+
+/// Regras do portal de vendas (uma linha só, id "default"). O admin edita.
+model SalesSettings {
+  id               String   @id @default("default")
+  /// Desconto máximo do vendedor sem aprovação, em pontos-base (1000 = 10%). 0 = só o admin dá desconto.
+  maxDiscountBps   Int      @default(0) @map("max_discount_bps")
+  /// Comissão do vendedor sobre o fechamento (implantação + 1ª mensalidade), em pontos-base. A definir pelo Dyonis.
+  sellerCommissionBps Int   @default(0) @map("seller_commission_bps")
+  /// Dias de validade da proposta.
+  proposalValidDays Int     @default(7) @map("proposal_valid_days")
+  /// Modelo do contrato com {{campos}}. Vazio = modelo padrão (rascunho para o jurídico).
+  contractTemplate String?  @map("contract_template")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("sales_settings")
 }
