@@ -19,7 +19,7 @@ dúvidas e formulário que abre o WhatsApp.
 1. `site/js/config.js`: número do WhatsApp de vendas (`55` + DDD + número). Vazio, os botões levam ao formulário.
 2. Planos: o site mostra só o preço de entrada (Cardápio Digital, a partir de R$ 149) e os outros "sob consulta" (decisão do Dyonis, 30/11/2026). Preços completos em `/admin/planos`.
 3. Dúvidas marcadas `<!-- A CONFIRMAR -->`: prazo de implantação e contrato.
-4. Rodapé: CNPJ e endereço da GestorPec.
+4. ~~Rodapé: CNPJ~~ feito (Grupo GestorPec, 64.269.893/0001-58). Endereço não vai no rodapé.
 5. Calculadora de lucro: números de exemplo (pizza de R$ 80, app 27%, loja própria 2%). Ajustar se quiser.
 6. Prints ainda mostram o nome antigo "Delivery360"; trocar quando a renomeação das telas estiver no ar.
 
