@@ -37,6 +37,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 - Formulários: trave o botão de salvar durante o envio (estado `saving`) para não gravar em dobro. Listas com busca e "inserir novo": `components/combobox.tsx`.
 - Regras puras em módulos próprios com spec (`order-pricing.ts`, `coupon-rules.ts`, `loyalty-rules.ts`, `schedule.ts`, `fiscal/nfce.ts`, `trafego/attribution.ts`).
 - Planos e módulos com preço em `/admin/planos`; regra `packagePrice` (plano + módulos fora do plano) em `@delivery360/shared`; catálogo `GET /public/catalog`. Módulo novo: código em `MODULE_CODES`, migração e preço no seed.
+- Portal de vendas (`src/vendas/`, `docs/portal-vendas.md`): vendedor = `StaffRole SELLER` (`@StaffOnly()` sem papéis = só escritório, sem vendedor); contrato pela Autentique (`signature.ts`, simulado com `SALES_FAKE_SIGNATURE=true`); pago → tenant `ONBOARDING` até a equipe liberar.
 - Tráfego pago: nossa equipe lança os números em `/admin/trafego`; o dono só vê o resultado em `/app/trafego` (pedido conta pela `utm_campaign` do link ou pelo cupom).
 - Marca: nome comercial **Restora360** (empresa GestorPec) em `packages/shared/src/brand.ts`; repo, pacotes `@delivery360/*`, env e Render mantêm o nome antigo. Domínio: `docs/dominio-e-marca.md`.
 - Demonstração: a Fornalha (`prisma/showcase.ts`, `addExtras()` idempotente, roda com `SEED_DEMO=true`). Login `dono@fornalha.local`.

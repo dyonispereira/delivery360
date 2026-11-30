@@ -134,7 +134,7 @@ export default function PropostaPage() {
       <main className="mx-auto max-w-2xl space-y-4 p-4">
         <ol className="flex gap-2 text-xs">
           {STEPS.map((s, i) => (
-            <li key={s} className={`flex-1 rounded-full px-2 py-1 text-center ${i <= step ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-500'}`}>{i + 1}. {s}</li>
+            <li key={s} className={`flex-1 truncate rounded-full px-1 py-1 text-center ${i <= step ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-500'}`}>{i + 1}. {s}</li>
           ))}
         </ol>
 
