@@ -7,6 +7,7 @@ import { useCurrentTenant } from '../tenant-context';
 import { MenuEditor } from './menu-editor';
 import { StoreSettings } from './store-settings';
 import { ZonesEditor } from './zones-editor';
+import { TrackingSettings } from './tracking-settings';
 import { ChannelsEditor } from './channels';
 import { CampaignsPanel } from './campaigns-panel';
 import { PaymentAccount } from './payment-account';
@@ -58,6 +59,7 @@ export default function CardapioPage() {
         <div className="space-y-4">
           <StoreSettings canEdit={canEdit} />
           <SchedulingSettings canEdit={canEdit} />
+          <TrackingSettings canEdit={canEdit} />
           {canEdit && <PaymentAccount canConnect={tenant.role === null || tenant.role === 'OWNER'} />}
           {canEdit && <WhatsappAccount canDisconnect={tenant.role === null || tenant.role === 'OWNER'} />}
         </div>

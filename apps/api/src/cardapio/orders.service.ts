@@ -232,6 +232,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         estimatedMinutes: store.estimatedMinutes,
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
         schedule: store.schedulingEnabled ? { days: scheduleSlots(store, now) } : null,
+        /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
+        tracking: { metaPixelId: store.metaPixelId, gaMeasurementId: store.gaMeasurementId },
         rating: ratings._count.ratingStore >= 3 ? { average: Math.round((ratings._avg.ratingStore ?? 0) * 10) / 10, count: ratings._count.ratingStore } : null,
       },
       categories: categories

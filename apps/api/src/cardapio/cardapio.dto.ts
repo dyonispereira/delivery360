@@ -60,6 +60,10 @@ export class UpdateStoreDto {
   @IsOptional() @IsBoolean() receiptAutoPrint?: boolean;
   @IsOptional() @IsInt() @Min(1, { message: 'Vias: de 1 a 3.' }) @Max(3, { message: 'Vias: de 1 a 3.' }) receiptCopies?: number;
   @IsOptional() @IsString() @MaxLength(200) receiptFooter?: string;
+  /** Meta Pixel da loja online: só números (vazio desliga). */
+  @IsOptional() @Matches(/^(\d{10,20})?$/, { message: 'Meta Pixel: cole só o número do pixel (10 a 20 dígitos).' }) metaPixelId?: string;
+  /** Google Analytics 4: G-XXXXXXX (vazio desliga). */
+  @IsOptional() @Matches(/^(G-[A-Z0-9]{4,15})?$/, { message: 'Google Analytics: use o ID que começa com G- (ex.: G-AB12CD34EF).' }) gaMeasurementId?: string;
 }
 
 export class ZoneDto {

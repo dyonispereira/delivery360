@@ -96,6 +96,8 @@ export interface PublicStore {
     schedule?: { days: { date: string; label: string; slots: string[] }[] } | null;
     /** Nota média das avaliações (null com menos de 3 avaliações). */
     rating: { average: number; count: number } | null;
+    /** Meta Pixel e Google Analytics 4 do restaurante. null = desligado. */
+    tracking?: { metaPixelId: string | null; gaMeasurementId: string | null };
   };
   categories: { id: string; name: string; products: PublicProduct[] }[];
   /** Produtos mais pedidos nos últimos 30 dias, do mais para o menos pedido. */

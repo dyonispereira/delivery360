@@ -71,6 +71,9 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Fidelidade:** pontos por real gasto, prêmios, clube de níveis com desconto ou entrega grátis, e "Indique e Ganhe".
 - **Pedido agendado:** o cliente escolhe dia e hora (funciona com a loja fechada). O pedido fica em "Agendados" e só
   entra na cozinha perto da hora.
+- **Meta Pixel e Google Analytics 4 por loja** (Cardápio > Loja online; `Store.metaPixelId`, `gaMeasurementId`): a loja carrega os
+  scripts só com ID preenchido e manda visita, produto visto, carrinho, carrinho aberto e pedido (com valor; `lib/store-tracking.ts`).
+  Domínio próprio do restaurante (ex.: pizzariadoze.com.br abrindo a loja) ainda não existe.
 - Acompanhamento em `/pedido/<código>`: status, mapa do motoboy, avaliação e gorjeta via Pix.
 
 ### 3.1b Totem de autoatendimento: `/totem/<slug>?t=<id>` (real) e `/totem/<slug>` (demonstração)

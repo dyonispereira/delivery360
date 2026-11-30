@@ -81,7 +81,13 @@ export class CatalogService {
       throw new BadRequestException('A loja precisa aceitar entrega ou retirada.');
     }
     try {
-      const after = await this.prisma.store.update({ where: { tenantId }, data: dto });
+      // Pixel e Analytics: vazio desliga.
+      const data = {
+        ...dto,
+        ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
+        ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
+      };
+      const after = await this.prisma.store.update({ where: { tenantId }, data });
       await this.audit.log({ tenantId, userId, action: 'store.update', entity: 'store', entityId: tenantId, before, after });
       return after;
     } catch (err) {
