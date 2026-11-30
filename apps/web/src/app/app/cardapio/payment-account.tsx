@@ -20,9 +20,10 @@ interface AccountStatus {
 
 /**
  * Pix e cartão pelo site com a conta Asaas do próprio restaurante: o dinheiro cai direto nela.
- * Só o dono conecta (a chave da API dá acesso à conta dele).
+ * Conecta: o dono, ou a nossa equipe pelo admin (`team`, com o `tenantId` do restaurante), que entrega a conta pronta.
  */
-export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
+export function PaymentAccount({ canConnect, tenantId, team = false }: { canConnect: boolean; tenantId?: string; team?: boolean }) {
+  const tenant = tenantId ?? true;
   const [status, setStatus] = useState<AccountStatus | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [sandbox, setSandbox] = useState(false);
@@ -31,10 +32,10 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api<AccountStatus>('/cardapio/payments/account', { tenant: true })
+    api<AccountStatus>('/cardapio/payments/account', { tenant })
       .then(setStatus)
       .catch((e) => setError(e.message));
-  }, []);
+  }, [tenant]);
 
   async function run(fn: () => Promise<AccountStatus>) {
     setBusy(true);
@@ -115,14 +116,10 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
           onSubmit={(e) => {
             e.preventDefault();
             if (apiKey.trim().length < 20) return setError('Cole a chave da API do Asaas.');
-            void run(() => api<AccountStatus>('/cardapio/payments/account/asaas', { method: 'PUT', body: { apiKey: apiKey.trim(), sandbox }, tenant: true }));
+            void run(() => api<AccountStatus>('/cardapio/payments/account/asaas', { method: 'PUT', body: { apiKey: apiKey.trim(), sandbox }, tenant }));
           }}
         >
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-zinc-600">
-            <li>Entre na sua conta Asaas e cadastre uma chave Pix (Pix &gt; Minhas chaves).</li>
-            <li>Vá em Integrações &gt; Chaves de API e gere uma chave.</li>
-            <li>Cole a chave aqui. A gente confere com o Asaas e liga o aviso de pagamento sozinho.</li>
-          </ol>
+          <AsaasGuide team={team} />
           <label className="block text-sm">
             Chave da API do Asaas
             <input
@@ -162,7 +159,7 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
             disabled={busy}
             onClick={() => {
               if (window.confirm('Desconectar o Asaas? A loja deixa de receber Pix e cartão pelo site até você conectar de novo.')) {
-                void run(() => api<AccountStatus>('/cardapio/payments/account', { method: 'DELETE', tenant: true }));
+                void run(() => api<AccountStatus>('/cardapio/payments/account', { method: 'DELETE', tenant }));
               }
             }}
           >
@@ -171,6 +168,35 @@ export function PaymentAccount({ canConnect }: { canConnect: boolean }) {
         </div>
       )}
       {!canConnect && <p className="text-xs text-zinc-500">Só o dono da loja conecta ou troca a conta de pagamento.</p>}
+      {!status.connected && !team && (
+        <p className="text-sm text-zinc-600">
+          Prefere não mexer nisso? A equipe Restora360 faz a configuração do Asaas para você e entrega a loja pronta para receber. É só falar com o seu
+          consultor.
+        </p>
+      )}
     </div>
+  );
+}
+
+/** Passo a passo para abrir a conta Asaas e gerar a chave. Na visão da equipe, lembra o que pedir ao dono. */
+function AsaasGuide({ team }: { team: boolean }) {
+  return (
+    <details className="rounded-lg bg-zinc-50 p-3 text-sm text-zinc-700" open>
+      <summary className="cursor-pointer font-medium">{team ? 'Passo a passo da implantação' : 'Passo a passo'}</summary>
+      <ol className="mt-2 list-decimal space-y-1 pl-5">
+        <li>
+          Abra a conta em <strong>asaas.com</strong> com o CNPJ e o e-mail do restaurante (a conta é do restaurante, o dinheiro cai nela).
+          {team && ' Peça ao dono: documento com foto do responsável, a selfie que o Asaas pede no celular e os dados bancários para saque.'}
+        </li>
+        <li>Espere o Asaas aprovar a conta (análise dos documentos).</li>
+        <li>
+          Cadastre uma chave Pix em <strong>Pix &gt; Minhas chaves</strong>.
+        </li>
+        <li>
+          Gere a chave em <strong>Integrações &gt; Chaves de API</strong> e cole aqui embaixo. A gente confere com o Asaas e liga o aviso de pagamento sozinho.
+        </li>
+        <li>Faça um pedido de teste na loja com Pix de R$ 1 para conferir.</li>
+      </ol>
+    </details>
   );
 }
