@@ -30,7 +30,7 @@ describe('Portal de vendas (e2e)', () => {
     post: (url: string) => http().post(url).set('Authorization', `Bearer ${token}`),
   });
   const customer = {
-    legalName: 'Cantina Boa LTDA', cnpj: '11222333000181', responsibleName: 'Rita Souza', responsibleCpf: '12345678909',
+    legalName: 'Cantina Boa LTDA', cnpj: `9${String(Date.now()).slice(-13)}`, responsibleName: 'Rita Souza', responsibleCpf: '12345678909',
     responsibleEmail: 'rita@cantinaboa.test', responsiblePhone: '65999991234', address: 'Rua das Flores, 10, Cuiabá-MT', password: 'senha-da-rita-1',
   };
 
@@ -93,7 +93,7 @@ describe('Portal de vendas (e2e)', () => {
     expect(signed.body).toMatchObject({ status: 'SIGNING', contract: { status: 'PENDING', simulated: true } });
     const contract = await prisma.salesContract.findFirstOrThrow({ where: { proposalId: p.id } });
     expect(contract.body).toContain('Cantina Boa LTDA');
-    expect(contract.body).toContain('11.222.333/0001-81');
+    expect(contract.body).toContain(customer.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'));
 
     const afterSign = (await http().post(`/public/sales/proposals/${token}/fake-sign`)).body;
     expect(afterSign).toMatchObject({ status: 'SIGNED', contract: { status: 'SIGNED' }, charge: { status: 'PENDING', valueCents: p.closingCents, simulated: true } });

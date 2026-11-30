@@ -109,12 +109,16 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
     expect((await admin().put(`/admin/commission/tenants/${tenantId}`).send({ useDefault: true })).body).toMatchObject({ custom: false, bps: 200 });
   });
 
-  it('relatório: comissão a receber por restaurante (só vendas pagas)', async () => {
+  it('relatório: split recebido + comissão prevista da fatura (pedido não pago fica fora)', async () => {
     await order('PIX'); // não pago: fica fora
     const r = (await admin().get(`/admin/commission/report?from=${today}&to=${today}`)).body;
     const row = r.rows.find((x: { tenantId: string }) => x.tenantId === tenantId);
-    expect(row).toMatchObject({ orders: 2, salesCents: 10000, commissionCents: 249, label: '2% + R$ 0,50' });
-    expect(r.totals.commissionCents).toBeGreaterThanOrEqual(249);
+    // 2 Pix pagos (split 150 + 99) e 1 em dinheiro (prevista: 2% de R$ 50 + R$ 0,50 = 150, vai para a fatura).
+    expect(row).toMatchObject({ orders: 3, onlineCount: 2, onlineCents: 10000, offlineCount: 1, splitCents: 249, toInvoiceCents: 150, commissionCents: 399, label: '2% + R$ 0,50' });
+    expect(r.totals.commissionCents).toBeGreaterThanOrEqual(399);
+    expect(r.series.length).toBe(1);
+    expect(r.series[0]).toMatchObject({ key: today });
+    expect((await http().get(`/admin/commission/report?from=${today}&to=${today}`).set('Authorization', `Bearer ${ownerToken}`)).status).toBe(403);
     expect((await admin().get('/admin/commission/report?from=2026-02-01&to=2026-01-01')).status).toBe(400);
   });
 

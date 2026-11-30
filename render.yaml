@@ -57,12 +57,13 @@ services:
         value: "false"
       - key: SEED_FRANQUIA_PASSWORD
         generateValue: true
-      # Lojas sem conta Asaas conectada usam o PIX simulado. Desligar em produção.
+      # PIX simulado (marca pedido como pago sem pagar). Em produção fica SEMPRE false: com true a API não liga.
+      # Atenção: o Blueprint reaplica estes valores a cada sincronização; mudar só no painel do Render não basta.
       - key: PAYMENTS_FAKE_ENABLED
-        value: "true"
+        value: "false"
       # Endereço público da API: o Asaas manda o aviso de pagamento para <PUBLIC_API_URL>/public/webhooks/asaas/<loja>.
       - key: PUBLIC_API_URL
-        value: https://delivery360-wgi4.onrender.com/api
+        value: https://app.restora360.com.br/api
       # Endereço do site (link do pedido no WhatsApp). Com domínio próprio, troque aqui e no PUBLIC_API_URL
       # (ver docs/dominio-e-marca.md). Vazio = PUBLIC_API_URL sem o /api.
       - key: PUBLIC_WEB_URL
