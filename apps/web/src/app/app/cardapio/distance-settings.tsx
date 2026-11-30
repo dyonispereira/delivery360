@@ -136,7 +136,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
               {p && (
                 <>
                   {' '}
-                  <a className="text-orange-700 underline" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer">Conferir no mapa</a>
+                  <a className="text-[var(--brand)] underline" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer">Conferir no mapa</a>
                 </>
               )}
             </p>
@@ -160,7 +160,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
               </div>
             ))}
             {canEdit && rows.length < 20 && (
-              <button type="button" className="text-sm text-orange-700 hover:underline" onClick={() => setRows([...rows, { km: '', fee: '' }])}>
+              <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setRows([...rows, { km: '', fee: '' }])}>
                 + Outra faixa
               </button>
             )}
