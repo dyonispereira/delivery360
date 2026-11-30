@@ -1034,6 +1034,7 @@ function Checkout({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [rewardId, setRewardId] = useState<string | null>(null);
+  const [useCashback, setUseCashback] = useState(false);
   // Quando: o quanto antes (loja aberta) ou um horário agendado.
   const days = store.schedule?.days ?? [];
   const [when, setWhen] = useState<'now' | 'later'>(store.isOpen || !days.length ? 'now' : 'later');
@@ -1065,6 +1066,7 @@ function Checkout({
           couponCode: couponCode ?? undefined,
           rewardId: rewardId ?? undefined,
           referralCode: referral ?? undefined,
+          useCashback: useCashback || undefined,
           scheduledFor,
         },
       });
@@ -1095,7 +1097,7 @@ function Checkout({
       alive = false;
       clearTimeout(t);
     };
-  }, [needsQuote, coupon, type, zoneId, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor]);
+  }, [needsQuote, coupon, type, zoneId, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback]);
 
   const discount = quote?.coupon ? quote.discountCents : 0;
   const special = quote?.platformDiscountCents ?? 0;
@@ -1153,6 +1155,7 @@ function Checkout({
           couponCode: quote?.coupon ? coupon : undefined,
           rewardId: fid?.reward ? rewardId : undefined,
           referralCode: referral ?? undefined,
+          useCashback: fid?.cashback?.usedCents ? true : undefined,
           scheduledFor,
           utmSource: utm.source ?? undefined,
           utmCampaign: utm.campaign ?? undefined,
@@ -1369,6 +1372,8 @@ function Checkout({
               setRewardId(id);
             }}
             error={rewardError}
+            useCashback={useCashback}
+            onCashback={setUseCashback}
           />
         )}
 
@@ -1406,6 +1411,9 @@ function Checkout({
           )}
           {fid?.reward && (
             <div className="flex justify-between text-emerald-700"><dt>Prêmio: {fid.reward.name} ({fid.reward.points} pts)</dt><dd>−{formatBRL(fid.reward.discountCents)}</dd></div>
+          )}
+          {!!fid?.cashback?.usedCents && (
+            <div className="flex justify-between text-emerald-700"><dt>Cashback usado</dt><dd>−{formatBRL(fid.cashback.usedCents)}</dd></div>
           )}
           <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{formatBRL(total)}</dd></div>
           {savings > 0 && <div className="flex justify-between text-emerald-700"><dt>Você economizou com as promoções</dt><dd>{formatBRL(savings)}</dd></div>}

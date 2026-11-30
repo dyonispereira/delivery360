@@ -21,9 +21,9 @@ import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
-import { LoyaltyError, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
+import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
-import { awardOrderPoints, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
+import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, effectivePrice, unitCost, type CostItem } from '@delivery360/shared';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { normalizeDocument } from './document';
@@ -407,6 +407,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       rewardId?: string;
       referralCode?: string;
       scheduledFor?: string;
+      useCashback?: boolean;
     },
     phone: string | null,
     /** Entrega sem bairro escolhido ainda: calcula sem taxa (só na prévia). */
@@ -527,11 +528,43 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (boost) boost.discountCents = Math.min(boost.discountCents, priced.totalCents - (coupon?.discountCents ?? 0) - loyalty.totalCents);
     if (boost && boost.discountCents <= 0) boost = null;
 
-    const totalCents = priced.totalCents - (coupon?.discountCents ?? 0) - loyalty.totalCents - (boost?.discountCents ?? 0);
+    // Cashback por último: é dinheiro do cliente e cobre o que sobrou depois de todos os descontos.
+    const left = priced.totalCents - (coupon?.discountCents ?? 0) - loyalty.totalCents - (boost?.discountCents ?? 0);
+    const cashback = await this.cashbackQuote(tenantId, input, phone, priced.subtotalCents, left);
+    const fid = { ...loyalty, cashbackCents: cashback.usedCents, cashback, totalCents: loyalty.totalCents + cashback.usedCents };
+
+    const totalCents = left - cashback.usedCents;
     if (input.paymentMethod === 'CASH_ON_DELIVERY' && input.changeForCents != null && input.changeForCents < totalCents) {
       throw new BadRequestException(`O troco precisa ser para um valor maior que o total (R$ ${(totalCents / 100).toFixed(2).replace('.', ',')}).`);
     }
-    return { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor };
+    return { priced, costOf, coupon, boost, loyalty: fid, totalCents, scheduledFor };
+  }
+
+  /**
+   * Saldo de cashback do cliente (pelo telefone) e quanto vai usar neste pedido, se pediu.
+   * No pagamento online sobra pelo menos R$ 5,00 para cobrar (o Asaas não cobra valores muito baixos).
+   */
+  private async cashbackQuote(
+    tenantId: string,
+    input: { useCashback?: boolean; paymentMethod?: PaymentMethod },
+    phone: string | null,
+    subtotalCents: number,
+    leftCents: number,
+  ) {
+    const program = await loyaltyProgram(this.prisma, tenantId);
+    const off = { enabled: false, balanceCents: 0, usedCents: 0, bps: 0, minOrderCents: 0, note: null as string | null };
+    if (!program.cashbackEnabled) return off;
+    const info = { ...off, enabled: true, bps: program.cashbackBps, minOrderCents: program.cashbackMinOrderCents };
+    const customer = phone ? await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } }) : null;
+    if (!customer) return info;
+    const balanceCents = await cashbackBalance(this.prisma, tenantId, customer.id, program.cashbackExpireDays);
+    if (!input.useCashback || balanceCents <= 0) return { ...info, balanceCents };
+    const online = !!input.paymentMethod && ONLINE_METHODS.includes(input.paymentMethod);
+    const usedCents = cashbackToUse(balanceCents, subtotalCents, program.cashbackMinOrderCents, leftCents - (online ? 500 : 0));
+    let note: string | null = null;
+    if (subtotalCents < program.cashbackMinOrderCents) note = `O cashback vale em pedidos a partir de R$ ${(program.cashbackMinOrderCents / 100).toFixed(2).replace('.', ',')}.`;
+    else if (usedCents < balanceCents && online) note = 'No pagamento online fica pelo menos R$ 5,00 para pagar. O resto do saldo fica para o próximo pedido.';
+    return { ...info, balanceCents, usedCents, note };
   }
 
   /**
@@ -656,6 +689,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         reward: loyalty.reward ? { ...loyalty.reward, discountCents: loyalty.rewardDiscountCents, points: loyalty.pointsSpent } : null,
         referralDiscountCents: loyalty.referralDiscountCents,
         referralNote: loyalty.referralNote,
+        cashback: loyalty.cashback,
         totalCents: loyalty.totalCents,
       },
       totalCents,
@@ -709,11 +743,17 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         },
         create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null },
       });
-      // Prêmio: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam os mesmos pontos).
-      if (loyalty.pointsSpent > 0) {
+      // Prêmio e cashback: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam o mesmo saldo).
+      if (loyalty.pointsSpent > 0 || loyalty.cashbackCents > 0) {
         await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id}::uuid FOR UPDATE`;
+      }
+      if (loyalty.pointsSpent > 0) {
         const balance = await pointsBalance(tx, tenantId, customer.id);
         if (balance < loyalty.pointsSpent) throw new BadRequestException('Seus pontos mudaram. Confira o prêmio e tente de novo.');
+      }
+      if (loyalty.cashbackCents > 0) {
+        const balance = await cashbackBalance(tx, tenantId, customer.id);
+        if (balance < loyalty.cashbackCents) throw new BadRequestException('Seu saldo de cashback mudou. Confira o pedido e tente de novo.');
       }
       if (loyalty.referrerId && !customer.referredById) {
         await tx.customer.update({ where: { id: customer.id }, data: { referredById: loyalty.referrerId } });
@@ -757,6 +797,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           clubLevelName: loyalty.levelName,
           clubDiscountCents: loyalty.clubDiscountCents,
           referralDiscountCents: loyalty.referralDiscountCents,
+          cashbackUsedCents: loyalty.cashbackCents,
           deliveryFeeCents: priced.deliveryFeeCents,
           totalCents: totalCents,
           paymentMethod: dto.paymentMethod,
@@ -802,6 +843,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (loyalty.pointsSpent > 0) {
         await tx.loyaltyTransaction.create({
           data: { tenantId, customerId: customer.id, points: -loyalty.pointsSpent, kind: 'REDEEM', orderId: created.id, note: `${loyalty.reward!.name} · pedido #${number}` },
+        });
+      }
+      if (loyalty.cashbackCents > 0) {
+        await tx.cashbackTransaction.create({
+          data: { tenantId, customerId: customer.id, cents: -loyalty.cashbackCents, kind: 'USE', orderId: created.id, note: `Pedido #${number}` },
         });
       }
       if (!online) await this.publishReceived(tx, created.id, tenantId, totalCents, dto.paymentMethod);
@@ -867,6 +913,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       clubLevelName: order.clubLevelName,
       clubDiscountCents: order.clubDiscountCents,
       referralDiscountCents: order.referralDiscountCents,
+      cashbackUsedCents: order.cashbackUsedCents,
       loyalty,
       deliveryFeeCents: order.deliveryFeeCents,
       totalCents: order.totalCents,
@@ -927,7 +974,18 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }) {
     if (order.channel !== 'LOJA' || order.type === 'DINE_IN' || order.type === 'COUNTER') return null;
     const program = await loyaltyProgram(this.prisma, order.tenantId);
-    if (!program.enabled && !program.referralEnabled) return null;
+    if (!program.enabled && !program.referralEnabled && !program.cashbackEnabled) return null;
+    const cbEarned = program.cashbackEnabled
+      ? await this.prisma.cashbackTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { cents: true } })
+      : null;
+    const cashback = program.cashbackEnabled
+      ? {
+          orderCents: order.status === 'CANCELLED' ? 0 : (cbEarned?.cents ?? cashbackFor(order.totalCents, order.deliveryFeeCents, program.cashbackBps)),
+          earned: !!cbEarned,
+          balanceCents: await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays),
+          expireDays: program.cashbackExpireDays,
+        }
+      : null;
     const earned = await this.prisma.loyaltyTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { points: true } });
     const points = program.enabled && order.status !== 'CANCELLED' ? (earned?.points ?? pointsFor(order.totalCents, order.deliveryFeeCents, program.pointsPerReal)) : 0;
     return {
@@ -938,6 +996,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       referral: program.referralEnabled && order.customer.referralCode
         ? { code: order.customer.referralCode, friendCents: program.referralFriendCents, referrerPoints: program.referralReferrerPoints, minOrderCents: program.referralMinOrderCents }
         : null,
+      cashback,
     };
   }
 
