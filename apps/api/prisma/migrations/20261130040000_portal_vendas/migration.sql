@@ -59,6 +59,7 @@ CREATE TABLE "proposals" (
     "responsible_email" TEXT,
     "responsible_phone" TEXT,
     "address" TEXT,
+    "owner_password_hash" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL,
 

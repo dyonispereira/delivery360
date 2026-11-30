@@ -1901,6 +1901,8 @@ model Proposal {
   responsibleEmail     String?        @map("responsible_email")
   responsiblePhone     String?        @map("responsible_phone")
   address              String?
+  /// Senha que o cliente escolheu para o acesso (hash). Apagada depois que o acesso é criado.
+  ownerPasswordHash    String?        @map("owner_password_hash")
   createdAt            DateTime       @default(now()) @map("created_at")
   updatedAt            DateTime       @updatedAt @map("updated_at")
   lead                 Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
