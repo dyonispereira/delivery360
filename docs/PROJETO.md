@@ -97,6 +97,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Fidelidade:** programa, prêmios, níveis, clientes e extrato.
 - **Cardápio e pedidos:** cardápio, loja online, horários de agendamento, bairros, cupons, canais (iFood, 99Food, Keeta),
   pagamento online (Asaas) e WhatsApp.
+  A conta Asaas do restaurante (aba Loja online) também é conectada pela nossa equipe em Admin > Restaurantes > (restaurante) > "Conta Asaas do restaurante", com passo a passo: implantação entrega a conta pronta (PR #72).
 - **Entregas:** motoboys (link secreto `/entregador/<token>`), lotes, código de 4 dígitos, ocorrências, histórico e mapa ao vivo.
 - **Gestão (dono e gerente):**
   - **Indicadores** (PR #45, aba da Gestão, API `GET /gestao/indicadores?from&to`): faturamento pelo valor pago, pedidos, ticket

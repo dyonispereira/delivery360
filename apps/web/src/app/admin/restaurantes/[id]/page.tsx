@@ -17,6 +17,7 @@ import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner, Toggle } from '@/c
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { CouponsEditor } from '@/app/app/cardapio/coupons-editor';
+import { PaymentAccount } from '@/app/app/cardapio/payment-account';
 
 interface TenantDetail extends TenantSummary {
   phone: string | null;
@@ -207,6 +208,19 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
           {isSuper && <AccountManagersEditor tenantId={id} current={tenant.accountManagers.map((a) => a.id)} onDone={setTenant} />}
         </section>
       </div>
+
+      {tenant.modules.some((m) => m.code === 'cardapio' && m.active) && (
+        <section id="asaas" className="space-y-3">
+          <div>
+            <h2 className="text-lg font-semibold">Conta Asaas do restaurante</h2>
+            <p className="text-sm text-zinc-500">
+              A nossa equipe conecta aqui a conta Asaas do restaurante e entrega a loja pronta para receber Pix e cartão. A comissão da Restora360 sai
+              pelo split, com a taxa de Admin → Comissão.
+            </p>
+          </div>
+          <PaymentAccount canConnect team tenantId={id} />
+        </section>
+      )}
 
       {tenant.modules.some((m) => m.code === 'cardapio' && m.active) && (
         <section id="cupons" className="space-y-3">
