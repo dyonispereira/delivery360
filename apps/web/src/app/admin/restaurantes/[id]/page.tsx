@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  formatBRL,
   MODULES,
   TENANT_ROLES,
   TENANT_ROLE_LABELS,
@@ -117,9 +118,13 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
             <label className="label">Plano</label>
             <select className="input" value={tenant.plan?.id ?? ''} disabled={!isSuper || busy} onChange={(e) => e.target.value && setPlan(e.target.value)}>
               <option value="" disabled>Sem plano</option>
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
+              {plans
+                .filter((p) => p.active || p.id === tenant.plan?.id)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} · {p.monthlyCents ? `${formatBRL(p.monthlyCents)}/mês` : 'sem mensalidade'}
+                  </option>
+                ))}
             </select>
           </div>
           <ul className="divide-y divide-zinc-100">

@@ -45,7 +45,7 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
     const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
     tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Cantina do Salão' })).body.id;
-    for (const m of ['cardapio', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
+    for (const m of ['cardapio', 'pdv', 'salao', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
     for (const [name, email, role] of [
       ['Dona Rosa', 'dono@salao.test', 'OWNER'],
       ['Caio Brandão Lima', 'garcom@salao.test', 'STAFF'],

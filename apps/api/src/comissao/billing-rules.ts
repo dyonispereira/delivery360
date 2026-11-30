@@ -51,3 +51,31 @@ export function blockedByOverdue(
 
 /** "11/2026" */
 export const monthLabel = (month: string) => `${month.slice(5, 7)}/${month.slice(0, 4)}`;
+
+/** Dias do mês (AAAA-MM). */
+export function daysInMonth(month: string) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+/** Primeiro dia cobrado da mensalidade: dia do cadastro (Brasília) + dias de teste grátis (AAAA-MM-DD). */
+export function billingStartDay(createdAt: Date, trialDays: number) {
+  const d = new Date(`${brazilDay(createdAt)}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + Math.max(0, trialDays));
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Mensalidade do plano no mês fechado, em centavos.
+ * Mês inteiro depois do teste grátis = valor cheio; começou no meio do mês = proporcional aos dias; ainda em teste = 0.
+ */
+export function planFeeCents(monthlyCents: number, month: string, startDay: string) {
+  if (monthlyCents <= 0 || !MONTH_RE.test(month)) return 0;
+  const total = daysInMonth(month);
+  const first = `${month}-01`;
+  const last = `${month}-${String(total).padStart(2, '0')}`;
+  if (startDay > last) return 0;
+  if (startDay <= first) return monthlyCents;
+  const days = total - Number(startDay.slice(8, 10)) + 1;
+  return Math.round((monthlyCents * days) / total);
+}

@@ -9,6 +9,9 @@ export interface Invoice {
   salesCount: number;
   salesCents: number;
   amountCents: number;
+  /** Mensalidade do plano dentro do total. */
+  planFeeCents: number;
+  planName: string | null;
   status: 'OPEN' | 'OVERDUE' | 'PAID' | 'CANCELLED';
   daysLate: number;
   dueDate: string;

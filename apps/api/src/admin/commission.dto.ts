@@ -30,6 +30,10 @@ export class BillingSettingsDto {
 
   @IsInt() @Min(1) @Max(90)
   blockAfterDays: number;
+
+  /** Dias de teste grátis da mensalidade do plano. */
+  @IsOptional() @IsInt() @Min(0) @Max(90, { message: 'O teste grátis vai até 90 dias.' })
+  trialDays?: number;
 }
 
 export class CloseMonthDto {

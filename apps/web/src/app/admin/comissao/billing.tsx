@@ -10,12 +10,13 @@ interface BillingSettings {
   invoiceDueDays: number;
   blockOnOverdue: boolean;
   blockAfterDays: number;
+  trialDays: number;
   asaasConfigured: boolean;
   webhookConfigured: boolean;
 }
 interface Preview {
   canClose: boolean;
-  rows: { tenantId: string; name: string; hasCnpj: boolean; invoiced: boolean; sales: number; salesCents: number; commissionCents: number }[];
+  rows: { tenantId: string; name: string; hasCnpj: boolean; invoiced: boolean; sales: number; salesCents: number; commissionCents: number; planName: string | null; planFeeCents: number }[];
 }
 
 /** Mês anterior (Brasília), o que normalmente se fecha. */
@@ -26,7 +27,7 @@ function lastMonth() {
   return d.toISOString().slice(0, 7);
 }
 
-/** Admin: fatura mensal da comissão sobre as vendas que não passaram pelo Asaas (cobrada pelo Asaas da GestorPec). */
+/** Admin: fatura mensal (comissão das vendas fora do Asaas + mensalidade do plano), cobrada pelo Asaas da GestorPec. */
 export function MonthlyBilling() {
   const [settings, setSettings] = useState<BillingSettings | null>(null);
   const [month, setMonth] = useState(lastMonth());
@@ -74,7 +75,7 @@ export function MonthlyBilling() {
   }
 
   if (!settings) return <Spinner />;
-  const pending = preview?.rows.filter((r) => r.commissionCents > 0 && !r.invoiced) ?? [];
+  const pending = preview?.rows.filter((r) => r.commissionCents + r.planFeeCents > 0 && !r.invoiced) ?? [];
 
   return (
     <section className="card space-y-4">
@@ -96,12 +97,16 @@ export function MonthlyBilling() {
         className="flex flex-wrap items-end gap-4 rounded-xl border border-zinc-200 p-3"
         onSubmit={(e) => {
           e.preventDefault();
-          void run(async () => setSettings(await api<BillingSettings>('/admin/commission/billing/settings', { method: 'PUT', body: { invoiceDueDays: settings.invoiceDueDays, blockOnOverdue: settings.blockOnOverdue, blockAfterDays: settings.blockAfterDays } })), 'Configuração salva.');
+          void run(async () => setSettings(await api<BillingSettings>('/admin/commission/billing/settings', { method: 'PUT', body: { invoiceDueDays: settings.invoiceDueDays, blockOnOverdue: settings.blockOnOverdue, blockAfterDays: settings.blockAfterDays, trialDays: settings.trialDays } })), 'Configuração salva.');
         }}
       >
         <label className="label">
           Prazo para pagar (dias)
           <input className="input w-24" type="number" min={1} max={30} value={settings.invoiceDueDays} onChange={(e) => setSettings({ ...settings, invoiceDueDays: Number(e.target.value) })} />
+        </label>
+        <label className="label">
+          Teste grátis da mensalidade (dias)
+          <input className="input w-24" type="number" min={0} max={90} value={settings.trialDays} onChange={(e) => setSettings({ ...settings, trialDays: Number(e.target.value) })} />
         </label>
         <div className="flex items-center gap-2 pb-2 text-sm">
           <Toggle checked={settings.blockOnOverdue} onChange={(v) => setSettings({ ...settings, blockOnOverdue: v })} />
@@ -148,7 +153,9 @@ export function MonthlyBilling() {
                   <td className="py-2">{r.name} {!r.hasCnpj && <Badge tone="amber">sem CNPJ</Badge>}</td>
                   <td className="py-2 text-right">{r.sales} vendas</td>
                   <td className="py-2 text-right">{formatBRL(r.salesCents)}</td>
-                  <td className="py-2 text-right font-semibold">{formatBRL(r.commissionCents)}</td>
+                  <td className="py-2 text-right">comissão {formatBRL(r.commissionCents)}</td>
+                  <td className="py-2 text-right">{r.planFeeCents > 0 ? `${r.planName} ${formatBRL(r.planFeeCents)}` : 'sem mensalidade'}</td>
+                  <td className="py-2 text-right font-semibold">{formatBRL(r.commissionCents + r.planFeeCents)}</td>
                 </tr>
               ))}
             </tbody>
@@ -169,7 +176,8 @@ export function MonthlyBilling() {
                 <div className="mr-auto">
                   <div className="font-medium">{i.tenantName}</div>
                   <div className="text-xs text-zinc-500">
-                    {i.salesCount} vendas · {formatBRL(i.salesCents)} · vence {dayLabel(i.dueDate)}
+                    {i.salesCount} vendas · {formatBRL(i.salesCents)}
+                    {i.planFeeCents > 0 && ` · mensalidade ${i.planName ?? ''} ${formatBRL(i.planFeeCents)}`} · vence {dayLabel(i.dueDate)}
                     {i.daysLate > 0 && ` · ${i.daysLate} dias de atraso`}
                   </div>
                   {i.billingError && <div className="text-xs text-red-700">{i.billingError}</div>}

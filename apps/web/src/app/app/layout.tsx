@@ -93,13 +93,14 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       ? [
           { href: '/app/pedidos', label: 'Painel de pedidos' },
           { href: '/app/cozinha', label: 'Cozinha' },
-          { href: '/app/pdv', label: 'PDV (balcão)' },
-          { href: '/app/salao', label: 'Salão (garçom)' },
-          { href: '/app/fidelidade', label: 'Fidelidade' },
         ]
       : []),
-    // Financeiro (Gestão) é só do dono e do gerente.
+    ...(tenant.activeModules.includes('pdv') ? [{ href: '/app/pdv', label: 'PDV (balcão)' }] : []),
+    ...(tenant.activeModules.includes('salao') ? [{ href: '/app/salao', label: 'Salão (garçom)' }] : []),
+    ...(tenant.activeModules.includes('cardapio') ? [{ href: '/app/fidelidade', label: 'Fidelidade' }] : []),
+    // Financeiro (Gestão) é só do dono e do gerente. PDV e Salão já entraram acima; serviços não têm tela.
     ...tenant.activeModules
+      .filter((m) => !MODULES[m].service && m !== 'pdv' && m !== 'salao')
       .filter((m) => m !== 'gestao' || tenant.role !== 'STAFF')
       .map((m) => ({ href: MODULES[m].path, label: MODULES[m].name })),
     // Faturas da comissão da Restora360 (vendas fora do Asaas): só dono e gerente.

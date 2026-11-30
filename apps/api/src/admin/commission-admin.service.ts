@@ -54,7 +54,18 @@ export class CommissionAdminService {
     if (!DAY_RE.test(from) || !DAY_RE.test(to)) throw new BadRequestException('Informe as datas no formato AAAA-MM-DD.');
     if (from > to) throw new BadRequestException('A data inicial é depois da final.');
     const [tenants, defaults, orders] = await Promise.all([
-      this.prisma.tenant.findMany({ select: { id: true, name: true, status: true, commissionBps: true, commissionFixedCents: true, paymentAccount: { select: { sandbox: true } } }, orderBy: { name: 'asc' } }),
+      this.prisma.tenant.findMany({
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          commissionBps: true,
+          commissionFixedCents: true,
+          plan: { select: { name: true, commissionBps: true, commissionFixedCents: true } },
+          paymentAccount: { select: { sandbox: true } },
+        },
+        orderBy: { name: 'asc' },
+      }),
       this.commission.defaultRate(),
       this.prisma.order.groupBy({
         by: ['tenantId'],
@@ -68,8 +79,14 @@ export class CommissionAdminService {
       }),
     ]);
     const rows = tenants.map((t) => {
+      // Mesma ordem do CommissionService.rateFor: própria → plano → padrão da rede.
       const custom = t.commissionBps != null || t.commissionFixedCents != null;
-      const rate = custom ? { bps: t.commissionBps ?? 0, fixedCents: t.commissionFixedCents ?? 0 } : defaults;
+      const fromPlan = !custom && !!t.plan && (t.plan.commissionBps != null || t.plan.commissionFixedCents != null);
+      const rate = custom
+        ? { bps: t.commissionBps ?? 0, fixedCents: t.commissionFixedCents ?? 0 }
+        : fromPlan
+          ? { bps: t.plan!.commissionBps ?? 0, fixedCents: t.plan!.commissionFixedCents ?? 0 }
+          : defaults;
       const g = orders.find((o) => o.tenantId === t.id);
       return {
         tenantId: t.id,
@@ -78,6 +95,7 @@ export class CommissionAdminService {
         asaasConnected: !!t.paymentAccount,
         sandbox: t.paymentAccount?.sandbox ?? false,
         custom,
+        planRate: fromPlan ? t.plan!.name : null,
         ...rate,
         label: commissionLabel(rate),
         orders: g?._count._all ?? 0,

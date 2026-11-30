@@ -1,4 +1,4 @@
-import { blockedByOverdue, canClose, daysLate, dueDay, monthRange, previousMonth } from './billing-rules';
+import { billingStartDay, blockedByOverdue, canClose, daysInMonth, daysLate, dueDay, monthRange, planFeeCents, previousMonth } from './billing-rules';
 
 const at = (iso: string) => new Date(iso);
 
@@ -30,5 +30,46 @@ describe('fatura mensal da comissão', () => {
     expect(blockedByOverdue(inv, { blockOnOverdue: false, blockAfterDays: 10 }, now)).toBe(false);
     expect(blockedByOverdue(inv, { blockOnOverdue: true, blockAfterDays: 10 }, now)).toBe(true);
     expect(blockedByOverdue(inv, { blockOnOverdue: true, blockAfterDays: 20 }, now)).toBe(false);
+  });
+});
+
+describe('mensalidade do plano na fatura', () => {
+  it('teste grátis conta do dia do cadastro em Brasília', () => {
+    expect(billingStartDay(at('2026-11-10T12:00:00Z'), 7)).toBe('2026-11-17');
+    expect(billingStartDay(at('2026-11-01T02:00:00Z'), 7)).toBe('2026-11-07'); // ainda 31/10 em Brasília
+    expect(billingStartDay(at('2026-11-10T12:00:00Z'), 0)).toBe('2026-11-10');
+  });
+
+  it('mês cheio, proporcional ou zero', () => {
+    expect(daysInMonth('2026-02')).toBe(28);
+    expect(planFeeCents(48900, '2026-11', '2026-10-20')).toBe(48900);
+    expect(planFeeCents(48900, '2026-11', '2026-11-01')).toBe(48900);
+    expect(planFeeCents(30000, '2026-11', '2026-11-16')).toBe(15000); // 15 de 30 dias
+    expect(planFeeCents(48900, '2026-11', '2026-12-02')).toBe(0); // ainda em teste
+    expect(planFeeCents(0, '2026-11', '2026-10-01')).toBe(0);
+  });
+});
+
+describe('preço do pacote (plano + módulos avulsos)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { packagePrice, planSavingsCents } = require('@delivery360/shared');
+  const cardapio = { code: 'cardapio', name: 'Cardápio e pedidos', monthlyCents: 14900 };
+  const entregas = { code: 'entregas', name: 'Entregas', monthlyCents: 5900 };
+  const redes = { code: 'redes', name: 'Redes sociais', monthlyCents: 149000 };
+  const plan = { name: 'Cardápio Digital', monthlyCents: 14900, modules: ['cardapio'] };
+
+  it('plano + módulos fora do plano', () => {
+    expect(packagePrice(plan, [cardapio, redes])).toMatchObject({ monthlyCents: 163900, label: 'Cardápio Digital + Redes sociais' });
+    expect(packagePrice(plan, [cardapio])).toMatchObject({ monthlyCents: 14900, label: 'Cardápio Digital' });
+  });
+
+  it('sem plano soma os módulos ligados', () => {
+    expect(packagePrice(null, [cardapio, entregas])).toMatchObject({ monthlyCents: 20800, label: 'Cardápio e pedidos + Entregas' });
+    expect(packagePrice(null, [])).toMatchObject({ monthlyCents: 0, label: '' });
+  });
+
+  it('economia do plano em relação aos avulsos', () => {
+    expect(planSavingsCents({ name: 'X', monthlyCents: 18000, modules: ['cardapio', 'entregas'] }, [cardapio, entregas, redes])).toBe(2800);
+    expect(planSavingsCents(plan, [cardapio])).toBe(0);
   });
 });

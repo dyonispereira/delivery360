@@ -43,10 +43,10 @@ export default function PdvPage() {
     void load();
   }, [load]);
 
-  if (!tenant.activeModules.includes('cardapio')) {
+  if (!tenant.activeModules.includes('pdv')) {
     return (
       <div className="card max-w-lg space-y-2">
-        <ErrorBox message={`O módulo Cardápio e pedidos não está contratado para ${tenant.name}.`} />
+        <ErrorBox message={`O módulo PDV e NFC-e não está contratado para ${tenant.name}.`} />
         <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
       </div>
     );

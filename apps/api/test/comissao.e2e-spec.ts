@@ -222,5 +222,51 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
       const list = (await admin().post('/admin/commission/billing/close').send({ month })).body;
       expect(list.find((i: { tenantId: string }) => i.tenantId === tenantId)).toMatchObject({ amountCents: 450, status: 'OPEN', sent: true });
     });
+    it('mensalidade do plano entra na fatura (depois do teste grátis) e vai para o financeiro em 8.2', async () => {
+      const plans = (await admin().get('/admin/plans')).body;
+      const g360 = plans.find((p: { name: string }) => p.name === 'Gestão 360');
+      const other = (await admin().post('/admin/tenants').send({ name: 'Bistrô Mensalidade', cnpj: '11444777000161', planId: g360.id })).body.id;
+      ids.other = other;
+      // Recém-cadastrado: ainda em teste no mês passado, sem mensalidade.
+      let row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === other);
+      expect(row).toMatchObject({ planName: 'Gestão 360', planFeeCents: 0 });
+      // Cadastrado há dois meses: mês passado cheio.
+      await prisma.tenant.update({ where: { id: other }, data: { createdAt: new Date(Date.now() - 70 * 86_400_000) } });
+      row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === other);
+      expect(row).toMatchObject({ sales: 0, commissionCents: 0, planFeeCents: 48900 });
+      const list = (await admin().post('/admin/commission/billing/close').send({ month })).body;
+      const inv = list.find((i: { tenantId: string }) => i.tenantId === other);
+      expect(inv).toMatchObject({ salesCount: 0, amountCents: 48900, planFeeCents: 48900, planName: 'Gestão 360', sent: true });
+      const pay = asaasCalls.filter((c) => c.method === 'POST' && c.url.endsWith('/payments')).at(-1);
+      expect(pay?.body).toMatchObject({ value: 489, externalReference: inv.id });
+      expect(String(pay?.body?.description)).toContain('mensalidade Gestão 360');
+      await app.get(GestaoSyncService).processPending(other);
+      expect(await prisma.financialEntry.findFirst({ where: { tenantId: other, externalKey: `cominv:${inv.id}:plan` }, include: { account: true } })).toMatchObject({
+        amountCents: 48900,
+        status: 'OPEN',
+        account: { code: '8.2' },
+      });
+      expect(await prisma.financialEntry.count({ where: { tenantId: other, externalKey: `cominv:${inv.id}:platform` } })).toBe(0);
+    });
+
+    it('módulo avulso fora do plano soma na mensalidade; início da cobrança gravado no fechamento da venda', async () => {
+      await admin().put(`/admin/tenants/${ids.other}/modules/redes`).send({ active: true }).expect(200);
+      // Começou a pagar no dia 16 do mês: cobra só os dias restantes.
+      await prisma.tenant.update({ where: { id: ids.other }, data: { billingStartsAt: new Date(`${month}-16T12:00:00Z`) } });
+      const row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === ids.other);
+      const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+      expect(row.planName).toBe('Gestão 360 + Redes sociais');
+      expect(row.planFeeCents).toBe(Math.round(((48900 + 149000) * (days - 15)) / days));
+    });
+
+    it('comissão do plano vale para quem não tem taxa própria', async () => {
+      const plans = (await admin().get('/admin/plans')).body;
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      const { id, tenants, ...g360 } = plans.find((p: { name: string }) => p.name === 'Gestão 360');
+      await admin().put(`/admin/plans/${id}`).send({ ...g360, commissionBps: 199, commissionFixedCents: 0 }).expect(200);
+      const rows = (await admin().get(`/admin/commission/report?from=${today}&to=${today}`)).body.rows;
+      expect(rows.find((r: { name: string }) => r.name === 'Bistrô Mensalidade')).toMatchObject({ bps: 199, planRate: 'Gestão 360', custom: false });
+      await admin().put(`/admin/plans/${id}`).send({ ...g360, commissionBps: null, commissionFixedCents: null }).expect(200);
+    });
   });
 });

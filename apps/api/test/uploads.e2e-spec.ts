@@ -37,7 +37,7 @@ describe('Fotos enviadas pelo painel e banner com arte completa (e2e)', () => {
     await app.init();
     adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
     const plans = (await http().get('/admin/plans').set('Authorization', `Bearer ${adminToken}`)).body;
-    const essencial = plans.find((p: { name: string }) => p.name === 'Essencial');
+    const essencial = plans.find((p: { name: string }) => p.name === 'Gestão 360');
     tenantId = (await http().post('/admin/tenants').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Pizzaria Foto', planId: essencial.id })).body.id;
     for (const [email, role] of [
       ['dono@foto.test', 'OWNER'],
