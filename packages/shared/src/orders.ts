@@ -96,6 +96,8 @@ export interface PublicStore {
     schedule?: { days: { date: string; label: string; slots: string[] }[] } | null;
     /** Nota média das avaliações (null com menos de 3 avaliações). */
     rating: { average: number; count: number } | null;
+    /** Pergunta o aniversário no carrinho (mensagem de parabéns no WhatsApp ligada). */
+    askBirthday?: boolean;
   };
   categories: { id: string; name: string; products: PublicProduct[] }[];
   /** Produtos mais pedidos nos últimos 30 dias, do mais para o menos pedido. */

@@ -185,6 +185,9 @@ export class CustomerInputDto {
   @IsString() @MaxLength(20) phone: string;
   /** CPF ou CNPJ: exigido pelo Asaas para o Pix. */
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Aniversário sem o ano (para a mensagem de parabéns no WhatsApp). */
+  @IsOptional() @IsInt() @Min(1) @Max(31) birthDay?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(12) birthMonth?: number;
 }
 
 export class AddressInputDto {

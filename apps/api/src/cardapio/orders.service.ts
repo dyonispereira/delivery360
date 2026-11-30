@@ -25,6 +25,7 @@ import { LoyaltyError, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-r
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
 import { awardOrderPoints, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, effectivePrice, unitCost, type CostItem } from '@delivery360/shared';
+import { validBirthday } from '../whatsapp/marketing-rules';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -232,6 +233,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         estimatedMinutes: store.estimatedMinutes,
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
         schedule: store.schedulingEnabled ? { days: scheduleSlots(store, now) } : null,
+        /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
+        askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
         rating: ratings._count.ratingStore >= 3 ? { average: Math.round((ratings._avg.ratingStore ?? 0) * 10) / 10, count: ratings._count.ratingStore } : null,
       },
       categories: categories
@@ -700,14 +703,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
 
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      const birthday =
+        dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
+          ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
+          : {};
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone } },
         update: {
+          ...birthday,
           name: dto.customer.name.trim(),
           ...(document ? { document } : {}),
           ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
         },
-        create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null },
+        create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null, ...birthday },
       });
       // Prêmio: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam os mesmos pontos).
       if (loyalty.pointsSpent > 0) {

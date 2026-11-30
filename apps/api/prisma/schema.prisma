@@ -69,6 +69,9 @@ model Tenant {
   store            Store?
   paymentAccount   PaymentAccount?
   whatsappAccount  WhatsappAccount?
+  whatsappCampaigns   WhatsappCampaign[]
+  whatsappAutomations WhatsappAutomation[]
+  whatsappOutbox      WhatsappOutbox[]
   deliveryZones    DeliveryZone[]
   menuCategories   MenuCategory[]
   products         Product[]
@@ -481,6 +484,12 @@ model Customer {
   referralCode      String?              @map("referral_code")
   /// Quem indicou este cliente (só vale no primeiro pedido).
   referredById      String?              @map("referred_by_id") @db.Uuid
+  /// WhatsApp marketing: o cliente pediu para não receber (link "não quero mais receber").
+  marketingOptOut   Boolean              @default(false) @map("marketing_opt_out")
+  /// Aniversário (sem o ano), informado no carrinho. Para a mensagem de parabéns.
+  birthDay          Int?                 @map("birth_day")
+  birthMonth        Int?                 @map("birth_month")
+  whatsappOutbox    WhatsappOutbox[]
   referredBy        Customer?            @relation("Referral", fields: [referredById], references: [id], onDelete: SetNull)
   referrals         Customer[]           @relation("Referral")
   createdAt         DateTime             @default(now()) @map("created_at")
@@ -879,6 +888,8 @@ model WhatsappAccount {
   phone         String?
   /// Mandar o status do pedido para o cliente.
   notifyEnabled Boolean   @default(true) @map("notify_enabled")
+  /// WhatsApp marketing: quando pode sair a próxima mensagem (ritmo lento para o número não ser bloqueado).
+  marketingNextAt DateTime? @map("marketing_next_at")
   connectedAt   DateTime? @map("connected_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
@@ -887,6 +898,74 @@ model WhatsappAccount {
   pilotReceipts WhatsappPilotReceipt[]
 
   @@map("whatsapp_accounts")
+}
+
+/// Campanha de WhatsApp marketing: uma mensagem para um público (todos, ativos ou sumidos).
+model WhatsappCampaign {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  name        String
+  message     String
+  /// ALL, ACTIVE (pediu nos últimos `days` dias) ou INACTIVE (não pede há `days` dias).
+  audience    String           @default("ALL")
+  days        Int              @default(30)
+  couponCode  String?          @map("coupon_code")
+  /// DRAFT, SENDING (na fila), DONE ou CANCELLED.
+  status      String           @default("DRAFT")
+  total       Int              @default(0)
+  queuedAt    DateTime?        @map("queued_at")
+  createdById String?          @map("created_by_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  messages    WhatsappOutbox[]
+
+  @@index([tenantId, createdAt])
+  @@map("whatsapp_campaigns")
+}
+
+/// Mensagens automáticas: cliente sumido (WINBACK), aniversário (BIRTHDAY) e pedir avaliação (FEEDBACK).
+model WhatsappAutomation {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  kind         String
+  enabled      Boolean  @default(false)
+  message      String
+  couponCode   String?  @map("coupon_code")
+  /// WINBACK: dias sem pedir.
+  days         Int      @default(30)
+  /// FEEDBACK: minutos depois de entregue.
+  delayMinutes Int      @default(60) @map("delay_minutes")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, kind])
+  @@map("whatsapp_automations")
+}
+
+/// Fila de envio do WhatsApp marketing. Uma linha por mensagem; dedupeKey impede repetir.
+model WhatsappOutbox {
+  id         String            @id @default(uuid()) @db.Uuid
+  tenantId   String            @map("tenant_id") @db.Uuid
+  customerId String            @map("customer_id") @db.Uuid
+  phone      String
+  text       String
+  /// CAMPAIGN, WINBACK, BIRTHDAY ou FEEDBACK.
+  source     String
+  campaignId String?           @map("campaign_id") @db.Uuid
+  dedupeKey  String            @map("dedupe_key")
+  /// PENDING, SENDING, SENT, FAILED ou SKIPPED (cliente saiu da lista, campanha cancelada...).
+  status     String            @default("PENDING")
+  error      String?
+  sentAt     DateTime?         @map("sent_at")
+  createdAt  DateTime          @default(now()) @map("created_at")
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer   Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  campaign   WhatsappCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, dedupeKey])
+  @@index([status, createdAt])
+  @@index([campaignId, status])
+  @@map("whatsapp_outbox")
 }
 
 model WhatsappPilotReceipt {
