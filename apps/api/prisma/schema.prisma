@@ -333,6 +333,8 @@ model Store {
   estimatedMinutes    Int             @default(40) @map("estimated_minutes")
   /// Taxa de serviço do salão sugerida no fechamento da mesa (pontos-base, 1000 = 10%; 0 = sem taxa).
   serviceFeeBps       Int             @default(1000) @map("service_fee_bps")
+  /// Salão: o cliente pede pelo QR Code da mesa (vai direto para a cozinha) e chama o garçom.
+  tableQrEnabled      Boolean         @default(false) @map("table_qr_enabled")
   /// Pedido agendado: o cliente escolhe dia e horário (vale também com a loja fechada agora).
   schedulingEnabled   Boolean         @default(false) @map("scheduling_enabled")
   /// Janela de horários para agendar, no horário de Brasília (ex.: 18:00 às 23:00; fechar antes de abrir = passa da meia-noite).
@@ -647,9 +649,12 @@ model DiningTable {
   name      String
   position  Int        @default(0)
   active    Boolean    @default(true)
+  /// Código secreto do QR Code colado na mesa (/mesa/<qrToken>). Trocar invalida o QR impresso.
+  qrToken   String?    @unique @map("qr_token")
   createdAt DateTime   @default(now()) @map("created_at")
   tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tabs      TableTab[]
+  calls     TableCall[]
 
   @@unique([tenantId, name])
   @@index([tenantId, position])
@@ -658,6 +663,22 @@ model DiningTable {
 
 /// Conta da mesa: abre no primeiro pedido do garçom e soma cada rodada até o fechamento.
 /// Cada rodada é um pedido (Order DINE_IN) que vai para a cozinha; a venda entra no financeiro no fechamento.
+/// Cliente na mesa chamou pelo QR Code: o garçom (WAITER) ou a conta (BILL). Some da tela quando atendido.
+model TableCall {
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  tableId      String      @map("table_id") @db.Uuid
+  tableName    String      @map("table_name")
+  reason       String
+  createdAt    DateTime    @default(now()) @map("created_at")
+  resolvedAt   DateTime?   @map("resolved_at")
+  resolvedById String?     @map("resolved_by_id") @db.Uuid
+  table        DiningTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, resolvedAt])
+  @@map("table_calls")
+}
+
 model TableTab {
   id              String         @id @default(uuid()) @db.Uuid
   tenantId        String         @map("tenant_id") @db.Uuid

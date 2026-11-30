@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe,
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles, WaiterAllowed } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { PrismaService } from '../prisma/prisma.service';
-import { BulkTablesDto, CloseTabDto, ServiceFeeDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto } from './cardapio.dto';
+import { BulkTablesDto, CloseTabDto, ServiceFeeDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto, TableQrDto } from './cardapio.dto';
 import { OrdersService } from './orders.service';
 import { SalaoService } from './salao.service';
 
@@ -61,6 +61,36 @@ export class SalaoController {
   @Put('service-fee')
   serviceFee(@CurrentTenant() t: TenantContext, @Body() dto: ServiceFeeDto) {
     return this.salao.setServiceFee(t.tenantId, dto.serviceFeeBps);
+  }
+
+  /** QR Code das mesas: liga/desliga e lista os links para imprimir. */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Get('qr')
+  qrCodes(@CurrentTenant() t: TenantContext) {
+    return this.salao.tableQrCodes(t.tenantId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('qr')
+  setQr(@CurrentTenant() t: TenantContext, @Body() dto: TableQrDto) {
+    return this.salao.setTableQr(t.tenantId, dto.enabled);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('tables/:id/qr/reset')
+  resetQr(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
+    return this.salao.resetTableQr(t.tenantId, id);
+  }
+
+  /** Chamados das mesas (garçom ou conta) pelo QR Code. */
+  @Get('calls')
+  calls(@CurrentTenant() t: TenantContext) {
+    return this.salao.openCalls(t.tenantId);
+  }
+
+  @Post('calls/:id/done')
+  callDone(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.salao.resolveCall(t.tenantId, u.id, id);
   }
 
   /** Cardápio para o garçom: o mesmo da loja online (preços de hoje, adicionais, esgotados). */

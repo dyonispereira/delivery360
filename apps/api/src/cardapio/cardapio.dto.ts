@@ -473,6 +473,14 @@ export class TableOrderDto {
   @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
 
+export class TableQrDto {
+  @IsBoolean() enabled: boolean;
+}
+/** Cliente na mesa: chamar o garçom (WAITER) ou pedir a conta (BILL). */
+export class TableCallDto {
+  @IsIn(['WAITER', 'BILL']) reason: 'WAITER' | 'BILL';
+}
+
 const TAB_METHODS = ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as const;
 type TabMethod = (typeof TAB_METHODS)[number];
 
