@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { formatBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
+import { ContractActions } from './contrato-presencial';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 
@@ -40,7 +41,7 @@ interface Proposal {
   validUntil: string | null;
   link: string;
   createdAt: string;
-  contract: { status: string; signedAt: string | null } | null;
+  contract: { status: string; signedAt: string | null; provider: string; emailSentAt: string | null } | null;
   charges: { status: string; valueCents: number; paidAt: string | null }[];
 }
 interface LeadDetail extends Lead {
@@ -300,7 +301,7 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   if (!lead) return <div className="card">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
   const closed = lead.status === 'WON';
   const whats = (p: Proposal) =>
-    `https://wa.me/55${lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${lead.contactName}! Segue a proposta da Restora360 para o ${lead.restaurantName}. Por este link você confere os valores, assina o contrato e faz o pagamento: ${p.link}`)}`;
+    `https://wa.me/55${lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${lead.contactName}! Segue a proposta da Restora360 para o ${lead.restaurantName}. Por este link você confere os valores e, após a assinatura presencial, faz o pagamento: ${p.link}`)}`;
 
   return (
     <div className="space-y-4">
@@ -408,6 +409,11 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
                 {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
                 {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
               </p>
+              {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
+                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
+                  emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
+                  defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
+              )}
               {!['CANCELLED', 'PAID'].includes(p.status) && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   <a className="btn-primary" href={whats(p)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>

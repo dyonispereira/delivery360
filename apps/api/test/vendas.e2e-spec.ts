@@ -6,7 +6,7 @@ process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
 process.env.JWT_SECRET = 'segredo-de-teste';
 process.env.SALES_FAKE_SIGNATURE = 'true';
-delete process.env.AUTENTIQUE_API_TOKEN;
+delete process.env.RESEND_API_KEY;
 delete process.env.ASAAS_PLATFORM_API_KEY;
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -84,19 +84,25 @@ describe('Portal de vendas (e2e)', () => {
     expect(p.publicToken).toBeUndefined();
     const token = p.link.split('/proposta/')[1];
 
-    // Cliente abre a página, preenche os dados e assina (simulado).
+    // Cliente vê a proposta. O vendedor revisa os dados e coleta a assinatura.
     const view = (await http().get(`/public/sales/proposals/${token}`)).body;
     expect(view).toMatchObject({ restaurantName: 'Cantina Boa', status: 'SENT', closingCents: p.closingCents });
     expect((await http().post(`/public/sales/proposals/${token}/fake-pay`)).status).toBe(400); // antes de assinar
-    const signed = await http().post(`/public/sales/proposals/${token}/sign`).send(customer);
-    expect(signed.status).toBe(200);
-    expect(signed.body).toMatchObject({ status: 'SIGNING', contract: { status: 'PENDING', simulated: true } });
+    const path = `/sales/proposals/${p.id}/contract`;
+    const review = await as(sellerToken).post(`${path}/review`).send(customer);
+    expect(review.status).toBe(201);
+    const signed = await as(sellerToken).post(`${path}/sign`).send({
+      ...customer, accepted: true, reviewHash: review.body.reviewHash, signature: [[[0.1, 0.4], [0.5, 0.2], [0.8, 0.7]]],
+    });
+    expect(signed.status).toBe(201);
     const contract = await prisma.salesContract.findFirstOrThrow({ where: { proposalId: p.id } });
     expect(contract.body).toContain('Cantina Boa LTDA');
-    expect(contract.body).toContain(customer.cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5'));
-
-    const afterSign = (await http().post(`/public/sales/proposals/${token}/fake-sign`)).body;
-    expect(afterSign).toMatchObject({ status: 'SIGNED', contract: { status: 'SIGNED' }, charge: { status: 'PENDING', valueCents: p.closingCents, simulated: true } });
+    expect(contract.status).toBe('SIGNED');
+    expect(contract.provider).toBe('in_person');
+    expect(Buffer.from(contract.signedPdf!).subarray(0, 4).toString()).toBe('%PDF');
+    expect((await as(sellerToken).get(`/sales/proposals/${p.id}/contract.pdf`)).headers['content-type']).toContain('application/pdf');
+    const afterSign = (await http().get(`/public/sales/proposals/${token}`)).body;
+    expect(afterSign).toMatchObject({ status: 'SIGNED', charge: null });
 
     const paid = (await http().post(`/public/sales/proposals/${token}/fake-pay`)).body;
     expect(paid).toMatchObject({ status: 'PAID', charge: { status: 'PAID' } });
@@ -131,7 +137,7 @@ describe('Portal de vendas (e2e)', () => {
     const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Outra', contactName: 'Zé', phone: '65988887777' })).body;
     const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
     const token = p.link.split('/proposta/')[1];
-    const r = await http().post(`/public/sales/proposals/${token}/sign`).send(customer);
+    const r = await as(sellerToken).post(`/sales/proposals/${p.id}/contract/review`).send(customer);
     expect(r.status).toBe(409);
     expect((await as(sellerToken).put(`/sales/leads/${lead.id}`).send({ restaurantName: 'Outra', contactName: 'Zé', phone: '65988887777', status: 'WON' })).status).toBe(400);
     expect((await as(sellerToken).post(`/sales/proposals/${p.id}/cancel`)).status).toBe(200);
