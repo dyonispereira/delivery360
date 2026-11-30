@@ -343,11 +343,25 @@ export class VendasService implements OnModuleInit {
     if (!c?.signedPdf || !p.responsibleEmail) throw new NotFoundException('PDF assinado não encontrado.');
     if (c.emailSentAt) return { emailSent: true };
     try {
-      const emailSent = await sendContractEmail(p.responsibleEmail, c.signedPdf, c.id);
-      if (emailSent) await this.prisma.salesContract.update({ where: { id: c.id }, data: { emailSentAt: new Date() } });
-      return { emailSent };
+      const result = await sendContractEmail(p.responsibleEmail, c.signedPdf, c.id);
+      if (!result.ok) {
+        if (result.reason === 'not_configured') {
+          this.log.warn('Envio de contrato indisponível: RESEND_API_KEY não configurada.');
+          return { emailSent: false, emailError: 'Envio pendente. Configure RESEND_API_KEY no serviço delivery360 no Render.' };
+        }
+        this.log.warn(`Resend recusou o envio do contrato ${c.id}: HTTP ${result.status}.`);
+        return {
+          emailSent: false,
+          emailError: result.status === 401 || result.status === 403
+            ? `Resend recusou a autorização (HTTP ${result.status}). Confira a chave de envio e a permissão do domínio restora360.com.br.`
+            : `Resend não aceitou o envio (HTTP ${result.status}). Confira os logs do Resend antes de tentar novamente.`,
+        };
+      }
+      await this.prisma.salesContract.update({ where: { id: c.id }, data: { emailSentAt: new Date() } });
+      return { emailSent: true };
     } catch {
-      return { emailSent: false };
+      this.log.warn(`Não foi possível concluir o envio ou registrar o resultado do contrato ${c.id}.`);
+      return { emailSent: false, emailError: 'Não foi possível confirmar o envio. Confira o histórico do Resend e tente novamente.' };
     }
   }
 
