@@ -3,12 +3,9 @@ import { commissionLabel } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { CommissionService, platformWalletId } from '../payments/commission.service';
+import { PlatformFinanceService } from '../comissao/platform-finance.service';
 import type { AuthUser } from '../access/access.types';
 import type { CommissionRateDto, TenantCommissionDto } from './commission.dto';
-
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-/** Início do dia em Brasília (UTC−3 fixo). */
-const startOfDay = (day: string) => new Date(`${day}T03:00:00.000Z`);
 
 /** Admin: comissão da Restora360 (padrão, por restaurante) e o relatório do que ela tem a receber. */
 @Injectable()
@@ -17,6 +14,7 @@ export class CommissionAdminService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly commission: CommissionService,
+    private readonly finance: PlatformFinanceService,
   ) {}
 
   async settings() {
@@ -47,45 +45,10 @@ export class CommissionAdminService {
   }
 
   /**
-   * Comissão por restaurante no período (dias em Brasília): vendas online pagas pelo Asaas e o que o split separou.
-   * Pedidos cancelados ficam fora (o estorno no Asaas devolve o split).
+   * Comissão por restaurante no período (dias em Brasília): split já recebido + o que vai para a fatura mensal.
+   * Mesmo cálculo do relatório financeiro da plataforma.
    */
-  async report(from: string, to: string) {
-    if (!DAY_RE.test(from) || !DAY_RE.test(to)) throw new BadRequestException('Informe as datas no formato AAAA-MM-DD.');
-    if (from > to) throw new BadRequestException('A data inicial é depois da final.');
-    const [tenants, defaults, orders] = await Promise.all([
-      this.prisma.tenant.findMany({ select: { id: true, name: true, status: true, commissionBps: true, commissionFixedCents: true, paymentAccount: { select: { sandbox: true } } }, orderBy: { name: 'asc' } }),
-      this.commission.defaultRate(),
-      this.prisma.order.groupBy({
-        by: ['tenantId'],
-        where: {
-          createdAt: { gte: startOfDay(from), lt: new Date(startOfDay(to).getTime() + 86_400_000) },
-          status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] },
-          payments: { some: { status: 'PAID', provider: { in: ['asaas', 'fake'] } } },
-        },
-        _count: { _all: true },
-        _sum: { totalCents: true, platformFeeCents: true },
-      }),
-    ]);
-    const rows = tenants.map((t) => {
-      const custom = t.commissionBps != null || t.commissionFixedCents != null;
-      const rate = custom ? { bps: t.commissionBps ?? 0, fixedCents: t.commissionFixedCents ?? 0 } : defaults;
-      const g = orders.find((o) => o.tenantId === t.id);
-      return {
-        tenantId: t.id,
-        name: t.name,
-        status: t.status,
-        asaasConnected: !!t.paymentAccount,
-        sandbox: t.paymentAccount?.sandbox ?? false,
-        custom,
-        ...rate,
-        label: commissionLabel(rate),
-        orders: g?._count._all ?? 0,
-        salesCents: g?._sum.totalCents ?? 0,
-        commissionCents: g?._sum.platformFeeCents ?? 0,
-      };
-    });
-    const sum = (k: 'orders' | 'salesCents' | 'commissionCents') => rows.reduce((s, r) => s + r[k], 0);
-    return { from, to, rows, totals: { orders: sum('orders'), salesCents: sum('salesCents'), commissionCents: sum('commissionCents') } };
+  report(from: string, to: string) {
+    return this.finance.report(from, to);
   }
 }
