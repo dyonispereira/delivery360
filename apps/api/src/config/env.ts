@@ -58,15 +58,7 @@ export function checkEnv(env: Env = process.env): EnvCheck {
     const w = weak(env.ASAAS_PLATFORM_WEBHOOK_TOKEN);
     if (w) problem(`ASAAS_PLATFORM_WEBHOOK_TOKEN ${w}.`);
   }
-  // Portal de vendas: contratos pela Autentique.
-  if (prod && !env.AUTENTIQUE_API_TOKEN) warnings.push('AUTENTIQUE_API_TOKEN não foi definida: o portal de vendas não consegue mandar contratos para assinatura.');
-  if (env.AUTENTIQUE_API_TOKEN && !env.AUTENTIQUE_WEBHOOK_TOKEN) {
-    warnings.push('AUTENTIQUE_API_TOKEN sem AUTENTIQUE_WEBHOOK_TOKEN: a assinatura só é conferida pela página do cliente e pelo botão do admin.');
-  }
-  if (env.AUTENTIQUE_WEBHOOK_TOKEN) {
-    const w = weak(env.AUTENTIQUE_WEBHOOK_TOKEN);
-    if (w) problem(`AUTENTIQUE_WEBHOOK_TOKEN ${w}.`);
-  }
+  if (prod && !env.RESEND_API_KEY?.trim()) warnings.push('RESEND_API_KEY não foi definida: o PDF do contrato ficará disponível para download e o envio por e-mail ficará pendente.');
   if (prod && !env.ASAAS_PLATFORM_WALLET_ID) warnings.push('ASAAS_PLATFORM_WALLET_ID não foi definida: a comissão da Restora360 não será cobrada nas vendas online.');
 
   if (env.WHATSAPP_API_URL && !env.WHATSAPP_API_KEY) problem('WHATSAPP_API_URL foi definida sem WHATSAPP_API_KEY.');

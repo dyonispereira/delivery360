@@ -2,17 +2,15 @@ import { assertEnv, checkEnv, seedPassword } from './env';
 
 const strong = 'x'.repeat(48);
 const base = { DATABASE_URL: 'postgresql://u:p@h/db', JWT_SECRET: strong, PAYMENTS_SECRET: strong.replace(/x/g, 'y') };
-const prod = { ...base, NODE_ENV: 'production', CORS_ORIGIN: 'https://app.delivery360.app', ASAAS_PLATFORM_WALLET_ID: '48548710-9baa-4ec1-a11f-9010193527c6', AUTENTIQUE_API_TOKEN: 'tok', AUTENTIQUE_WEBHOOK_TOKEN: strong.replace(/x/g, 'z') };
+const prod = { ...base, NODE_ENV: 'production', CORS_ORIGIN: 'https://app.delivery360.app', ASAAS_PLATFORM_WALLET_ID: '48548710-9baa-4ec1-a11f-9010193527c6', RESEND_API_KEY: 'test-key' };
 
 describe('checkEnv', () => {
   it('aceita produção bem configurada', () => {
     expect(checkEnv(prod)).toEqual({ errors: [], warnings: [] });
   });
 
-  it('avisa quando falta a Autentique do portal de vendas', () => {
-    const { AUTENTIQUE_API_TOKEN: _t, AUTENTIQUE_WEBHOOK_TOKEN: _w, ...semAssinatura } = prod;
-    expect(checkEnv(semAssinatura).warnings.join(' ')).toContain('AUTENTIQUE_API_TOKEN');
-    expect(checkEnv({ ...prod, AUTENTIQUE_WEBHOOK_TOKEN: '' }).warnings.join(' ')).toContain('AUTENTIQUE_WEBHOOK_TOKEN');
+  it('avisa quando falta a chave de e-mail do portal de vendas', () => {
+    expect(checkEnv({ ...prod, RESEND_API_KEY: '' }).warnings.join(' ')).toContain('RESEND_API_KEY');
   });
 
   it('exige banco e JWT_SECRET em qualquer ambiente', () => {

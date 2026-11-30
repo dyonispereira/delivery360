@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, Ip, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
-import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { Body, Controller, Get, Header, HttpCode, Ip, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
-import { CustomerDataDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -49,6 +49,32 @@ export class SalesController {
     return this.svc.createProposal(actor, id, dto);
   }
 
+  @Post('proposals/:id/contract/review')
+  async reviewContract(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CustomerDataDto) {
+    const { body, reviewHash } = await this.svc.reviewInPerson(actor, id, dto);
+    return { body, reviewHash };
+  }
+
+  @Throttle(few(8))
+  @Post('proposals/:id/contract/sign')
+  signContract(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: InPersonSignatureDto) {
+    return this.svc.signInPerson(actor, id, dto);
+  }
+
+  @Throttle(few(5))
+  @Post('proposals/:id/contract/email')
+  emailContract(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.emailContract(actor, id);
+  }
+
+  @Header('Cache-Control', 'private, no-store')
+  @Get('proposals/:id/contract.pdf')
+  async contractPdf(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return new StreamableFile(await this.svc.signedPdf(actor, id), {
+      type: 'application/pdf', disposition: 'attachment; filename="contrato-restora360.pdf"',
+    });
+  }
+
   @Post('proposals/:id/cancel')
   @HttpCode(200)
   cancelProposal(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -86,7 +112,7 @@ export class SalesAdminController {
   }
 }
 
-/** Página da proposta para o cliente (sem login): dados, assinatura e pagamento. */
+/** Página da proposta para o cliente (sem login): consulta e pagamento. */
 @Public()
 @Controller('public/sales')
 export class SalesPublicController {
@@ -95,19 +121,6 @@ export class SalesPublicController {
   @Get('proposals/:token')
   view(@Param('token') token: string) {
     return this.svc.publicView(token);
-  }
-
-  @Throttle(few(6))
-  @Post('proposals/:token/sign')
-  @HttpCode(200)
-  sign(@Param('token') token: string, @Body() dto: CustomerDataDto) {
-    return this.svc.sign(token, dto);
-  }
-
-  @Post('proposals/:token/fake-sign')
-  @HttpCode(200)
-  fakeSign(@Param('token') token: string) {
-    return this.svc.fakeSign(token);
   }
 
   @Get('proposals/:token/pix')
@@ -135,11 +148,4 @@ export class SalesPublicController {
     return this.svc.fakePay(token);
   }
 
-  /** Webhook da Autentique: cadastre a URL com ?token=AUTENTIQUE_WEBHOOK_TOKEN no painel deles. */
-  @SkipThrottle()
-  @Post('webhooks/autentique')
-  @HttpCode(200)
-  autentique(@Query('token') token: string | undefined, @Body() body: unknown) {
-    return this.svc.autentiqueWebhook(token, body);
-  }
 }

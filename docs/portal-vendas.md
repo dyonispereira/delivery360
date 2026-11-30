@@ -4,7 +4,7 @@ PR #64. Depende do PR #65 (planos e módulos com preço, `Tenant.billingStartsAt
 
 ## Para que serve
 O vendedor capta o restaurante, monta o pacote na hora (um plano pronto ou módulos avulsos),
-manda o link da proposta no WhatsApp, o cliente assina o contrato pelo celular (Autentique) e paga na hora
+coleta os dados do cliente, apresenta o contrato e coleta a assinatura presencial no celular. O cliente paga pelo link da proposta
 (Pix ou cartão) no **Asaas da GestorPec**. Pago, o sistema cria o acesso do restaurante com os módulos contratados,
 mas em **"aguardando implantação"** até a equipe configurar e liberar.
 
@@ -14,11 +14,8 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.
    Módulo que já vem no plano não cobra de novo. Desconto até o limite do admin (o super admin não tem limite).
    Proposta nova cancela a anterior do mesmo lead. Validade em dias (padrão 7).
-3. **Página do cliente** (`/proposta/<token>`, sem login): confere os valores, preenche razão social, CNPJ, endereço,
-   responsável, CPF, e-mail (vira o login), WhatsApp e cria a senha. Ao enviar, o sistema monta o contrato com o modelo
-   (`{{campos}}`), gera o PDF e manda para a Autentique (link por e-mail; sem e-mail, por WhatsApp).
-4. **Assinatura**: webhook da Autentique + conferência da própria página (a cada 8 s) e botão do admin.
-   O sistema nunca confia no corpo do webhook: sempre consulta a Autentique. Recusou: volta para o cliente corrigir.
+3. **Contrato presencial**: no lead, abra a proposta e escolha **Coletar assinatura presencial**. Preencha os dados cadastrais e deixe o cliente escolher a senha. Mostre o texto gerado para leitura e aceite, depois entregue o celular para o responsável desenhar sua assinatura.
+4. **Confirmação**: o servidor guarda o PDF com a assinatura e o registro do vendedor e horário. A cópia é enviada por e-mail. Se o envio falhar, o vendedor pode baixar o PDF e tentar enviar de novo. Propostas antigas ainda pendentes podem ser assinadas nesse fluxo se estiverem dentro da validade.
 5. **Pagamento**: assinado, gera a cobrança no Asaas da GestorPec = **implantação + 1ª mensalidade** (com desconto).
    Pix (QR na própria página) ou cartão (checkout transparente). Baixa pelo webhook do Asaas da GestorPec
    (o mesmo da fatura mensal) ou pela conferência.
@@ -34,18 +31,17 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 - Vendedores são cadastrados em `/admin/equipe` com o papel "Vendedor".
 
 ## Configuração (variáveis de ambiente)
-- `AUTENTIQUE_API_TOKEN`, `AUTENTIQUE_SANDBOX`, `AUTENTIQUE_WEBHOOK_TOKEN` (webhook em
-  `<PUBLIC_API_URL>/public/sales/webhooks/autentique?token=...`).
+- `RESEND_API_KEY`: chave de envio no Render. Verifique `restora360.com.br` no Resend seguindo os registros DNS indicados no painel. O remetente é `contato@restora360.com.br`.
 - Asaas da GestorPec: `ASAAS_PLATFORM_API_KEY` e `ASAAS_PLATFORM_WEBHOOK_TOKEN` (já usados na fatura mensal).
-- Teste: `SALES_FAKE_SIGNATURE=true` simula assinatura e pagamento (ignorado em produção).
+- Teste: `SALES_FAKE_SIGNATURE=true` simula pagamento (ignorado em produção).
 
 ## Código
-- API: `apps/api/src/vendas/` (`sales-rules.ts` regras puras, `signature.ts` Autentique/simulado, `contract-pdf.ts`, `vendas.service.ts`).
+- API: `apps/api/src/vendas/` (`sales-rules.ts` regras puras, `contract-email.ts` envio do PDF, `contract-pdf.ts`, `vendas.service.ts`).
 - Web: `apps/web/src/app/vendas`, `apps/web/src/app/proposta/[token]`, `apps/web/src/app/admin/vendas`.
-- Testes: `sales-rules.spec.ts`, `signature.spec.ts`, `test/vendas.e2e-spec.ts`.
+- Testes: `sales-rules.spec.ts`, `test/vendas.e2e-spec.ts`.
 
 ## Pendente do Dyonis
 1. Comissão do vendedor: valor e base (hoje: % sobre o fechamento, padrão 0).
 2. Desconto máximo sem aprovação (hoje 0: só o admin dá desconto).
 3. Texto do contrato: o modelo padrão é RASCUNHO, precisa de revisão do jurídico (fidelidade, multa, foro marcados "A CONFIRMAR").
-4. Criar a conta na Autentique e passar o token (no Render).
+4. Verificar o domínio no Resend e configurar `RESEND_API_KEY` no Render.

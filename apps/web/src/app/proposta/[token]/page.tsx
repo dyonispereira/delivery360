@@ -20,12 +20,9 @@ interface View {
   discountMonthlyCents: number;
   discountSetupCents: number;
   closingCents: number;
-  customer: Record<string, string | null>;
-  contract: { status: string; signUrl: string | null; simulated: boolean } | null;
   charge: { status: string; valueCents: number; simulated: boolean } | null;
 }
 
-const digits = (s: string) => s.replace(/\D/g, '');
 const STEPS = ['Proposta', 'Contrato', 'Pagamento', 'Pronto'];
 
 /** Página que o vendedor manda ao cliente: confere o pacote, assina o contrato e paga (Pix ou cartão). */
@@ -34,7 +31,6 @@ export default function PropostaPage() {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ legalName: '', cnpj: '', responsibleName: '', responsibleCpf: '', responsibleEmail: '', responsiblePhone: '', address: '', password: '' });
   const [pix, setPix] = useState<{ qrCode?: string; copyPaste?: string; simulated?: boolean } | null>(null);
   const [payWith, setPayWith] = useState<'pix' | 'card'>('pix');
   const [card, setCard] = useState<CardState>(emptyCard());
@@ -44,16 +40,6 @@ export default function PropostaPage() {
     try {
       const v = await api<View>(`/public/sales/proposals/${token}`);
       setView(v);
-      setForm((f) => ({
-        ...f,
-        legalName: f.legalName || v.customer.legalName || '',
-        cnpj: f.cnpj || v.customer.cnpj || '',
-        responsibleName: f.responsibleName || v.customer.responsibleName || '',
-        responsibleCpf: f.responsibleCpf || v.customer.responsibleCpf || '',
-        responsibleEmail: f.responsibleEmail || v.customer.responsibleEmail || '',
-        responsiblePhone: f.responsiblePhone || v.customer.responsiblePhone || '',
-        address: f.address || v.customer.address || '',
-      }));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Proposta não encontrada.');
     }
@@ -65,7 +51,7 @@ export default function PropostaPage() {
 
   // Esperando assinatura ou Pix: confere sozinho a cada 8 segundos.
   useEffect(() => {
-    if (!view || !['SIGNING', 'SIGNED'].includes(view.status) || view.contract?.status === 'EDIT') return;
+    if (!view || !['SENT', 'SIGNING', 'SIGNED'].includes(view.status)) return;
     const t = setInterval(() => {
       void api<View>(`/public/sales/proposals/${token}/check`, { method: 'POST' }).then(setView).catch(() => undefined);
     }, 8000);
@@ -92,18 +78,6 @@ export default function PropostaPage() {
     }
   }
 
-  const sign = (e: React.FormEvent) => {
-    e.preventDefault();
-    void run(async () => {
-      const v = await api<View>(`/public/sales/proposals/${token}/sign`, {
-        method: 'POST',
-        body: { ...form, cnpj: digits(form.cnpj), responsibleCpf: digits(form.responsibleCpf), responsiblePhone: digits(form.responsiblePhone) },
-      });
-      if (v.contract?.signUrl) window.open(v.contract.signUrl, '_blank', 'noopener');
-      return v;
-    });
-  };
-
   const payCard = () => {
     const err = cardError(card);
     if (err) return setError(err);
@@ -121,7 +95,6 @@ export default function PropostaPage() {
   const step = view.status === 'PAID' ? 3 : view.status === 'SIGNED' ? 2 : view.status === 'SIGNING' ? 1 : 0;
   const monthlyNet = Math.max(0, view.monthlyCents - view.discountMonthlyCents);
   const setupNet = Math.max(0, view.setupCents - view.discountSetupCents);
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -162,32 +135,10 @@ export default function PropostaPage() {
 
         {view.expired && view.status === 'SENT' ? (
           <section className="card text-sm">Esta proposta venceu. Fale com {view.seller} para receber uma nova.</section>
-        ) : view.status === 'SENT' || (view.status === 'SIGNING' && view.contract?.status !== 'PENDING') ? (
-          <form onSubmit={sign} className="card grid gap-3 sm:grid-cols-2">
-            <h2 className="font-semibold sm:col-span-2">Seus dados para o contrato</h2>
-            {view.contract?.status === 'REFUSED' && <p className="text-sm text-red-600 sm:col-span-2">O contrato anterior foi recusado. Confira os dados e envie de novo.</p>}
-            <label className="sm:col-span-2"><span className="label">Razão social</span><input className="input" required value={form.legalName} onChange={set('legalName')} /></label>
-            <label><span className="label">CNPJ</span><input className="input" required inputMode="numeric" value={form.cnpj} onChange={set('cnpj')} /></label>
-            <label><span className="label">Endereço</span><input className="input" required value={form.address} onChange={set('address')} /></label>
-            <label><span className="label">Responsável (quem assina)</span><input className="input" required value={form.responsibleName} onChange={set('responsibleName')} /></label>
-            <label><span className="label">CPF do responsável</span><input className="input" required inputMode="numeric" value={form.responsibleCpf} onChange={set('responsibleCpf')} /></label>
-            <label><span className="label">E-mail (será o seu login)</span><input className="input" type="email" required value={form.responsibleEmail} onChange={set('responsibleEmail')} /></label>
-            <label><span className="label">WhatsApp</span><input className="input" required inputMode="tel" value={form.responsiblePhone} onChange={set('responsiblePhone')} /></label>
-            <label className="sm:col-span-2"><span className="label">Crie uma senha para acessar o sistema (mín. 8)</span><input className="input" type="password" required minLength={8} autoComplete="new-password" value={form.password} onChange={set('password')} /></label>
-            <button className="btn-primary sm:col-span-2" disabled={busy}>{busy ? 'Gerando contrato...' : 'Gerar contrato e assinar'}</button>
-            <p className="text-xs text-zinc-500 sm:col-span-2">A assinatura é digital, pela Autentique, com validade jurídica. O link também chega no seu e-mail.</p>
-          </form>
-        ) : view.status === 'SIGNING' ? (
-          <section className="card space-y-3 text-sm">
-            <h2 className="font-semibold">Falta assinar o contrato</h2>
-            <p>Enviamos o contrato para {form.responsibleEmail || 'o seu e-mail'}. Assim que você assinar, esta página libera o pagamento sozinha.</p>
-            {view.contract?.signUrl && <a className="btn-primary inline-block" href={view.contract.signUrl} target="_blank" rel="noreferrer">Abrir contrato para assinar</a>}
-            {view.contract?.simulated && (
-              <button className="btn-primary" disabled={busy} onClick={() => run(() => api<View>(`/public/sales/proposals/${token}/fake-sign`, { method: 'POST' }))}>
-                Assinar (simulado, só em teste)
-              </button>
-            )}
-            <button className="btn-ghost" disabled={busy} onClick={() => setView({ ...view, contract: view.contract ? { ...view.contract, status: 'EDIT' } : null })}>Corrigir meus dados</button>
+        ) : view.status === 'SENT' || view.status === 'SIGNING' ? (
+          <section className="card space-y-2 text-sm">
+            <h2 className="font-semibold">Aguardando assinatura presencial</h2>
+            <p>Revise e assine o contrato com {view.seller}. Depois, o pagamento será liberado nesta página.</p>
           </section>
         ) : view.status === 'SIGNED' ? (
           <section className="card space-y-3">
@@ -233,7 +184,7 @@ export default function PropostaPage() {
         ) : view.status === 'PAID' ? (
           <section className="card space-y-2 text-sm">
             <h2 className="text-lg font-semibold text-green-700">Tudo certo, bem-vindo à Restora360!</h2>
-            <p>Pagamento confirmado. Seu acesso já foi criado: entre com o e-mail <b>{view.customer.responsibleEmail}</b> e a senha que você escolheu.</p>
+            <p>Pagamento confirmado. Seu acesso já foi criado: entre com o e-mail e a senha registrados no fechamento.</p>
             <p>Nossa equipe vai configurar o sistema com você. Até lá, o acesso mostra &quot;aguardando implantação&quot;. Avisamos pelo WhatsApp quando estiver liberado.</p>
             <a className="btn-primary inline-block" href="/login">Ir para o login</a>
           </section>

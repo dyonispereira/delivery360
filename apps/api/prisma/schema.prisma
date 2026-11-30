@@ -1928,6 +1928,9 @@ model SalesContract {
   body       String
   status     SalesContractStatus @default(PENDING)
   signedAt   DateTime?           @map("signed_at")
+  signedPdf       Bytes?    @map("signed_pdf")
+  signedByStaffId String?   @map("signed_by_staff_id") @db.Uuid
+  emailSentAt     DateTime? @map("email_sent_at")
   createdAt  DateTime            @default(now()) @map("created_at")
   updatedAt  DateTime            @updatedAt @map("updated_at")
   proposal   Proposal            @relation(fields: [proposalId], references: [id], onDelete: Cascade)

@@ -7,7 +7,7 @@ import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
 interface Overview {
-  settings: { maxDiscountBps: number; sellerCommissionBps: number; signature: 'autentique' | 'fake' | null; asaasConfigured: boolean };
+  settings: { maxDiscountBps: number; sellerCommissionBps: number; asaasConfigured: boolean };
   sellers: { id: string; name: string; email: string; active: boolean; staffRole: string; funnel: Record<string, number>; closed: number; salesCents: number; commissionCents: number }[];
   closed: { id: string; paidAt: string; valueCents: number; restaurantName: string; tenantId: string | null; planName: string | null; monthlyNetCents: number; seller: string }[];
   open: { id: string; leadId: string; restaurantName: string; seller: string; status: string; contract: string | null; charge: string | null; closingCents: number; updatedAt: string }[];
@@ -124,10 +124,8 @@ export default function AdminVendasPage() {
 
       <ErrorBox message={error} />
       {msg && <p className="text-sm text-green-700">{msg}</p>}
-      {(!data.settings.signature || !data.settings.asaasConfigured) && (
+      {!data.settings.asaasConfigured && (
         <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">
-          {!data.settings.signature && 'Assinatura digital não configurada (falta AUTENTIQUE_API_TOKEN). '}
-          {data.settings.signature === 'fake' && 'Assinatura em modo simulado (teste). '}
           {!data.settings.asaasConfigured && 'Asaas da GestorPec não configurado: cobrança só simulada (teste).'}
         </p>
       )}

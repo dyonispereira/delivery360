@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { Equals, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -84,4 +84,15 @@ export class PayCardDto {
 
   @IsString() @Matches(/^\d{8}$/, { message: 'CEP precisa ter 8 números.' }) postalCode: string;
   @IsString() @Length(1, 10) addressNumber: string;
+}
+
+export class InPersonSignatureDto extends CustomerDataDto {
+  @Equals(true)
+  accepted: boolean;
+
+  @Matches(/^[a-f0-9]{64}$/)
+  reviewHash: string;
+
+  @IsArray()
+  signature: unknown[];
 }

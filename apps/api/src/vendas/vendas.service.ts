@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, UnauthorizedException } from '@nestjs/common';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import type { Prisma } from '@prisma/client';
 import { BRAND_NAME } from '@delivery360/shared';
@@ -12,9 +12,9 @@ import { brazilDay, dueDay } from '../comissao/billing-rules';
 import {
   billingStartsAt, buildProposal, checkDiscount, closingChargeCents, DEFAULT_CONTRACT_TEMPLATE, fillContract, SalesRuleError, type ProposalItem,
 } from './sales-rules';
-import { AutentiqueSigner, FakeSigner, SignatureError, signatureConfig, type SignatureProvider } from './signature';
-import { contractPdf } from './contract-pdf';
-import type { CustomerDataDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { contractPdf, type SignatureStroke } from './contract-pdf';
+import { sendContractEmail } from './contract-email';
+import type { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 const webUrl = () => (process.env.PUBLIC_WEB_URL ?? 'http://localhost:3000').replace(/\/$/, '');
@@ -31,7 +31,7 @@ const rule = <T>(fn: () => T): T => {
 };
 
 /**
- * Portal de vendas da GestorPec: lead → proposta → contrato (Autentique) → pagamento (Asaas da GestorPec)
+ * Portal de vendas da GestorPec: lead → proposta → contrato presencial → pagamento (Asaas da GestorPec)
  * → restaurante criado "aguardando implantação" com os módulos contratados.
  */
 @Injectable()
@@ -39,7 +39,6 @@ export class VendasService implements OnModuleInit {
   private readonly log = new Logger(VendasService.name);
   /** Troca nos testes. */
   fetchImpl: FetchLike | undefined;
-  signerOverride: SignatureProvider | undefined;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -50,13 +49,6 @@ export class VendasService implements OnModuleInit {
   /** O Asaas da GestorPec manda um webhook só: o que não for fatura mensal pode ser cobrança de venda. */
   onModuleInit() {
     this.billing.onOtherPayment = (paymentId) => this.onAsaasPayment(paymentId);
-  }
-
-  private signer(): SignatureProvider {
-    if (this.signerOverride) return this.signerOverride;
-    const cfg = signatureConfig();
-    if (!cfg) throw new BadRequestException('Assinatura digital não configurada (AUTENTIQUE_API_TOKEN).');
-    return cfg.provider === 'autentique' ? new AutentiqueSigner(cfg.token, cfg.sandbox) : new FakeSigner();
   }
 
   private asaas() {
@@ -74,7 +66,7 @@ export class VendasService implements OnModuleInit {
       proposalValidDays: s?.proposalValidDays ?? 7,
       contractTemplate: s?.contractTemplate || DEFAULT_CONTRACT_TEMPLATE,
       customTemplate: !!s?.contractTemplate,
-      signature: signatureConfig()?.provider ?? null,
+      signature: 'in_person' as const,
       asaasConfigured: !!platformAsaas(),
     };
   }
@@ -150,7 +142,7 @@ export class VendasService implements OnModuleInit {
       include: {
         seller: { select: { id: true, name: true } },
         tenant: { select: { id: true, name: true, status: true } },
-        proposals: { orderBy: { createdAt: 'desc' }, include: { contract: { select: { status: true, signUrl: true, signedAt: true } }, charges: { orderBy: { createdAt: 'desc' } } } },
+        proposals: { orderBy: { createdAt: 'desc' }, include: { contract: { select: { status: true, signedAt: true, provider: true, emailSentAt: true } }, charges: { orderBy: { createdAt: 'desc' } } } },
       },
     });
     return { ...lead, proposals: lead.proposals.map((p) => this.proposalView(p)) };
@@ -248,8 +240,8 @@ export class VendasService implements OnModuleInit {
     return { ok: true };
   }
 
-  private proposalView<T extends { publicToken: string; items: Prisma.JsonValue; monthlyCents: number; setupCents: number; discountMonthlyCents: number; discountSetupCents: number }>(p: T) {
-    const { publicToken, ...rest } = p;
+  private proposalView<T extends { publicToken: string; items: Prisma.JsonValue; monthlyCents: number; setupCents: number; discountMonthlyCents: number; discountSetupCents: number; ownerPasswordHash?: string | null }>(p: T) {
+    const { publicToken, ownerPasswordHash: _passwordHash, ...rest } = p;
     return {
       ...rest,
       items: p.items as unknown as ProposalItem[],
@@ -257,6 +249,112 @@ export class VendasService implements OnModuleInit {
       monthlyNetCents: Math.max(0, p.monthlyCents - p.discountMonthlyCents),
       link: `${webUrl()}/proposta/${publicToken}`,
     };
+  }
+
+  private async sellerProposal(actor: AuthUser, id: string) {
+    const proposal = await this.prisma.proposal.findFirst({
+      where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) },
+      include: { seller: { select: { name: true } }, contract: true },
+    });
+    if (!proposal) throw new NotFoundException('Proposta não encontrada.');
+    return proposal;
+  }
+
+  async reviewInPerson(actor: AuthUser, id: string, dto: CustomerDataDto) {
+    const p = await this.sellerProposal(actor, id);
+    if (!['SENT', 'SIGNING'].includes(p.status) || p.contract?.status === 'SIGNED' ||
+        (p.validUntil && brazilDay() > p.validUntil.toISOString().slice(0, 10))) {
+      throw new BadRequestException('Esta proposta não aceita uma nova assinatura.');
+    }
+    const data = {
+      legalName: dto.legalName.trim(), cnpj: dto.cnpj, responsibleName: dto.responsibleName.trim(),
+      responsibleCpf: dto.responsibleCpf, responsibleEmail: dto.responsibleEmail.trim().toLowerCase(),
+      responsiblePhone: dto.responsiblePhone, address: dto.address.trim(),
+    };
+    const [owner, existingTenant, settings] = await Promise.all([
+      this.prisma.user.findUnique({ where: { email: data.responsibleEmail }, select: { staffRole: true } }),
+      this.prisma.tenant.findUnique({ where: { cnpj: data.cnpj }, select: { id: true } }),
+      this.settings(),
+    ]);
+    if (owner?.staffRole) throw new ConflictException('Este e-mail pertence à nossa equipe.');
+    if (existingTenant) throw new ConflictException('Já existe um restaurante com este CNPJ.');
+    const body = fillContract(settings.contractTemplate, {
+      ...data, items: p.items as unknown as ProposalItem[], monthlyCents: p.monthlyCents, setupCents: p.setupCents,
+      discountMonthlyCents: p.discountMonthlyCents, discountSetupCents: p.discountSetupCents,
+      seller: p.seller.name, date: brazilDay().split('-').reverse().join('/'),
+    });
+    const reviewHash = createHash('sha256').update(JSON.stringify({ id, data, body })).digest('hex');
+    return { body, reviewHash, data, lastUpdatedAt: p.updatedAt };
+  }
+
+  async signInPerson(actor: AuthUser, id: string, dto: InPersonSignatureDto) {
+    const existing = await this.sellerProposal(actor, id);
+    if (existing.contract?.provider === 'in_person' && existing.contract.status === 'SIGNED') {
+      return { emailSent: !!existing.contract.emailSentAt };
+    }
+    const { body, reviewHash, data, lastUpdatedAt } = await this.reviewInPerson(actor, id, dto);
+    if (reviewHash !== dto.reviewHash) throw new ConflictException('O contrato mudou. Revise o documento novamente.');
+    if (Buffer.byteLength(dto.password, 'utf8') > 72) throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
+    const strokes: SignatureStroke[] = [];
+    let totalPoints = 0;
+    for (const stroke of dto.signature) {
+      if (!Array.isArray(stroke) || stroke.length < 2) throw new BadRequestException('Assinatura inválida.');
+      for (const point of stroke) {
+        if (!Array.isArray(point) || point.length !== 2 || point.some((n: unknown) =>
+          typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > 1)) {
+          throw new BadRequestException('Assinatura inválida.');
+        }
+      }
+      totalPoints += stroke.length;
+      strokes.push(stroke as SignatureStroke);
+    }
+    if (totalPoints < 3 || totalPoints > 6000 || !strokes.some(([first, ...points]) =>
+      points.some(([x, y]) => Math.hypot(x - first[0], y - first[1]) > 0.015))) {
+      throw new BadRequestException('Desenhe a assinatura do responsável no campo indicado.');
+    }
+    const signedAt = new Date();
+    const [signedPdf, passwordHash] = await Promise.all([
+      contractPdf(body, `${BRAND_NAME} · proposta ${id}`, {
+        strokes, signer: data.responsibleName,
+        date: signedAt.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }),
+      }),
+      bcrypt.hash(dto.password, 10),
+    ]);
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.proposal.updateMany({
+        where: { id, status: { in: ['SENT', 'SIGNING'] }, updatedAt: lastUpdatedAt },
+        data: { ...data, ownerPasswordHash: passwordHash, status: 'SIGNED' },
+      });
+      if (!claimed.count) throw new ConflictException('A proposta foi atualizada. Recarregue a página.');
+      const contract = { provider: 'in_person', body, status: 'SIGNED' as const, signedAt, signedPdf: new Uint8Array(signedPdf), signedByStaffId: actor.id };
+      await tx.salesContract.upsert({
+        where: { proposalId: id },
+        create: { ...contract, proposalId: id },
+        update: { ...contract, externalId: null, signerRef: null, signUrl: null },
+      });
+      await this.audit.log({ userId: actor.id, action: 'sales.contract_signed_in_person', entity: 'proposal', entityId: id }, tx);
+    });
+    return this.emailContract(actor, id);
+  }
+
+  async emailContract(actor: AuthUser, id: string) {
+    const p = await this.sellerProposal(actor, id);
+    const c = p.contract;
+    if (!c?.signedPdf || !p.responsibleEmail) throw new NotFoundException('PDF assinado não encontrado.');
+    if (c.emailSentAt) return { emailSent: true };
+    try {
+      const emailSent = await sendContractEmail(p.responsibleEmail, c.signedPdf, c.id);
+      if (emailSent) await this.prisma.salesContract.update({ where: { id: c.id }, data: { emailSentAt: new Date() } });
+      return { emailSent };
+    } catch {
+      return { emailSent: false };
+    }
+  }
+
+  async signedPdf(actor: AuthUser, id: string) {
+    const p = await this.sellerProposal(actor, id);
+    if (!p.contract?.signedPdf) throw new NotFoundException('PDF assinado não encontrado.');
+    return Buffer.from(p.contract.signedPdf);
   }
 
   // ---------- Página pública da proposta (cliente) ----------
@@ -290,109 +388,8 @@ export class VendasService implements OnModuleInit {
       discountMonthlyCents: p.discountMonthlyCents,
       discountSetupCents: p.discountSetupCents,
       closingCents: closingChargeCents(p),
-      customer: {
-        legalName: p.legalName, cnpj: p.cnpj, responsibleName: p.responsibleName, responsibleCpf: p.responsibleCpf,
-        responsibleEmail: p.responsibleEmail, responsiblePhone: p.responsiblePhone, address: p.address,
-      },
-      contract: p.contract ? { status: p.contract.status, signUrl: p.contract.signUrl, simulated: p.contract.provider === 'fake' } : null,
       charge: charge ? { status: charge.status, valueCents: charge.valueCents, simulated: !charge.asaasPaymentId } : null,
     };
-  }
-
-  /** Cliente preenche os dados e a senha; o sistema gera o contrato e manda para assinatura. */
-  async sign(token: string, dto: CustomerDataDto) {
-    const p = await this.byToken(token);
-    if (this.expired(p)) throw new BadRequestException('Esta proposta venceu. Peça uma nova ao vendedor.');
-    if (p.status !== 'SENT' && !(p.status === 'SIGNING' && p.contract?.status !== 'SIGNED')) {
-      throw new BadRequestException('O contrato desta proposta já foi assinado.');
-    }
-    const owner = await this.prisma.user.findUnique({ where: { email: dto.responsibleEmail.toLowerCase() }, select: { staffRole: true } });
-    if (owner?.staffRole) throw new ConflictException('Este e-mail pertence à nossa equipe. Use outro.');
-    const clash = await this.prisma.tenant.findUnique({ where: { cnpj: dto.cnpj }, select: { id: true } });
-    if (clash) throw new ConflictException('Já existe um restaurante com este CNPJ no sistema. Fale com o vendedor.');
-
-    const settings = await this.settings();
-    const data = {
-      legalName: dto.legalName.trim(), cnpj: dto.cnpj, responsibleName: dto.responsibleName.trim(), responsibleCpf: dto.responsibleCpf,
-      responsibleEmail: dto.responsibleEmail.trim().toLowerCase(), responsiblePhone: dto.responsiblePhone, address: dto.address.trim(),
-    };
-    const body = fillContract(settings.contractTemplate, {
-      ...data, items: p.items as unknown as ProposalItem[], monthlyCents: p.monthlyCents, setupCents: p.setupCents,
-      discountMonthlyCents: p.discountMonthlyCents, discountSetupCents: p.discountSetupCents, seller: p.seller.name,
-      date: brazilDay().split('-').reverse().join('/'),
-    });
-
-    // Reenvio (cliente corrigiu os dados): cancela o contrato pendente e manda outro.
-    const signer = this.signer();
-    let sent;
-    try {
-      const pdf = await contractPdf(body, `${BRAND_NAME} · proposta ${p.id.slice(0, 8)}`);
-      sent = await signer.send({ title: `Contrato ${BRAND_NAME} - ${data.legalName}`, pdf, signer: { name: data.responsibleName, email: data.responsibleEmail, phone: data.responsiblePhone } });
-    } catch (e) {
-      if (e instanceof SignatureError) throw new BadRequestException(e.message);
-      throw e;
-    }
-    const signUrl = sent.signUrl;
-    const passwordHash = await bcrypt.hash(dto.password, 10);
-    await this.prisma.$transaction(async (tx) => {
-      await tx.proposal.update({ where: { id: p.id }, data: { ...data, ownerPasswordHash: passwordHash, status: 'SIGNING' } });
-      await tx.salesContract.upsert({
-        where: { proposalId: p.id },
-        update: { provider: signer.name, externalId: sent.externalId, signerRef: sent.signerRef, signUrl, body, status: 'PENDING', signedAt: null },
-        create: { proposalId: p.id, provider: signer.name, externalId: sent.externalId, signerRef: sent.signerRef, signUrl, body },
-      });
-    });
-    return this.publicView(token);
-  }
-
-  /** Modo simulado: o próprio cliente "assina" na página (só fora de produção). */
-  async fakeSign(token: string) {
-    const p = await this.byToken(token);
-    if (p.contract?.provider !== 'fake') throw new ForbiddenException('Assinatura simulada desligada.');
-    if (p.contract.status === 'PENDING') await this.contractSigned(p.contract.id);
-    return this.publicView(token);
-  }
-
-  /** Consulta a Autentique e, se assinou, gera a cobrança. Usado pelo webhook e pelo botão "Atualizar". */
-  async refreshContract(contractId: string) {
-    const c = await this.prisma.salesContract.findUnique({ where: { id: contractId } });
-    if (!c || c.status !== 'PENDING' || c.provider === 'fake' || !c.externalId) return c?.status ?? null;
-    const status = await this.signer().status(c.externalId, c.signerRef);
-    if (status === 'SIGNED') await this.contractSigned(c.id);
-    if (status === 'REFUSED') {
-      await this.prisma.salesContract.update({ where: { id: c.id }, data: { status: 'REFUSED' } });
-      await this.prisma.proposal.update({ where: { id: c.proposalId }, data: { status: 'SENT' } });
-    }
-    return status;
-  }
-
-  private async contractSigned(contractId: string) {
-    const { count } = await this.prisma.salesContract.updateMany({ where: { id: contractId, status: 'PENDING' }, data: { status: 'SIGNED', signedAt: new Date() } });
-    if (!count) return;
-    const c = await this.prisma.salesContract.findUniqueOrThrow({ where: { id: contractId } });
-    await this.prisma.proposal.update({ where: { id: c.proposalId }, data: { status: 'SIGNED' } });
-    await this.audit.log({ action: 'sales.contract_signed', entity: 'proposal', entityId: c.proposalId });
-    await this.createCharge(c.proposalId).catch((e) => this.log.warn(`Cobrança da proposta ${c.proposalId} não saiu: ${(e as Error).message}`));
-  }
-
-  /** Webhook da Autentique: o corpo só diz qual documento mudou; a situação vem sempre da API (não confiamos no corpo). */
-  async autentiqueWebhook(token: string | undefined, body: unknown) {
-    const expected = process.env.AUTENTIQUE_WEBHOOK_TOKEN ?? '';
-    const a = Buffer.from(token ?? '');
-    const b = Buffer.from(expected);
-    if (!expected || a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Token do webhook inválido.');
-    const ids = new Set<string>();
-    const walk = (v: unknown, depth = 0) => {
-      if (!v || typeof v !== 'object' || depth > 4) return;
-      for (const [k, val] of Object.entries(v)) {
-        if (typeof val === 'string' && ['id', 'document', 'document_id', 'uuid'].includes(k)) ids.add(val);
-        else walk(val, depth + 1);
-      }
-    };
-    walk(body);
-    const contracts = await this.prisma.salesContract.findMany({ where: { externalId: { in: [...ids].slice(0, 20) }, status: 'PENDING' }, select: { id: true } });
-    for (const c of contracts) await this.refreshContract(c.id);
-    return { received: true };
   }
 
   // ---------- Cobrança do fechamento ----------
@@ -467,13 +464,9 @@ export class VendasService implements OnModuleInit {
     return this.publicView(token);
   }
 
-  /** A página do cliente confere sozinha: assinou na Autentique? O Pix caiu no Asaas? */
+  /** A página do cliente confere sozinha: o pagamento foi confirmado no Asaas? */
   async checkPayment(token: string) {
     const p = await this.byToken(token);
-    if (p.contract?.status === 'PENDING' && p.contract.provider !== 'fake') {
-      await this.refreshContract(p.contract.id).catch((e) => this.log.warn(`Autentique: ${(e as Error).message}`));
-      return this.publicView(token);
-    }
     const charge = p.charges[0];
     if (charge?.status === 'PENDING' && charge.asaasPaymentId) await this.onAsaasPayment(charge.asaasPaymentId);
     return this.publicView(token);
@@ -538,14 +531,13 @@ export class VendasService implements OnModuleInit {
 
   /** Confere contratos e cobranças pendentes (se o webhook falhou). */
   async refreshAll() {
-    const [contracts, charges] = await Promise.all([
-      this.prisma.salesContract.findMany({ where: { status: 'PENDING', provider: { not: 'fake' } }, select: { id: true }, take: 50 }),
-      this.prisma.salesCharge.findMany({ where: { status: { in: ['PENDING', 'OVERDUE'] }, asaasPaymentId: { not: null } }, select: { asaasPaymentId: true }, take: 50 }),
-    ]);
+    const charges = await this.prisma.salesCharge.findMany({
+      where: { status: { in: ['PENDING', 'OVERDUE'] }, asaasPaymentId: { not: null } },
+      select: { asaasPaymentId: true }, take: 50,
+    });
     let errors = 0;
-    for (const c of contracts) await this.refreshContract(c.id).catch(() => errors++);
     for (const c of charges) await this.onAsaasPayment(c.asaasPaymentId!).catch(() => errors++);
-    return { contracts: contracts.length, charges: charges.length, errors };
+    return { charges: charges.length, errors };
   }
 
   /** Resumo para o admin: funil, vendas fechadas, comissão de cada vendedor e fila de implantação. */
