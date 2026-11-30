@@ -170,7 +170,12 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
      fecha o mês em `/admin/comissao` (prévia, relatório por venda com a origem, reenviar, marcar paga, cancelar). Dono vê
      em `/app/faturas` e aviso de atraso no painel; na Gestão vira conta a pagar 2.6. Bloqueio da loja online por atraso:
      só se ligado no admin (desligado por padrão). Baixa pelo webhook `/public/webhooks/asaas-platform`
-     (`ASAAS_PLATFORM_WEBHOOK_TOKEN`) ou pelo botão "Atualizar pagamentos".
+     (`ASAAS_PLATFORM_WEBHOOK_TOKEN`) ou pelo botão "Atualizar pagamentos". Venda no site **sem split** (carteira
+     não configurada, taxa 0 na hora ou Asaas recusou) também entra na fatura mensal: nenhuma venda fica sem comissão.
+   - **Financeiro da plataforma** (`/admin/financeiro`, só super admin; PR #63): faturamento por restaurante (site,
+     fora do Asaas, apps), comissão = split já recebido + fatura (faturada e "a faturar", prevista com a taxa de hoje),
+     faturas pagas/em aberto/atrasadas, gráfico por dia ou mês e planilha CSV. API `GET /admin/commission/report`;
+     regras puras em `comissao/platform-report.ts`. A tabela de `/admin/comissao` usa o mesmo cálculo.
 3. **WhatsApp de status** sai do número da própria loja (QR Code, Evolution API), não da API oficial da Meta.
 4. **Todo cupom (fiscal ou não) mostra a origem do pedido.**
 5. **No PDV, a loja escolhe cupom não fiscal ou NFC-e** em cada venda (há donos que não emitem nota).

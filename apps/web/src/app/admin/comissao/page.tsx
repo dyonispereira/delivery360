@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { commissionCents, commissionLabel, formatBRL, MAX_COMMISSION_BPS, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -19,13 +20,18 @@ interface Row {
   bps: number;
   fixedCents: number;
   label: string;
-  orders: number;
-  salesCents: number;
+  onlineCount: number;
+  onlineCents: number;
+  offlineCount: number;
+  offlineCents: number;
+  splitCents: number;
+  invoicedCents: number;
+  toInvoiceCents: number;
   commissionCents: number;
 }
 interface Report {
   rows: Row[];
-  totals: { orders: number; salesCents: number; commissionCents: number };
+  totals: Omit<Row, 'tenantId' | 'name' | 'asaasConnected' | 'sandbox' | 'custom' | 'bps' | 'fixedCents' | 'label'>;
 }
 
 /** Dia de hoje e o 1º do mês, em Brasília. */
@@ -133,7 +139,13 @@ export default function CommissionPage() {
 
       <section className="card space-y-3 p-0">
         <div className="flex flex-wrap items-end gap-3 px-4 pt-4">
-          <h2 className="mr-auto font-semibold">Split nas vendas online, por restaurante</h2>
+          <div className="mr-auto">
+            <h2 className="font-semibold">Comissão por restaurante</h2>
+            <p className="text-xs text-zinc-500">
+              Split = já separado pelo Asaas na venda do site. Fatura = vendas sem split (balcão, dinheiro, maquininha, salão e site sem split), cobradas no fechamento do mês. Gráficos em{' '}
+              <Link href="/admin/financeiro" className="underline">Financeiro</Link>.
+            </p>
+          </div>
           <label className="label">
             De
             <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -152,8 +164,10 @@ export default function CommissionPage() {
                 <tr>
                   <th className="px-4 py-2">Restaurante</th>
                   <th className="px-4 py-2">Taxa</th>
-                  <th className="px-4 py-2 text-right">Vendas online</th>
-                  <th className="px-4 py-2 text-right">Valor vendido</th>
+                  <th className="px-4 py-2 text-right">Vendas no site</th>
+                  <th className="px-4 py-2 text-right">Fora do Asaas</th>
+                  <th className="px-4 py-2 text-right">Split</th>
+                  <th className="px-4 py-2 text-right">Fatura</th>
                   <th className="px-4 py-2 text-right">Comissão</th>
                   <th className="px-4 py-2" />
                 </tr>
@@ -181,8 +195,10 @@ export default function CommissionPage() {
                         </>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right">{r.orders}</td>
-                    <td className="px-4 py-3 text-right">{formatBRL(r.salesCents)}</td>
+                    <td className="px-4 py-3 text-right">{formatBRL(r.onlineCents)}<div className="text-xs text-zinc-500">{r.onlineCount} vendas</div></td>
+                    <td className="px-4 py-3 text-right">{formatBRL(r.offlineCents)}<div className="text-xs text-zinc-500">{r.offlineCount} vendas</div></td>
+                    <td className="px-4 py-3 text-right text-emerald-700">{formatBRL(r.splitCents)}</td>
+                    <td className="px-4 py-3 text-right">{formatBRL(r.invoicedCents + r.toInvoiceCents)}{r.toInvoiceCents > 0 && <div className="text-xs text-zinc-500">a faturar</div>}</td>
                     <td className="px-4 py-3 text-right font-semibold">{formatBRL(r.commissionCents)}</td>
                     <td className="px-4 py-3 text-right">
                       <button className="btn-ghost" onClick={() => setEditing(editing === r.tenantId ? null : r.tenantId)}>
@@ -195,8 +211,10 @@ export default function CommissionPage() {
               <tfoot className="font-semibold">
                 <tr>
                   <td className="px-4 py-3" colSpan={2}>Total</td>
-                  <td className="px-4 py-3 text-right">{report.totals.orders}</td>
-                  <td className="px-4 py-3 text-right">{formatBRL(report.totals.salesCents)}</td>
+                  <td className="px-4 py-3 text-right">{formatBRL(report.totals.onlineCents)}</td>
+                  <td className="px-4 py-3 text-right">{formatBRL(report.totals.offlineCents)}</td>
+                  <td className="px-4 py-3 text-right">{formatBRL(report.totals.splitCents)}</td>
+                  <td className="px-4 py-3 text-right">{formatBRL(report.totals.invoicedCents + report.totals.toInvoiceCents)}</td>
                   <td className="px-4 py-3 text-right">{formatBRL(report.totals.commissionCents)}</td>
                   <td />
                 </tr>
