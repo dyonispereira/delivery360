@@ -40,6 +40,8 @@ model Tenant {
   email     String?
   status    TenantStatus @default(ACTIVE)
   planId    String?      @map("plan_id") @db.Uuid
+  /// Início da cobrança da mensalidade. Vazio = cadastro + dias de teste grátis (PlatformSettings.trialDays).
+  billingStartsAt DateTime? @map("billing_starts_at")
   plan      Plan?        @relation(fields: [planId], references: [id])
   /// Comissão da Restora360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
   commissionBps        Int? @map("commission_bps")
@@ -93,11 +95,20 @@ model Tenant {
   @@map("tenants")
 }
 
-/// Catálogo de módulos (gestao, cardapio, entregas, trafego).
+/// Catálogo de módulos (códigos em MODULE_CODES do @delivery360/shared). Cada um pode ser vendido avulso.
 model Module {
   code        String  @id
   name        String
   description String?
+  /// Preço avulso por mês, em centavos (cobrado quando o módulo está ligado fora do plano do restaurante).
+  monthlyCents Int    @default(0) @map("monthly_cents")
+  /// Implantação avulsa, em centavos (cobrada no fechamento da venda).
+  setupCents  Int     @default(0) @map("setup_cents")
+  /// Serviço da nossa equipe (redes sociais, consultoria): vendido e cobrado, sem tela no sistema.
+  service     Boolean @default(false)
+  sortOrder   Int     @default(0) @map("sort_order")
+  /// À venda avulso.
+  active      Boolean @default(true)
 
   plans   PlanModule[]
   tenants TenantModule[]
@@ -113,6 +124,8 @@ model Plan {
   description String?
   /// Mensalidade em centavos (0 = sem mensalidade). Cobrada na fatura mensal do Asaas da GestorPec.
   monthlyCents Int    @default(0) @map("monthly_cents")
+  /// Implantação, em centavos (cobrada no fechamento da venda, não na fatura mensal).
+  setupCents   Int    @default(0) @map("setup_cents")
   /// Comissão por venda do plano. Vazio = padrão da rede. Taxa própria do restaurante vence as duas.
   commissionBps        Int? @map("commission_bps")
   commissionFixedCents Int? @map("commission_fixed_cents")
@@ -794,8 +807,9 @@ model CommissionInvoice {
   salesCents     Int                     @map("sales_cents")
   /// Total da fatura = comissão + mensalidade do plano.
   amountCents    Int                     @map("amount_cents")
-  /// Mensalidade do plano incluída na fatura (proporcional aos dias, se começou no meio do mês).
+  /// Mensalidade incluída na fatura: plano + módulos avulsos fora do plano (proporcional aos dias, se começou no meio do mês).
   planFeeCents   Int                     @default(0) @map("plan_fee_cents")
+  /// O que a mensalidade cobre, ex.: "Gestão 360 + Redes sociais".
   planName       String?                 @map("plan_name")
   /// Taxa congelada na geração.
   bps            Int

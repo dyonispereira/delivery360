@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { commissionLabel, formatBRL, MODULE_CODES, MODULES, type ModuleCode, type PlanSummary } from '@delivery360/shared';
+import { commissionLabel, formatBRL, MODULE_CODES, MODULES, planSavingsCents, type ModuleCode, type PlanSummary } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
@@ -10,6 +10,7 @@ interface Form {
   name: string;
   description: string;
   monthly: string;
+  setup: string;
   /** Vazio = comissão padrão da rede. */
   pct: string;
   fixed: string;
@@ -19,7 +20,7 @@ interface Form {
   modules: ModuleCode[];
 }
 
-const blank: Form = { name: '', description: '', monthly: '', pct: '', fixed: '', sortOrder: '0', highlight: false, active: true, modules: ['cardapio'] };
+const blank: Form = { name: '', description: '', monthly: '', setup: '', pct: '', fixed: '', sortOrder: '0', highlight: false, active: true, modules: ['cardapio'] };
 
 /** "289,90" → 28990; vazio → null. */
 const toHundredths = (v: string) => (v.trim() === '' ? null : Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100));
@@ -29,6 +30,7 @@ const toForm = (p: PlanSummary): Form => ({
   name: p.name,
   description: p.description ?? '',
   monthly: show(p.monthlyCents),
+  setup: show(p.setupCents),
   pct: show(p.commissionBps),
   fixed: show(p.commissionFixedCents),
   sortOrder: String(p.sortOrder),
@@ -52,9 +54,10 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
     e.preventDefault();
     if (saving) return;
     const monthlyCents = toHundredths(f.monthly) ?? 0;
+    const setupCents = toHundredths(f.setup) ?? 0;
     const commissionBps = toHundredths(f.pct);
     const commissionFixedCents = toHundredths(f.fixed);
-    if ([monthlyCents, commissionBps ?? 0, commissionFixedCents ?? 0].some((n) => !Number.isFinite(n) || n < 0)) {
+    if ([monthlyCents, setupCents, commissionBps ?? 0, commissionFixedCents ?? 0].some((n) => !Number.isFinite(n) || n < 0)) {
       setError('Confira os valores: use números como 289,00 ou 2,89.');
       return;
     }
@@ -65,6 +68,7 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
         name: f.name,
         description: f.description || null,
         monthlyCents,
+        setupCents,
         // Percentual ou fixo preenchido = taxa própria do plano (o outro vira 0). Os dois vazios = padrão da rede.
         commissionBps: commissionBps == null && commissionFixedCents == null ? null : (commissionBps ?? 0),
         commissionFixedCents: commissionBps == null && commissionFixedCents == null ? null : (commissionFixedCents ?? 0),
@@ -90,7 +94,11 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
         <label className="label">Mensalidade (R$)</label>
         <input className="input" inputMode="decimal" placeholder="0,00" value={f.monthly} onChange={set('monthly')} />
       </div>
-      <div className="md:col-span-2">
+      <div>
+        <label className="label">Implantação (R$, cobrada no fechamento)</label>
+        <input className="input" inputMode="decimal" placeholder="0,00" value={f.setup} onChange={set('setup')} />
+      </div>
+      <div>
         <label className="label">Frase curta</label>
         <input className="input" value={f.description} onChange={set('description')} placeholder="Para quem quer enxergar o lucro." />
       </div>
@@ -150,6 +158,7 @@ export default function PlanosPage() {
   const { user } = useSession();
   const [plans, setPlans] = useState<PlanSummary[] | null>(null);
   const [network, setNetwork] = useState('');
+  const [modules, setModules] = useState<ModuleRow[]>([]);
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -157,6 +166,9 @@ export default function PlanosPage() {
     api<PlanSummary[]>('/admin/plans')
       .then(setPlans)
       .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar.'));
+    api<ModuleRow[]>('/admin/modules')
+      .then(setModules)
+      .catch(() => setModules([]));
     api<{ default: { label: string } }>('/admin/commission')
       .then((s) => setNetwork(s.default.label))
       .catch(() => setNetwork(''));
@@ -166,6 +178,7 @@ export default function PlanosPage() {
   if (user?.staffRole !== 'SUPER_ADMIN') return <p className="text-sm text-zinc-500">Só o super admin mexe nos planos.</p>;
   if (!plans) return error ? <ErrorBox message={error} /> : <Spinner />;
 
+  const savings = (p: PlanSummary) => planSavingsCents(p, modules);
   const save = (id?: string) => async (body: object) => {
     await api(id ? `/admin/plans/${id}` : '/admin/plans', { method: id ? 'PUT' : 'POST', body });
     setEditing(null);
@@ -225,6 +238,18 @@ export default function PlanosPage() {
                   <dt className="text-zinc-500">Comissão por venda</dt>
                   <dd className="text-right">{rateText(p, network)}</dd>
                 </div>
+                {p.setupCents > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-zinc-500">Implantação</dt>
+                    <dd>{formatBRL(p.setupCents)}</dd>
+                  </div>
+                )}
+                {savings(p) > 0 && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-zinc-500">Economia x avulsos</dt>
+                    <dd className="text-green-700">{formatBRL(savings(p))}/mês</dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2">
                   <dt className="text-zinc-500">Restaurantes</dt>
                   <dd>{p.tenants}</dd>
@@ -242,6 +267,86 @@ export default function PlanosPage() {
           ),
         )}
       </div>
+
+      <section className="card space-y-3">
+        <div>
+          <h2 className="font-semibold">Módulos avulsos</h2>
+          <p className="text-sm text-zinc-500">
+            Preço de cada módulo vendido separado. Na fatura mensal, o restaurante paga o plano + os módulos ligados que não estão no plano.
+          </p>
+        </div>
+        <div className="divide-y divide-zinc-100">
+          {modules.map((m) => (
+            <ModulePrice key={m.code} module={m} onSaved={load} />
+          ))}
+        </div>
+      </section>
     </div>
+  );
+}
+
+interface ModuleRow {
+  code: ModuleCode;
+  name: string;
+  description: string | null;
+  monthlyCents: number;
+  setupCents: number;
+  service: boolean;
+  active: boolean;
+}
+
+function ModulePrice({ module: m, onSaved }: { module: ModuleRow; onSaved: () => void }) {
+  const [monthly, setMonthly] = useState(show(m.monthlyCents));
+  const [setup, setSetup] = useState(show(m.setupCents));
+  const [active, setActive] = useState(m.active);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dirty = monthly !== show(m.monthlyCents) || setup !== show(m.setupCents) || active !== m.active;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    const monthlyCents = toHundredths(monthly) ?? 0;
+    const setupCents = toHundredths(setup) ?? 0;
+    if (!Number.isFinite(monthlyCents) || !Number.isFinite(setupCents) || monthlyCents < 0 || setupCents < 0) {
+      setError('Confira os valores.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/admin/modules/${m.code}`, { method: 'PUT', body: { monthlyCents, setupCents, active } });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível salvar.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className="flex flex-wrap items-end gap-3 py-3" onSubmit={submit}>
+      <div className="min-w-48 flex-1">
+        <div className="font-medium">
+          {m.name} {m.service && <Badge>serviço da equipe</Badge>}
+        </div>
+        <div className="text-xs text-zinc-500">{m.description}</div>
+      </div>
+      <label className="label">
+        Mensal (R$)
+        <input className="input w-28" inputMode="decimal" value={monthly} onChange={(e) => setMonthly(e.target.value)} />
+      </label>
+      <label className="label">
+        Implantação (R$)
+        <input className="input w-28" inputMode="decimal" placeholder="0" value={setup} onChange={(e) => setSetup(e.target.value)} />
+      </label>
+      <label className="flex items-center gap-2 pb-2 text-sm">
+        <Toggle checked={active} onChange={setActive} /> À venda
+      </label>
+      <button className="btn-ghost" disabled={saving || !dirty}>
+        {saving ? 'Salvando...' : 'Salvar'}
+      </button>
+      {error && <p className="w-full text-xs text-red-700">{error}</p>}
+    </form>
   );
 }

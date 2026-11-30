@@ -45,7 +45,7 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
     const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
     tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Lanchonete do Balcão' })).body.id;
-    for (const m of ['cardapio', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
+    for (const m of ['cardapio', 'pdv', 'salao', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
     for (const [name, email, role] of [
       ['Dona Rosa', 'dono@pdv.test', 'OWNER'],
       ['Caio Brandão Lima', 'garcom@pdv.test', 'STAFF'],

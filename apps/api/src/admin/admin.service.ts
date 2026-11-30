@@ -10,6 +10,7 @@ import * as bcrypt from 'bcryptjs';
 import {
   MODULES,
   isModuleCode,
+  planSavingsCents,
   type ModuleCode,
   type PlanSummary,
   type TenantModuleState,
@@ -24,6 +25,7 @@ import {
   AddTenantUserDto,
   CreateStaffDto,
   CreateTenantDto,
+  ModulePriceDto,
   PlanDto,
   SetModuleDto,
   UpdateTenantDto,
@@ -43,7 +45,48 @@ export class AdminService {
   // ---------- Catálogo ----------
 
   async listModules() {
-    return this.prisma.module.findMany({ orderBy: { code: 'asc' } });
+    return this.prisma.module.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
+  }
+
+  /** Preço avulso e venda do módulo (nome e descrição vêm do código, em @delivery360/shared). */
+  async updateModule(actor: AuthUser, code: string, dto: ModulePriceDto) {
+    const before = await this.prisma.module.findUnique({ where: { code } });
+    if (!before) throw new NotFoundException('Módulo não encontrado.');
+    const data = { monthlyCents: dto.monthlyCents, setupCents: dto.setupCents ?? before.setupCents, active: dto.active ?? before.active, sortOrder: dto.sortOrder ?? before.sortOrder };
+    const after = await this.prisma.module.update({ where: { code }, data });
+    await this.audit.log({ userId: actor.id, action: 'module.price', entity: 'module', entityId: code, before, after: data });
+    return after;
+  }
+
+  /**
+   * Catálogo público (sem login) para o site e a página de vendas: planos e módulos à venda, com preço.
+   * Cada plano traz quanto sai somando os módulos avulsos e quanto o cliente economiza.
+   */
+  async catalog() {
+    const [plans, modules] = await Promise.all([this.listPlans(), this.listModules()]);
+    const priced = modules.map((m) => ({ code: m.code, name: m.name, monthlyCents: m.monthlyCents }));
+    return {
+      plans: plans
+        .filter((p) => p.active)
+        .map((p) => ({
+          id: p.id,
+          name: p.name,
+          description: p.description,
+          monthlyCents: p.monthlyCents,
+          setupCents: p.setupCents,
+          highlight: p.highlight,
+          modules: p.modules,
+          commissionBps: p.commissionBps,
+          commissionFixedCents: p.commissionFixedCents,
+          savingsCents: planSavingsCents(p, priced),
+        })),
+      modules: modules
+        .filter((m) => m.active)
+        .map((m) => ({ code: m.code, name: m.name, description: m.description, monthlyCents: m.monthlyCents, setupCents: m.setupCents, service: m.service })),
+      defaultCommission: await this.prisma.platformSettings
+        .findUnique({ where: { id: 'default' }, select: { commissionBps: true, commissionFixedCents: true, trialDays: true } })
+        .then((s) => ({ bps: s?.commissionBps ?? 0, fixedCents: s?.commissionFixedCents ?? 0, trialDays: s?.trialDays ?? 7 })),
+    };
   }
 
   async listPlans(): Promise<PlanSummary[]> {
@@ -56,6 +99,7 @@ export class AdminService {
       name: p.name,
       description: p.description,
       monthlyCents: p.monthlyCents,
+      setupCents: p.setupCents,
       commissionBps: p.commissionBps,
       commissionFixedCents: p.commissionFixedCents,
       sortOrder: p.sortOrder,
@@ -71,6 +115,7 @@ export class AdminService {
       name: dto.name.trim(),
       description: dto.description?.trim() || null,
       monthlyCents: dto.monthlyCents,
+      setupCents: dto.setupCents ?? 0,
       commissionBps: dto.commissionBps ?? null,
       commissionFixedCents: dto.commissionFixedCents ?? null,
       sortOrder: dto.sortOrder ?? 0,

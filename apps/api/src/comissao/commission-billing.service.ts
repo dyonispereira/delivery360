@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { commissionCents, orderOrigin, PAYMENT_METHOD_LABELS } from '@delivery360/shared';
+import { commissionCents, orderOrigin, packagePrice, PAYMENT_METHOD_LABELS } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { CommissionService } from '../payments/commission.service';
 import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
 import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents } from './billing-rules';
+
+type TenantBilling = Prisma.TenantGetPayload<{ select: CommissionBillingService['tenantBillingSelect'] }>;
 
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 const ONLINE_PROVIDERS = ['asaas', 'fake'];
@@ -21,7 +23,7 @@ export const platformAsaas = (env: Record<string, string | undefined> = process.
 /** Texto da cobrança no Asaas: "Restora360 11/2026 · mensalidade Gestão 360 + comissão de 12 vendas fora do Asaas". */
 export function invoiceDescription(inv: { month: string; salesCount: number; planFeeCents: number; planName: string | null }) {
   const parts = [
-    inv.planFeeCents > 0 ? `mensalidade ${inv.planName ?? 'do plano'}` : '',
+    inv.planFeeCents > 0 ? `mensalidade ${inv.planName ?? ''}`.trim() : '',
     inv.salesCount > 0 ? `comissão de ${inv.salesCount} vendas fora do Asaas` : '',
   ].filter(Boolean);
   return `Restora360 ${monthLabel(inv.month)} · ${parts.join(' + ')}`;
@@ -84,14 +86,19 @@ export class CommissionBillingService {
     };
   }
 
-  /** Mensalidade do plano do restaurante no mês (0 se não tem plano, está suspenso/cancelado ou ainda em teste). */
-  private planFee(
-    t: { status: string; createdAt: Date; plan: { name: string; monthlyCents: number } | null },
-    month: string,
-    trialDays: number,
-  ) {
-    if (!t.plan || t.status !== 'ACTIVE') return { planName: t.plan?.name ?? null, planFeeCents: 0 };
-    return { planName: t.plan.name, planFeeCents: planFeeCents(t.plan.monthlyCents, month, billingStartDay(t.createdAt, trialDays)) };
+  /**
+   * Mensalidade do restaurante no mês: plano + módulos ligados fora do plano (0 se suspenso/cancelado ou ainda em teste).
+   * Começa em billingStartsAt (gravado no fechamento da venda) ou, sem ele, no cadastro + dias de teste grátis.
+   */
+  private planFee(t: TenantBilling, month: string, trialDays: number) {
+    const active = t.modules
+      .filter((m) => m.active && (!m.endsAt || m.endsAt >= monthRange(month).gte))
+      .map((m) => ({ code: m.moduleCode, name: m.module.name, monthlyCents: m.module.monthlyCents }));
+    const pkg = packagePrice(t.plan ? { name: t.plan.name, monthlyCents: t.plan.monthlyCents, modules: t.plan.modules.map((m) => m.moduleCode) } : null, active);
+    const planName = pkg.label || t.plan?.name || null;
+    if (t.status !== 'ACTIVE' || !pkg.monthlyCents) return { planName, planFeeCents: 0 };
+    const start = t.billingStartsAt ? brazilDay(t.billingStartsAt) : billingStartDay(t.createdAt, trialDays);
+    return { planName, planFeeCents: planFeeCents(pkg.monthlyCents, month, start) };
   }
 
   private readonly tenantBillingSelect = {
@@ -100,7 +107,9 @@ export class CommissionBillingService {
     cnpj: true,
     status: true,
     createdAt: true,
-    plan: { select: { name: true, monthlyCents: true } },
+    billingStartsAt: true,
+    plan: { select: { name: true, monthlyCents: true, modules: { select: { moduleCode: true } } } },
+    modules: { select: { moduleCode: true, active: true, endsAt: true, module: { select: { name: true, monthlyCents: true } } } },
   } as const;
 
   /** Prévia por restaurante: quantas vendas fora do Asaas e quanto daria a comissão. */

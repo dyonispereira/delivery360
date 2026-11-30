@@ -49,3 +49,27 @@ describe('mensalidade do plano na fatura', () => {
     expect(planFeeCents(0, '2026-11', '2026-10-01')).toBe(0);
   });
 });
+
+describe('preço do pacote (plano + módulos avulsos)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { packagePrice, planSavingsCents } = require('@delivery360/shared');
+  const cardapio = { code: 'cardapio', name: 'Cardápio e pedidos', monthlyCents: 14900 };
+  const entregas = { code: 'entregas', name: 'Entregas', monthlyCents: 5900 };
+  const redes = { code: 'redes', name: 'Redes sociais', monthlyCents: 149000 };
+  const plan = { name: 'Cardápio Digital', monthlyCents: 14900, modules: ['cardapio'] };
+
+  it('plano + módulos fora do plano', () => {
+    expect(packagePrice(plan, [cardapio, redes])).toMatchObject({ monthlyCents: 163900, label: 'Cardápio Digital + Redes sociais' });
+    expect(packagePrice(plan, [cardapio])).toMatchObject({ monthlyCents: 14900, label: 'Cardápio Digital' });
+  });
+
+  it('sem plano soma os módulos ligados', () => {
+    expect(packagePrice(null, [cardapio, entregas])).toMatchObject({ monthlyCents: 20800, label: 'Cardápio e pedidos + Entregas' });
+    expect(packagePrice(null, [])).toMatchObject({ monthlyCents: 0, label: '' });
+  });
+
+  it('economia do plano em relação aos avulsos', () => {
+    expect(planSavingsCents({ name: 'X', monthlyCents: 18000, modules: ['cardapio', 'entregas'] }, [cardapio, entregas, redes])).toBe(2800);
+    expect(planSavingsCents(plan, [cardapio])).toBe(0);
+  });
+});

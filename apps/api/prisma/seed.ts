@@ -12,27 +12,43 @@ const prisma = new PrismaClient();
  * Planos comerciais iniciais. O seed só preenche plano novo ou que nunca foi configurado (sem descrição):
  * depois disso quem manda é o admin (/admin/planos), e o seed não desfaz o que a equipe mudou.
  */
+/** Preço avulso inicial de cada módulo (só na criação; depois quem manda é o admin). */
+const MODULE_PRICES: Record<ModuleCode, number> = {
+  cardapio: 14900,
+  pdv: 7900,
+  salao: 6900,
+  entregas: 5900,
+  gestao: 24900,
+  trafego: 119000,
+  redes: 149000,
+  consultoria: 149000,
+};
+
+/** Ordem de venda (a mesma do site). */
+const SORT: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao', 'trafego', 'redes', 'consultoria'];
+
+const ALL_SYSTEM: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao'];
 const PLANS: { name: string; description: string; monthlyCents: number; highlight?: boolean; modules: ModuleCode[] }[] = [
   { name: 'Cardápio Digital', description: 'Para vender online com a sua cara.', monthlyCents: 14900, modules: ['cardapio'] },
-  { name: 'Essencial', description: 'A operação inteira num lugar.', monthlyCents: 28900, modules: ['cardapio', 'entregas'] },
-  {
-    name: 'Gestão 360',
-    description: 'Para quem quer enxergar o lucro.',
-    monthlyCents: 48900,
-    highlight: true,
-    modules: ['gestao', 'cardapio', 'entregas'],
-  },
+  { name: 'Essencial', description: 'A operação inteira num lugar.', monthlyCents: 28900, modules: ['cardapio', 'pdv', 'salao', 'entregas'] },
+  { name: 'Gestão 360', description: 'Para quem quer enxergar o lucro.', monthlyCents: 48900, highlight: true, modules: ALL_SYSTEM },
   {
     name: 'Crescimento',
     description: 'Nossa equipe traz cliente novo (verba de anúncio à parte).',
     monthlyCents: 149000,
-    modules: ['gestao', 'cardapio', 'entregas', 'trafego'],
+    modules: [...ALL_SYSTEM, 'trafego'],
   },
   {
     name: 'Marketing 360',
     description: 'Tráfego, redes sociais, criativos e vídeos feitos pela nossa equipe (verba de anúncio à parte).',
     monthlyCents: 299000,
-    modules: ['gestao', 'cardapio', 'entregas', 'trafego'],
+    modules: [...ALL_SYSTEM, 'trafego', 'redes'],
+  },
+  {
+    name: 'Resultado 360',
+    description: 'Tudo do Marketing 360 e uma reunião de consultoria por mês para melhorar o lucro (verba de anúncio à parte).',
+    monthlyCents: 429000,
+    modules: [...ALL_SYSTEM, 'trafego', 'redes', 'consultoria'],
   },
 ];
 
@@ -41,8 +57,9 @@ async function main() {
     const def = MODULES[code];
     await prisma.module.upsert({
       where: { code },
-      update: { name: def.name, description: def.description },
-      create: { code, name: def.name, description: def.description },
+      // Preço avulso fica com o admin (/admin/planos); o seed só cria o módulo que ainda não existe.
+      update: { name: def.name, description: def.description, service: def.service },
+      create: { code, name: def.name, description: def.description, service: def.service, monthlyCents: MODULE_PRICES[code], sortOrder: SORT.indexOf(code) + 1 },
     });
   }
 

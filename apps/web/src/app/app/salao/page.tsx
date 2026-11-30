@@ -115,8 +115,8 @@ export default function SalaoPage() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  if (!tenant.activeModules.includes('cardapio')) {
-    return <ErrorBox message={`O módulo Cardápio e pedidos não está contratado para ${tenant.name}.`} />;
+  if (!tenant.activeModules.includes('salao')) {
+    return <ErrorBox message={`O módulo Salão e garçom não está contratado para ${tenant.name}.`} />;
   }
 
   const back = () => {

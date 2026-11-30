@@ -63,9 +63,25 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     const res = await asAdmin(http().get('/admin/plans'));
     expect(res.status).toBe(200);
     plans = res.body;
-    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360']);
-    expect(plans.map((p) => p.monthlyCents)).toEqual([14900, 28900, 48900, 149000, 299000]);
-    expect(plans.find((p) => p.name === 'Gestão 360')).toMatchObject({ highlight: true, modules: ['cardapio', 'entregas', 'gestao'] });
+    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360', 'Resultado 360']);
+    expect(plans.map((p) => p.monthlyCents)).toEqual([14900, 28900, 48900, 149000, 299000, 429000]);
+    expect(plans.find((p) => p.name === 'Gestão 360')).toMatchObject({ highlight: true, modules: ['cardapio', 'entregas', 'gestao', 'pdv', 'salao'] });
+  });
+
+  it('catálogo público: planos e módulos à venda com preço e economia', async () => {
+    const res = await http().get('/public/catalog');
+    expect(res.status).toBe(200);
+    expect(res.body.modules.map((m: { code: string }) => m.code)).toEqual(['cardapio', 'pdv', 'salao', 'entregas', 'gestao', 'trafego', 'redes', 'consultoria']);
+    expect(res.body.modules.find((m: { code: string }) => m.code === 'redes')).toMatchObject({ monthlyCents: 149000, service: true });
+    // Gestão 360: avulsos somam 149 + 79 + 69 + 59 + 249 = 605; plano 489 → economia 116.
+    expect(res.body.plans.find((p: { name: string }) => p.name === 'Gestão 360')).toMatchObject({ monthlyCents: 48900, savingsCents: 11600 });
+  });
+
+  it('preço avulso do módulo: só o super admin muda', async () => {
+    const res = await asAdmin(http().put('/admin/modules/entregas')).send({ monthlyCents: 6900 });
+    expect(res.body).toMatchObject({ code: 'entregas', monthlyCents: 6900 });
+    await asAdmin(http().put('/admin/modules/entregas')).send({ monthlyCents: 5900 }).expect(200);
+    expect((await asAdmin(http().put('/admin/modules/nao-existe')).send({ monthlyCents: 1 })).status).toBe(404);
   });
 
   it('super admin cria e edita plano (preço, comissão e módulos)', async () => {

@@ -226,6 +226,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
       const plans = (await admin().get('/admin/plans')).body;
       const g360 = plans.find((p: { name: string }) => p.name === 'Gestão 360');
       const other = (await admin().post('/admin/tenants').send({ name: 'Bistrô Mensalidade', cnpj: '11444777000161', planId: g360.id })).body.id;
+      ids.other = other;
       // Recém-cadastrado: ainda em teste no mês passado, sem mensalidade.
       let row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === other);
       expect(row).toMatchObject({ planName: 'Gestão 360', planFeeCents: 0 });
@@ -246,6 +247,16 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
         account: { code: '8.2' },
       });
       expect(await prisma.financialEntry.count({ where: { tenantId: other, externalKey: `cominv:${inv.id}:platform` } })).toBe(0);
+    });
+
+    it('módulo avulso fora do plano soma na mensalidade; início da cobrança gravado no fechamento da venda', async () => {
+      await admin().put(`/admin/tenants/${ids.other}/modules/redes`).send({ active: true }).expect(200);
+      // Começou a pagar no dia 16 do mês: cobra só os dias restantes.
+      await prisma.tenant.update({ where: { id: ids.other }, data: { billingStartsAt: new Date(`${month}-16T12:00:00Z`) } });
+      const row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === ids.other);
+      const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+      expect(row.planName).toBe('Gestão 360 + Redes sociais');
+      expect(row.planFeeCents).toBe(Math.round(((48900 + 149000) * (days - 15)) / days));
     });
 
     it('comissão do plano vale para quem não tem taxa própria', async () => {

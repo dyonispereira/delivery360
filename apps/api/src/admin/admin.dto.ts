@@ -121,6 +121,9 @@ export class PlanDto {
   @Max(MAX_COMMISSION_FIXED_CENTS, { message: 'O valor fixo máximo é R$ 20,00.' })
   commissionFixedCents?: number | null;
 
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000)
+  setupCents?: number;
+
   @IsOptional() @IsInt() @Min(0) @Max(999)
   sortOrder?: number;
 
@@ -134,6 +137,21 @@ export class PlanDto {
   @ArrayMinSize(1, { message: 'Escolha pelo menos um módulo.' })
   @IsIn(MODULE_CODES, { each: true })
   modules: ModuleCode[];
+}
+
+/** Preço avulso de um módulo (só super admin). */
+export class ModulePriceDto {
+  @IsInt() @Min(0) @Max(10_000_000, { message: 'Preço alto demais.' })
+  monthlyCents: number;
+
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000)
+  setupCents?: number;
+
+  @IsOptional() @IsBoolean()
+  active?: boolean;
+
+  @IsOptional() @IsInt() @Min(0) @Max(999)
+  sortOrder?: number;
 }
 
 export class SetModuleDto {

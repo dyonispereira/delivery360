@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, DefaultValuePipe } from '@nestjs/common';
-import { CurrentUser, StaffOnly } from '../access/access.decorators';
+import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import {
   AddTenantUserDto,
@@ -7,6 +7,7 @@ import {
   CreateTenantDto,
   SetAccountManagersDto,
   SetModuleDto,
+  ModulePriceDto,
   PlanDto,
   SetPlanDto,
   UpdateTenantDto,
@@ -27,6 +28,12 @@ export class AdminController {
   @Get('modules')
   listModules() {
     return this.admin.listModules();
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Put('modules/:code')
+  updateModule(@CurrentUser() actor: AuthUser, @Param('code') code: string, @Body() dto: ModulePriceDto) {
+    return this.admin.updateModule(actor, code, dto);
   }
 
   @Get('plans')
@@ -134,5 +141,17 @@ export class AdminController {
     @Query('take', new DefaultValuePipe(100), ParseIntPipe) take?: number,
   ) {
     return this.admin.listAuditLogs(tenantId, take);
+  }
+}
+
+/** Catálogo público de planos e módulos com preço (site e página de vendas). */
+@Public()
+@Controller('public/catalog')
+export class CatalogController {
+  constructor(private readonly admin: AdminService) {}
+
+  @Get()
+  catalog() {
+    return this.admin.catalog();
   }
 }
