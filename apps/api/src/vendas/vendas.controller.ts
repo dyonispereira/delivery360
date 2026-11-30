@@ -19,9 +19,16 @@ export class SalesController {
   }
 
   @Get('settings')
-  async rules() {
+  async rules(@CurrentUser() actor: AuthUser) {
     const s = await this.svc.settings();
-    return { maxDiscountBps: s.maxDiscountBps, proposalValidDays: s.proposalValidDays };
+    return {
+      maxDiscountBps: s.maxDiscountBps,
+      proposalValidDays: s.proposalValidDays,
+      annualDefaultBps: s.annualDefaultBps,
+      // Até onde ESTE usuário pode ir no anual (vendedor: limite dele; super admin: condição excepcional).
+      annualMaxBps: actor.staffRole === 'SUPER_ADMIN' ? s.annualAdminMaxBps : s.annualSellerMaxBps,
+      annualSellerMaxBps: s.annualSellerMaxBps,
+    };
   }
 
   @Get('leads')

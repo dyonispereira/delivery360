@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
-import type { Prisma } from '@prisma/client';
-import { BRAND_NAME } from '@delivery360/shared';
+import { Prisma } from '@prisma/client';
+import { annualQuote, BRAND_NAME } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import type { AuthUser } from '../access/access.types';
@@ -10,13 +10,27 @@ import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.clien
 import { CommissionBillingService, platformAsaas } from '../comissao/commission-billing.service';
 import { brazilDay, dueDay } from '../comissao/billing-rules';
 import {
-  billingStartsAt, buildProposal, checkDiscount, closingChargeCents, DEFAULT_CONTRACT_TEMPLATE, fillContract, SalesRuleError, type ProposalItem,
+  billingStartsAt, buildProposal, checkAnnualDiscount, checkAnnualLimits, checkDiscount, closingFor, DEFAULT_CONTRACT_TEMPLATE, fillContract,
+  paidMonths, SalesRuleError, type ProposalItem,
 } from './sales-rules';
 import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
 import type { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
+/** Trava curta (criar a cobrança no Asaas ou pagar com cartão). */
+const LOCK_MS = 45_000;
+
+type ProposalMoney = {
+  billingMode: 'MONTHLY' | 'ANNUAL';
+  monthlyCents: number;
+  setupCents: number;
+  discountMonthlyCents: number;
+  discountSetupCents: number;
+  annualDiscountBps: number;
+  annualListCents: number;
+  annualTotalCents: number;
+};
 const webUrl = () => (process.env.PUBLIC_WEB_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 /** Cobrança simulada (sem Asaas) só fora de produção, junto com a assinatura simulada. */
 const fakeAllowed = () => process.env.SALES_FAKE_SIGNATURE === 'true' && process.env.NODE_ENV !== 'production';
@@ -66,6 +80,9 @@ export class VendasService implements OnModuleInit {
       proposalValidDays: s?.proposalValidDays ?? 7,
       contractTemplate: s?.contractTemplate || DEFAULT_CONTRACT_TEMPLATE,
       customTemplate: !!s?.contractTemplate,
+      annualDefaultBps: s?.annualDefaultBps ?? 3500,
+      annualSellerMaxBps: s?.annualSellerMaxBps ?? 4000,
+      annualAdminMaxBps: s?.annualAdminMaxBps ?? 4500,
       signature: 'in_person' as const,
       asaasConfigured: !!platformAsaas(),
     };
@@ -79,7 +96,11 @@ export class VendasService implements OnModuleInit {
       sellerCommissionBps: dto.sellerCommissionBps,
       proposalValidDays: dto.proposalValidDays,
       contractTemplate: template && template !== DEFAULT_CONTRACT_TEMPLATE ? template : null,
+      annualDefaultBps: dto.annualDefaultBps ?? before.annualDefaultBps,
+      annualSellerMaxBps: dto.annualSellerMaxBps ?? before.annualSellerMaxBps,
+      annualAdminMaxBps: dto.annualAdminMaxBps ?? before.annualAdminMaxBps,
     };
+    rule(() => checkAnnualLimits(data));
     await this.prisma.salesSettings.upsert({ where: { id: 'default' }, update: data, create: { id: 'default', ...data } });
     await this.audit.log({ userId: actor.id, action: 'sales.settings', entity: 'sales_settings', entityId: 'default', before, after: data });
     return this.settings();
@@ -185,9 +206,24 @@ export class VendasService implements OnModuleInit {
     if (lead.status === 'WON') throw new BadRequestException('Este lead já fechou.');
     const [catalog, settings] = await Promise.all([this.catalog(), this.settings()]);
     const built = rule(() => buildProposal(catalog, { planId: dto.planId, moduleCodes: dto.moduleCodes }));
+    const isSuper = actor.staffRole === 'SUPER_ADMIN';
+    const billingMode = dto.billingMode ?? 'MONTHLY';
     const discount = { monthlyCents: dto.discountMonthlyCents, setupCents: dto.discountSetupCents };
-    rule(() => checkDiscount(built, discount, settings.maxDiscountBps, actor.staffRole === 'SUPER_ADMIN'));
-    if (closingChargeCents({ ...built, discountMonthlyCents: discount.monthlyCents, discountSetupCents: discount.setupCents }) < 500) {
+    // Anual: o desconto é só o percentual anual sobre 12 × mensalidade (não soma com desconto mensal na mesma base).
+    if (billingMode === 'ANNUAL' && discount.monthlyCents > 0) {
+      throw new BadRequestException('No anual à vista o desconto é o percentual anual; deixe o desconto na mensalidade em zero.');
+    }
+    rule(() => checkDiscount(built, discount, settings.maxDiscountBps, isSuper));
+    const annualDiscountBps = billingMode === 'ANNUAL' ? (dto.annualDiscountBps ?? settings.annualDefaultBps) : 0;
+    if (billingMode === 'ANNUAL') rule(() => checkAnnualDiscount(annualDiscountBps, settings, isSuper));
+    const quote = billingMode === 'ANNUAL' ? annualQuote(built.monthlyCents, annualDiscountBps) : null;
+    const frozen = {
+      billingMode,
+      annualDiscountBps,
+      annualListCents: quote?.listCents ?? 0,
+      annualTotalCents: quote?.totalCents ?? 0,
+    };
+    if (closingFor({ ...built, ...frozen, discountMonthlyCents: discount.monthlyCents, discountSetupCents: discount.setupCents }) < 500) {
       throw new BadRequestException('O fechamento precisa ser de pelo menos R$ 5,00 (mínimo do Asaas).');
     }
     const plan = catalog.plans.find((p) => p.id === dto.planId);
@@ -208,6 +244,7 @@ export class VendasService implements OnModuleInit {
           setupCents: built.setupCents,
           discountMonthlyCents: discount.monthlyCents,
           discountSetupCents: discount.setupCents,
+          ...frozen,
           status: 'SENT',
           publicToken: randomBytes(18).toString('base64url'),
           validUntil,
@@ -217,7 +254,7 @@ export class VendasService implements OnModuleInit {
         },
       });
       if (['NEW', 'CONTACT', 'LOST'].includes(lead.status)) await tx.lead.update({ where: { id: leadId }, data: { status: 'PROPOSAL', lostReason: null } });
-      await this.audit.log({ userId: actor.id, action: 'sales.proposal_create', entity: 'proposal', entityId: p.id, after: { ...built, discount } }, tx);
+      await this.audit.log({ userId: actor.id, action: 'sales.proposal_create', entity: 'proposal', entityId: p.id, after: { ...built, discount, ...frozen } }, tx);
       return p;
     });
     return this.proposalView(proposal);
@@ -230,7 +267,7 @@ export class VendasService implements OnModuleInit {
     await this.prisma.$transaction(async (tx) => {
       await tx.proposal.update({ where: { id }, data: { status: 'CANCELLED' } });
       await tx.salesContract.updateMany({ where: { proposalId: id, status: 'PENDING' }, data: { status: 'CANCELLED' } });
-      await tx.salesCharge.updateMany({ where: { proposalId: id, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'CANCELLED' } });
+      await tx.salesCharge.updateMany({ where: { proposalId: id, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'CANCELLED', activeKey: null } });
       await this.audit.log({ userId: actor.id, action: 'sales.proposal_cancel', entity: 'proposal', entityId: id }, tx);
     });
     const client = this.asaas();
@@ -240,14 +277,30 @@ export class VendasService implements OnModuleInit {
     return { ok: true };
   }
 
-  private proposalView<T extends { publicToken: string; items: Prisma.JsonValue; monthlyCents: number; setupCents: number; discountMonthlyCents: number; discountSetupCents: number; ownerPasswordHash?: string | null }>(p: T) {
+  private proposalView<T extends ProposalMoney & { publicToken: string; items: Prisma.JsonValue; ownerPasswordHash?: string | null }>(p: T) {
     const { publicToken, ownerPasswordHash: _passwordHash, ...rest } = p;
     return {
       ...rest,
+      ...this.annualView(p),
       items: p.items as unknown as ProposalItem[],
-      closingCents: closingChargeCents(p),
+      closingCents: closingFor(p),
       monthlyNetCents: Math.max(0, p.monthlyCents - p.discountMonthlyCents),
       link: `${webUrl()}/proposta/${publicToken}`,
+    };
+  }
+
+  /** Números do anual congelados na proposta (economia e equivalente mensal só para mostrar). */
+  private annualView(p: ProposalMoney) {
+    if (p.billingMode !== 'ANNUAL') return { annual: null };
+    return {
+      annual: {
+        discountBps: p.annualDiscountBps,
+        listCents: p.annualListCents,
+        totalCents: p.annualTotalCents,
+        savingsCents: p.annualListCents - p.annualTotalCents,
+        perMonthCents: Math.round(p.annualTotalCents / 12),
+        months: 12,
+      },
     };
   }
 
@@ -282,6 +335,7 @@ export class VendasService implements OnModuleInit {
       ...data, items: p.items as unknown as ProposalItem[], monthlyCents: p.monthlyCents, setupCents: p.setupCents,
       discountMonthlyCents: p.discountMonthlyCents, discountSetupCents: p.discountSetupCents,
       seller: p.seller.name, date: brazilDay().split('-').reverse().join('/'),
+      billingMode: p.billingMode, annualDiscountBps: p.annualDiscountBps, annualListCents: p.annualListCents, annualTotalCents: p.annualTotalCents,
     });
     const reviewHash = createHash('sha256').update(JSON.stringify({ id, data, body })).digest('hex');
     return { body, reviewHash, data, lastUpdatedAt: p.updatedAt };
@@ -387,45 +441,83 @@ export class VendasService implements OnModuleInit {
       setupCents: p.setupCents,
       discountMonthlyCents: p.discountMonthlyCents,
       discountSetupCents: p.discountSetupCents,
-      closingCents: closingChargeCents(p),
+      billingMode: p.billingMode,
+      ...this.annualView(p),
+      closingCents: closingFor(p),
       charge: charge ? { status: charge.status, valueCents: charge.valueCents, simulated: !charge.asaasPaymentId } : null,
     };
   }
 
   // ---------- Cobrança do fechamento ----------
 
-  /** Implantação + 1ª mensalidade no Asaas da GestorPec. O cliente paga na página da proposta (Pix ou cartão). */
+  /**
+   * Cobrança do fechamento no Asaas da GestorPec, com os valores congelados na proposta:
+   * mensal = implantação + 1ª mensalidade; anual = 12 meses à vista + implantação, numa cobrança só.
+   * A linha é gravada antes de falar com o Asaas e `activeKey` (único) impede duas cobranças para a mesma proposta,
+   * mesmo com cliques repetidos ou pedidos ao mesmo tempo.
+   */
   async createCharge(proposalId: string) {
-    const p = await this.prisma.proposal.findUniqueOrThrow({ where: { id: proposalId }, include: { charges: true } });
-    const open = p.charges.find((c) => c.status === 'PENDING' || c.status === 'PAID');
-    if (open) return open;
-    const valueCents = closingChargeCents(p);
-    const client = this.asaas();
-    if (!client) {
-      if (!fakeAllowed()) throw new BadRequestException('Asaas da GestorPec não configurado (ASAAS_PLATFORM_API_KEY).');
-      return this.prisma.salesCharge.create({ data: { proposalId, valueCents } });
+    const p = await this.prisma.proposal.findUniqueOrThrow({ where: { id: proposalId } });
+    if (!['SIGNED', 'PAID'].includes(p.status)) throw new BadRequestException('Assine o contrato antes de pagar.');
+    let charge = await this.prisma.salesCharge.findUnique({ where: { activeKey: proposalId } });
+    if (!charge) {
+      const client = this.asaas();
+      if (!client && !fakeAllowed()) throw new BadRequestException('Asaas da GestorPec não configurado (ASAAS_PLATFORM_API_KEY).');
+      try {
+        charge = await this.prisma.salesCharge.create({ data: { proposalId, valueCents: closingFor(p), activeKey: proposalId } });
+      } catch (e) {
+        if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+        charge = await this.prisma.salesCharge.findUniqueOrThrow({ where: { activeKey: proposalId } });
+      }
     }
-    let customer = await client.findCustomerByDocument(p.cnpj!);
-    customer ??= await client.createCustomer({
-      name: p.legalName!, cpfCnpj: p.cnpj!, email: p.responsibleEmail ?? undefined, mobilePhone: p.responsiblePhone ?? undefined, externalReference: `venda:${p.id}`,
+    return this.ensureAsaasPayment(charge.id);
+  }
+
+  /** Liga a cobrança ao pagamento no Asaas (cria uma vez só; se a resposta se perdeu, reaproveita pela referência). */
+  private async ensureAsaasPayment(chargeId: string) {
+    const charge = await this.prisma.salesCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { proposal: true } });
+    const client = this.asaas();
+    if (charge.asaasPaymentId || charge.status !== 'PENDING' || !client) return charge;
+    const now = new Date();
+    const { count } = await this.prisma.salesCharge.updateMany({
+      where: { id: chargeId, asaasPaymentId: null, OR: [{ lockUntil: null }, { lockUntil: { lt: now } }] },
+      data: { lockUntil: new Date(now.getTime() + LOCK_MS) },
     });
-    const payment = await client.createPayment({
-      customer,
-      billingType: 'UNDEFINED',
-      value: valueCents / 100,
-      dueDate: dueDay(3),
-      description: `${BRAND_NAME}: implantação e 1ª mensalidade${p.planName ? ` (${p.planName})` : ''}`,
-      externalReference: `venda:${p.id}`,
-    });
-    return this.prisma.salesCharge.create({
-      data: { proposalId, valueCents, asaasCustomerId: customer, asaasPaymentId: payment.id, invoiceUrl: payment.invoiceUrl ?? null },
-    });
+    if (!count) throw new ConflictException('Estamos gerando a cobrança. Tente de novo em alguns segundos.');
+    const p = charge.proposal;
+    const reference = `venda:${p.id}`;
+    try {
+      let customer = charge.asaasCustomerId ?? (await client.findCustomerByDocument(p.cnpj!));
+      customer ??= await client.createCustomer({
+        name: p.legalName!, cpfCnpj: p.cnpj!, email: p.responsibleEmail ?? undefined, mobilePhone: p.responsiblePhone ?? undefined, externalReference: reference,
+      });
+      const reused = (await client.findPaymentsByReference(reference)).find((x) => !x.deleted && Math.round(x.value * 100) === charge.valueCents && !['REFUNDED', 'CHARGEBACK_REQUESTED'].includes(x.status));
+      const payment = reused ?? (await client.createPayment({
+        customer,
+        billingType: 'UNDEFINED',
+        value: charge.valueCents / 100,
+        dueDate: dueDay(3),
+        description: p.billingMode === 'ANNUAL'
+          ? `${BRAND_NAME}: plano anual à vista (12 meses)${p.planName ? ` ${p.planName}` : ''}${p.setupCents - p.discountSetupCents > 0 ? ' + implantação' : ''}`
+          : `${BRAND_NAME}: implantação e 1ª mensalidade${p.planName ? ` (${p.planName})` : ''}`,
+        externalReference: reference,
+      }));
+      return await this.prisma.salesCharge.update({
+        where: { id: chargeId },
+        data: { asaasCustomerId: customer, asaasPaymentId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, lockUntil: null },
+        include: { proposal: true },
+      });
+    } catch (e) {
+      await this.prisma.salesCharge.update({ where: { id: chargeId }, data: { lockUntil: null } });
+      if (e instanceof AsaasError) throw new BadRequestException(e.message);
+      throw e;
+    }
   }
 
   private async openCharge(token: string) {
     const p = await this.byToken(token);
     if (!['SIGNED', 'PAID'].includes(p.status)) throw new BadRequestException('Assine o contrato antes de pagar.');
-    const charge = p.charges[0] ?? (await this.createCharge(p.id));
+    const charge = await this.createCharge(p.id);
     return { p, charge };
   }
 
@@ -436,19 +528,32 @@ export class VendasService implements OnModuleInit {
     if (!client || !charge.asaasPaymentId) return { paid: false, simulated: true };
     try {
       const qr = await client.pixQrCode(charge.asaasPaymentId);
-      return { paid: false, qrCode: qr.encodedImage, copyPaste: qr.payload };
+      return { paid: false, qrCode: qr.encodedImage, copyPaste: qr.payload, valueCents: charge.valueCents };
     } catch (e) {
       if (e instanceof AsaasError) throw new BadRequestException(e.message);
       throw e;
     }
   }
 
+  /** Cartão em uma vez (sem parcelas), no valor congelado. A trava evita duas tentativas ao mesmo tempo. */
   async payCard(token: string, dto: PayCardDto, remoteIp: string) {
     const { p, charge } = await this.openCharge(token);
     if (charge.status === 'PAID') return this.publicView(token);
     const client = this.asaas();
     if (!client || !charge.asaasPaymentId) throw new BadRequestException('Pagamento simulado: use o botão "Pagar (simulado)".');
+    const now = new Date();
+    const { count } = await this.prisma.salesCharge.updateMany({
+      where: { id: charge.id, status: 'PENDING', OR: [{ lockUntil: null }, { lockUntil: { lt: now } }] },
+      data: { lockUntil: new Date(now.getTime() + LOCK_MS) },
+    });
+    if (!count) throw new ConflictException('Já tem um pagamento em andamento. Aguarde a confirmação.');
     try {
+      // Antes de cobrar, confere se já não caiu (ex.: clique repetido depois de um timeout).
+      const current = await client.getPayment(charge.asaasPaymentId);
+      if (PAID.includes(current.status)) {
+        await this.chargePaid(charge.id);
+        return this.publicView(token);
+      }
       const r = await client.payWithCreditCard(charge.asaasPaymentId, {
         creditCard: dto.card,
         creditCardHolderInfo: {
@@ -460,6 +565,8 @@ export class VendasService implements OnModuleInit {
     } catch (e) {
       if (e instanceof AsaasError) throw new BadRequestException(e.message);
       throw e;
+    } finally {
+      await this.prisma.salesCharge.updateMany({ where: { id: charge.id }, data: { lockUntil: null } });
     }
     return this.publicView(token);
   }
@@ -482,25 +589,28 @@ export class VendasService implements OnModuleInit {
   /** Chamado pelo webhook do Asaas da GestorPec e pelas conferências. Sempre consulta o Asaas. */
   async onAsaasPayment(paymentId: string) {
     const charge = await this.prisma.salesCharge.findUnique({ where: { asaasPaymentId: paymentId } });
-    if (!charge || charge.status === 'PAID') return;
+    if (!charge || charge.status === 'PAID' || charge.status === 'CANCELLED') return;
     const client = this.asaas();
     if (!client) return;
     const pay = await client.getPayment(paymentId);
     if (PAID.includes(pay.status)) await this.chargePaid(charge.id);
-    else if (pay.status === 'OVERDUE') await this.prisma.salesCharge.update({ where: { id: charge.id }, data: { status: 'OVERDUE' } });
+    else if (pay.status === 'OVERDUE') await this.prisma.salesCharge.updateMany({ where: { id: charge.id, status: 'PENDING' }, data: { status: 'OVERDUE' } });
   }
 
   /**
    * Pagou: cria o restaurante "aguardando implantação" com os módulos contratados e o acesso do dono.
-   * Idempotente (webhook e conferência podem chegar juntos).
+   * Idempotente (webhook repetido, conferência e clique podem chegar juntos): só quem vira a cobrança para PAID cria o restaurante.
+   * Anual: registra os 12 meses pagos (prepaidUntil) e a próxima mensalidade só depois deles (billingStartsAt).
    */
   async chargePaid(chargeId: string) {
     const paidAt = new Date();
     const tenantId = await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.salesCharge.updateMany({ where: { id: chargeId, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'PAID', paidAt } });
+      const { count } = await tx.salesCharge.updateMany({ where: { id: chargeId, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'PAID', paidAt, lockUntil: null } });
       if (!count) return null;
       const charge = await tx.salesCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { proposal: { include: { lead: true } } } });
       const p = charge.proposal;
+      if (p.status === 'PAID' || p.lead.tenantId) return null;
+      const nextFee = billingStartsAt(paidAt, paidMonths(p.billingMode));
       const tenant = await tx.tenant.create({
         data: {
           name: p.lead.restaurantName,
@@ -510,7 +620,8 @@ export class VendasService implements OnModuleInit {
           email: p.responsibleEmail,
           status: 'ONBOARDING',
           planId: p.planId,
-          billingStartsAt: billingStartsAt(paidAt),
+          billingStartsAt: nextFee,
+          ...(p.billingMode === 'ANNUAL' ? { prepaidUntil: nextFee, prepaidModuleCodes: p.moduleCodes } : {}),
           modules: { create: p.moduleCodes.map((moduleCode) => ({ moduleCode, active: true, startsAt: paidAt })) },
         },
       });
@@ -520,7 +631,10 @@ export class VendasService implements OnModuleInit {
       await tx.membership.create({ data: { userId: user.id, tenantId: tenant.id, role: 'OWNER' } });
       await tx.proposal.update({ where: { id: p.id }, data: { status: 'PAID', ownerPasswordHash: null } });
       await tx.lead.update({ where: { id: p.leadId }, data: { status: 'WON', tenantId: tenant.id } });
-      await this.audit.log({ tenantId: tenant.id, action: 'sales.closed', entity: 'proposal', entityId: p.id, after: { tenantId: tenant.id, modules: p.moduleCodes, valueCents: charge.valueCents } }, tx);
+      await this.audit.log({
+        tenantId: tenant.id, action: 'sales.closed', entity: 'proposal', entityId: p.id,
+        after: { tenantId: tenant.id, modules: p.moduleCodes, valueCents: charge.valueCents, billingMode: p.billingMode, paidMonths: paidMonths(p.billingMode), billingStartsAt: nextFee },
+      }, tx);
       return tenant.id;
     });
     if (tenantId) this.log.log(`Venda fechada: restaurante ${tenantId} criado aguardando implantação.`);
@@ -548,7 +662,7 @@ export class VendasService implements OnModuleInit {
       this.prisma.lead.groupBy({ by: ['sellerId', 'status'], _count: true }),
       this.prisma.salesCharge.findMany({
         where: { status: 'PAID', paidAt: { gte: from, lt: to } },
-        include: { proposal: { select: { id: true, sellerId: true, planName: true, monthlyCents: true, discountMonthlyCents: true, lead: { select: { restaurantName: true, tenantId: true } } } } },
+        include: { proposal: { select: { id: true, sellerId: true, planName: true, monthlyCents: true, discountMonthlyCents: true, billingMode: true, annualTotalCents: true, lead: { select: { restaurantName: true, tenantId: true } } } } },
         orderBy: { paidAt: 'desc' },
       }),
       this.prisma.tenant.findMany({ where: { status: 'ONBOARDING' }, select: { id: true, name: true, createdAt: true, salesLead: { select: { seller: { select: { name: true } } } } }, orderBy: { createdAt: 'asc' } }),
@@ -568,16 +682,18 @@ export class VendasService implements OnModuleInit {
       })
       .filter((s) => s.staffRole === 'SELLER' || s.closed > 0 || Object.keys(s.funnel).length > 0);
     return {
-      settings: { maxDiscountBps: settings.maxDiscountBps, sellerCommissionBps: settings.sellerCommissionBps, signature: settings.signature, asaasConfigured: settings.asaasConfigured },
+      settings: { maxDiscountBps: settings.maxDiscountBps, annualDefaultBps: settings.annualDefaultBps, sellerCommissionBps: settings.sellerCommissionBps, signature: settings.signature, asaasConfigured: settings.asaasConfigured },
       sellers: bySeller,
       closed: paid.map((c) => ({
         id: c.id, paidAt: c.paidAt, valueCents: c.valueCents, restaurantName: c.proposal.lead.restaurantName, tenantId: c.proposal.lead.tenantId,
-        planName: c.proposal.planName, monthlyNetCents: c.proposal.monthlyCents - c.proposal.discountMonthlyCents,
+        planName: c.proposal.planName, billingMode: c.proposal.billingMode,
+        // Anual: equivalente mensal do que foi pago (total ÷ 12), para o MRR não inflar.
+        monthlyNetCents: c.proposal.billingMode === 'ANNUAL' ? Math.round(c.proposal.annualTotalCents / 12) : c.proposal.monthlyCents - c.proposal.discountMonthlyCents,
         seller: sellers.find((s) => s.id === c.proposal.sellerId)?.name ?? '',
       })),
       open: proposals.map((p) => ({
         id: p.id, leadId: p.leadId, restaurantName: p.lead.restaurantName, seller: p.seller.name, status: p.status,
-        contract: p.contract?.status ?? null, charge: p.charges[0]?.status ?? null, closingCents: closingChargeCents(p), updatedAt: p.updatedAt,
+        contract: p.contract?.status ?? null, charge: p.charges[0]?.status ?? null, closingCents: closingFor(p), billingMode: p.billingMode, updatedAt: p.updatedAt,
       })),
       onboarding: onboarding.map((t) => ({ id: t.id, name: t.name, since: t.createdAt, seller: t.salesLead?.seller.name ?? null })),
     };

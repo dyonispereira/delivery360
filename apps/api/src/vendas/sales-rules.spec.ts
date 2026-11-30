@@ -1,4 +1,5 @@
-import { billingStartsAt, buildProposal, checkDiscount, closingChargeCents, fillContract, SalesRuleError } from './sales-rules';
+import { annualQuote } from '@delivery360/shared';
+import { checkAnnualDiscount, checkAnnualLimits, closingFor, paymentCondition, billingStartsAt, buildProposal, checkDiscount, closingChargeCents, fillContract, SalesRuleError } from './sales-rules';
 
 const catalog = {
   plans: [
@@ -61,5 +62,68 @@ describe('portal de vendas: regras', () => {
     expect(text).toMatch(/- Plano Essencial: R\$\s289,00\/mês/);
     expect(text).toMatch(/R\$\s280,00 /);
     expect(text).toContain('{{xyz}}');
+  });
+
+  describe('anual à vista', () => {
+    const limits = { annualDefaultBps: 3500, annualSellerMaxBps: 4000, annualAdminMaxBps: 4500 };
+
+    it('bate com a tabela do exemplo (Cardápio Digital R$ 149, sem implantação)', () => {
+      expect(annualQuote(14_900, 3500)).toMatchObject({ listCents: 178_800, totalCents: 116_220, savingsCents: 62_580, perMonthCents: 9_685, dueTodayCents: 116_220 });
+      expect(annualQuote(14_900, 4000)).toMatchObject({ totalCents: 107_280, savingsCents: 71_520 });
+      expect(annualQuote(14_900, 4500)).toMatchObject({ totalCents: 98_340, savingsCents: 80_460 });
+    });
+
+    it('implantação fica fora da base e soma no total de hoje; arredonda uma vez no total', () => {
+      const q = annualQuote(28_900 + 24_900, 3333, 50_000);
+      expect(q.listCents).toBe(645_600);
+      expect(q.totalCents).toBe(Math.round((645_600 * 6667) / 10_000));
+      expect(q.dueTodayCents).toBe(q.totalCents + 50_000);
+    });
+
+    it('limites em ordem e permissão de quem aplica', () => {
+      expect(() => checkAnnualLimits(limits)).not.toThrow();
+      expect(() => checkAnnualLimits({ ...limits, annualDefaultBps: 4100 })).toThrow('limite do vendedor');
+      expect(() => checkAnnualLimits({ ...limits, annualSellerMaxBps: 4600 })).toThrow('super admin');
+      expect(() => checkAnnualLimits({ ...limits, annualAdminMaxBps: 9500 })).toThrow('90%');
+      expect(() => checkAnnualDiscount(4000, limits, false)).not.toThrow();
+      expect(() => checkAnnualDiscount(4001, limits, false)).toThrow('só com o super admin');
+      expect(() => checkAnnualDiscount(4500, limits, true)).not.toThrow();
+      expect(() => checkAnnualDiscount(4501, limits, true)).toThrow('vai até 45%');
+    });
+
+    it('fechamento do anual = total anual + implantação; mensal segue igual', () => {
+      const base = { monthlyCents: 14_900, setupCents: 30_000, discountMonthlyCents: 0, discountSetupCents: 5_000, annualTotalCents: 116_220 };
+      expect(closingFor({ ...base, billingMode: 'ANNUAL' })).toBe(116_220 + 25_000);
+      expect(closingFor({ ...base, billingMode: 'MONTHLY' })).toBe(14_900 + 25_000);
+    });
+
+    it('próxima mensalidade 12 meses depois, contando no fuso de Brasília', () => {
+      expect(billingStartsAt(new Date('2026-11-30T15:00:00Z'), 12).toISOString()).toBe('2027-11-30T15:00:00.000Z');
+      // 29/02/2028 + 12 meses = 28/02/2029
+      expect(billingStartsAt(new Date('2028-02-29T15:00:00Z'), 12).toISOString()).toBe('2029-02-28T15:00:00.000Z');
+      // 30/03 às 23h em Brasília (já 31/03 em UTC) → 30/04 em Brasília.
+      expect(billingStartsAt(new Date('2026-03-31T02:00:00Z'), 1).toISOString()).toBe('2026-05-01T02:00:00.000Z');
+    });
+
+    it('contrato do anual diz modalidade, referência, desconto, economia, 12 meses e total', () => {
+      const text = paymentCondition({
+        legalName: 'X', cnpj: '1', responsibleName: 'A', responsibleCpf: '1', address: 'R', items: [], seller: 'B', date: 'hoje',
+        monthlyCents: 14_900, setupCents: 0, discountMonthlyCents: 0, discountSetupCents: 0,
+        billingMode: 'ANNUAL', annualDiscountBps: 3500, annualListCents: 178_800, annualTotalCents: 116_220,
+      }).replace(/\u00a0/g, ' ');
+      expect(text).toContain('anual à vista');
+      expect(text).toContain('R$ 149,00');
+      expect(text).toContain('35%');
+      expect(text).toContain('economia de R$ 625,80');
+      expect(text).toContain('R$ 1.162,20, que cobre 12 meses');
+      expect(text).toContain('Total a pagar na assinatura: R$ 1.162,20');
+    });
+
+    it('modelo próprio sem {{condicao}} recebe a condição no fim', () => {
+      const c = { legalName: 'X', cnpj: '1', responsibleName: 'A', responsibleCpf: '1', address: 'R', items: [], seller: 'B', date: 'hoje',
+        monthlyCents: 100, setupCents: 0, discountMonthlyCents: 0, discountSetupCents: 0 };
+      expect(fillContract('Contrato {{contratante}}', c)).toContain('CONDIÇÃO DE PAGAMENTO\nModalidade: mensal.');
+      expect(fillContract('A {{condicao}} B', c)).not.toContain('CONDIÇÃO DE PAGAMENTO');
+    });
   });
 });

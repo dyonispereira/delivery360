@@ -43,6 +43,12 @@ export class ProposalDto {
 
   @IsInt() @Min(0) discountMonthlyCents: number;
   @IsInt() @Min(0) discountSetupCents: number;
+
+  /** Sem valor = mensal (como sempre foi). */
+  @IsOptional() @IsIn(['MONTHLY', 'ANNUAL']) billingMode?: 'MONTHLY' | 'ANNUAL';
+
+  /** Anual à vista: desconto em pontos-base (3500 = 35%). Sem valor = oferta padrão do admin. */
+  @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDiscountBps?: number;
 }
 
 /** Dados do contratante, preenchidos pelo cliente na página da proposta. */
@@ -67,6 +73,9 @@ export class SalesSettingsDto {
   @IsInt() @Min(0) @Max(10_000) sellerCommissionBps: number;
   @IsInt() @Min(1) @Max(90) proposalValidDays: number;
   @IsOptional() @IsString() @MaxLength(50_000) contractTemplate?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDefaultBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9_000) annualSellerMaxBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9_000) annualAdminMaxBps?: number;
 }
 
 class CardDto {

@@ -2,7 +2,7 @@
  * Regras puras do portal de vendas: montar o pacote, limite de desconto, valor do fechamento,
  * início da cobrança mensal e preenchimento do contrato.
  */
-import { formatBRL, packagePrice } from '@delivery360/shared';
+import { annualQuote, bpsLabel, formatBRL, packagePrice, type BillingMode } from '@delivery360/shared';
 
 export interface CatalogModule {
   code: string;
@@ -97,13 +97,51 @@ export function closingChargeCents(p: { monthlyCents: number; setupCents: number
 }
 
 /** A 1ª mensalidade cobre um mês a partir do pagamento; a fatura mensal cobra a partir do dia seguinte a esse mês. */
-export function billingStartsAt(paidAt: Date) {
-  const d = new Date(paidAt);
-  const day = d.getUTCDate();
-  d.setUTCMonth(d.getUTCMonth() + 1);
-  // 31/01 + 1 mês não pode virar 03/03: fica no último dia do mês seguinte.
-  if (d.getUTCDate() !== day) d.setUTCDate(0);
-  return d;
+export function billingStartsAt(paidAt: Date, months = 1) {
+  // Conta no fuso da fatura (Brasília, UTC−3 fixo): pago às 23h de 30/03 em Brasília vence em 30/04, não em 29/04.
+  const local = new Date(paidAt.getTime() - BRT_OFFSET_MS);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth() + months;
+  // 31/01 + 1 mês não pode virar 03/03: fica no último dia do mês de destino.
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const target = Date.UTC(y, m, Math.min(local.getUTCDate(), lastDay), local.getUTCHours(), local.getUTCMinutes(), local.getUTCSeconds(), local.getUTCMilliseconds());
+  return new Date(target + BRT_OFFSET_MS);
+}
+
+const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+/** Meses cobertos pelo pagamento do fechamento: 1 no mensal, 12 no anual à vista. */
+export const paidMonths = (mode: BillingMode) => (mode === 'ANNUAL' ? 12 : 1);
+
+export interface AnnualLimits {
+  annualDefaultBps: number;
+  annualSellerMaxBps: number;
+  annualAdminMaxBps: number;
+}
+
+/** Ordem obrigatória: oferta padrão ≤ limite do vendedor ≤ limite do super admin ≤ 90%. */
+export function checkAnnualLimits(l: AnnualLimits) {
+  const vals = [l.annualDefaultBps, l.annualSellerMaxBps, l.annualAdminMaxBps];
+  if (vals.some((v) => !Number.isInteger(v) || v < 0 || v > 9_000)) throw new SalesRuleError('Os descontos anuais precisam ficar entre 0% e 90%.');
+  if (l.annualDefaultBps > l.annualSellerMaxBps) throw new SalesRuleError('A oferta anual padrão não pode passar do limite do vendedor.');
+  if (l.annualSellerMaxBps > l.annualAdminMaxBps) throw new SalesRuleError('O limite do vendedor não pode passar do limite do super admin.');
+}
+
+/** Desconto anual: o vendedor vai até o limite dele; acima disso, só o super admin (até o limite excepcional). */
+export function checkAnnualDiscount(bps: number, l: AnnualLimits, superAdmin: boolean) {
+  if (!Number.isInteger(bps) || bps < 0) throw new SalesRuleError('Desconto anual inválido.');
+  if (bps > l.annualAdminMaxBps) throw new SalesRuleError(`O desconto anual vai até ${bpsLabel(l.annualAdminMaxBps)}.`);
+  if (!superAdmin && bps > l.annualSellerMaxBps) {
+    throw new SalesRuleError(`Desconto anual acima de ${bpsLabel(l.annualSellerMaxBps)} só com o super admin.`);
+  }
+}
+
+/** Valor do fechamento conforme a modalidade congelada na proposta. */
+export function closingFor(p: {
+  billingMode: BillingMode; monthlyCents: number; setupCents: number; discountMonthlyCents: number; discountSetupCents: number; annualTotalCents: number;
+}) {
+  if (p.billingMode === 'ANNUAL') return p.annualTotalCents + Math.max(0, p.setupCents - p.discountSetupCents);
+  return closingChargeCents(p);
 }
 
 /** CNPJ (14) ou CPF (11), só números. */
@@ -122,6 +160,35 @@ export interface ContractData {
   discountSetupCents: number;
   seller: string;
   date: string;
+  /** Ausente = mensal (propostas antigas). */
+  billingMode?: BillingMode;
+  annualDiscountBps?: number;
+  annualListCents?: number;
+  annualTotalCents?: number;
+}
+
+/** Texto da condição de pagamento (vai no contrato e no PDF assinado). */
+export function paymentCondition(c: ContractData) {
+  const setup = formatBRL(Math.max(0, c.setupCents - c.discountSetupCents));
+  if (c.billingMode !== 'ANNUAL') {
+    return [
+      'Modalidade: mensal.',
+      `Mensalidade: ${formatBRL(Math.max(0, c.monthlyCents - c.discountMonthlyCents))}. Implantação: ${setup}.`,
+      'A implantação e a 1ª mensalidade são pagas na assinatura deste contrato. As mensalidades seguintes vêm na fatura mensal da Restora360, junto com a comissão sobre as vendas, quando houver.',
+    ].join('\n');
+  }
+  const total = c.annualTotalCents ?? 0;
+  const list = c.annualListCents ?? c.monthlyCents * 12;
+  const setupNet = Math.max(0, c.setupCents - c.discountSetupCents);
+  return [
+    'Modalidade: anual à vista (12 meses pagos em uma única cobrança, por Pix ou cartão em uma vez).',
+    `Mensalidade de referência: ${formatBRL(c.monthlyCents)} (12 meses = ${formatBRL(list)}).`,
+    `Desconto anual: ${bpsLabel(c.annualDiscountBps ?? 0)}, economia de ${formatBRL(list - total)}.`,
+    `Valor do plano anual: ${formatBRL(total)}, que cobre 12 meses de uso a partir da confirmação do pagamento.`,
+    `Implantação: ${setup} (cobrada à parte, sem o desconto anual).`,
+    `Total a pagar na assinatura: ${formatBRL(total + setupNet)}.`,
+    'Durante os 12 meses pagos, a fatura mensal da Restora360 não cobra a mensalidade nem os módulos contratados aqui; cobra só a comissão sobre as vendas, quando houver, e módulos ligados depois. Ao fim do período, a mensalidade volta na fatura mensal.',
+  ].join('\n');
 }
 
 const fmtDoc = (d: string) =>
@@ -147,8 +214,12 @@ export function fillContract(template: string, c: ContractData) {
     desconto_implantacao: formatBRL(c.discountSetupCents),
     vendedor: c.seller,
     data: c.date,
+    modalidade: c.billingMode === 'ANNUAL' ? 'anual à vista (12 meses)' : 'mensal',
+    condicao: paymentCondition(c),
   };
-  return template.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key: string) => values[key] ?? all);
+  const filled = template.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key: string) => values[key] ?? all);
+  // Modelo próprio sem {{condicao}}: a condição de pagamento entra no fim, para o contrato sempre dizer o que foi vendido.
+  return /\{\{\s*condicao\s*\}\}/.test(template) ? filled : `${filled}\n\nCONDIÇÃO DE PAGAMENTO\n${values.condicao}`;
 }
 
 /** Modelo inicial. RASCUNHO: precisa da revisão do jurídico antes de usar com cliente de verdade. */
@@ -161,9 +232,8 @@ CONTRATANTE: {{contratante}}, CNPJ {{cnpj}}, com endereço em {{endereco}}, repr
 A CONTRATADA libera à CONTRATANTE o uso do sistema Restora360 com os itens abaixo:
 {{itens}}
 
-2. VALORES
-Mensalidade: {{mensalidade}}. Implantação: {{implantacao}}.
-A implantação e a 1ª mensalidade são pagas na assinatura deste contrato. As mensalidades seguintes vêm na fatura mensal da Restora360, junto com a comissão sobre as vendas, quando houver.
+2. VALORES E PAGAMENTO
+{{condicao}}
 
 3. IMPLANTAÇÃO
 Depois do pagamento, a equipe da CONTRATADA configura o sistema. O acesso fica com o aviso "aguardando implantação" até a configuração terminar.
