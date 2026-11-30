@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { formatBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { PitchEditor } from './argumentos';
 
 interface Overview {
   settings: { maxDiscountBps: number; sellerCommissionBps: number; asaasConfigured: boolean };
@@ -261,6 +262,8 @@ export default function AdminVendasPage() {
           <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar regras'}</button>
         </form>
       )}
+
+      <PitchEditor />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { annualQuote, BRAND_NAME } from '@delivery360/shared';
+import { annualQuote, BRAND_NAME, isModuleCode, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, resolvePitch } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import type { AuthUser } from '../access/access.types';
@@ -15,7 +15,7 @@ import {
 } from './sales-rules';
 import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
-import type { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import type { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 /** Trava curta (criar a cobrança no Asaas ou pagar com cartão). */
@@ -116,11 +116,46 @@ export class VendasService implements OnModuleInit {
       plans: plans.map((p) => ({
         id: p.id, name: p.name, description: p.description, monthlyCents: p.monthlyCents, setupCents: p.setupCents,
         highlight: p.highlight, active: p.active, modules: p.modules.map((m) => m.moduleCode),
+        pitch: resolvePitch(p, PLAN_PITCH_DEFAULTS[p.name]),
       })),
       modules: modules.map((m) => ({
         code: m.code, name: m.name, description: m.description, monthlyCents: m.monthlyCents, setupCents: m.setupCents, service: m.service, active: m.active,
+        pitch: resolvePitch(m, isModuleCode(m.code) ? MODULE_PITCH_DEFAULTS[m.code] : undefined),
       })),
     };
+  }
+
+  /** Para o admin editar: o texto em uso, o salvo e o padrão de cada plano e módulo. */
+  async pitches() {
+    const [plans, modules] = await Promise.all([
+      this.prisma.plan.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+      this.prisma.module.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+    ]);
+    const row = (kind: 'plan' | 'module', key: string, name: string, active: boolean, saved: { salesPitch: string | null; salesResults: string[]; salesHook: string | null }, def?: { pitch: string; results: string[]; hook?: string }) => ({
+      kind, key, name, active, ...resolvePitch(saved, def), defaults: def ?? null,
+    });
+    return {
+      plans: plans.map((p) => row('plan', p.id, p.name, p.active, p, PLAN_PITCH_DEFAULTS[p.name])),
+      modules: modules.map((m) => row('module', m.code, m.name, m.active, m, isModuleCode(m.code) ? MODULE_PITCH_DEFAULTS[m.code] : undefined)),
+    };
+  }
+
+  /** Salva o argumento de um plano ou módulo. Tudo vazio volta para o padrão. */
+  async setPitch(actor: AuthUser, kind: 'plan' | 'module', key: string, dto: SalesPitchDto) {
+    const data = {
+      salesPitch: dto.pitch?.trim() || null,
+      salesResults: dto.results.map((r) => r.trim()).filter(Boolean),
+      salesHook: dto.hook?.trim() || null,
+    };
+    const found = kind === 'plan' ? await this.prisma.plan.findUnique({ where: { id: key } }) : await this.prisma.module.findUnique({ where: { code: key } });
+    if (!found) throw new NotFoundException(kind === 'plan' ? 'Plano não encontrado.' : 'Módulo não encontrado.');
+    if (kind === 'plan') await this.prisma.plan.update({ where: { id: key }, data });
+    else await this.prisma.module.update({ where: { code: key }, data });
+    await this.audit.log({
+      userId: actor.id, action: 'sales.pitch', entity: kind, entityId: key,
+      before: { salesPitch: found.salesPitch, salesResults: found.salesResults, salesHook: found.salesHook }, after: data,
+    });
+    return (await this.pitches())[kind === 'plan' ? 'plans' : 'modules'].find((r) => r.key === key);
   }
 
   // ---------- Leads ----------

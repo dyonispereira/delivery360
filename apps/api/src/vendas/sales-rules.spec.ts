@@ -127,3 +127,22 @@ describe('portal de vendas: regras', () => {
     });
   });
 });
+
+describe('argumento de venda', () => {
+  const { MODULE_CODES, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, resolvePitch } = jest.requireActual('@delivery360/shared');
+
+  it('todo plano do seed e todo módulo tem texto padrão, sem prometer número', () => {
+    for (const name of ['Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360', 'Resultado 360']) expect(PLAN_PITCH_DEFAULTS[name]?.results.length).toBeGreaterThan(2);
+    for (const code of MODULE_CODES) expect(MODULE_PITCH_DEFAULTS[code]?.pitch).toBeTruthy();
+    const all = [...Object.values(PLAN_PITCH_DEFAULTS), ...Object.values(MODULE_PITCH_DEFAULTS)] as { pitch: string; results: string[]; hook?: string }[];
+    // Nada de "dobra o faturamento", "30% a mais" etc.: resultado depende do restaurante.
+    for (const p of all) expect(`${p.pitch} ${p.results.join(' ')}`).not.toMatch(/%|\bdobr|\btriplic|garant|\d+ ?(x|vezes)\b/i);
+  });
+
+  it('texto do admin vence campo a campo; vazio volta ao padrão', () => {
+    const def = { pitch: 'Padrão', results: ['a', 'b'], hook: 'Pergunta?' };
+    expect(resolvePitch({}, def)).toEqual({ ...def, custom: false });
+    expect(resolvePitch({ salesPitch: 'Meu texto', salesResults: [' ', ''] }, def)).toEqual({ pitch: 'Meu texto', results: ['a', 'b'], hook: 'Pergunta?', custom: true });
+    expect(resolvePitch({ salesResults: ['x'] }, undefined)).toEqual({ pitch: '', results: ['x'], hook: undefined, custom: true });
+  });
+});

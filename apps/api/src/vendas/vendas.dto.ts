@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { Equals, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -104,4 +104,17 @@ export class InPersonSignatureDto extends CustomerDataDto {
 
   @IsArray()
   signature: unknown[];
+}
+
+/** Argumento de venda de um plano ou módulo. Tudo vazio = volta para o texto padrão. */
+export class SalesPitchDto {
+  @IsOptional() @IsString() @MaxLength(800)
+  pitch?: string | null;
+
+  @IsArray() @ArrayMaxSize(8, { message: 'Use até 8 resultados.' })
+  @IsString({ each: true }) @MaxLength(200, { each: true, message: 'Cada resultado com até 200 letras.' })
+  results: string[];
+
+  @IsOptional() @IsString() @MaxLength(200)
+  hook?: string | null;
 }
