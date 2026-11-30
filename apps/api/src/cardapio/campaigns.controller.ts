@@ -4,7 +4,7 @@ import type { AuthUser } from '../access/access.types';
 import { CampaignDto } from './cardapio.dto';
 import { CampaignsService } from './campaigns.service';
 
-/** Campanhas da rede: só a equipe Delivery360 cria, altera e apaga. */
+/** Campanhas da rede: só a equipe Restora360 cria, altera e apaga. */
 @StaffOnly()
 @Controller('admin/campaigns')
 export class CampaignsController {

@@ -47,6 +47,13 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     adminToken = res.body.accessToken;
   });
 
+  it('responde com cabeçalhos de segurança e sem revelar o servidor', async () => {
+    const res = await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'errada' });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+
   it('rotas privadas exigem login', async () => {
     expect((await http().get('/auth/me')).status).toBe(401);
     expect((await http().get('/admin/tenants')).status).toBe(401);

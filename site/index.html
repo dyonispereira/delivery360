@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Restora360 | Sistema completo para restaurantes e deliverys</title>
+  <meta name="description" content="Cardápio digital com QR Code, loja online com Pix e cartão, PDV com NFC-e, salão com garçom, totem, entregas e financeiro com DRE. Venda em todos os canais e saiba quanto sobra em cada pedido.">
+  <meta name="theme-color" content="#14100d">
+  <!-- Domínio: restora360.com.br (o sistema fica em app.restora360.com.br). -->
+  <link rel="canonical" href="https://restora360.com.br/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Restora360">
+  <meta property="og:title" content="Restora360 | Venda em todos os canais e veja o lucro de cada pedido">
+  <meta property="og:description" content="Cardápio digital, PDV com NFC-e, salão, totem, entregas e financeiro num só sistema para restaurantes e deliverys.">
+  <meta property="og:url" content="https://restora360.com.br/">
+  <meta property="og:image" content="https://restora360.com.br/img/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/site.css">
+  <script>document.documentElement.classList.add('js')</script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Restora360",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Web, Android, iOS",
+    "inLanguage": "pt-BR",
+    "description": "Sistema para restaurantes e deliverys: cardápio digital, loja online, PDV com NFC-e, salão, totem, entregas, fidelidade e financeiro com DRE.",
+    "publisher": { "@type": "Organization", "name": "GestorPec" }
+  }
+  </script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a1f"/><stop offset="1" stop-color="#ff3d2e"/></linearGradient>
+  </defs>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3h2.6l2.4 11.4a2 2 0 0 0 2 1.6h8.2a2 2 0 0 0 2-1.5L21.5 7H6"/></symbol>
+  <symbol id="i-pix" viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M7 7l5 5 5-5M7 17l5-5 5 5"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10.3 20a2 2 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-chef" viewBox="0 0 24 24"><path d="M6 14a4 4 0 0 1-.7-7.9A5 5 0 0 1 14.5 4.6 4 4 0 1 1 18 14v6H6z"/><path d="M6 17h12"/></symbol>
+  <symbol id="i-bike" viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6h2l3 11.5M5.5 17.5 9 10h7l-3 7.5h-7.5"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M5 3h14v18l-2.5-1.5L14 21l-2-1.5L10 21l-2.5-1.5L5 21z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><path d="M3 9h18M5 9v11M19 9v11M8 9l1-5h6l1 5"/></symbol>
+  <symbol id="i-kiosk" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="15" rx="2"/><path d="M9 21.5h6M12 17.5v4M9 7h6M9 11h4"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.6-4.7A8.5 8.5 0 1 1 20.5 11.5z"/><path d="M8.5 10h7M8.5 13.5h4.5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/></symbol>
+  <symbol id="i-calc" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-wa" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3z"/></symbol>
+</svg>
+
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+<header class="nav" id="topo">
+  <div class="wrap nav-in">
+    <a href="#topo" class="logo" aria-label="Restora360, início">
+      <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="url(#g)" stroke-width="4" stroke-dasharray="62 14" stroke-linecap="round"/><circle cx="16" cy="16" r="4" fill="url(#g)"/></svg></span>
+      <span>Restora<b>360</b></span>
+    </a>
+    <nav aria-label="Principal">
+      <ul class="nav-links">
+        <li><a href="#como-funciona">Como funciona</a></li>
+        <li><a href="#funcionalidades">Funcionalidades</a></li>
+        <li><a href="#lucro">Lucro</a></li>
+        <li><a href="#planos">Planos</a></li>
+        <li><a href="#duvidas">Dúvidas</a></li>
+      </ul>
+    </nav>
+    <div class="nav-cta">
+      <a class="nav-login" href="https://app.restora360.com.br/login">Entrar</a>
+      <a class="btn btn-sm btn-brand" data-wa="Olá! Quero ver uma demonstração do Restora360." href="#contato">Ver demonstração</a>
+    </div>
+  </div>
+</header>
+
+<main id="conteudo">
+
+<!-- HERÓI -->
+<section class="hero">
+  <div class="hero-glow" aria-hidden="true"></div>
+  <div class="hero-grid" aria-hidden="true"></div>
+  <div class="wrap hero-in">
+    <div class="hero-copy">
+      <p class="eyebrow" data-hero>Sistema completo para restaurantes e deliverys</p>
+      <h1 class="hero-title" data-split>Venda em todos os canais. Saiba quanto <em>sobra</em> em cada pedido.</h1>
+      <p class="hero-sub" data-hero>Cardápio digital com QR Code, loja online com Pix e cartão, PDV com nota fiscal, salão, totem e entregas, com o financeiro que fecha o caixa e mostra o seu lucro de verdade.</p>
+      <div class="hero-ctas" data-hero>
+        <a class="btn btn-brand btn-lg" data-wa="Olá! Quero ver uma demonstração do Restora360." href="#contato"><svg class="ic"><use href="#i-wa"/></svg>Quero uma demonstração</a>
+        <a class="btn btn-ghost-dark btn-lg" href="#por-dentro">Ver o sistema por dentro <svg class="ic"><use href="#i-arrow"/></svg></a>
+      </div>
+      <ul class="hero-proof" data-hero>
+        <li><svg class="ic"><use href="#i-check"/></svg>Dinheiro das vendas online direto na conta do restaurante</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Funciona no celular, tablet e computador</li>
+      </ul>
+    </div>
+    <div class="hero-stage" aria-label="Telas do Restora360">
+      <figure class="browser" data-depth="0.4">
+        <div class="browser-bar" aria-hidden="true"><i></i><i></i><i></i><span>Painel do restaurante</span></div>
+        <img src="img/painel.webp" srcset="img/painel-700.webp 700w, img/painel.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="1064" alt="Painel do dono com pedidos do dia, vendas da semana e últimos pedidos" fetchpriority="high">
+      </figure>
+      <figure class="phone hero-phone" data-depth="1">
+        <img src="img/loja.webp" srcset="img/loja-320.webp 320w, img/loja.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="Cardápio digital da loja no celular do cliente">
+      </figure>
+      <div class="chip chip-1" data-depth="1.4"><span class="dot dot-ok"></span>Pedido #128 pago no Pix<small>Cardápio Digital</small></div>
+      <div class="chip chip-2" data-depth="1.8"><svg class="ic"><use href="#i-bike"/></svg>Saiu para entrega<small>Cliente avisado no WhatsApp</small></div>
+      <div class="chip chip-3" data-depth="1.2"><svg class="ic"><use href="#i-chart"/></svg>Lucro do pedido<small>calculado pela ficha técnica</small></div>
+    </div>
+  </div>
+</section>
+
+<!-- CANAIS -->
+<section class="marquee" aria-label="Canais de venda atendidos">
+  <div class="marquee-track">
+    <ul>
+      <li>Cardápio Digital</li><li>QR Code na mesa</li><li>iFood</li><li>99Food</li><li>Keeta</li><li>Balcão (PDV)</li><li>Salão e garçom</li><li>Totem</li><li>WhatsApp</li>
+    </ul>
+    <ul aria-hidden="true">
+      <li>Cardápio Digital</li><li>QR Code na mesa</li><li>iFood</li><li>99Food</li><li>Keeta</li><li>Balcão (PDV)</li><li>Salão e garçom</li><li>Totem</li><li>WhatsApp</li>
+    </ul>
+  </div>
+</section>
+
+<!-- COMO FUNCIONA (história com tela fixa) -->
+<section class="section story" id="como-funciona">
+  <div class="wrap">
+    <header class="sec-head" data-reveal>
+      <p class="eyebrow">Como funciona</p>
+      <h2>Do pedido ao lucro, num sistema só.</h2>
+      <p class="lead">Nada de um app para cada coisa. O pedido entra, vai para a cozinha, sai com o motoboy e já cai no financeiro.</p>
+    </header>
+    <div class="story-grid">
+      <ol class="story-steps">
+        <li class="step" data-step="0">
+          <span class="step-n">01</span>
+          <h3>Vende em todos os canais</h3>
+          <p>Loja online própria com cardápio bonito, QR Code na mesa, balcão, salão e totem. Pix e cartão sem sair da página, com o dinheiro direto na conta do restaurante.</p>
+          <img class="step-img" src="img/loja.webp" srcset="img/loja-320.webp 320w, img/loja.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="Loja online da Fornalha Pizzaria no celular" loading="lazy">
+        </li>
+        <li class="step" data-step="1">
+          <span class="step-n">02</span>
+          <h3>Organiza a cozinha</h3>
+          <p>Painel de pedidos com alerta sonoro e impressão automática. A cozinha vê tudo numa tela grande, na ordem certa, e marca o que ficou pronto.</p>
+          <img class="step-img" src="img/cozinha.webp" srcset="img/cozinha-700.webp 700w, img/cozinha.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Tela da cozinha com pedido em preparo" loading="lazy">
+        </li>
+        <li class="step" data-step="2">
+          <span class="step-n">03</span>
+          <h3>Entrega sem confusão</h3>
+          <p>O motoboy recebe as entregas pelo celular, com rota e código de 4 dígitos. O cliente acompanha no mapa e recebe o status no WhatsApp da sua loja.</p>
+          <img class="step-img" src="img/motoboy.webp" srcset="img/motoboy-320.webp 320w, img/motoboy.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="Tela do motoboy com as entregas do dia" loading="lazy">
+        </li>
+        <li class="step" data-step="3">
+          <span class="step-n">04</span>
+          <h3>Mostra quanto sobrou</h3>
+          <p>Cada venda vira lançamento no financeiro. DRE pronta, margem por produto e por canal, e um caixa que bate com o que entrou de verdade.</p>
+          <img class="step-img" src="img/dre.webp" srcset="img/dre-700.webp 700w, img/dre.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="DRE do mês com receita, custos e lucro" loading="lazy">
+        </li>
+      </ol>
+      <div class="story-stage" aria-hidden="true">
+        <div class="stage-card">
+          <div class="stage-item is-on" data-show="0"><figure class="phone"><img src="img/loja.webp" srcset="img/loja-320.webp 320w, img/loja.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="" loading="lazy"></figure></div>
+          <div class="stage-item" data-show="1"><figure class="browser"><div class="browser-bar"><i></i><i></i><i></i><span>Cozinha</span></div><img src="img/cozinha.webp" srcset="img/cozinha-700.webp 700w, img/cozinha.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="" loading="lazy"></figure></div>
+          <div class="stage-item" data-show="2"><figure class="phone"><img src="img/motoboy.webp" srcset="img/motoboy-320.webp 320w, img/motoboy.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="" loading="lazy"></figure></div>
+          <div class="stage-item" data-show="3"><figure class="browser"><div class="browser-bar"><i></i><i></i><i></i><span>Gestão · DRE</span></div><img src="img/dre.webp" srcset="img/dre-700.webp 700w, img/dre.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="" loading="lazy"></figure></div>
+        </div>
+        <div class="stage-progress"><span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FUNCIONALIDADES -->
+<section class="section feats" id="funcionalidades">
+  <div class="wrap">
+    <header class="sec-head" data-reveal>
+      <p class="eyebrow">Funcionalidades</p>
+      <h2>Tudo o que o restaurante usa no dia a dia.</h2>
+      <p class="lead">Liga só o que precisa. Cresceu? Ativa o próximo módulo sem trocar de sistema.</p>
+    </header>
+
+    <h3 class="group-title" data-reveal><span>Vender</span></h3>
+    <div class="bento">
+      <article class="card card-big card-img" data-card>
+        <div class="card-txt">
+          <svg class="ic-lg"><use href="#i-qr"/></svg>
+          <h4>Cardápio digital e loja online</h4>
+          <p>Cardápio com fotos, adicionais, combos e preço "de/por". Link para o Instagram e QR Code na mesa. Entrega por bairro ou retirada.</p>
+        </div>
+        <div class="card-shots">
+          <img class="shot-phone" src="img/combo.webp" srcset="img/combo-320.webp 320w, img/combo.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="Montando um combo na loja" loading="lazy">
+          <img class="shot-phone" src="img/fidelidade-loja.webp" srcset="img/fidelidade-loja-320.webp 320w, img/fidelidade-loja.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="Pontos de fidelidade na loja" loading="lazy">
+        </div>
+      </article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-pix"/></svg><h4>Pix e cartão na própria página</h4><p>Checkout transparente pelo Asaas, na conta de cada restaurante. A Restora360 não segura o seu dinheiro.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-tag"/></svg><h4>Cupons, combos e campanhas</h4><p>Cupons por produto ou pedido, combos com escolha, "peça também", "pedir de novo" e campanhas criadas pela nossa equipe.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-star"/></svg><h4>Fidelidade</h4><p>Pontos por real gasto, prêmios, clube com níveis e "Indique e Ganhe" para o cliente trazer amigos.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-clock"/></svg><h4>Pedido agendado</h4><p>O cliente escolhe dia e hora, até com a loja fechada. O pedido só entra na cozinha perto do horário.</p></article>
+    </div>
+
+    <h3 class="group-title" data-reveal><span>Atender</span></h3>
+    <div class="bento">
+      <article class="card card-big card-img card-dark" data-card>
+        <div class="card-txt">
+          <svg class="ic-lg"><use href="#i-receipt"/></svg>
+          <h4>PDV de balcão com NFC-e</h4>
+          <p>Em cada venda você escolhe cupom não fiscal ou NFC-e. Vários cartões na mesma conta, troco e divisão entre clientes. Imprime na térmica ou gera PDF.</p>
+        </div>
+        <div class="card-shots"><img class="shot-wide" src="img/pdv.webp" srcset="img/pdv-700.webp 700w, img/pdv.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="PDV com pagamento dividido e troco" loading="lazy"></div>
+      </article>
+      <article class="card card-tall card-img" data-card>
+        <div class="card-txt">
+          <svg class="ic-lg"><use href="#i-table"/></svg>
+          <h4>Salão e garçom no celular</h4>
+          <p>Mesas, rodadas para a cozinha e aviso de "pronto para servir". Cada garçom vê as mesas dele.</p>
+        </div>
+        <div class="card-shots"><img class="shot-phone" src="img/garcom.webp" srcset="img/garcom-320.webp 320w, img/garcom.webp 600w" sizes="(min-width: 1000px) 300px, 45vw" width="600" height="1299" alt="Mesas do salão no celular do garçom" loading="lazy"></div>
+      </article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-kiosk"/></svg><h4>Totem de autoatendimento</h4><p>O cliente monta o pedido sozinho, recebe a senha e paga no caixa com a maquininha que você já tem.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-bell"/></svg><h4>Painel de pedidos e cozinha</h4><p>Alerta sonoro, impressão automática e tela da cozinha. Todo cupom mostra de onde veio o pedido.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-bike"/></svg><h4>Entregas e motoboys</h4><p>Lotes de entrega, código de confirmação, ocorrências, mapa ao vivo e gorjeta pelo Pix.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-chat"/></svg><h4>WhatsApp da sua loja</h4><p>O cliente recebe cada mudança de status no WhatsApp, saindo do número da própria loja.</p></article>
+      <article class="card card-wide" data-card><svg class="ic-lg"><use href="#i-plug"/></svg><h4>iFood, 99Food e Keeta no mesmo lugar</h4><p>Importa o cardápio do iFood sem redigitar, controla o preço de cada app e mostra a margem de cada canal já descontando a comissão.</p></article>
+    </div>
+
+    <h3 class="group-title" data-reveal><span>Gerir e crescer</span></h3>
+    <div class="bento">
+      <article class="card card-big card-img" data-card>
+        <div class="card-txt">
+          <svg class="ic-lg"><use href="#i-chart"/></svg>
+          <h4>Indicadores que o dono entende</h4>
+          <p>Faturamento, ticket médio, vendas por canal, horário e dia da semana, curva ABC dos produtos e comparação com o período anterior.</p>
+        </div>
+        <div class="card-shots"><img class="shot-wide" src="img/indicadores.webp" srcset="img/indicadores-700.webp 700w, img/indicadores.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Indicadores de vendas por origem e horário" loading="lazy"></div>
+      </article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-calc"/></svg><h4>Ficha técnica e CMV</h4><p>Custo de cada produto, preço sugerido e margem por canal, já com a taxa de cada app.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-receipt"/></svg><h4>Financeiro e DRE</h4><p>Contas a pagar e a receber, plano de contas e DRE montada sozinha a partir das vendas.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-users"/></svg><h4>Equipe, escala e folha</h4><p>Funcionários, folgas do mês para mandar no grupo, organograma e folha com recibos.</p></article>
+      <article class="card" data-card><svg class="ic-lg"><use href="#i-target"/></svg><h4>Resultado do tráfego pago</h4><p>Nossa equipe cuida dos anúncios e você vê pedidos, faturamento e custo por pedido de cada campanha.</p></article>
+    </div>
+  </div>
+</section>
+
+<!-- LUCRO -->
+<section class="section lucro" id="lucro">
+  <div class="wrap lucro-in">
+    <div class="lucro-copy" data-reveal>
+      <p class="eyebrow">O nosso diferencial</p>
+      <h2>Vender mais é bom. Saber quanto sobra é melhor.</h2>
+      <p class="lead">A maioria dos sistemas mostra quanto você vendeu. O Restora360 desconta a taxa do app, o custo dos ingredientes, a embalagem e o imposto, e mostra o que fica no bolso.</p>
+      <ul class="ticks">
+        <li><svg class="ic"><use href="#i-check"/></svg>O caixa bate com o que o cliente pagou de fato</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Descontos e cupons aparecem separados na DRE</li>
+        <li><svg class="ic"><use href="#i-check"/></svg>Margem de cada produto em cada canal</li>
+      </ul>
+    </div>
+    <div class="calc" data-reveal>
+      <div class="calc-head">
+        <div>
+          <p class="calc-k">Mesma pizza de R$ 80,00 vendida no</p>
+          <div class="seg" role="tablist" aria-label="Canal de venda">
+            <button role="tab" aria-selected="true" data-canal="app">App de delivery</button>
+            <button role="tab" aria-selected="false" data-canal="loja">Sua loja online</button>
+          </div>
+        </div>
+      </div>
+      <ul class="calc-rows" aria-live="polite">
+        <li><span>Venda</span><b data-v="venda">R$ 80,00</b><i class="bar bar-in" style="--w:100%"></i></li>
+        <li><span>Comissão e taxa do canal</span><b data-v="taxa">− R$ 21,60</b><i class="bar" data-b="taxa" style="--w:27%"></i></li>
+        <li><span>Ingredientes (ficha técnica)</span><b data-v="cmv">− R$ 28,00</b><i class="bar" data-b="cmv" style="--w:35%"></i></li>
+        <li><span>Embalagem</span><b data-v="emb">− R$ 3,00</b><i class="bar" data-b="emb" style="--w:3.75%"></i></li>
+        <li><span>Impostos</span><b data-v="imp">− R$ 4,80</b><i class="bar" data-b="imp" style="--w:6%"></i></li>
+      </ul>
+      <div class="calc-total">
+        <span>Sobra no bolso</span>
+        <strong data-v="sobra">R$ 22,60</strong>
+      </div>
+      <p class="calc-note">Exemplo ilustrativo com números redondos. No sistema, os valores vêm da sua ficha técnica e das taxas reais de cada canal.</p>
+    </div>
+  </div>
+</section>
+
+<!-- POR DENTRO (galeria horizontal) -->
+<section class="gallery" id="por-dentro" aria-label="Telas do sistema">
+  <div class="wrap gallery-head" data-reveal>
+    <p class="eyebrow">Por dentro</p>
+    <h2>Telas reais do sistema.</h2>
+    <p class="lead">Imagens com dados de demonstração. Role para ver mais.</p>
+  </div>
+  <div class="gallery-pin">
+    <ul class="gallery-track">
+      <li><figure><img src="img/pdv.webp" srcset="img/pdv-700.webp 700w, img/pdv.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="PDV de balcão" loading="lazy"><figcaption><b>PDV</b> Pagamento em vários cartões, troco e rateio.</figcaption></figure></li>
+      <li><figure><img src="img/margem.webp" srcset="img/margem-700.webp 700w, img/margem.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Margem por produto" loading="lazy"><figcaption><b>Margem dos produtos</b> Quanto cada item deixa de lucro.</figcaption></figure></li>
+      <li><figure><img src="img/canais.webp" srcset="img/canais-700.webp 700w, img/canais.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Resultado por canal de venda" loading="lazy"><figcaption><b>Canais de venda</b> Loja própria, iFood, 99Food e Keeta lado a lado.</figcaption></figure></li>
+      <li><figure><img src="img/entregas-indicadores.webp" srcset="img/entregas-indicadores-700.webp 700w, img/entregas-indicadores.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Indicadores de entregas e motoboys" loading="lazy"><figcaption><b>Entregas</b> Ranking de motoboys, tempo médio e bairros.</figcaption></figure></li>
+      <li><figure><img src="img/fidelidade-painel.webp" srcset="img/fidelidade-painel-700.webp 700w, img/fidelidade-painel.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Painel de fidelidade" loading="lazy"><figcaption><b>Fidelidade</b> Pontos, prêmios e clube de clientes.</figcaption></figure></li>
+      <li><figure><img src="img/totem.webp" srcset="img/totem-700.webp 700w, img/totem.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Totem de autoatendimento" loading="lazy"><figcaption><b>Totem</b> Autoatendimento com fotos e senha.</figcaption></figure></li>
+      <li><figure><img src="img/trafego.webp" srcset="img/trafego-700.webp 700w, img/trafego.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Resultado das campanhas de tráfego pago" loading="lazy"><figcaption><b>Tráfego pago</b> Investimento, pedidos e retorno de cada campanha.</figcaption></figure></li>
+      <li><figure><img src="img/folha.webp" srcset="img/folha-700.webp 700w, img/folha.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Folha de pagamento" loading="lazy"><figcaption><b>Folha</b> Salários, extras e recibos do mês.</figcaption></figure></li>
+      <li><figure><img src="img/ifood.webp" srcset="img/ifood-700.webp 700w, img/ifood.webp 1400w" sizes="(min-width: 1000px) 60vw, 92vw" width="1400" height="875" alt="Importação do cardápio do iFood" loading="lazy"><figcaption><b>iFood</b> Importa o cardápio com prévia antes de salvar.</figcaption></figure></li>
+    </ul>
+  </div>
+</section>
+
+<!-- COMPARATIVO -->
+<section class="section compare" id="comparativo">
+  <div class="wrap">
+    <header class="sec-head" data-reveal>
+      <p class="eyebrow">Comparativo</p>
+      <h2>Um sistema no lugar de vários.</h2>
+      <p class="lead">Comparação geral entre tipos de solução do mercado, não com uma empresa específica.</p>
+    </header>
+    <div class="table-wrap" data-reveal>
+      <table>
+        <thead>
+          <tr><th scope="col"><span class="sr">Recurso</span></th><th scope="col">Só cardápio digital</th><th scope="col">PDV tradicional</th><th scope="col" class="us">Restora360</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Loja online com Pix e cartão</th><td><svg class="ic yes"><use href="#i-check"/></svg></td><td><svg class="ic no"><use href="#i-minus"/></svg></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Fidelidade, cupons e combos</th><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td><svg class="ic no"><use href="#i-minus"/></svg></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">PDV com NFC-e ou cupom não fiscal</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic yes"><use href="#i-check"/></svg></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Salão com garçom no celular</th><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Totem de autoatendimento</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Tela da cozinha</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Motoboy com código e mapa ao vivo</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic no"><use href="#i-minus"/></svg></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Ficha técnica e margem por canal</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">DRE e caixa que bate</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic part"><use href="#i-minus"/></svg><small>varia</small></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Escala e folha da equipe</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic no"><use href="#i-minus"/></svg></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+          <tr><th scope="row">Resultado do tráfego pago</th><td><svg class="ic no"><use href="#i-minus"/></svg></td><td><svg class="ic no"><use href="#i-minus"/></svg></td><td class="us"><svg class="ic yes"><use href="#i-check"/></svg></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- PLANOS -->
+<section class="section planos" id="planos">
+  <div class="wrap">
+    <header class="sec-head" data-reveal>
+      <p class="eyebrow">Planos</p>
+      <h2>Comece pelo que precisa hoje.</h2>
+      <p class="lead">Todos os planos com implantação feita pela nossa equipe.</p>
+      <!-- A CONFIRMAR COM O DYONIS: nomes, preços e o que entra em cada plano. -->
+      <p class="placeholder-note">Preços e itens de cada plano em definição.</p>
+    </header>
+    <div class="plans">
+      <article class="plan" data-card>
+        <h3>Cardápio Digital</h3>
+        <p class="price"><span>R$</span> a definir<small>/mês</small></p>
+        <p class="plan-desc">Para vender online com a sua cara.</p>
+        <ul>
+          <li>Loja online e QR Code</li><li>Pix e cartão na página</li><li>Cupons e combos</li><li>Painel de pedidos</li><li>Status no WhatsApp da loja</li>
+        </ul>
+        <a class="btn btn-outline" data-wa="Olá! Tenho interesse no plano Cardápio Digital do Restora360." href="#contato">Quero este</a>
+      </article>
+      <article class="plan" data-card>
+        <h3>Essencial</h3>
+        <p class="price"><span>R$</span> a definir<small>/mês</small></p>
+        <p class="plan-desc">A operação inteira num lugar.</p>
+        <ul>
+          <li>Tudo do Cardápio Digital</li><li>PDV com NFC-e</li><li>Salão e garçom</li><li>Cozinha e entregas</li><li>Fidelidade e agendamento</li><li>Totem</li>
+        </ul>
+        <a class="btn btn-outline" data-wa="Olá! Tenho interesse no plano Essencial do Restora360." href="#contato">Quero este</a>
+      </article>
+      <article class="plan plan-hot" data-card>
+        <p class="badge">Mais completo</p>
+        <h3>Gestão 360</h3>
+        <p class="price"><span>R$</span> a definir<small>/mês</small></p>
+        <p class="plan-desc">Para quem quer enxergar o lucro.</p>
+        <ul>
+          <li>Tudo do Essencial</li><li>Financeiro e DRE</li><li>Ficha técnica e margem</li><li>Equipe, escala e folha</li><li>Indicadores e curva ABC</li>
+        </ul>
+        <a class="btn btn-brand" data-wa="Olá! Tenho interesse no plano Gestão 360 do Restora360." href="#contato">Quero este</a>
+      </article>
+      <article class="plan" data-card>
+        <h3>Crescimento</h3>
+        <p class="price"><span>R$</span> a definir<small>/mês + verba</small></p>
+        <p class="plan-desc">Nossa equipe traz cliente novo.</p>
+        <ul>
+          <li>Tudo do Gestão 360</li><li>Anúncios feitos pela nossa equipe</li><li>Campanhas e cupons rastreados</li><li>Relatório mensal em PDF</li>
+        </ul>
+        <a class="btn btn-outline" data-wa="Olá! Tenho interesse no plano Crescimento do Restora360." href="#contato">Quero este</a>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- PILOTO (no lugar de depoimentos até termos clientes reais) -->
+<section class="section piloto">
+  <div class="wrap piloto-in" data-reveal>
+    <div>
+      <p class="eyebrow">Restaurantes piloto</p>
+      <h2>Estamos escolhendo os primeiros restaurantes.</h2>
+      <p class="lead">Quem entra agora tem implantação acompanhada de perto pela nossa equipe e ajuda a decidir as próximas funções.</p>
+    </div>
+    <a class="btn btn-brand btn-lg" data-wa="Olá! Quero ser um restaurante piloto do Restora360." href="#contato"><svg class="ic"><use href="#i-wa"/></svg>Quero ser piloto</a>
+  </div>
+  <!-- DEPOIMENTOS: quando houver clientes reais, com autorização por escrito. Não inventar. -->
+</section>
+
+<!-- DÚVIDAS -->
+<section class="section faq" id="duvidas">
+  <div class="wrap faq-in">
+    <header class="sec-head" data-reveal>
+      <p class="eyebrow">Dúvidas</p>
+      <h2>Perguntas frequentes</h2>
+    </header>
+    <div class="faq-list">
+      <details data-reveal><summary>Preciso instalar alguma coisa?</summary><div class="ans"><p>Não. O Restora360 funciona no navegador do celular, tablet ou computador. Para imprimir pedidos e cupons, basta uma impressora térmica de 58 ou 80 mm.</p></div></details>
+      <details data-reveal><summary>O dinheiro das vendas online cai onde?</summary><div class="ans"><p>Direto na conta do seu restaurante no Asaas, por Pix ou cartão, sem o cliente sair da sua página. A Restora360 não guarda o dinheiro das suas vendas.</p></div></details>
+      <details data-reveal><summary>Emite nota fiscal?</summary><div class="ans"><p>Sim. No PDV você escolhe, em cada venda, se emite NFC-e ou cupom não fiscal. Todo cupom mostra a origem do pedido: balcão, cardápio digital, salão, totem ou app.</p></div></details>
+      <details data-reveal><summary>Funciona com iFood, 99Food e Keeta?</summary><div class="ans"><p>Sim. Você importa o cardápio do iFood sem redigitar, controla o preço de cada app e vê a margem de cada canal descontando a comissão. Fale com a gente para ver como fica a integração na sua loja.</p></div></details>
+      <details data-reveal><summary>Preciso trocar a minha maquininha?</summary><div class="ans"><p>Não. No balcão, no salão e no totem você continua usando a maquininha que já tem e registra o pagamento no sistema.</p></div></details>
+      <details data-reveal><summary>Como o cliente recebe os avisos do pedido?</summary><div class="ans"><p>Pelo WhatsApp, saindo do número da própria loja. Você conecta lendo um QR Code, como no WhatsApp Web.</p></div></details>
+      <details data-reveal><summary>Quanto tempo leva para começar?</summary><div class="ans"><p><!-- A CONFIRMAR --> A nossa equipe faz a implantação com você: cadastro do cardápio, bairros de entrega, pagamento e impressora. O prazo combinamos na demonstração.</p></div></details>
+      <details data-reveal><summary>Tem fidelidade de contrato?</summary><div class="ans"><p><!-- A CONFIRMAR --> As condições de contrato são apresentadas junto com a proposta.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- CONTATO -->
+<section class="section cta" id="contato">
+  <div class="cta-glow" aria-hidden="true"></div>
+  <div class="wrap cta-in">
+    <div data-reveal>
+      <p class="eyebrow">Demonstração</p>
+      <h2>Veja o Restora360 funcionando no seu restaurante.</h2>
+      <p class="lead">Preencha e a conversa abre no WhatsApp. Mostramos o sistema com o seu tipo de operação.</p>
+    </div>
+    <form class="form" id="form-demo" data-reveal>
+      <label>Seu nome<input name="nome" required autocomplete="name"></label>
+      <label>Nome do restaurante<input name="restaurante" required autocomplete="organization"></label>
+      <label>Cidade<input name="cidade" autocomplete="address-level2"></label>
+      <label>O que mais precisa hoje?
+        <select name="interesse">
+          <option>Cardápio digital e loja online</option>
+          <option>PDV e nota fiscal</option>
+          <option>Salão e garçom</option>
+          <option>Entregas e motoboys</option>
+          <option>Financeiro e lucro</option>
+          <option>Tudo</option>
+        </select>
+      </label>
+      <button class="btn btn-brand btn-lg" type="submit"><svg class="ic"><use href="#i-wa"/></svg>Chamar no WhatsApp</button>
+      <p class="form-msg" role="status"></p>
+    </form>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a href="#topo" class="logo"><span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="none" stroke="url(#g)" stroke-width="4" stroke-dasharray="62 14" stroke-linecap="round"/><circle cx="16" cy="16" r="4" fill="url(#g)"/></svg></span><span>Restora<b>360</b></span></a>
+    <p>Restora360 é um produto GestorPec.<!-- CNPJ e endereço: a confirmar --></p>
+    <p class="foot-links"><a href="#funcionalidades">Funcionalidades</a><a href="#planos">Planos</a><a href="#duvidas">Dúvidas</a><a data-wa="Olá! Vim pelo site do Restora360." href="#contato">WhatsApp</a><a href="mailto:contato@restora360.com.br">contato@restora360.com.br</a><a href="https://app.restora360.com.br/login">Área do cliente</a></p>
+  </div>
+</footer>
+
+<a class="wa-float" data-wa="Olá! Vim pelo site do Restora360." href="#contato" aria-label="Falar no WhatsApp"><svg class="ic"><use href="#i-wa"/></svg></a>
+
+<script src="js/config.js"></script>
+<script src="vendor/gsap.min.js" defer></script>
+<script src="vendor/ScrollTrigger.min.js" defer></script>
+<script src="vendor/lenis.min.js" defer></script>
+<script src="js/site.js" defer></script>
+</body>
+</html>

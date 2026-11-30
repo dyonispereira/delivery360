@@ -9,6 +9,7 @@ import {
   SetModuleDto,
   SetPlanDto,
   UpdateTenantDto,
+  UpdateTenantUserDto,
 } from './admin.dto';
 import { AdminService } from './admin.service';
 
@@ -73,6 +74,17 @@ export class AdminController {
   @Post('tenants/:id/users')
   addTenantUser(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddTenantUserDto) {
     return this.admin.addTenantUser(actor, id, dto);
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Patch('tenants/:id/users/:userId')
+  updateTenantUser(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: UpdateTenantUserDto,
+  ) {
+    return this.admin.updateTenantUser(actor, id, userId, dto);
   }
 
   @Delete('tenants/:id/users/:userId')

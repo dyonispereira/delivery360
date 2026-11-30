@@ -1,4 +1,4 @@
-# Delivery360: guia rápido para o Claude
+# Restora360 (repo delivery360): guia rápido para o Claude
 
 Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do produto está em `docs/PROJETO.md`.
 
@@ -6,6 +6,7 @@ Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do pro
 - Monorepo pnpm + Turborepo.
 - `apps/api`: NestJS 11, Prisma 6 e Postgres (centavos em `Int`). Os módulos ficam em `src/<modulo>`.
 - `apps/web`: Next 16 (app router, client components) e Tailwind 4. Utilitários `card`, `btn-primary`, `btn-ghost`, `input` e `label` em `globals.css`.
+- `site/`: site institucional estático (restora360.com.br), sem build; GSAP + ScrollTrigger + Lenis em `site/vendor`. Guia: `docs/site-institucional.md`.
 - `packages/shared`: tipos e regras puras usados pela API e pela web. **Recompile depois de mudar** (`pnpm --filter @delivery360/shared build`).
 
 ## Comandos
@@ -34,13 +35,17 @@ Nunca use `migrate reset` nem `migrate dev`.
   - `events.publish(...)` alimenta o `GestaoSyncService`, que gera `FinancialEntry` idempotente por `externalKey`;
   - `memo: true` = só DRE.
 - Formulários: trave o botão de salvar durante o envio (estado `saving`) para não gravar em dobro. Listas com busca e "inserir novo": `components/combobox.tsx`.
-- Regras puras em módulos próprios com spec (`order-pricing.ts`, `coupon-rules.ts`, `loyalty-rules.ts`, `schedule.ts`, `fiscal/nfce.ts`).
+- Regras puras em módulos próprios com spec (`order-pricing.ts`, `coupon-rules.ts`, `loyalty-rules.ts`, `schedule.ts`, `fiscal/nfce.ts`, `trafego/attribution.ts`).
+- Tráfego pago: nossa equipe lança os números em `/admin/trafego`; o dono só vê o resultado em `/app/trafego` (pedido conta pela `utm_campaign` do link ou pelo cupom).
+- Marca: nome comercial **Restora360** (empresa GestorPec) em `packages/shared/src/brand.ts`; repo, pacotes `@delivery360/*`, env e Render mantêm o nome antigo. Domínio: `docs/dominio-e-marca.md`.
 - Demonstração: a Fornalha (`prisma/showcase.ts`, `addExtras()` idempotente, roda com `SEED_DEMO=true`). Login `dono@fornalha.local`.
+- Segredos só em variável de ambiente (nunca no código): segredo novo vai no `.env.example` sem valor e, se obrigatório, em `apps/api/src/config/env.ts`. Veja `SEGURANCA.md`.
 - Não comite `apps/web/AGENTS.md` nem `apps/web/tsconfig.tsbuildinfo` (gerados pelo `next dev`).
 
 ## Regras do dono (Dyonis): não quebrar
 1. **Caixa e contas a receber = valor que o cliente pagou de fato.** Descontos, cupons e fidelidade aparecem só como dedução na DRE (2.4).
-2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Delivery360 não guarda dinheiro.
+2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Restora360 não guarda dinheiro.
+   - Comissão da Restora360: split do Asaas (`payments/commission.service.ts`, `/admin/comissao`), DRE 2.6; regra pura em `@delivery360/shared` (`commissionCents`). Vendas fora do Asaas: fatura mensal pelo Asaas da GestorPec (`src/comissao/`).
 3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API).
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;

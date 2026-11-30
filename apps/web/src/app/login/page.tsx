@@ -38,7 +38,7 @@ export default function LoginPage() {
           <BrandMark className="h-14 w-14 rounded-2xl" />
           <div>
             <h1 className="text-3xl font-black tracking-tight">
-              Delivery<span className="text-fire">360</span>
+              Restora<span className="text-fire">360</span>
             </h1>
             <p className="text-sm text-zinc-400">Seu restaurante inteiro, num lugar só.</p>
           </div>
@@ -59,6 +59,10 @@ export default function LoginPage() {
           <ErrorBox message={error} />
           <button className="btn-primary w-full py-3 text-base" disabled={busy}>{busy ? 'Entrando...' : 'Entrar'}</button>
         </form>
+        <p className="text-center text-sm text-zinc-300">
+          Precisa de ajuda?{' '}
+          <a className="underline underline-offset-4" href="mailto:contato@restora360.com.br">contato@restora360.com.br</a>
+        </p>
       </div>
     </main>
   );

@@ -9,6 +9,7 @@ import { Icon, Wordmark, type IconName } from '@/components/icons';
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { CurrentTenant, TenantCtx } from './tenant-context';
+import { OverdueBanner } from './faturas/overdue-banner';
 
 /** Sistema do restaurante: o menu é montado só com os módulos ativos do restaurante. */
 export default function RestaurantLayout({ children }: { children: React.ReactNode }) {
@@ -80,7 +81,9 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/cardapio': 'menu',
     '/app/entregas': 'bike',
     '/app/trafego': 'megaphone',
+    '/app/faturas': 'shield',
   };
+  const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
   // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
   const waiter = tenant.role === 'WAITER';
   const nav = waiter ? [{ href: '/app/salao', label: 'Salão' }] : [
@@ -99,6 +102,8 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     ...tenant.activeModules
       .filter((m) => m !== 'gestao' || tenant.role !== 'STAFF')
       .map((m) => ({ href: MODULES[m].path, label: MODULES[m].name })),
+    // Faturas da comissão da Restora360 (vendas fora do Asaas): só dono e gerente.
+    ...(ownerOrManager ? [{ href: '/app/faturas', label: 'Faturas Restora360' }] : []),
   ];
   const initials = user.name
     .split(/\s+/)
@@ -149,6 +154,9 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                   </Link>
                 );
               })}
+              <a href="mailto:contato@restora360.com.br" className="whitespace-nowrap rounded-lg px-3 py-2 text-sm text-zinc-300 hover:bg-white/10 hover:text-white">
+                Suporte por e-mail
+              </a>
             </nav>
             <div className="hidden p-4 md:block">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
@@ -156,7 +164,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-sm font-bold text-zinc-900">{initials}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold text-white">{user.name}</div>
-                    <div className="text-xs text-zinc-400">{tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Delivery360'}</div>
+                    <div className="text-xs text-zinc-400">{tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Restora360'}</div>
                   </div>
                   <button className="rounded-lg p-2 text-zinc-400 transition hover:bg-white/10 hover:text-white" onClick={logout} title="Sair" aria-label="Sair">
                     <Icon name="logout" />
@@ -180,7 +188,10 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
             </span>
             <button className="btn-ghost ml-auto py-1" onClick={logout}>Sair</button>
           </header>
-          <main className="p-4 md:p-8">{children}</main>
+          <main className="p-4 md:p-8">
+            {ownerOrManager && <OverdueBanner tenantId={tenant.id} />}
+            {children}
+          </main>
         </div>
       </div>
     </TenantCtx.Provider>

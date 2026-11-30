@@ -1,4 +1,4 @@
-# Delivery360: panorama do projeto
+# Restora360 (repo delivery360): panorama do projeto
 
 Documento para passar a qualquer chat (Claude, ChatGPT etc.) e ele entender o projeto sem ler o código.
 Atualizado em 28/11/2026. Repositório: github.com/dyonispereira/delivery360.
@@ -7,19 +7,19 @@ Atualizado em 28/11/2026. Repositório: github.com/dyonispereira/delivery360.
 
 ## 1. O que é
 
-Delivery360 é um sistema modular para restaurantes e deliverys, vendido por uma empresa de gestão (do Dyonis) que vai
+Restora360 é um sistema modular para restaurantes e deliverys, da GestorPec (empresa do Dyonis), que vai
 além do "gestor de iFood". Ela junta:
 
 - **Venda:** loja online própria (Cardápio Digital), salão com garçom, PDV de balcão, iFood, 99Food e Keeta.
 - **Operação:** painel de pedidos, cozinha (KDS), impressão térmica, entregas com motoboy e mapa ao vivo.
 - **Gestão:** ficha técnica e CMV, margem por produto e por canal, financeiro (contas a pagar e receber), DRE,
   funcionários, folgas e folha.
-- **Marketing:** cupons, campanhas da rede, fidelidade (pontos, clube, indicação) e tráfego pago (em construção).
+- **Marketing:** cupons, campanhas da rede, fidelidade (pontos, clube, indicação) e tráfego pago (resultado das campanhas, PR #54).
 
 **Diferencial:** "não só vende mais, mostra quanto você ganhou em cada pedido". Concorrentes como Anota AI, degusta.ai
-e Saipos vendem o pedido; a Delivery360 mostra o lucro real (ficha técnica, taxa de cada canal, DRE e caixa que bate).
+e Saipos vendem o pedido; a Restora360 mostra o lucro real (ficha técnica, taxa de cada canal, DRE e caixa que bate).
 
-Cada restaurante é um *tenant* isolado. O painel admin da Delivery360 liga ou desliga módulos por cliente:
+Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou desliga módulos por cliente:
 `gestao`, `cardapio`, `entregas` e `trafego`.
 
 ### Modelo de negócio (sugerido, não validado)
@@ -58,7 +58,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - Cardápio com categorias, adicionais, combos, preço de/por, "mais pedidos", banners e avaliações.
 - Entrega por bairro (taxa por zona) ou retirada.
 - Pagamento por Pix ou cartão online (Asaas), ou dinheiro ou maquininha na entrega.
-- Cupons do restaurante e campanhas da rede; parte delas é bancada pela Delivery360 ("Impulso").
+- Cupons do restaurante e campanhas da rede; parte delas é bancada pela Restora360 ("Impulso").
 - **Fidelidade:** pontos por real gasto, prêmios, clube de níveis com desconto ou entrega grátis, e "Indique e Ganhe".
 - **Pedido agendado:** o cliente escolhe dia e hora (funciona com a loja fechada). O pedido fica em "Agendados" e só
   entra na cozinha perto da hora.
@@ -111,14 +111,23 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     (A4, duas vias para assinar, valor por extenso em `gestao/extenso.ts`; `?funcionario=` para um só). Relatórios
     `relatorio.pdf` e `relatorio.xlsx` com `?tipo=analitico|detalhado` (folha aberta sai como prévia). Geração em
     `gestao/payroll-docs.ts` (pdfkit + exceljs).
-- **Admin Delivery360** (`/admin`): restaurantes, módulos por cliente, usuários e campanhas da rede.
+- **Tráfego (dono e gerente, módulo `trafego`)** (PR #54, `/app/trafego`): "Resultado das campanhas". A equipe Restora360
+  roda os anúncios (Meta/Google); o dono só vê investimento, pedidos e faturamento das campanhas, clientes novos, custo
+  por pedido, ROAS, alcance e cliques, com gráfico por dia/semana/mês e **relatório mensal em PDF**
+  (`GET /trafego/resultados?from&to`, `GET /trafego/relatorio.pdf?month=AAAA-MM`). Pedido conta para a campanha pelo
+  link `?utm_campaign=<código>` (a loja guarda o clique por 30 dias) ou pelo cupom da campanha dentro das datas.
+  Regras puras em `trafego/attribution.ts`; tabelas `ad_campaigns` e `ad_metrics` (números por dia).
+- **Admin Restora360** (`/admin`): restaurantes, módulos por cliente, usuários e campanhas da rede.
+- **Admin > Tráfego pago** (`/admin/trafego`, PR #54): por restaurante, cadastra campanhas (código do link, cupom, datas),
+  copia o link do anúncio, lança números por dia à mão ou por planilha CSV (`data;campanha;investimento;impressoes;alcance;cliques`,
+  `POST /admin/trafego/:tenantId/importar`, nada grava se houver erro) e vê o mesmo painel/PDF do dono.
 
 ### 3.3 Papéis
 - Dono (OWNER).
 - Gerente (MANAGER).
 - Funcionário (STAFF): sem financeiro.
 - Garçom (WAITER): só o salão.
-- Equipe Delivery360: super admin e gestor de conta.
+- Equipe Restora360: super admin e gestor de conta.
 
 ---
 
@@ -149,8 +158,19 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 
 1. **O caixa e as contas a receber mostram o valor que o cliente pagou de fato**, para bater no fechamento.
    Descontos, cupons, promoções e fidelidade aparecem só como dedução na DRE (conta 2.4).
-2. **Pagamento online pelo Asaas, na conta de cada restaurante.** A Delivery360 não guarda dinheiro. Pix e cartão com
+2. **Pagamento online pelo Asaas, na conta de cada restaurante.** A Restora360 não guarda dinheiro. Pix e cartão com
    checkout transparente (sem telas do Asaas).
+   - **Comissão da Restora360 por venda online (split do Asaas):** % e/ou valor fixo, padrão da rede e taxa própria por
+     restaurante (`/admin/comissao`, só super admin). O Asaas separa a comissão na hora e manda para a carteira da
+     Restora360 (`ASAAS_PLATFORM_WALLET_ID` / `_SANDBOX`). Fica em `Order.platformFeeCents` e no DRE do restaurante em
+     **2.6 Taxa da plataforma**, já paga; a venda continua pelo valor pago. Se o Asaas recusar o split, a venda sai sem
+     comissão (nunca trava a loja). A conta que recebe é a da **GestorPec** (empresa dona da Restora360).
+   - **Vendas fora do Asaas** (maquininha, dinheiro, balcão, totem no caixa, salão; apps de delivery ficam fora): mesma
+     taxa, cobrada numa **fatura mensal** pelo Asaas da GestorPec (`ASAAS_PLATFORM_API_KEY`, boleto/Pix/cartão). Admin
+     fecha o mês em `/admin/comissao` (prévia, relatório por venda com a origem, reenviar, marcar paga, cancelar). Dono vê
+     em `/app/faturas` e aviso de atraso no painel; na Gestão vira conta a pagar 2.6. Bloqueio da loja online por atraso:
+     só se ligado no admin (desligado por padrão). Baixa pelo webhook `/public/webhooks/asaas-platform`
+     (`ASAAS_PLATFORM_WEBHOOK_TOKEN`) ou pelo botão "Atualizar pagamentos".
 3. **WhatsApp de status** sai do número da própria loja (QR Code, Evolution API), não da API oficial da Meta.
 4. **Todo cupom (fiscal ou não) mostra a origem do pedido.**
 5. **No PDV, a loja escolhe cupom não fiscal ou NFC-e** em cada venda (há donos que não emitem nota).
@@ -168,6 +188,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - 1.6 99Food;
   - 1.7 Keeta;
   - 1.8 Balcão (PDV).
+- **Dedução 2.6:** taxa da plataforma (comissão da Restora360).
 - **Deduções:**
   - 2.1 Impostos;
   - 2.2 Comissão de apps;
@@ -201,6 +222,8 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #36, #37 | Totem real: cadastro, pedido com senha e comer aqui/levar, paga no caixa (sem maquininha), fila no PDV, cozinha; receita em 1.9 Totem |
 | #47 | Entregas e motoboys por dia/semana/mês, organograma, relação de funcionários e franquia simulada Pizza Cerrado (6 unidades em MT) |
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
+| #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
+| #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais, planos a definir), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
 ---
@@ -212,8 +235,9 @@ Lista de diferenças para a degusta.ai, um item por vez:
 2. ~~Pedido agendado~~ (feito)
 3. ~~PDV e NFC-e~~ (PR #32; falta escolher o **emissor real** de NFC-e: Focus NFe recomendado, ou Nuvem Fiscal ou PlugNotas)
 4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); falta a ligação real (conta de parceiro, OAuth, catálogo real, confirmar/despachar pela API)
-5. **Marketing extra:** domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
-6. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
+5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
+6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
+7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
 
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.
 
@@ -237,6 +261,7 @@ Outras pendências:
 - Loja modelo: `/loja/fornalha`. Dono `dono@fornalha.local` (senha na variável `SEED_DEMO_PASSWORD` do Render).
   A Fornalha já vem com NFC-e em homologação para testar o PDV.
 - As senhas ficam no Render (Environment). Nunca coloque senhas ou chaves em chat.
+- Segurança e checklist de produção: `SEGURANCA.md`. Com `NODE_ENV=production` a API não sobe com segredo fraco, simulador ligado ou CORS aberto (`apps/api/src/config/env.ts`).
 - Guia de deploy: `docs/deploy-teste.md`.
 
 ---

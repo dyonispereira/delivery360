@@ -59,7 +59,7 @@ export default function PainelPedidosPage() {
 
   // Título da aba volta ao normal quando a pessoa olha a tela.
   useEffect(() => {
-    const reset = () => (document.title = 'Delivery360');
+    const reset = () => (document.title = 'Restora360');
     window.addEventListener('focus', reset);
     return () => window.removeEventListener('focus', reset);
   }, []);

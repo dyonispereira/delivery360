@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { MODULES, MODULE_CODES, type ModuleCode } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, GROUPS } from '../src/gestao/chart';
 import { seedShowcase } from './showcase';
+import { seedPassword } from '../src/config/env';
 
 const prisma = new PrismaClient();
 
@@ -34,7 +35,7 @@ async function main() {
   }
 
   const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@delivery360.local';
-  const password = process.env.SEED_ADMIN_PASSWORD ?? 'admin123';
+  const password = seedPassword('SEED_ADMIN_PASSWORD', 'admin123');
   await prisma.user.upsert({
     where: { email },
     update: {},
@@ -86,7 +87,7 @@ async function seedDemo() {
     },
   });
   const email = process.env.SEED_DEMO_EMAIL ?? 'dono@pizzaria-demo.local';
-  const password = process.env.SEED_DEMO_PASSWORD ?? 'demo1234';
+  const password = seedPassword('SEED_DEMO_PASSWORD', 'demo1234');
   const owner = await prisma.user.upsert({
     where: { email },
     update: {},

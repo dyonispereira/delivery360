@@ -72,6 +72,6 @@ export function whatsappNumber(phone: string): string | null {
 
 /** Endereço do site (para o link do pedido): PUBLIC_WEB_URL, ou o PUBLIC_API_URL sem o /api. */
 export function publicWebUrl(): string | null {
-  const web = process.env.PUBLIC_WEB_URL ?? (process.env.PUBLIC_API_URL ?? '').replace(/\/api\/?$/, '');
+  const web = process.env.PUBLIC_WEB_URL || (process.env.PUBLIC_API_URL ?? '').replace(/\/api\/?$/, '');
   return web ? web.replace(/\/+$/, '') : null;
 }

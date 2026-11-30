@@ -108,6 +108,8 @@ export class AddTenantUserDto {
   role: TenantRole;
 }
 
+export class UpdateTenantUserDto extends AddTenantUserDto {}
+
 export class CreateStaffDto {
   @IsString()
   @MinLength(2)

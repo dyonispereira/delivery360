@@ -688,7 +688,7 @@ export async function simulatePizzaria(
     ['8.3', 'Internet', 20_000, 8, 'Vivo Fibra'],
     ['8.1', 'Contador', 90_000, 10, 'Contabilidade Alfa'],
     ['5.4', 'Gás (forno e cozinha)', 110_000, 20, 'Ultragaz'],
-    ['8.2', 'Sistema Delivery360', 29_900, 5, 'Delivery360'],
+    ['8.2', 'Sistema Restora360', 29_900, 5, 'Restora360'],
     ['7.1', 'Anúncios Instagram/Facebook', 120_000, 25, 'Meta'],
     ['8.4', 'Material de limpeza', 35_000, 18, 'Atacadão'],
   ];

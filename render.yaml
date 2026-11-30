@@ -63,6 +63,10 @@ services:
       # Endereço público da API: o Asaas manda o aviso de pagamento para <PUBLIC_API_URL>/public/webhooks/asaas/<loja>.
       - key: PUBLIC_API_URL
         value: https://delivery360-wgi4.onrender.com/api
+      # Endereço do site (link do pedido no WhatsApp). Com domínio próprio, troque aqui e no PUBLIC_API_URL
+      # (ver docs/dominio-e-marca.md). Vazio = PUBLIC_API_URL sem o /api.
+      - key: PUBLIC_WEB_URL
+        sync: false
       # Cifra as chaves da API do Asaas guardadas no banco. Não trocar depois (as chaves salvas deixam de abrir).
       - key: PAYMENTS_SECRET
         generateValue: true
@@ -72,3 +76,25 @@ services:
         sync: false
       - key: WHATSAPP_API_KEY
         sync: false
+
+  # Site institucional (restora360.com.br e www): estático, pasta /site, sem build. Ver docs/site-institucional.md.
+  - type: web
+    name: restora360-site
+    runtime: static
+    branch: main
+    buildCommand: echo "site estatico, sem build"
+    staticPublishPath: ./site
+    pullRequestPreviewsEnabled: false
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /img/*
+        name: Cache-Control
+        value: public, max-age=604800
+      - path: /vendor/*
+        name: Cache-Control
+        value: public, max-age=2592000, immutable

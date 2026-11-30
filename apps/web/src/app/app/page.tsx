@@ -147,7 +147,7 @@ export default function RestaurantHome() {
       : []),
     ...campaigns.map((c) => ({
       id: `c-${c.id}`,
-      eyebrow: c.label || 'Campanha Delivery360',
+      eyebrow: c.label || 'Campanha Restora360',
       title: c.title,
       text: c.subtitle ?? 'Campanha ativa na sua loja.',
       cta: { label: 'Ver campanhas', href: '/app/cardapio' },

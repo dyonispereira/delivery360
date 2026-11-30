@@ -1,3 +1,4 @@
+import { ComissaoModule } from './comissao/comissao.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
@@ -16,6 +17,7 @@ import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { BusinessModulesModule } from './modules/business-modules.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { TenantModule } from './tenant/tenant.module';
+import { TrafegoModule } from './trafego/trafego.module';
 
 @Module({
   imports: [
@@ -28,11 +30,13 @@ import { TenantModule } from './tenant/tenant.module';
     TenantModule,
     BusinessModulesModule,
     PaymentsModule,
+    ComissaoModule,
     WhatsappModule,
     UploadsModule,
     CardapioModule,
     EntregasModule,
     GestaoModule,
+    TrafegoModule,
     // Limite geral generoso; rotas públicas sensíveis têm limite próprio (@Throttle).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: process.env.NODE_ENV === 'test' ? 10_000 : 300 }]),
   ],

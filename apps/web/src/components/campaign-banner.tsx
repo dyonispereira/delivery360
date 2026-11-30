@@ -2,9 +2,9 @@
 
 const pct = (bps: number) => `${String(bps / 100).replace('.', ',')}%`;
 
-/** "50% Delivery360 · 50% restaurante". */
+/** "50% Restora360 · 50% restaurante". */
 export const splitLabel = (bps: number) =>
-  bps >= 10_000 ? '100% Delivery360' : bps <= 0 ? '100% restaurante' : `${pct(bps)} Delivery360 · ${pct(10_000 - bps)} restaurante`;
+  bps >= 10_000 ? '100% Restora360' : bps <= 0 ? '100% restaurante' : `${pct(bps)} Restora360 · ${pct(10_000 - bps)} restaurante`;
 
 /** O mesmo desenho do banner na loja. */
 export function BannerPreview({ title, subtitle, imageUrl, code }: { title: string; subtitle: string; imageUrl: string; code: string | null }) {

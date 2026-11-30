@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { formatAccessKey, formatBRL, formatDocument, type Receipt } from '@delivery360/shared';
+import { BRAND_SIGNATURE, formatAccessKey, formatBRL, formatDocument, type Receipt } from '@delivery360/shared';
 
 const MM = 72 / 25.4;
 const brDateTime = (iso: string) =>
@@ -110,6 +110,6 @@ export async function receiptPdf(r: Receipt): Promise<Buffer> {
     hr();
   }
   if (r.footer) center(r.footer, small);
-  center('Delivery360', small);
+  center(BRAND_SIGNATURE, small);
   }
 }

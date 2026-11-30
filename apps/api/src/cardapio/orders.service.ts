@@ -15,6 +15,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
+import { CommissionService } from '../payments/commission.service';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
@@ -85,6 +87,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly payments: PaymentAccountsService,
     private readonly campaigns: CampaignsService,
+    private readonly commission: CommissionService,
+    private readonly billing: CommissionBillingService,
   ) {}
 
   onModuleInit() {
@@ -184,7 +188,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         orderBy: { _sum: { quantity: 'desc' } },
         take: 12,
       }),
-      // Cupons que a loja mostra na faixa (os outros só funcionam para quem tem o código) e os impulsos Delivery360.
+      // Cupons que a loja mostra na faixa (os outros só funcionam para quem tem o código) e os impulsos Restora360.
       this.prisma.coupon.findMany({
         where: {
           tenantId,
@@ -203,7 +207,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           },
         },
       }),
-      // Banners das campanhas da rede (criados pela equipe Delivery360).
+      // Banners das campanhas da rede (criados pela equipe Restora360).
       this.campaigns.banners(tenantId, now),
       this.payments.gatewayFor(tenantId),
     ]);
@@ -457,7 +461,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       campaignId: string | null;
       code: string;
       discountCents: number;
-      /** Parte do desconto bancada pela Delivery360 (campanha). */
+      /** Parte do desconto bancada pela Restora360 (campanha). */
       platformCents: number;
       fundedBy: 'RESTAURANT' | 'PLATFORM' | 'MIXED';
       label: string;
@@ -506,7 +510,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // Fidelidade (bancada pelo restaurante): clube, indicação e prêmio trocado por pontos.
     const loyalty = await this.loyaltyFor(tenantId, input, phone, priced, coupon?.discountCents ?? 0);
 
-    // Impulso Delivery360: entra sozinho, o maior que se encaixar, e soma com o cupom do restaurante.
+    // Impulso Restora360: entra sozinho, o maior que se encaixar, e soma com o cupom do restaurante.
     let boost: { id: string; label: string; discountCents: number } | null = null;
     const boosts = await this.prisma.coupon.findMany({ where: { tenantId, fundedBy: 'PLATFORM', active: true } });
     for (const b of boosts) {
@@ -642,7 +646,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       deliveryFeeCents: priced.deliveryFeeCents,
       discountCents: coupon?.discountCents ?? 0,
       coupon: coupon ? { code: coupon.code, label: coupon.label, discountCents: coupon.discountCents, promoExcluded: coupon.promoExcluded } : null,
-      /** Desconto especial automático (impulso Delivery360). */
+      /** Desconto especial automático (impulso Restora360). */
       platformDiscountCents: boost?.discountCents ?? 0,
       loyalty: {
         points: loyalty.balance,
@@ -663,6 +667,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
 
+    // Bloqueio por atraso na fatura da Restora360: só se ligado no admin (desligado por padrão).
+    if (await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
@@ -682,6 +688,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           method: card ? 'CREDIT_CARD' : 'PIX',
           allowPixInvoiceFallback: !card,
           description: `Pedido ${store.displayName}`,
+          // Comissão da Restora360: o Asaas separa na hora (split) e o resto cai na conta do restaurante.
+          platformFeeCents: gateway.canSplit ? await this.commission.feeFor(tenantId, totalCents) : 0,
           customer: {
             name: dto.customer.name.trim(),
             phone,
@@ -738,6 +746,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           couponFundedBy: coupon?.fundedBy ?? null,
           campaignId: coupon?.campaignId ?? null,
           couponPlatformCents: coupon?.platformCents ?? 0,
+          platformFeeCents: charge?.platformFeeCents ?? 0,
           platformDiscountCents: boost?.discountCents ?? 0,
           platformCouponId: boost?.id ?? null,
           loyaltyDiscountCents: loyalty.totalCents,
