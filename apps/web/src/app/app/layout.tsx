@@ -154,6 +154,9 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                   </Link>
                 );
               })}
+              <a href="mailto:contato@restora360.com.br" className="whitespace-nowrap rounded-lg px-3 py-2 text-sm text-zinc-300 hover:bg-white/10 hover:text-white">
+                Suporte por e-mail
+              </a>
             </nav>
             <div className="hidden p-4 md:block">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">

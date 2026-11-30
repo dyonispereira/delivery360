@@ -59,6 +59,10 @@ export default function LoginPage() {
           <ErrorBox message={error} />
           <button className="btn-primary w-full py-3 text-base" disabled={busy}>{busy ? 'Entrando...' : 'Entrar'}</button>
         </form>
+        <p className="text-center text-sm text-zinc-300">
+          Precisa de ajuda?{' '}
+          <a className="underline underline-offset-4" href="mailto:contato@restora360.com.br">contato@restora360.com.br</a>
+        </p>
       </div>
     </main>
   );
