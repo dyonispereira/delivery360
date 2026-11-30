@@ -17,9 +17,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (loading) return;
     if (!user) router.replace('/login');
     else if (!user.staffRole) router.replace('/app');
+    else if (user.staffRole === 'SELLER') router.replace('/vendas');
   }, [user, loading, router]);
 
-  if (loading || !user?.staffRole) return <Spinner />;
+  if (loading || !user?.staffRole || user.staffRole === 'SELLER') return <Spinner />;
 
   const isSuper = user.staffRole === 'SUPER_ADMIN';
   const links = [

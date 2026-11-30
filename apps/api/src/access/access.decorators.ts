@@ -11,7 +11,7 @@ export const TENANT_ROLES_KEY = 'access:tenantRoles';
 /** Rota sem login (ex.: login, health, futuramente a loja pública). */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
-/** Rota só da nossa equipe. Sem argumentos = qualquer papel de equipe. */
+/** Rota só da nossa equipe. Sem argumentos = escritório (super admin e gestor de conta), sem o vendedor. */
 export const StaffOnly = (...roles: StaffRole[]) => SetMetadata(STAFF_ROLES_KEY, roles);
 
 /** Rota dentro de um restaurante: exige o cabeçalho x-tenant-id e acesso a ele. */

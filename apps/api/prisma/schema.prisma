@@ -13,6 +13,8 @@ datasource db {
 
 enum TenantStatus {
   ACTIVE
+  /// Contrato fechado pelo portal de vendas: acesso criado, aguardando implantação.
+  ONBOARDING
   SUSPENDED
   CANCELLED
 }
@@ -20,6 +22,8 @@ enum TenantStatus {
 enum StaffRole {
   SUPER_ADMIN
   ACCOUNT_MANAGER
+  /// Vendedor da GestorPec: só usa o portal de vendas.
+  SELLER
 }
 
 enum TenantRole {
@@ -32,23 +36,23 @@ enum TenantRole {
 
 /// Restaurante cliente. Cada um é isolado dos demais.
 model Tenant {
-  id        String       @id @default(uuid()) @db.Uuid
-  name      String
-  legalName String?      @map("legal_name")
-  cnpj      String?      @unique
-  phone     String?
-  email     String?
-  status    TenantStatus @default(ACTIVE)
-  planId    String?      @map("plan_id") @db.Uuid
-  plan      Plan?        @relation(fields: [planId], references: [id])
+  id                   String              @id @default(uuid()) @db.Uuid
+  name                 String
+  legalName            String?             @map("legal_name")
+  cnpj                 String?             @unique
+  phone                String?
+  email                String?
+  status               TenantStatus        @default(ACTIVE)
+  planId               String?             @map("plan_id") @db.Uuid
+  plan                 Plan?               @relation(fields: [planId], references: [id])
   /// Comissão da Restora360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
-  commissionBps        Int? @map("commission_bps")
-  commissionFixedCents Int? @map("commission_fixed_cents")
+  commissionBps        Int?                @map("commission_bps")
+  commissionFixedCents Int?                @map("commission_fixed_cents")
   /// Cadastro do restaurante como cliente no Asaas da Restora360 (para a fatura mensal da comissão).
-  platformCustomerId   String? @map("platform_customer_id")
+  platformCustomerId   String?             @map("platform_customer_id")
   commissionInvoices   CommissionInvoice[]
-  createdAt DateTime     @default(now()) @map("created_at")
-  updatedAt DateTime     @updatedAt @map("updated_at")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
 
   modules         TenantModule[]
   memberships     Membership[]
@@ -56,39 +60,40 @@ model Tenant {
   auditLogs       AuditLog[]
   events          DomainEvent[]
 
-  store            Store?
-  paymentAccount   PaymentAccount?
-  whatsappAccount  WhatsappAccount?
-  deliveryZones    DeliveryZone[]
-  menuCategories   MenuCategory[]
-  products         Product[]
-  customers        Customer[]
-  orders           Order[]
-  couriers         Courier[]
-  deliveryBatches  DeliveryBatch[]
-  accounts         Account[]
-  financialEntries FinancialEntry[]
-  financeSettings  FinanceSettings?
-  channelSettings  ChannelSetting[]
-  channelMerchants ChannelMerchant[]
+  store             Store?
+  paymentAccount    PaymentAccount?
+  whatsappAccount   WhatsappAccount?
+  deliveryZones     DeliveryZone[]
+  menuCategories    MenuCategory[]
+  products          Product[]
+  customers         Customer[]
+  orders            Order[]
+  couriers          Courier[]
+  deliveryBatches   DeliveryBatch[]
+  accounts          Account[]
+  financialEntries  FinancialEntry[]
+  financeSettings   FinanceSettings?
+  channelSettings   ChannelSetting[]
+  channelMerchants  ChannelMerchant[]
   ifoodCatalogLinks IfoodCatalogLink[]
-  channelEvents    ChannelEvent[]
-  channelLinks     ChannelOrderLink[]
-  employees        Employee[]
-  payrolls         Payroll[]
-  coupons          Coupon[]
-  diningTables     DiningTable[]
-  tableTabs        TableTab[]
-  loyaltyProgram   LoyaltyProgram?
-  loyaltyRewards   LoyaltyReward[]
-  clubLevels       ClubLevel[]
-  loyaltyMoves     LoyaltyTransaction[]
-  cashSessions     CashSession[]
-  counterPayments  CounterPayment[]
-  fiscalSettings   FiscalSettings?
-  fiscalDocuments  FiscalDocument[]
-  totems           Totem[]
-  adCampaigns      AdCampaign[]
+  channelEvents     ChannelEvent[]
+  channelLinks      ChannelOrderLink[]
+  employees         Employee[]
+  payrolls          Payroll[]
+  coupons           Coupon[]
+  diningTables      DiningTable[]
+  tableTabs         TableTab[]
+  loyaltyProgram    LoyaltyProgram?
+  loyaltyRewards    LoyaltyReward[]
+  clubLevels        ClubLevel[]
+  loyaltyMoves      LoyaltyTransaction[]
+  cashSessions      CashSession[]
+  counterPayments   CounterPayment[]
+  fiscalSettings    FiscalSettings?
+  fiscalDocuments   FiscalDocument[]
+  totems            Totem[]
+  adCampaigns       AdCampaign[]
+  salesLead         Lead?
 
   @@map("tenants")
 }
@@ -157,6 +162,8 @@ model User {
   memberships    Membership[]
   managedTenants AccountManagerTenant[]
   auditLogs      AuditLog[]
+  leads          Lead[]
+  proposals      Proposal[]
 
   @@map("users")
 }
@@ -449,133 +456,133 @@ model Customer {
 }
 
 model Order {
-  id                    String               @id @default(uuid()) @db.Uuid
-  tenantId              String               @map("tenant_id") @db.Uuid
+  id                      String               @id @default(uuid()) @db.Uuid
+  tenantId                String               @map("tenant_id") @db.Uuid
   /// Número curto por restaurante, para falar com o cliente e imprimir.
-  number                Int
+  number                  Int
   /// Código secreto da página de acompanhamento (/pedido/<trackingCode>).
-  trackingCode          String               @unique @map("tracking_code")
-  customerId            String               @map("customer_id") @db.Uuid
-  type                  OrderType
-  status                OrderStatus
-  customerName          String               @map("customer_name")
-  customerPhone         String               @map("customer_phone")
-  addressStreet         String?              @map("address_street")
-  addressNumber         String?              @map("address_number")
-  addressComplement     String?              @map("address_complement")
-  addressReference      String?              @map("address_reference")
-  addressPostalCode     String?              @map("address_postal_code")
-  destinationLookupAt   DateTime?            @map("destination_lookup_at")
-  destinationLookupResult String?           @map("destination_lookup_result")
-  destinationLat        Float?               @map("destination_lat")
-  destinationLng        Float?               @map("destination_lng")
-  deliveryZoneId        String?              @map("delivery_zone_id") @db.Uuid
-  deliveryZoneName      String?              @map("delivery_zone_name")
-  notes                 String?
-  subtotalCents         Int                  @map("subtotal_cents")
-  deliveryFeeCents      Int                  @map("delivery_fee_cents")
-  discountCents         Int                  @default(0) @map("discount_cents")
+  trackingCode            String               @unique @map("tracking_code")
+  customerId              String               @map("customer_id") @db.Uuid
+  type                    OrderType
+  status                  OrderStatus
+  customerName            String               @map("customer_name")
+  customerPhone           String               @map("customer_phone")
+  addressStreet           String?              @map("address_street")
+  addressNumber           String?              @map("address_number")
+  addressComplement       String?              @map("address_complement")
+  addressReference        String?              @map("address_reference")
+  addressPostalCode       String?              @map("address_postal_code")
+  destinationLookupAt     DateTime?            @map("destination_lookup_at")
+  destinationLookupResult String?              @map("destination_lookup_result")
+  destinationLat          Float?               @map("destination_lat")
+  destinationLng          Float?               @map("destination_lng")
+  deliveryZoneId          String?              @map("delivery_zone_id") @db.Uuid
+  deliveryZoneName        String?              @map("delivery_zone_name")
+  notes                   String?
+  subtotalCents           Int                  @map("subtotal_cents")
+  deliveryFeeCents        Int                  @map("delivery_fee_cents")
+  discountCents           Int                  @default(0) @map("discount_cents")
   /// Cupom usado (loja própria). O desconto do cupom fica em discountCents.
-  couponId              String?              @map("coupon_id") @db.Uuid
-  couponCode            String?              @map("coupon_code")
+  couponId                String?              @map("coupon_id") @db.Uuid
+  couponCode              String?              @map("coupon_code")
   /// Quem pagou o desconto do cupom (congelado no pedido). RESTAURANT no cupom da loja; na campanha da rede, conforme a divisão.
-  couponFundedBy        CouponFunding?       @map("coupon_funded_by")
-  coupon                Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponFundedBy          CouponFunding?       @map("coupon_funded_by")
+  coupon                  Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
   /// Cupom de campanha da rede (o código fica em couponCode e o desconto inteiro em discountCents).
-  campaignId            String?              @map("campaign_id") @db.Uuid
-  campaign              Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignId              String?              @map("campaign_id") @db.Uuid
+  campaign                Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   /// Parte de discountCents bancada pela Restora360 (campanha mista ou 100% nossa).
-  couponPlatformCents   Int                  @default(0) @map("coupon_platform_cents")
+  couponPlatformCents     Int                  @default(0) @map("coupon_platform_cents")
   /// Impulso Restora360: desconto automático bancado pela Restora360 (soma com o cupom do restaurante).
-  platformDiscountCents Int                  @default(0) @map("platform_discount_cents")
-  platformCouponId      String?              @map("platform_coupon_id") @db.Uuid
-  platformCoupon        Coupon?              @relation("PlatformBoost", fields: [platformCouponId], references: [id], onDelete: SetNull)
+  platformDiscountCents   Int                  @default(0) @map("platform_discount_cents")
+  platformCouponId        String?              @map("platform_coupon_id") @db.Uuid
+  platformCoupon          Coupon?              @relation("PlatformBoost", fields: [platformCouponId], references: [id], onDelete: SetNull)
   /// Quanto o cliente economizou com preço de/por (já fora do subtotal). Vai para "Descontos e cupons" no DRE.
-  promoDiscountCents    Int                  @default(0) @map("promo_discount_cents")
+  promoDiscountCents      Int                  @default(0) @map("promo_discount_cents")
   /// Fidelidade (bancado pelo restaurante): soma do prêmio trocado por pontos, do desconto do clube e da indicação.
-  loyaltyDiscountCents  Int                  @default(0) @map("loyalty_discount_cents")
+  loyaltyDiscountCents    Int                  @default(0) @map("loyalty_discount_cents")
   /// Prêmio trocado por pontos neste pedido (nome congelado) e quantos pontos saíram.
-  rewardId              String?              @map("reward_id") @db.Uuid
-  rewardName            String?              @map("reward_name")
-  rewardDiscountCents   Int                  @default(0) @map("reward_discount_cents")
-  pointsSpent           Int                  @default(0) @map("points_spent")
+  rewardId                String?              @map("reward_id") @db.Uuid
+  rewardName              String?              @map("reward_name")
+  rewardDiscountCents     Int                  @default(0) @map("reward_discount_cents")
+  pointsSpent             Int                  @default(0) @map("points_spent")
   /// Clube de benefícios: nível do cliente no pedido e o desconto que ele deu.
-  clubLevelName         String?              @map("club_level_name")
-  clubDiscountCents     Int                  @default(0) @map("club_discount_cents")
+  clubLevelName           String?              @map("club_level_name")
+  clubDiscountCents       Int                  @default(0) @map("club_discount_cents")
   /// Indique e Ganhe: desconto do primeiro pedido de quem chegou por indicação.
-  referralDiscountCents Int                  @default(0) @map("referral_discount_cents")
-  totalCents            Int                  @map("total_cents")
+  referralDiscountCents   Int                  @default(0) @map("referral_discount_cents")
+  totalCents              Int                  @map("total_cents")
   /// Comissão da Restora360 nesta venda online (o Asaas separa na hora pelo split). Despesa 2.6 no DRE do restaurante.
-  platformFeeCents      Int                  @default(0) @map("platform_fee_cents")
+  platformFeeCents        Int                  @default(0) @map("platform_fee_cents")
   /// Venda que não passou pelo Asaas (maquininha, dinheiro, balcão, salão): comissão cobrada na fatura mensal.
-  commissionInvoiceId   String?              @map("commission_invoice_id") @db.Uuid
-  commissionInvoice     CommissionInvoice?   @relation(fields: [commissionInvoiceId], references: [id], onDelete: SetNull)
-  offlineCommissionCents Int                 @default(0) @map("offline_commission_cents")
-  paymentMethod         PaymentMethod        @map("payment_method")
+  commissionInvoiceId     String?              @map("commission_invoice_id") @db.Uuid
+  commissionInvoice       CommissionInvoice?   @relation(fields: [commissionInvoiceId], references: [id], onDelete: SetNull)
+  offlineCommissionCents  Int                  @default(0) @map("offline_commission_cents")
+  paymentMethod           PaymentMethod        @map("payment_method")
   /// De onde veio o pedido (loja própria ou app de delivery).
-  channel               SalesChannel         @default(LOJA)
+  channel                 SalesChannel         @default(LOJA)
   /// Id do pedido no app de delivery (evita importar duas vezes).
-  externalId            String?              @map("external_id")
+  externalId              String?              @map("external_id")
   /// Número do pedido mostrado pelo app (ex.: "#4821" no iFood).
-  externalCode          String?              @map("external_code")
+  externalCode            String?              @map("external_code")
   /// Código de entrega informado pelo app (no lugar dos 4 últimos dígitos do telefone).
-  deliveryCode          String?              @map("delivery_code")
+  deliveryCode            String?              @map("delivery_code")
   /// Pedido agendado: dia e hora em que o cliente quer receber (ou retirar). Vazio = o quanto antes.
   /// Fica em "Agendados" no painel e só entra na cozinha perto da hora (horário − tempo de preparo).
-  scheduledFor          DateTime?            @map("scheduled_for")
+  scheduledFor            DateTime?            @map("scheduled_for")
   /// Troco para quanto (dinheiro na entrega).
-  changeForCents        Int?                 @map("change_for_cents")
-  utmSource             String?              @map("utm_source")
-  utmCampaign           String?              @map("utm_campaign")
+  changeForCents          Int?                 @map("change_for_cents")
+  utmSource               String?              @map("utm_source")
+  utmCampaign             String?              @map("utm_campaign")
   /// Primeira impressão do pedido (evita imprimir de novo em outra tela).
-  printedAt             DateTime?            @map("printed_at")
+  printedAt               DateTime?            @map("printed_at")
   /// Lote de entrega (motoboy) em que o pedido saiu.
-  batchId               String?              @map("batch_id") @db.Uuid
-  batch                 DeliveryBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
-  deliveredAt           DateTime?            @map("delivered_at")
+  batchId                 String?              @map("batch_id") @db.Uuid
+  batch                   DeliveryBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  deliveredAt             DateTime?            @map("delivered_at")
   /// Tentativas erradas do código de 4 dígitos (trava em 5).
-  deliveryCodeFails     Int                  @default(0) @map("delivery_code_fails")
+  deliveryCodeFails       Int                  @default(0) @map("delivery_code_fails")
   /// Última ocorrência ainda não resolvida (o motoboy não conseguiu entregar). Some quando o pedido sai de novo.
-  deliveryIssue         DeliveryFailReason?  @map("delivery_issue")
-  deliveryIssueAt       DateTime?            @map("delivery_issue_at")
+  deliveryIssue           DeliveryFailReason?  @map("delivery_issue")
+  deliveryIssueAt         DateTime?            @map("delivery_issue_at")
   /// Salão: a conta da mesa em que o pedido foi lançado, o nome da mesa e quem lançou.
-  tabId                 String?              @map("tab_id") @db.Uuid
-  tab                   TableTab?            @relation(fields: [tabId], references: [id], onDelete: SetNull)
-  tableName             String?              @map("table_name")
-  waiterName            String?              @map("waiter_name")
+  tabId                   String?              @map("tab_id") @db.Uuid
+  tab                     TableTab?            @relation(fields: [tabId], references: [id], onDelete: SetNull)
+  tableName               String?              @map("table_name")
+  waiterName              String?              @map("waiter_name")
   /// Avaliação do cliente depois de receber (1 a 5 estrelas; 5 = excelente). Uma vez só.
-  ratingStore           Int?                 @map("rating_store")
-  ratingDelivery        Int?                 @map("rating_delivery")
-  ratingComment         String?              @map("rating_comment")
-  ratedAt               DateTime?            @map("rated_at")
-  createdAt             DateTime             @default(now()) @map("created_at")
-  updatedAt             DateTime             @updatedAt @map("updated_at")
-  tenant                Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer              Customer             @relation(fields: [customerId], references: [id])
-  items                 OrderItem[]
-  statusHistory         OrderStatusHistory[]
-  payments              Payment[]
-  channelLink           ChannelOrderLink?
-  deliveryAttempts      DeliveryAttempt[]
-  tip                   Tip?
+  ratingStore             Int?                 @map("rating_store")
+  ratingDelivery          Int?                 @map("rating_delivery")
+  ratingComment           String?              @map("rating_comment")
+  ratedAt                 DateTime?            @map("rated_at")
+  createdAt               DateTime             @default(now()) @map("created_at")
+  updatedAt               DateTime             @updatedAt @map("updated_at")
+  tenant                  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer                Customer             @relation(fields: [customerId], references: [id])
+  items                   OrderItem[]
+  statusHistory           OrderStatusHistory[]
+  payments                Payment[]
+  channelLink             ChannelOrderLink?
+  deliveryAttempts        DeliveryAttempt[]
+  tip                     Tip?
   /// PDV: CPF ou CNPJ na nota (só números).
-  customerDocument      String?              @map("customer_document")
-  counterPayments       CounterPayment[]
-  fiscalDocuments       FiscalDocument[]
+  customerDocument        String?              @map("customer_document")
+  counterPayments         CounterPayment[]
+  fiscalDocuments         FiscalDocument[]
   /// Totem de autoatendimento: de qual totem veio (vazio = não veio do totem), comer aqui ou levar,
   /// a senha de chamada e como o cliente disse que ia pagar no caixa (só aviso).
-  totemId               String?              @map("totem_id") @db.Uuid
-  totem                 Totem?               @relation(fields: [totemId], references: [id], onDelete: SetNull)
-  consumption           TotemConsumption?
-  ticket                String?
-  payHint               String?              @map("pay_hint")
+  totemId                 String?              @map("totem_id") @db.Uuid
+  totem                   Totem?               @relation(fields: [totemId], references: [id], onDelete: SetNull)
+  consumption             TotemConsumption?
+  ticket                  String?
+  payHint                 String?              @map("pay_hint")
   /// Chave que a tela manda ao criar o pedido: se a internet piscar e ela mandar de novo, não duplica.
-  requestKey            String?              @map("request_key")
+  requestKey              String?              @map("request_key")
 
   @@unique([tenantId, number])
   @@unique([tenantId, requestKey])
-  @@index([tenantId, totemId, status])
   @@unique([tenantId, channel, externalId])
+  @@index([tenantId, totemId, status])
   @@index([tenantId, status, createdAt])
   @@index([batchId])
   @@index([couponId])
@@ -771,27 +778,27 @@ enum CommissionInvoiceStatus {
 /// Fatura mensal da comissão da Restora360 sobre as vendas que não passaram pelo Asaas.
 /// Cobrada pelo Asaas da GestorPec (empresa dona da Restora360): boleto, Pix ou cartão, o restaurante escolhe.
 model CommissionInvoice {
-  id             String                  @id @default(uuid()) @db.Uuid
-  tenantId       String                  @map("tenant_id") @db.Uuid
+  id           String                  @id @default(uuid()) @db.Uuid
+  tenantId     String                  @map("tenant_id") @db.Uuid
   /// Mês das vendas (AAAA-MM).
-  month          String
-  salesCount     Int                     @map("sales_count")
-  salesCents     Int                     @map("sales_cents")
-  amountCents    Int                     @map("amount_cents")
+  month        String
+  salesCount   Int                     @map("sales_count")
+  salesCents   Int                     @map("sales_cents")
+  amountCents  Int                     @map("amount_cents")
   /// Taxa congelada na geração.
-  bps            Int
-  fixedCents     Int                     @map("fixed_cents")
-  status         CommissionInvoiceStatus @default(OPEN)
-  dueDate        DateTime                @map("due_date") @db.Date
+  bps          Int
+  fixedCents   Int                     @map("fixed_cents")
+  status       CommissionInvoiceStatus @default(OPEN)
+  dueDate      DateTime                @map("due_date") @db.Date
   /// Cobrança no Asaas da Restora360. Vazio = ainda não enviada (ver billingError).
-  externalId     String?                 @unique @map("external_id")
-  invoiceUrl     String?                 @map("invoice_url")
-  billingError   String?                 @map("billing_error")
-  paidAt         DateTime?               @map("paid_at")
-  createdAt      DateTime                @default(now()) @map("created_at")
-  updatedAt      DateTime                @updatedAt @map("updated_at")
-  tenant         Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  orders         Order[]
+  externalId   String?                 @unique @map("external_id")
+  invoiceUrl   String?                 @map("invoice_url")
+  billingError String?                 @map("billing_error")
+  paidAt       DateTime?               @map("paid_at")
+  createdAt    DateTime                @default(now()) @map("created_at")
+  updatedAt    DateTime                @updatedAt @map("updated_at")
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders       Order[]
 
   @@unique([tenantId, month])
   @@map("commission_invoices")
@@ -885,18 +892,18 @@ model Courier {
 
 /// Lote: pedidos que saem juntos com um motoboy.
 model DeliveryBatch {
-  id         String      @id @default(uuid()) @db.Uuid
-  tenantId   String      @map("tenant_id") @db.Uuid
-  number     Int
-  courierId  String      @map("courier_id") @db.Uuid
-  status     BatchStatus @default(OUT)
-  createdBy  String?     @map("created_by") @db.Uuid
-  createdAt  DateTime    @default(now()) @map("created_at")
-  finishedAt DateTime?   @map("finished_at")
-  routeOrderIds String[] @default([]) @map("route_order_ids") @db.Uuid
-  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  courier    Courier     @relation(fields: [courierId], references: [id])
-  orders     Order[]
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  number        Int
+  courierId     String      @map("courier_id") @db.Uuid
+  status        BatchStatus @default(OUT)
+  createdBy     String?     @map("created_by") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at")
+  finishedAt    DateTime?   @map("finished_at")
+  routeOrderIds String[]    @default([]) @map("route_order_ids") @db.Uuid
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courier       Courier     @relation(fields: [courierId], references: [id])
+  orders        Order[]
 
   @@unique([tenantId, number])
   @@index([courierId, status])
@@ -1770,4 +1777,140 @@ model AdMetric {
 
   @@unique([campaignId, date])
   @@map("ad_metrics")
+}
+
+// ---------- Portal de vendas (time comercial da GestorPec) ----------
+
+enum LeadStatus {
+  NEW
+  CONTACT
+  PROPOSAL
+  WON
+  LOST
+}
+
+enum ProposalStatus {
+  DRAFT
+  SENT
+  /// Contrato enviado para assinatura.
+  SIGNING
+  /// Assinado; falta o pagamento.
+  SIGNED
+  /// Pago: o restaurante foi criado (aguardando implantação).
+  PAID
+  CANCELLED
+}
+
+enum SalesContractStatus {
+  PENDING
+  SIGNED
+  REFUSED
+  CANCELLED
+}
+
+enum SalesChargeStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+/// Restaurante em negociação. O vendedor só vê os próprios.
+model Lead {
+  id             String     @id @default(uuid()) @db.Uuid
+  sellerId       String     @map("seller_id") @db.Uuid
+  restaurantName String     @map("restaurant_name")
+  contactName    String     @map("contact_name")
+  phone          String
+  email          String?
+  city           String?
+  /// De onde veio: indicação, Instagram, visita, site...
+  source         String?
+  notes          String?
+  status         LeadStatus @default(NEW)
+  lostReason     String?    @map("lost_reason")
+  /// Restaurante criado quando a venda fecha.
+  tenantId       String?    @unique @map("tenant_id") @db.Uuid
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+  seller         User       @relation(fields: [sellerId], references: [id])
+  tenant         Tenant?    @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  proposals      Proposal[]
+
+  @@index([sellerId, status])
+  @@map("leads")
+}
+
+/// Pacote oferecido. Os preços ficam congelados aqui no momento da proposta (o cadastro de planos pode mudar depois).
+model Proposal {
+  id                   String         @id @default(uuid()) @db.Uuid
+  leadId               String         @map("lead_id") @db.Uuid
+  sellerId             String         @map("seller_id") @db.Uuid
+  /// Plano escolhido (vazio = só módulos avulsos). Sem relação para não amarrar a proposta ao cadastro.
+  planId               String?        @map("plan_id") @db.Uuid
+  planName             String?        @map("plan_name")
+  /// Itens congelados: [{ kind: 'plan' | 'module', ref, name, monthlyCents, setupCents }].
+  items                Json
+  moduleCodes          String[]       @map("module_codes")
+  monthlyCents         Int            @map("monthly_cents")
+  setupCents           Int            @map("setup_cents")
+  discountMonthlyCents Int            @default(0) @map("discount_monthly_cents")
+  discountSetupCents   Int            @default(0) @map("discount_setup_cents")
+  status               ProposalStatus @default(DRAFT)
+  /// Link público da proposta (cliente vê, assina e paga).
+  publicToken          String         @unique @map("public_token")
+  validUntil           DateTime?      @map("valid_until") @db.Date
+  // Dados do contratante (preenchidos antes do contrato).
+  legalName            String?        @map("legal_name")
+  cnpj                 String?
+  responsibleName      String?        @map("responsible_name")
+  responsibleCpf       String?        @map("responsible_cpf")
+  responsibleEmail     String?        @map("responsible_email")
+  responsiblePhone     String?        @map("responsible_phone")
+  address              String?
+  createdAt            DateTime       @default(now()) @map("created_at")
+  updatedAt            DateTime       @updatedAt @map("updated_at")
+  lead                 Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  seller               User           @relation(fields: [sellerId], references: [id])
+  contract             SalesContract?
+  charges              SalesCharge[]
+
+  @@index([sellerId, status])
+  @@map("proposals")
+}
+
+/// Contrato enviado para assinatura digital (Autentique).
+model SalesContract {
+  id         String              @id @default(uuid()) @db.Uuid
+  proposalId String              @unique @map("proposal_id") @db.Uuid
+  /// autentique | fake (simulado, para testes)
+  provider   String
+  externalId String?             @unique @map("external_id")
+  signUrl    String?             @map("sign_url")
+  /// Texto do contrato como foi enviado.
+  body       String
+  status     SalesContractStatus @default(PENDING)
+  signedAt   DateTime?           @map("signed_at")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+  proposal   Proposal            @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+
+  @@map("sales_contracts")
+}
+
+/// Cobrança do fechamento (implantação + 1ª mensalidade) no Asaas da GestorPec.
+model SalesCharge {
+  id              String            @id @default(uuid()) @db.Uuid
+  proposalId      String            @map("proposal_id") @db.Uuid
+  asaasCustomerId String?           @map("asaas_customer_id")
+  asaasPaymentId  String?           @unique @map("asaas_payment_id")
+  valueCents      Int               @map("value_cents")
+  status          SalesChargeStatus @default(PENDING)
+  invoiceUrl      String?           @map("invoice_url")
+  paidAt          DateTime?         @map("paid_at")
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  proposal        Proposal          @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+
+  @@map("sales_charges")
 }

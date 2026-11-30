@@ -13,7 +13,7 @@ export default function Home() {
   useEffect(() => {
     if (loading) return;
     if (!user) router.replace('/login');
-    else router.replace(user.staffRole ? '/admin' : '/app');
+    else router.replace(user.staffRole === 'SELLER' ? '/vendas' : user.staffRole ? '/admin' : '/app');
   }, [user, loading, router]);
 
   return <Spinner />;

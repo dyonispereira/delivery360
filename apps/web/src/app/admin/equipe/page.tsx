@@ -49,6 +49,7 @@ export default function StaffPage() {
         <select className="input" value={form.staffRole} onChange={(e) => setForm({ ...form, staffRole: e.target.value as StaffRole })}>
           <option value="ACCOUNT_MANAGER">Gestor de conta</option>
           <option value="SUPER_ADMIN">Super admin</option>
+          <option value="SELLER">Vendedor</option>
         </select>
         <button className="btn-primary" disabled={busy}>Adicionar</button>
         <div className="sm:col-span-2 lg:col-span-5"><ErrorBox message={error} /></div>

@@ -9,7 +9,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
-import type { ModuleCode, StaffRole, TenantRole } from '@delivery360/shared';
+import { BACKOFFICE_STAFF_ROLES, type ModuleCode, type StaffRole, type TenantRole } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   IS_PUBLIC,
@@ -57,7 +57,9 @@ export class AccessGuard implements CanActivate {
     const staffRoles = this.meta<StaffRole[]>(STAFF_ROLES_KEY, ctx);
     if (staffRoles) {
       if (!user.staffRole) throw new ForbiddenException('Acesso restrito à equipe.');
-      if (staffRoles.length > 0 && !staffRoles.includes(user.staffRole)) {
+      // Sem papéis listados = escritório (super admin e gestor de conta). O vendedor só entra onde for citado.
+      const allowed = staffRoles.length > 0 ? staffRoles : BACKOFFICE_STAFF_ROLES;
+      if (!allowed.includes(user.staffRole)) {
         throw new ForbiddenException('Seu perfil não pode fazer esta ação.');
       }
     }
