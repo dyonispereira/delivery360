@@ -92,8 +92,8 @@ export function ContractActions({ proposalId, signed, emailSent: initialEmailSen
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             })}>Baixar contrato assinado</button>
             {!emailSent && <button className="btn-ghost" disabled={busy} onClick={() => void run(async () => {
-              const result = await api<{ emailSent: boolean }>(`${path}/email`, { method: 'POST' });
-              if (!result.emailSent) throw new Error('O serviço de e-mail não enviou o PDF. Tente novamente.');
+              const result = await api<{ emailSent: boolean; emailError?: string }>(`${path}/email`, { method: 'POST' });
+              if (!result.emailSent) throw new Error(result.emailError ?? 'O serviço de e-mail não enviou o PDF. Tente novamente.');
               setEmailSent(true);
             })}>Tentar enviar por e-mail</button>}
             <a className="btn-primary" href={paymentLink} target="_blank" rel="noreferrer">Abrir proposta para pagamento</a>
