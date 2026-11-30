@@ -12,7 +12,7 @@ const UUID = new ParseUUIDPipe();
  * Salão (garçom e caixa): qualquer pessoa do restaurante lança pedidos e fecha a conta da mesa.
  * Cadastrar mesas e mudar a taxa de serviço: dono e gerente.
  */
-@RequireModule('cardapio')
+@RequireModule('salao')
 @WaiterAllowed()
 @Controller('cardapio/salao')
 export class SalaoController {

@@ -14,7 +14,7 @@ const UUID = new ParseUUIDPipe();
  * PDV de balcão e caixa: dono, gerente e funcionários. Cancelar venda e mudar dados fiscais: dono e gerente.
  * O cupom (não fiscal ou NFC-e) sai em JSON (para a impressora térmica) ou em PDF.
  */
-@RequireModule('cardapio')
+@RequireModule('pdv')
 @Controller('cardapio/pdv')
 export class PdvController {
   constructor(

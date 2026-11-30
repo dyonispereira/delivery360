@@ -17,6 +17,7 @@ interface Row {
   asaasConnected: boolean;
   sandbox: boolean;
   custom: boolean;
+  planRate: string | null;
   bps: number;
   fixedCents: number;
   label: string;
@@ -31,7 +32,7 @@ interface Row {
 }
 interface Report {
   rows: Row[];
-  totals: Omit<Row, 'tenantId' | 'name' | 'asaasConnected' | 'sandbox' | 'custom' | 'bps' | 'fixedCents' | 'label'>;
+  totals: Omit<Row, 'tenantId' | 'name' | 'asaasConnected' | 'sandbox' | 'custom' | 'planRate' | 'bps' | 'fixedCents' | 'label'>;
 }
 
 /** Dia de hoje e o 1º do mês, em Brasília. */
@@ -191,7 +192,14 @@ export default function CommissionPage() {
                         />
                       ) : (
                         <>
-                          {r.label} {r.custom ? <Badge tone="amber">própria</Badge> : <span className="text-xs text-zinc-400">(padrão)</span>}
+                          {r.label}{' '}
+                          {r.custom ? (
+                            <Badge tone="amber">própria</Badge>
+                          ) : r.planRate ? (
+                            <span className="text-xs text-zinc-400">(plano {r.planRate})</span>
+                          ) : (
+                            <span className="text-xs text-zinc-400">(padrão)</span>
+                          )}
                         </>
                       )}
                     </td>

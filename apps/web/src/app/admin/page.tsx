@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
+import { formatBRL, MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
 import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
@@ -181,9 +181,9 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
         <label className="label">Plano</label>
         <select className="input" value={form.planId} onChange={set('planId')}>
           <option value="">Sem plano (ligar módulos depois)</option>
-          {plans.map((p) => (
+          {plans.filter((p) => p.active).map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} ({p.modules.map((m) => MODULES[m].name).join(', ')})
+              {p.name} · {p.monthlyCents ? `${formatBRL(p.monthlyCents)}/mês` : 'sem mensalidade'} ({p.modules.map((m) => MODULES[m].name).join(', ')})
             </option>
           ))}
         </select>

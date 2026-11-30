@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { commissionCents, orderOrigin, PAYMENT_METHOD_LABELS } from '@delivery360/shared';
+import { commissionCents, orderOrigin, packagePrice, PAYMENT_METHOD_LABELS } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { CommissionService } from '../payments/commission.service';
 import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
-import { blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange } from './billing-rules';
+import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents } from './billing-rules';
+
+type TenantBilling = Prisma.TenantGetPayload<{ select: CommissionBillingService['tenantBillingSelect'] }>;
 
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 
@@ -17,9 +19,20 @@ export const platformAsaas = (env: Record<string, string | undefined> = process.
   return apiKey ? { apiKey, sandbox: env.ASAAS_PLATFORM_SANDBOX === 'true' } : null;
 };
 
+/** Texto da cobrança no Asaas: "Restora360 11/2026 · mensalidade Gestão 360 + comissão de 12 vendas fora do Asaas". */
+export function invoiceDescription(inv: { month: string; salesCount: number; planFeeCents: number; planName: string | null }) {
+  const parts = [
+    inv.planFeeCents > 0 ? `mensalidade ${inv.planName ?? ''}`.trim() : '',
+    inv.salesCount > 0 ? `comissão de ${inv.salesCount} vendas sem split` : '',
+  ].filter(Boolean);
+  return `Restora360 ${monthLabel(inv.month)} · ${parts.join(' + ')}`;
+}
+
 /**
- * Fatura mensal da comissão sobre as vendas que NÃO passaram pelo Asaas do restaurante
- * (maquininha, dinheiro, balcão/PDV, totem pago no caixa, salão). Nas vendas online o split já separou a comissão.
+ * Fatura mensal da Restora360 para cada restaurante:
+ * - comissão sobre as vendas que NÃO passaram pelo Asaas do restaurante (maquininha, dinheiro, balcão/PDV,
+ *   totem pago no caixa, salão). Nas vendas online o split já separou a comissão;
+ * - mensalidade do plano (depois do teste grátis; proporcional no primeiro mês).
  * Apps de delivery (iFood, 99, Keeta) ficam fora: a venda é do app.
  */
 @Injectable()
@@ -44,6 +57,7 @@ export class CommissionBillingService {
     const s = await this.prisma.platformSettings.findUnique({ where: { id: 'default' } });
     return {
       invoiceDueDays: s?.invoiceDueDays ?? 5,
+      trialDays: s?.trialDays ?? 7,
       blockOnOverdue: s?.blockOnOverdue ?? false,
       blockAfterDays: s?.blockAfterDays ?? 10,
       asaasConfigured: !!platformAsaas(),
@@ -51,7 +65,7 @@ export class CommissionBillingService {
     };
   }
 
-  async setSettings(actorId: string, dto: { invoiceDueDays: number; blockOnOverdue: boolean; blockAfterDays: number }) {
+  async setSettings(actorId: string, dto: { invoiceDueDays: number; blockOnOverdue: boolean; blockAfterDays: number; trialDays?: number }) {
     const before = await this.settings();
     await this.prisma.platformSettings.upsert({ where: { id: 'default' }, update: dto, create: { id: 'default', ...dto } });
     await this.audit.log({ userId: actorId, action: 'commission.billing_settings', entity: 'platform_settings', entityId: 'default', before, after: dto });
@@ -72,13 +86,40 @@ export class CommissionBillingService {
     };
   }
 
-  /** Prévia por restaurante: quantas vendas sem split e quanto daria a comissão. */
+  /**
+   * Mensalidade do restaurante no mês: plano + módulos ligados fora do plano (0 se suspenso/cancelado ou ainda em teste).
+   * Começa em billingStartsAt (gravado no fechamento da venda) ou, sem ele, no cadastro + dias de teste grátis.
+   */
+  private planFee(t: TenantBilling, month: string, trialDays: number) {
+    const active = t.modules
+      .filter((m) => m.active && (!m.endsAt || m.endsAt >= monthRange(month).gte))
+      .map((m) => ({ code: m.moduleCode, name: m.module.name, monthlyCents: m.module.monthlyCents }));
+    const pkg = packagePrice(t.plan ? { name: t.plan.name, monthlyCents: t.plan.monthlyCents, modules: t.plan.modules.map((m) => m.moduleCode) } : null, active);
+    const planName = pkg.label || t.plan?.name || null;
+    if (t.status !== 'ACTIVE' || !pkg.monthlyCents) return { planName, planFeeCents: 0 };
+    const start = t.billingStartsAt ? brazilDay(t.billingStartsAt) : billingStartDay(t.createdAt, trialDays);
+    return { planName, planFeeCents: planFeeCents(pkg.monthlyCents, month, start) };
+  }
+
+  private readonly tenantBillingSelect = {
+    id: true,
+    name: true,
+    cnpj: true,
+    status: true,
+    createdAt: true,
+    billingStartsAt: true,
+    plan: { select: { name: true, monthlyCents: true, modules: { select: { moduleCode: true } } } },
+    modules: { select: { moduleCode: true, active: true, endsAt: true, module: { select: { name: true, monthlyCents: true } } } },
+  } as const;
+
+  /** Prévia por restaurante: quantas vendas sem split, quanto daria a comissão e a mensalidade. */
   async preview(month: string) {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
-    const [orders, invoices, tenants] = await Promise.all([
+    const [orders, invoices, tenants, s] = await Promise.all([
       this.prisma.order.findMany({ where: this.eligible(month), select: { tenantId: true, totalCents: true } }),
       this.prisma.commissionInvoice.findMany({ where: { month, status: { not: 'CANCELLED' } }, select: { tenantId: true } }),
-      this.prisma.tenant.findMany({ select: { id: true, name: true, cnpj: true }, orderBy: { name: 'asc' } }),
+      this.prisma.tenant.findMany({ select: this.tenantBillingSelect, orderBy: { name: 'asc' } }),
+      this.settings(),
     ]);
     const rows = [];
     for (const t of tenants) {
@@ -91,7 +132,8 @@ export class CommissionBillingService {
         invoiced: invoices.some((i) => i.tenantId === t.id),
         sales: mine.length,
         salesCents: mine.reduce((s, o) => s + o.totalCents, 0),
-        commissionCents: mine.reduce((s, o) => s + commissionCents(o.totalCents, rate), 0),
+        commissionCents: mine.reduce((sum, o) => sum + commissionCents(o.totalCents, rate), 0),
+        ...this.planFee(t, month, s.trialDays),
       });
     }
     return { month, canClose: canClose(month), rows };
@@ -101,24 +143,28 @@ export class CommissionBillingService {
   async generate(actorId: string, month: string) {
     if (!canClose(month)) throw new BadRequestException('Só dá para fechar um mês que já terminou.');
     const s = await this.settings();
-    const tenants = await this.prisma.tenant.findMany({ select: { id: true } });
+    const tenants = await this.prisma.tenant.findMany({ select: this.tenantBillingSelect });
     const created: string[] = [];
-    for (const { id: tenantId } of tenants) {
+    for (const t of tenants) {
+      const tenantId = t.id;
+      const { planName, planFeeCents: planFee } = this.planFee(t, month, s.trialDays);
       const rate = await this.commission.rateFor(tenantId);
       const id = await this.prisma.$transaction(async (tx) => {
         const existing = await tx.commissionInvoice.findUnique({ where: { tenantId_month: { tenantId, month } } });
         if (existing && existing.status !== 'CANCELLED') return null;
         const orders = await tx.order.findMany({ where: this.eligible(month, tenantId), select: { id: true, totalCents: true } });
         const lines = orders.map((o) => ({ id: o.id, totalCents: o.totalCents, fee: commissionCents(o.totalCents, rate) })).filter((l) => l.fee > 0);
-        if (!lines.length) return null;
+        if (!lines.length && !planFee) return null;
         if (existing) await tx.commissionInvoice.delete({ where: { id: existing.id } });
         const inv = await tx.commissionInvoice.create({
           data: {
             tenantId,
             month,
             salesCount: lines.length,
-            salesCents: lines.reduce((t, l) => t + l.totalCents, 0),
-            amountCents: lines.reduce((t, l) => t + l.fee, 0),
+            salesCents: lines.reduce((sum, l) => sum + l.totalCents, 0),
+            amountCents: lines.reduce((sum, l) => sum + l.fee, 0) + planFee,
+            planFeeCents: planFee,
+            planName,
             bps: rate.bps,
             fixedCents: rate.fixedCents,
             dueDate: new Date(`${dueDay(s.invoiceDueDays)}T00:00:00Z`),
@@ -162,7 +208,7 @@ export class CommissionBillingService {
         billingType: 'UNDEFINED',
         value: inv.amountCents / 100,
         dueDate: inv.dueDate.toISOString().slice(0, 10),
-        description: `Comissão Restora360 · ${inv.salesCount} vendas sem split em ${monthLabel(inv.month)}`,
+        description: invoiceDescription(inv),
         externalReference: inv.id,
       });
       return this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { externalId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, billingError: null } });
@@ -243,6 +289,8 @@ export class CommissionBillingService {
       salesCount: inv.salesCount,
       salesCents: inv.salesCents,
       amountCents: inv.amountCents,
+      planFeeCents: inv.planFeeCents,
+      planName: inv.planName,
       bps: inv.bps,
       fixedCents: inv.fixedCents,
       status: late > 0 ? ('OVERDUE' as const) : inv.status,

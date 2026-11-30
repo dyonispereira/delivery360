@@ -32,7 +32,15 @@ export class PlatformFinanceService {
     if (from > to) throw new BadRequestException('A data inicial é depois da final.');
     const [tenants, settings, orders, invoices] = await Promise.all([
       this.prisma.tenant.findMany({
-        select: { id: true, name: true, status: true, commissionBps: true, commissionFixedCents: true, paymentAccount: { select: { sandbox: true } } },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          commissionBps: true,
+          commissionFixedCents: true,
+          plan: { select: { name: true, commissionBps: true, commissionFixedCents: true } },
+          paymentAccount: { select: { sandbox: true } },
+        },
         orderBy: { name: 'asc' },
       }),
       this.prisma.platformSettings.findUnique({ where: { id: 'default' } }),
@@ -59,10 +67,19 @@ export class PlatformFinanceService {
     ]);
 
     const defaults: CommissionRate = { bps: settings?.commissionBps ?? 0, fixedCents: settings?.commissionFixedCents ?? 0 };
-    const rates = new Map<string, CommissionRate & { custom: boolean }>();
+    // Mesma ordem do CommissionService.rateFor: própria do restaurante → do plano → padrão da rede.
+    const rates = new Map<string, CommissionRate & { custom: boolean; planRate: string | null }>();
     for (const t of tenants) {
       const custom = t.commissionBps != null || t.commissionFixedCents != null;
-      rates.set(t.id, custom ? { bps: t.commissionBps ?? 0, fixedCents: t.commissionFixedCents ?? 0, custom } : { ...defaults, custom });
+      const plan = t.plan && (t.plan.commissionBps != null || t.plan.commissionFixedCents != null) ? t.plan : null;
+      rates.set(
+        t.id,
+        custom
+          ? { bps: t.commissionBps ?? 0, fixedCents: t.commissionFixedCents ?? 0, custom, planRate: null }
+          : plan
+            ? { bps: plan.commissionBps ?? 0, fixedCents: plan.commissionFixedCents ?? 0, custom, planRate: plan.name }
+            : { ...defaults, custom, planRate: null },
+      );
     }
 
     const by = bucketMode(from, to);
@@ -70,7 +87,7 @@ export class PlatformFinanceService {
     const perTenant = new Map<string, TenantFinance>(tenants.map((t) => [t.id, emptyFinance()]));
     const perBucket = new Map<string, TenantFinance>(keys.map((k) => [k, emptyFinance()]));
     for (const o of orders) {
-      const rate = rates.get(o.tenantId) ?? { ...defaults, custom: false };
+      const rate = rates.get(o.tenantId) ?? { ...defaults, custom: false, planRate: null };
       const row = { ...o, invoiced: !!o.commissionInvoiceId, paidOnline: o.payments.length > 0 };
       addOrder(perTenant.get(o.tenantId) ?? emptyFinance(), row, rate);
       const b = perBucket.get(bucketOf(o.createdAt, by));
@@ -102,6 +119,7 @@ export class PlatformFinanceService {
         asaasConnected: !!t.paymentAccount,
         sandbox: t.paymentAccount?.sandbox ?? false,
         custom: rate.custom,
+        planRate: rate.planRate,
         bps: rate.bps,
         fixedCents: rate.fixedCents,
         label: commissionLabel(rate),

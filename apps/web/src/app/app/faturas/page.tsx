@@ -47,9 +47,10 @@ export default function InvoicesPage() {
             <div key={i.id} className="card space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <div className="mr-auto">
-                  <div className="font-semibold">Vendas de {monthLabel(i.month)}</div>
+                  <div className="font-semibold">Restora360 · {monthLabel(i.month)}</div>
                   <div className="text-xs text-zinc-500">
-                    {i.salesCount} vendas · {formatBRL(i.salesCents)} · vence {dayLabel(i.dueDate)}
+                    {i.planFeeCents > 0 && `Mensalidade ${i.planName ?? ''} ${formatBRL(i.planFeeCents)} · `}
+                    Comissão {formatBRL(i.amountCents - i.planFeeCents)} ({i.salesCount} vendas fora do Asaas, {formatBRL(i.salesCents)}) · vence {dayLabel(i.dueDate)}
                     {i.daysLate > 0 && ` · ${i.daysLate} dias de atraso`}
                   </div>
                 </div>

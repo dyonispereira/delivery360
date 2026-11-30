@@ -8,7 +8,7 @@ export const platformWalletId = (sandbox: boolean, env: Record<string, string | 
 
 /**
  * Comissão da Restora360 por venda online.
- * Padrão da rede (PlatformSettings) ou o valor próprio do restaurante (Tenant.commissionBps/commissionFixedCents).
+ * Ordem: taxa própria do restaurante (Tenant.commissionBps/commissionFixedCents) → taxa do plano → padrão da rede (PlatformSettings).
  */
 @Injectable()
 export class CommissionService {
@@ -19,12 +19,19 @@ export class CommissionService {
     return { bps: s?.commissionBps ?? 0, fixedCents: s?.commissionFixedCents ?? 0 };
   }
 
-  /** Taxa em vigor para o restaurante e se ela é própria (custom) ou a padrão. */
-  async rateFor(tenantId: string): Promise<CommissionRate & { custom: boolean }> {
-    const t = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { commissionBps: true, commissionFixedCents: true } });
+  /** Taxa em vigor para o restaurante e de onde ela vem: própria (custom), do plano ou padrão da rede. */
+  async rateFor(tenantId: string): Promise<CommissionRate & { custom: boolean; source: 'own' | 'plan' | 'default' }> {
+    const t = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { commissionBps: true, commissionFixedCents: true, plan: { select: { commissionBps: true, commissionFixedCents: true } } },
+    });
     const custom = t?.commissionBps != null || t?.commissionFixedCents != null;
-    if (custom) return { bps: t?.commissionBps ?? 0, fixedCents: t?.commissionFixedCents ?? 0, custom };
-    return { ...(await this.defaultRate()), custom: false };
+    if (custom) return { bps: t?.commissionBps ?? 0, fixedCents: t?.commissionFixedCents ?? 0, custom, source: 'own' };
+    const plan = t?.plan;
+    if (plan && (plan.commissionBps != null || plan.commissionFixedCents != null)) {
+      return { bps: plan.commissionBps ?? 0, fixedCents: plan.commissionFixedCents ?? 0, custom: false, source: 'plan' };
+    }
+    return { ...(await this.defaultRate()), custom: false, source: 'default' };
   }
 
   async feeFor(tenantId: string, totalCents: number) {

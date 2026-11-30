@@ -47,5 +47,18 @@ export interface TenantSummary {
 export interface PlanSummary {
   id: string;
   name: string;
+  description: string | null;
+  /** Mensalidade em centavos (0 = sem mensalidade). */
+  monthlyCents: number;
+  /** Implantação, cobrada no fechamento da venda. */
+  setupCents: number;
+  /** Comissão própria do plano; null nos dois = usa o padrão da rede. */
+  commissionBps: number | null;
+  commissionFixedCents: number | null;
+  sortOrder: number;
+  highlight: boolean;
+  active: boolean;
   modules: ModuleCode[];
+  /** Quantos restaurantes estão neste plano. */
+  tenants: number;
 }

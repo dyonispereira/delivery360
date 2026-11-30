@@ -20,13 +20,22 @@ além do "gestor de iFood". Ela junta:
 e Saipos vendem o pedido; a Restora360 mostra o lucro real (ficha técnica, taxa de cada canal, DRE e caixa que bate).
 
 Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou desliga módulos por cliente:
-`gestao`, `cardapio`, `entregas` e `trafego`.
+`cardapio`, `pdv`, `salao`, `entregas`, `gestao`, `trafego` e os serviços da equipe `redes` e `consultoria`
+(sem tela no sistema). Lista em `MODULE_CODES` (`packages/shared/src/modules.ts`).
 
-### Modelo de negócio (sugerido, não validado)
-- Cardápio Digital: R$ 149/mês.
-- Essencial: R$ 997.
-- Crescimento: R$ 1.890 + verba.
-- Gestão 360: R$ 2.990 a R$ 4.500 (todos com setup).
+### Planos e módulos (PR #65, preços propostos ao Dyonis em 30/11/2026)
+- Cadastro em `/admin/planos` (só super admin): mensalidade, implantação, comissão do plano (vazio = padrão da rede),
+  módulos, destaque e "à venda"; preço avulso de cada módulo na mesma tela. Seed só preenche plano/módulo novo.
+- Planos: Cardápio Digital R$ 149 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba ·
+  Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (consultoria mensal).
+- Avulsos: Cardápio 149 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
+  Redes sociais 1.490 · Consultoria 1.490.
+- Regra do preço (`packagePrice` em `@delivery360/shared`): plano + módulos ligados fora do plano.
+- Comissão: taxa própria do restaurante → taxa do plano → padrão da rede.
+- Cobrança: a fatura mensal da GestorPec soma comissão das vendas fora do Asaas + mensalidade (a partir de
+  `Tenant.billingStartsAt`, ou cadastro + 7 dias grátis; proporcional no 1º mês). No financeiro do restaurante:
+  comissão em 2.6 e mensalidade em 8.2 Sistemas e softwares. Implantação (`setupCents`) é cobrada pelo portal de vendas.
+- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 149"; os demais são sob consulta.
 
 Referências de mercado:
 - Anota AI: R$ 250 a 390.
@@ -117,7 +126,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   (`GET /trafego/resultados?from&to`, `GET /trafego/relatorio.pdf?month=AAAA-MM`). Pedido conta para a campanha pelo
   link `?utm_campaign=<código>` (a loja guarda o clique por 30 dias) ou pelo cupom da campanha dentro das datas.
   Regras puras em `trafego/attribution.ts`; tabelas `ad_campaigns` e `ad_metrics` (números por dia).
-- **Admin Restora360** (`/admin`): restaurantes, módulos por cliente, usuários e campanhas da rede.
+- **Admin Restora360** (`/admin`): restaurantes, módulos por cliente, planos e preços (`/admin/planos`), usuários e campanhas da rede.
 - **Admin > Tráfego pago** (`/admin/trafego`, PR #54): por restaurante, cadastra campanhas (código do link, cupom, datas),
   copia o link do anúncio, lança números por dia à mão ou por planilha CSV (`data;campanha;investimento;impressoes;alcance;cliques`,
   `POST /admin/trafego/:tenantId/importar`, nada grava se houver erro) e vê o mesmo painel/PDF do dono.
@@ -228,7 +237,8 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #47 | Entregas e motoboys por dia/semana/mês, organograma, relação de funcionários e franquia simulada Pizza Cerrado (6 unidades em MT) |
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
-| #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais, planos a definir), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
+| #65 | Planos e módulos com preço, PDV e Salão como módulos próprios, mensalidade na fatura mensal, `/admin/planos`, `GET /public/catalog`, preços no site |
+| #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
 ---
