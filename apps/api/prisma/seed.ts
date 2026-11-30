@@ -8,13 +8,33 @@ import { seedPassword } from '../src/config/env';
 
 const prisma = new PrismaClient();
 
-/** Planos comerciais iniciais (podem ser ajustados no banco ou no admin). */
-const PLANS: Record<string, ModuleCode[]> = {
-  'Cardápio Digital': ['cardapio'],
-  Essencial: ['gestao', 'cardapio'],
-  Crescimento: ['gestao', 'cardapio', 'entregas', 'trafego'],
-  'Gestão 360': ['gestao', 'cardapio', 'entregas', 'trafego'],
-};
+/**
+ * Planos comerciais iniciais. O seed só preenche plano novo ou que nunca foi configurado (sem descrição):
+ * depois disso quem manda é o admin (/admin/planos), e o seed não desfaz o que a equipe mudou.
+ */
+const PLANS: { name: string; description: string; monthlyCents: number; highlight?: boolean; modules: ModuleCode[] }[] = [
+  { name: 'Cardápio Digital', description: 'Para vender online com a sua cara.', monthlyCents: 14900, modules: ['cardapio'] },
+  { name: 'Essencial', description: 'A operação inteira num lugar.', monthlyCents: 28900, modules: ['cardapio', 'entregas'] },
+  {
+    name: 'Gestão 360',
+    description: 'Para quem quer enxergar o lucro.',
+    monthlyCents: 48900,
+    highlight: true,
+    modules: ['gestao', 'cardapio', 'entregas'],
+  },
+  {
+    name: 'Crescimento',
+    description: 'Nossa equipe traz cliente novo (verba de anúncio à parte).',
+    monthlyCents: 149000,
+    modules: ['gestao', 'cardapio', 'entregas', 'trafego'],
+  },
+  {
+    name: 'Marketing 360',
+    description: 'Tráfego, redes sociais, criativos e vídeos feitos pela nossa equipe (verba de anúncio à parte).',
+    monthlyCents: 299000,
+    modules: ['gestao', 'cardapio', 'entregas', 'trafego'],
+  },
+];
 
 async function main() {
   for (const code of MODULE_CODES) {
@@ -26,12 +46,15 @@ async function main() {
     });
   }
 
-  for (const [name, modules] of Object.entries(PLANS)) {
-    const plan = await prisma.plan.upsert({ where: { name }, update: {}, create: { name } });
+  for (const [i, p] of PLANS.entries()) {
+    const found = await prisma.plan.findUnique({ where: { name: p.name } });
+    if (found?.description) continue;
+    const data = { description: p.description, monthlyCents: p.monthlyCents, highlight: !!p.highlight, sortOrder: i + 1 };
+    const plan = found
+      ? await prisma.plan.update({ where: { id: found.id }, data })
+      : await prisma.plan.create({ data: { name: p.name, ...data } });
     await prisma.planModule.deleteMany({ where: { planId: plan.id } });
-    await prisma.planModule.createMany({
-      data: modules.map((moduleCode) => ({ planId: plan.id, moduleCode })),
-    });
+    await prisma.planModule.createMany({ data: p.modules.map((moduleCode) => ({ planId: plan.id, moduleCode })) });
   }
 
   const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@delivery360.local';

@@ -7,6 +7,7 @@ import {
   CreateTenantDto,
   SetAccountManagersDto,
   SetModuleDto,
+  PlanDto,
   SetPlanDto,
   UpdateTenantDto,
   UpdateTenantUserDto,
@@ -31,6 +32,18 @@ export class AdminController {
   @Get('plans')
   listPlans() {
     return this.admin.listPlans();
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Post('plans')
+  createPlan(@CurrentUser() actor: AuthUser, @Body() dto: PlanDto) {
+    return this.admin.createPlan(actor, dto);
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Put('plans/:id')
+  updatePlan(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PlanDto) {
+    return this.admin.updatePlan(actor, id, dto);
   }
 
   @Get('tenants')

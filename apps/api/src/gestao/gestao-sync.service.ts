@@ -308,33 +308,33 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       case 'comissao.fatura_gerada': {
-        // Fatura da Restora360 (comissão das vendas fora do Asaas): conta a pagar do restaurante, dedução 2.6.
+        // Fatura da Restora360: comissão das vendas fora do Asaas (dedução 2.6) e mensalidade do plano (8.2 Sistemas e softwares).
         const inv = await tx.commissionInvoice.findUnique({ where: { id: String(p.invoiceId) } });
         if (!inv) return;
-        await tx.financialEntry.deleteMany({ where: { tenantId: t, externalKey: `cominv:${inv.id}:platform`, status: 'CANCELLED' } });
-        await this.upsert(tx, t, `cominv:${inv.id}:platform`, {
-          type: 'PAYABLE',
-          code: '2.6',
-          description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${inv.month.slice(5)}/${inv.month.slice(0, 4)}`,
-          counterparty: 'Restora360',
-          amountCents: inv.amountCents,
-          day: `${inv.month}-01`,
-          dueDay: inv.dueDate.toISOString().slice(0, 10),
-          status: 'OPEN',
-          source: 'plataforma',
-        });
+        const month = `${inv.month.slice(5)}/${inv.month.slice(0, 4)}`;
+        const common = { type: 'PAYABLE' as const, counterparty: 'Restora360', day: `${inv.month}-01`, dueDay: inv.dueDate.toISOString().slice(0, 10), status: 'OPEN' as const, source: 'plataforma' };
+        const commission = inv.amountCents - inv.planFeeCents;
+        const parts = [
+          { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${month}` },
+          { key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents, description: `Mensalidade Restora360 · ${inv.planName ? `plano ${inv.planName} ` : ''}em ${month}` },
+        ];
+        for (const part of parts) {
+          if (part.amountCents <= 0) continue;
+          await tx.financialEntry.deleteMany({ where: { tenantId: t, externalKey: part.key, status: 'CANCELLED' } });
+          await this.upsert(tx, t, part.key, { ...common, code: part.code, description: part.description, amountCents: part.amountCents });
+        }
         return;
       }
       case 'comissao.fatura_paga': {
         await tx.financialEntry.updateMany({
-          where: { tenantId: t, externalKey: `cominv:${String(p.invoiceId)}:platform`, status: 'OPEN' },
+          where: { tenantId: t, externalKey: { in: [`cominv:${String(p.invoiceId)}:platform`, `cominv:${String(p.invoiceId)}:plan`] }, status: 'OPEN' },
           data: { status: 'PAID', paidAt: toDbDate(String(p.day ?? day)) },
         });
         return;
       }
       case 'comissao.fatura_cancelada': {
         await tx.financialEntry.updateMany({
-          where: { tenantId: t, externalKey: `cominv:${String(p.invoiceId)}:platform`, status: { not: 'CANCELLED' } },
+          where: { tenantId: t, externalKey: { in: [`cominv:${String(p.invoiceId)}:platform`, `cominv:${String(p.invoiceId)}:plan`] }, status: { not: 'CANCELLED' } },
           data: { status: 'CANCELLED', notes: 'Fatura da Restora360 cancelada' },
         });
         return;

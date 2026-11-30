@@ -24,6 +24,7 @@ import {
   AddTenantUserDto,
   CreateStaffDto,
   CreateTenantDto,
+  PlanDto,
   SetModuleDto,
   UpdateTenantDto,
   UpdateTenantUserDto,
@@ -47,14 +48,65 @@ export class AdminService {
 
   async listPlans(): Promise<PlanSummary[]> {
     const plans = await this.prisma.plan.findMany({
-      orderBy: { createdAt: 'asc' },
-      include: { modules: { select: { moduleCode: true } } },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      include: { modules: { select: { moduleCode: true } }, _count: { select: { tenants: true } } },
     });
     return plans.map((p) => ({
       id: p.id,
       name: p.name,
+      description: p.description,
+      monthlyCents: p.monthlyCents,
+      commissionBps: p.commissionBps,
+      commissionFixedCents: p.commissionFixedCents,
+      sortOrder: p.sortOrder,
+      highlight: p.highlight,
+      active: p.active,
       modules: p.modules.map((m) => m.moduleCode).filter(isModuleCode).sort(),
+      tenants: p._count.tenants,
     }));
+  }
+
+  private planData(dto: PlanDto) {
+    return {
+      name: dto.name.trim(),
+      description: dto.description?.trim() || null,
+      monthlyCents: dto.monthlyCents,
+      commissionBps: dto.commissionBps ?? null,
+      commissionFixedCents: dto.commissionFixedCents ?? null,
+      sortOrder: dto.sortOrder ?? 0,
+      highlight: dto.highlight ?? false,
+      active: dto.active ?? true,
+    };
+  }
+
+  /** Cria um plano. Nome repetido não pode (é o que aparece na fatura). */
+  async createPlan(actor: AuthUser, dto: PlanDto) {
+    const data = this.planData(dto);
+    if (await this.prisma.plan.findUnique({ where: { name: data.name } })) throw new ConflictException('Já existe um plano com esse nome.');
+    const plan = await this.prisma.plan.create({
+      data: { ...data, modules: { create: [...new Set(dto.modules)].map((moduleCode) => ({ moduleCode })) } },
+    });
+    await this.audit.log({ userId: actor.id, action: 'plan.create', entity: 'plan', entityId: plan.id, after: { ...data, modules: dto.modules } });
+    return (await this.listPlans()).find((p) => p.id === plan.id)!;
+  }
+
+  /**
+   * Edita preço, comissão e módulos do plano. Mudar os módulos NÃO liga nem desliga nada nos restaurantes
+   * que já estão no plano: para aplicar, troque o plano na ficha do restaurante (assim nada some sem aviso).
+   */
+  async updatePlan(actor: AuthUser, planId: string, dto: PlanDto) {
+    const before = (await this.listPlans()).find((p) => p.id === planId);
+    if (!before) throw new NotFoundException('Plano não encontrado.');
+    const data = this.planData(dto);
+    const clash = await this.prisma.plan.findUnique({ where: { name: data.name } });
+    if (clash && clash.id !== planId) throw new ConflictException('Já existe um plano com esse nome.');
+    await this.prisma.$transaction([
+      this.prisma.plan.update({ where: { id: planId }, data }),
+      this.prisma.planModule.deleteMany({ where: { planId } }),
+      this.prisma.planModule.createMany({ data: [...new Set(dto.modules)].map((moduleCode) => ({ planId, moduleCode })) }),
+    ]);
+    await this.audit.log({ userId: actor.id, action: 'plan.update', entity: 'plan', entityId: planId, before, after: { ...data, modules: dto.modules } });
+    return (await this.listPlans()).find((p) => p.id === planId)!;
   }
 
   // ---------- Restaurantes ----------

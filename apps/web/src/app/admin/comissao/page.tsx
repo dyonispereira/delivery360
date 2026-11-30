@@ -16,6 +16,7 @@ interface Row {
   asaasConnected: boolean;
   sandbox: boolean;
   custom: boolean;
+  planRate: string | null;
   bps: number;
   fixedCents: number;
   label: string;
@@ -177,7 +178,14 @@ export default function CommissionPage() {
                         />
                       ) : (
                         <>
-                          {r.label} {r.custom ? <Badge tone="amber">própria</Badge> : <span className="text-xs text-zinc-400">(padrão)</span>}
+                          {r.label}{' '}
+                          {r.custom ? (
+                            <Badge tone="amber">própria</Badge>
+                          ) : r.planRate ? (
+                            <span className="text-xs text-zinc-400">(plano {r.planRate})</span>
+                          ) : (
+                            <span className="text-xs text-zinc-400">(padrão)</span>
+                          )}
                         </>
                       )}
                     </td>

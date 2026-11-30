@@ -1,17 +1,29 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsDate,
   IsEmail,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
-import { TENANT_ROLES, type TenantRole } from '@delivery360/shared';
+import {
+  MAX_COMMISSION_BPS,
+  MAX_COMMISSION_FIXED_CENTS,
+  MODULE_CODES,
+  TENANT_ROLES,
+  type ModuleCode,
+  type TenantRole,
+} from '@delivery360/shared';
 
 const CNPJ_RE = /^\d{14}$/;
 
@@ -77,6 +89,51 @@ export class UpdateTenantDto {
 export class SetPlanDto {
   @IsUUID()
   planId: string;
+}
+
+/** Cadastro e edição de plano comercial (só super admin). */
+export class PlanDto {
+  @IsString()
+  @MinLength(2, { message: 'Dê um nome ao plano.' })
+  @MaxLength(60)
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  description?: string | null;
+
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000, { message: 'Mensalidade alta demais.' })
+  monthlyCents: number;
+
+  /** Vazio = usa o padrão da rede. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_COMMISSION_BPS, { message: 'O percentual máximo é 20%.' })
+  commissionBps?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_COMMISSION_FIXED_CENTS, { message: 'O valor fixo máximo é R$ 20,00.' })
+  commissionFixedCents?: number | null;
+
+  @IsOptional() @IsInt() @Min(0) @Max(999)
+  sortOrder?: number;
+
+  @IsOptional() @IsBoolean()
+  highlight?: boolean;
+
+  @IsOptional() @IsBoolean()
+  active?: boolean;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Escolha pelo menos um módulo.' })
+  @IsIn(MODULE_CODES, { each: true })
+  modules: ModuleCode[];
 }
 
 export class SetModuleDto {

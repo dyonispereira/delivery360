@@ -17,7 +17,7 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
   let adminToken: string;
   let tenantId: string;
   let ownerToken: string;
-  let plans: { id: string; name: string; modules: string[] }[];
+  let plans: { id: string; name: string; modules: string[]; monthlyCents: number }[];
 
   const http = () => request(app.getHttpServer());
   const asAdmin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
@@ -63,11 +63,25 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     const res = await asAdmin(http().get('/admin/plans'));
     expect(res.status).toBe(200);
     plans = res.body;
-    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital', 'Essencial', 'Crescimento', 'Gestão 360']);
+    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360']);
+    expect(plans.map((p) => p.monthlyCents)).toEqual([14900, 28900, 48900, 149000, 299000]);
+    expect(plans.find((p) => p.name === 'Gestão 360')).toMatchObject({ highlight: true, modules: ['cardapio', 'entregas', 'gestao'] });
   });
 
-  it('cria restaurante no plano Essencial com gestão e cardápio ligados', async () => {
-    const essencial = plans.find((p) => p.name === 'Essencial')!;
+  it('super admin cria e edita plano (preço, comissão e módulos)', async () => {
+    const body = { name: 'Plano Teste', monthlyCents: 9990, commissionBps: 199, modules: ['cardapio', 'gestao'] };
+    const res = await asAdmin(http().post('/admin/plans')).send(body);
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ name: 'Plano Teste', monthlyCents: 9990, commissionBps: 199, commissionFixedCents: null, active: true });
+    expect((await asAdmin(http().post('/admin/plans')).send(body)).status).toBe(409);
+    expect((await asAdmin(http().post('/admin/plans')).send({ ...body, name: 'Sem módulo', modules: [] })).status).toBe(400);
+    const upd = await asAdmin(http().put(`/admin/plans/${res.body.id}`)).send({ ...body, monthlyCents: 10990, commissionBps: null });
+    expect(upd.body).toMatchObject({ monthlyCents: 10990, commissionBps: null });
+    plans = (await asAdmin(http().get('/admin/plans'))).body;
+  });
+
+  it('cria restaurante num plano com gestão e cardápio ligados', async () => {
+    const essencial = plans.find((p) => p.name === 'Plano Teste')!;
     const res = await asAdmin(http().post('/admin/tenants')).send({
       name: 'Pizzaria Teste',
       cnpj: '12345678000190',

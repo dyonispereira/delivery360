@@ -109,6 +109,19 @@ model Module {
 model Plan {
   id        String   @id @default(uuid()) @db.Uuid
   name      String   @unique
+  /// Frase curta do plano (aparece no admin e no site).
+  description String?
+  /// Mensalidade em centavos (0 = sem mensalidade). Cobrada na fatura mensal do Asaas da GestorPec.
+  monthlyCents Int    @default(0) @map("monthly_cents")
+  /// Comissão por venda do plano. Vazio = padrão da rede. Taxa própria do restaurante vence as duas.
+  commissionBps        Int? @map("commission_bps")
+  commissionFixedCents Int? @map("commission_fixed_cents")
+  /// Ordem de exibição (menor primeiro).
+  sortOrder Int      @default(0) @map("sort_order")
+  /// Plano em destaque ("mais completo").
+  highlight Boolean  @default(false)
+  /// Plano à venda. Desligado: some da lista de escolha, mas quem já tem continua.
+  active    Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at")
 
   modules PlanModule[]
@@ -752,6 +765,8 @@ model PlatformSettings {
   /// Comissão padrão por venda online, em pontos-base (250 = 2,5%) e centavos.
   commissionBps        Int      @default(0) @map("commission_bps")
   commissionFixedCents Int      @default(0) @map("commission_fixed_cents")
+  /// Dias de teste grátis da mensalidade, contados do cadastro do restaurante.
+  trialDays            Int      @default(7) @map("trial_days")
   /// Fatura mensal (vendas fora do Asaas): dias para pagar depois de gerada.
   invoiceDueDays       Int      @default(5) @map("invoice_due_days")
   /// Bloqueio por atraso (desligado por padrão): a loja online para de aceitar pedidos depois de N dias de atraso.
@@ -768,7 +783,7 @@ enum CommissionInvoiceStatus {
   CANCELLED
 }
 
-/// Fatura mensal da comissão da Restora360 sobre as vendas que não passaram pelo Asaas.
+/// Fatura mensal da Restora360: comissão sobre as vendas que não passaram pelo Asaas + mensalidade do plano.
 /// Cobrada pelo Asaas da GestorPec (empresa dona da Restora360): boleto, Pix ou cartão, o restaurante escolhe.
 model CommissionInvoice {
   id             String                  @id @default(uuid()) @db.Uuid
@@ -777,7 +792,11 @@ model CommissionInvoice {
   month          String
   salesCount     Int                     @map("sales_count")
   salesCents     Int                     @map("sales_cents")
+  /// Total da fatura = comissão + mensalidade do plano.
   amountCents    Int                     @map("amount_cents")
+  /// Mensalidade do plano incluída na fatura (proporcional aos dias, se começou no meio do mês).
+  planFeeCents   Int                     @default(0) @map("plan_fee_cents")
+  planName       String?                 @map("plan_name")
   /// Taxa congelada na geração.
   bps            Int
   fixedCents     Int                     @map("fixed_cents")

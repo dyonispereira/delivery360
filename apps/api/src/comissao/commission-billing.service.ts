@@ -7,7 +7,7 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { CommissionService } from '../payments/commission.service';
 import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
-import { blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange } from './billing-rules';
+import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents } from './billing-rules';
 
 const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 const ONLINE_PROVIDERS = ['asaas', 'fake'];
@@ -18,9 +18,20 @@ export const platformAsaas = (env: Record<string, string | undefined> = process.
   return apiKey ? { apiKey, sandbox: env.ASAAS_PLATFORM_SANDBOX === 'true' } : null;
 };
 
+/** Texto da cobrança no Asaas: "Restora360 11/2026 · mensalidade Gestão 360 + comissão de 12 vendas fora do Asaas". */
+export function invoiceDescription(inv: { month: string; salesCount: number; planFeeCents: number; planName: string | null }) {
+  const parts = [
+    inv.planFeeCents > 0 ? `mensalidade ${inv.planName ?? 'do plano'}` : '',
+    inv.salesCount > 0 ? `comissão de ${inv.salesCount} vendas fora do Asaas` : '',
+  ].filter(Boolean);
+  return `Restora360 ${monthLabel(inv.month)} · ${parts.join(' + ')}`;
+}
+
 /**
- * Fatura mensal da comissão sobre as vendas que NÃO passaram pelo Asaas do restaurante
- * (maquininha, dinheiro, balcão/PDV, totem pago no caixa, salão). Nas vendas online o split já separou a comissão.
+ * Fatura mensal da Restora360 para cada restaurante:
+ * - comissão sobre as vendas que NÃO passaram pelo Asaas do restaurante (maquininha, dinheiro, balcão/PDV,
+ *   totem pago no caixa, salão). Nas vendas online o split já separou a comissão;
+ * - mensalidade do plano (depois do teste grátis; proporcional no primeiro mês).
  * Apps de delivery (iFood, 99, Keeta) ficam fora: a venda é do app.
  */
 @Injectable()
@@ -45,6 +56,7 @@ export class CommissionBillingService {
     const s = await this.prisma.platformSettings.findUnique({ where: { id: 'default' } });
     return {
       invoiceDueDays: s?.invoiceDueDays ?? 5,
+      trialDays: s?.trialDays ?? 7,
       blockOnOverdue: s?.blockOnOverdue ?? false,
       blockAfterDays: s?.blockAfterDays ?? 10,
       asaasConfigured: !!platformAsaas(),
@@ -52,7 +64,7 @@ export class CommissionBillingService {
     };
   }
 
-  async setSettings(actorId: string, dto: { invoiceDueDays: number; blockOnOverdue: boolean; blockAfterDays: number }) {
+  async setSettings(actorId: string, dto: { invoiceDueDays: number; blockOnOverdue: boolean; blockAfterDays: number; trialDays?: number }) {
     const before = await this.settings();
     await this.prisma.platformSettings.upsert({ where: { id: 'default' }, update: dto, create: { id: 'default', ...dto } });
     await this.audit.log({ userId: actorId, action: 'commission.billing_settings', entity: 'platform_settings', entityId: 'default', before, after: dto });
@@ -72,13 +84,33 @@ export class CommissionBillingService {
     };
   }
 
+  /** Mensalidade do plano do restaurante no mês (0 se não tem plano, está suspenso/cancelado ou ainda em teste). */
+  private planFee(
+    t: { status: string; createdAt: Date; plan: { name: string; monthlyCents: number } | null },
+    month: string,
+    trialDays: number,
+  ) {
+    if (!t.plan || t.status !== 'ACTIVE') return { planName: t.plan?.name ?? null, planFeeCents: 0 };
+    return { planName: t.plan.name, planFeeCents: planFeeCents(t.plan.monthlyCents, month, billingStartDay(t.createdAt, trialDays)) };
+  }
+
+  private readonly tenantBillingSelect = {
+    id: true,
+    name: true,
+    cnpj: true,
+    status: true,
+    createdAt: true,
+    plan: { select: { name: true, monthlyCents: true } },
+  } as const;
+
   /** Prévia por restaurante: quantas vendas fora do Asaas e quanto daria a comissão. */
   async preview(month: string) {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
-    const [orders, invoices, tenants] = await Promise.all([
+    const [orders, invoices, tenants, s] = await Promise.all([
       this.prisma.order.findMany({ where: this.eligible(month), select: { tenantId: true, totalCents: true } }),
       this.prisma.commissionInvoice.findMany({ where: { month, status: { not: 'CANCELLED' } }, select: { tenantId: true } }),
-      this.prisma.tenant.findMany({ select: { id: true, name: true, cnpj: true }, orderBy: { name: 'asc' } }),
+      this.prisma.tenant.findMany({ select: this.tenantBillingSelect, orderBy: { name: 'asc' } }),
+      this.settings(),
     ]);
     const rows = [];
     for (const t of tenants) {
@@ -91,7 +123,8 @@ export class CommissionBillingService {
         invoiced: invoices.some((i) => i.tenantId === t.id),
         sales: mine.length,
         salesCents: mine.reduce((s, o) => s + o.totalCents, 0),
-        commissionCents: mine.reduce((s, o) => s + commissionCents(o.totalCents, rate), 0),
+        commissionCents: mine.reduce((sum, o) => sum + commissionCents(o.totalCents, rate), 0),
+        ...this.planFee(t, month, s.trialDays),
       });
     }
     return { month, canClose: canClose(month), rows };
@@ -101,24 +134,28 @@ export class CommissionBillingService {
   async generate(actorId: string, month: string) {
     if (!canClose(month)) throw new BadRequestException('Só dá para fechar um mês que já terminou.');
     const s = await this.settings();
-    const tenants = await this.prisma.tenant.findMany({ select: { id: true } });
+    const tenants = await this.prisma.tenant.findMany({ select: this.tenantBillingSelect });
     const created: string[] = [];
-    for (const { id: tenantId } of tenants) {
+    for (const t of tenants) {
+      const tenantId = t.id;
+      const { planName, planFeeCents: planFee } = this.planFee(t, month, s.trialDays);
       const rate = await this.commission.rateFor(tenantId);
       const id = await this.prisma.$transaction(async (tx) => {
         const existing = await tx.commissionInvoice.findUnique({ where: { tenantId_month: { tenantId, month } } });
         if (existing && existing.status !== 'CANCELLED') return null;
         const orders = await tx.order.findMany({ where: this.eligible(month, tenantId), select: { id: true, totalCents: true } });
         const lines = orders.map((o) => ({ id: o.id, totalCents: o.totalCents, fee: commissionCents(o.totalCents, rate) })).filter((l) => l.fee > 0);
-        if (!lines.length) return null;
+        if (!lines.length && !planFee) return null;
         if (existing) await tx.commissionInvoice.delete({ where: { id: existing.id } });
         const inv = await tx.commissionInvoice.create({
           data: {
             tenantId,
             month,
             salesCount: lines.length,
-            salesCents: lines.reduce((t, l) => t + l.totalCents, 0),
-            amountCents: lines.reduce((t, l) => t + l.fee, 0),
+            salesCents: lines.reduce((sum, l) => sum + l.totalCents, 0),
+            amountCents: lines.reduce((sum, l) => sum + l.fee, 0) + planFee,
+            planFeeCents: planFee,
+            planName,
             bps: rate.bps,
             fixedCents: rate.fixedCents,
             dueDate: new Date(`${dueDay(s.invoiceDueDays)}T00:00:00Z`),
@@ -162,7 +199,7 @@ export class CommissionBillingService {
         billingType: 'UNDEFINED',
         value: inv.amountCents / 100,
         dueDate: inv.dueDate.toISOString().slice(0, 10),
-        description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${monthLabel(inv.month)}`,
+        description: invoiceDescription(inv),
         externalReference: inv.id,
       });
       return this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { externalId: payment.id, invoiceUrl: payment.invoiceUrl ?? null, billingError: null } });
@@ -243,6 +280,8 @@ export class CommissionBillingService {
       salesCount: inv.salesCount,
       salesCents: inv.salesCents,
       amountCents: inv.amountCents,
+      planFeeCents: inv.planFeeCents,
+      planName: inv.planName,
       bps: inv.bps,
       fixedCents: inv.fixedCents,
       status: late > 0 ? ('OVERDUE' as const) : inv.status,
