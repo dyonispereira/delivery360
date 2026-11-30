@@ -327,4 +327,26 @@ describe('Portal de vendas (e2e)', () => {
       expect(p.closingCents).toBe(p.monthlyCents + p.setupCents);
     });
   });
+
+  it('argumento de venda: padrão no catálogo, admin edita, vazio volta ao padrão', async () => {
+    const cat = (await as(sellerToken).get('/sales/catalog')).body;
+    const plan = cat.plans.find((p: { name: string }) => p.name === 'Gestão 360');
+    expect(plan.pitch).toMatchObject({ custom: false });
+    expect(plan.pitch.results.length).toBeGreaterThan(2);
+    expect(cat.modules.find((m: { code: string }) => m.code === 'gestao').pitch.pitch).toBeTruthy();
+
+    const body = { pitch: 'Texto novo do admin.', results: ['Resultado A', ' ', 'Resultado B'], hook: '' };
+    expect((await as(sellerToken).put(`/admin/sales/pitches/plan/${plan.id}`).send(body)).status).toBe(403);
+    const saved = await as(adminToken).put(`/admin/sales/pitches/plan/${plan.id}`).send(body);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ pitch: 'Texto novo do admin.', results: ['Resultado A', 'Resultado B'], custom: true });
+    expect(saved.body.hook).toBeTruthy(); // pergunta vazia usa a padrão
+    const again = (await as(sellerToken).get('/sales/catalog')).body.plans.find((p: { id: string }) => p.id === plan.id);
+    expect(again.pitch.pitch).toBe('Texto novo do admin.');
+    expect((await as(adminToken).put('/admin/sales/pitches/module/gestao').send({ results: Array(9).fill('x') })).status).toBe(400);
+
+    await as(adminToken).put(`/admin/sales/pitches/plan/${plan.id}`).send({ pitch: '', results: [], hook: '' });
+    const list = (await as(adminToken).get('/admin/sales/pitches')).body;
+    expect(list.plans.find((p: { key: string }) => p.key === plan.id)).toMatchObject({ custom: false, pitch: plan.pitch.pitch });
+  });
 });

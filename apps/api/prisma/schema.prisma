@@ -118,6 +118,10 @@ model Module {
   sortOrder   Int     @default(0) @map("sort_order")
   /// À venda avulso.
   active      Boolean @default(true)
+  /// Argumento de venda (portal do vendedor). Vazio = texto padrão de @delivery360/shared.
+  salesPitch   String?  @map("sales_pitch")
+  salesResults String[] @default([]) @map("sales_results")
+  salesHook    String?  @map("sales_hook")
 
   plans   PlanModule[]
   tenants TenantModule[]
@@ -144,6 +148,10 @@ model Plan {
   highlight Boolean  @default(false)
   /// Plano à venda. Desligado: some da lista de escolha, mas quem já tem continua.
   active    Boolean  @default(true)
+  /// Argumento de venda (portal do vendedor). Vazio = texto padrão de @delivery360/shared.
+  salesPitch   String?  @map("sales_pitch")
+  salesResults String[] @default([]) @map("sales_results")
+  salesHook    String?  @map("sales_hook")
   createdAt DateTime @default(now()) @map("created_at")
 
   modules PlanModule[]

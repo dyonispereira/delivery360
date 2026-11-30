@@ -37,6 +37,13 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
   A fatura mensal não cobra o pacote pago até lá; módulo ligado depois e comissão sobre vendas seguem normais.
 - Recorrência automática no cartão/Pix do mensal: fica para depois (não prometer na tela).
 
+## Argumento de venda (PR #70)
+- Ao escolher o plano (ou módulos), aparece ao lado o painel **Como apresentar**: do que se trata, o que o restaurante ganha
+  e uma pergunta para puxar a conversa. Avulsos fora do plano entram no fim do painel.
+- Texto padrão em `packages/shared/src/sales-pitch.ts`, focado em resultado e **sem prometer número** (o spec barra %, "dobra", "garante").
+- Admin → Vendas → **Argumentos de venda**: edita cada plano e módulo (colunas `sales_pitch`, `sales_results`, `sales_hook`).
+  Campo vazio usa o padrão; "Voltar ao padrão" limpa tudo.
+
 ## Admin (`/admin/vendas`, super admin)
 - Números do período: vendas, recebido no fechamento, mensalidade nova, aguardando implantação.
 - Vendedores: funil, vendas fechadas e comissão (% do fechamento, configurável).

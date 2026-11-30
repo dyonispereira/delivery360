@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
-import { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -110,6 +110,22 @@ export class SalesAdminController {
   @Put('settings')
   setSettings(@CurrentUser() actor: AuthUser, @Body() dto: SalesSettingsDto) {
     return this.svc.setSettings(actor, dto);
+  }
+
+  /** Argumentos de venda de cada plano e módulo (padrão ou o texto do admin). */
+  @Get('pitches')
+  pitches() {
+    return this.svc.pitches();
+  }
+
+  @Put('pitches/plan/:id')
+  setPlanPitch(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SalesPitchDto) {
+    return this.svc.setPitch(actor, 'plan', id, dto);
+  }
+
+  @Put('pitches/module/:code')
+  setModulePitch(@CurrentUser() actor: AuthUser, @Param('code') code: string, @Body() dto: SalesPitchDto) {
+    return this.svc.setPitch(actor, 'module', code, dto);
   }
 
   @Post('refresh')

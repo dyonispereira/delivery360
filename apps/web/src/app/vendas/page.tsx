@@ -7,6 +7,7 @@ import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { ContractActions } from './contrato-presencial';
 import { BillingChoice, modeLabel } from './modalidade';
+import { PitchPanel, type Pitch } from './argumento';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 
@@ -52,8 +53,8 @@ interface LeadDetail extends Lead {
   proposals: Proposal[];
 }
 interface Catalog {
-  plans: { id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean }[];
-  modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean }[];
+  plans: { id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean; pitch?: Pitch }[];
+  modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean; pitch?: Pitch }[];
 }
 
 const STATUS: Record<LeadStatus, { label: string; tone: 'zinc' | 'green' | 'amber' | 'red' }> = {
@@ -352,9 +353,11 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
       {!closed && catalog && (
         <div className="card space-y-3">
           <h3 className="font-semibold">Montar proposta</h3>
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+          <div className="space-y-3">
           <div>
             <span className="label">Plano</span>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid gap-2">
               <label className={`flex cursor-pointer items-start gap-2 rounded border p-2 text-sm ${planId === '' ? 'border-zinc-900' : 'border-zinc-200'}`}>
                 <input type="radio" checked={planId === ''} onChange={() => setPlanId('')} />
                 <span>Sem plano (só módulos avulsos)</span>
@@ -372,7 +375,7 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
           </div>
           <div>
             <span className="label">Módulos avulsos</span>
-            <div className="grid gap-1 sm:grid-cols-2">
+            <div className="grid gap-1">
               {catalog.modules.filter((m) => m.active).map((m) => {
                 const included = plan?.modules.includes(m.code);
                 return (
@@ -388,6 +391,12 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
                 );
               })}
             </div>
+          </div>
+          </div>
+          <div className="md:sticky md:top-4 md:self-start">
+            <span className="label">Como apresentar</span>
+            <PitchPanel plan={plan} extras={preview?.extras ?? []} />
+          </div>
           </div>
           {preview && preview.monthly > 0 && (
             <div className="space-y-2">
