@@ -43,6 +43,10 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       return;
     }
     session.setTenantId(tenantId);
+    if (!user.staffRole && user.tenants.find((t) => t.id === tenantId)?.status === 'ONBOARDING') {
+      setError('Contrato fechado! Estamos configurando o seu restaurante (aguardando implantação). Avisamos pelo WhatsApp assim que estiver liberado.');
+      return;
+    }
     void loadTenant(tenantId);
   }, [user, loading, router, loadTenant]);
 

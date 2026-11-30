@@ -467,9 +467,13 @@ export class VendasService implements OnModuleInit {
     return this.publicView(token);
   }
 
-  /** Cliente voltou para a página: confere no Asaas se o Pix caiu. */
+  /** A página do cliente confere sozinha: assinou na Autentique? O Pix caiu no Asaas? */
   async checkPayment(token: string) {
     const p = await this.byToken(token);
+    if (p.contract?.status === 'PENDING' && p.contract.provider !== 'fake') {
+      await this.refreshContract(p.contract.id).catch((e) => this.log.warn(`Autentique: ${(e as Error).message}`));
+      return this.publicView(token);
+    }
     const charge = p.charges[0];
     if (charge?.status === 'PENDING' && charge.asaasPaymentId) await this.onAsaasPayment(charge.asaasPaymentId);
     return this.publicView(token);

@@ -132,7 +132,11 @@ export class AccessGuard implements CanActivate {
     });
     if (!access.allowed) {
       throw new ForbiddenException(
-        access.reason === 'TENANT_INACTIVE' ? 'Restaurante suspenso ou cancelado.' : 'Sem acesso a este restaurante.',
+        access.reason !== 'TENANT_INACTIVE'
+          ? 'Sem acesso a este restaurante.'
+          : tenant.status === 'ONBOARDING'
+            ? 'Estamos configurando o seu restaurante (aguardando implantação). Avisamos assim que estiver liberado.'
+            : 'Restaurante suspenso ou cancelado.',
       );
     }
 
