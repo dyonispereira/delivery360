@@ -123,13 +123,13 @@ export class ChannelHubService {
       const order = (event.payload as { order?: IfoodOrder }).order;
       if (!order) throw new HubError('Evento PLACED sem os dados do pedido.');
       const { dto, amounts } = ifoodOrderToDto({ ...order, id: externalId });
-      // Item sem código PDV ligado ao cardápio: não entra pela metade. O dono corrige e reprocessa.
-      const codes = dto.items.flatMap((i) => (i.pdvCode ? [i.pdvCode] : []));
-      const found = await this.prisma.product.findMany({ where: { tenantId, pdvCode: { in: codes } }, select: { pdvCode: true } });
-      const missing = dto.items.filter((i) => !i.pdvCode || !found.some((p) => p.pdvCode === i.pdvCode)).map((i) => (i.pdvCode ? `${i.name} (código ${i.pdvCode})` : `${i.name} (sem código PDV)`));
-      if (missing.length) throw new HubError(`Itens sem código PDV no cardápio: ${missing.join(', ')}. Cadastre o código e reprocesse.`);
+      // Item sem código PDV no cardápio: o pedido entra assim mesmo (o cliente já pagou e o iFood cancela
+      // pedido não confirmado), com o nome do iFood e sem custo. O aviso fica no evento para o dono corrigir o código.
       const created = await this.channels.importOrder(tenantId, dto, { externalStatus: 'PLACED', externalAmounts: amounts });
-      return created.duplicated ? { ignored: true, note: 'Pedido já recebido.' } : {};
+      if (created.duplicated) return { ignored: true, note: 'Pedido já recebido.' };
+      return created.unmatched.length
+        ? { note: `Pedido #${created.number} entrou, mas estes itens não têm código PDV no cardápio (sem ficha técnica): ${created.unmatched.join(', ')}.` }
+        : {};
     }
 
     if (event.type === 'CANCELLED') {

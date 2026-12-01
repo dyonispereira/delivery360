@@ -26,7 +26,10 @@ Na nuvem do Claude: guardar as chaves nas configurações do ambiente e liberar 
 - Login OK; loja de teste "Teste - dyonis-pereira" (merchantId `0b613f68-7448-49b3-8e91-f529fbd89ffc`).
 - A loja só aparece aberta no iFood enquanto há polling a cada 30 s ("Gestor de Pedidos ou PDV desconectado" sem ele).
 - Pedido de teste #4477: chegou como PLACED, "recebido" (202), confirmado e despachado; o iFood devolveu CONFIRMED, DELIVERY_DROP_CODE_REQUESTED e DISPATCHED.
-- Falta: passar o pedido pelo Hub com a API rodando (ligar merchantId a um restaurante) e testar cancelamento.
+- Com a API rodando (merchantId ligado à Fornalha, polling ligado): pedidos entraram no painel com origem iFood (#50, #51, #52). Prints em `/mnt/project-files/ifood-teste-real/`.
+- A loja de teste do iFood gera `externalCode` diferente a cada pedido, então o Hub recusa ("Itens sem código PDV"); no teste, ajustar o código PDV e usar "reprocessar". Loja real tem código fixo.
+- Pedido não confirmado em ~8 min é cancelado pelo iFood: o evento CANCELLED cancelou o pedido interno e estornou venda e imposto.
+- Pedido confirmado (#52): a receber 1.3 iFood no prazo do repasse; comissão 2.2, taxa 2.3 e imposto 2.1 em contas a pagar; DRE e Resumo certos.
 
 ## Pendências
 - Perfil Pessoal no iFood Developer não cria nem homologa app; para produção é preciso o perfil Profissional (CNAE de software na GestorPec).
