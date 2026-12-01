@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, SalesChannel } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
-import { CHANNEL_LABELS, MARKETPLACES, unitCost, type CostItem } from '@delivery360/shared';
+import { CHANNEL_LABELS, comboMinCost, MARKETPLACES, optionCost, unitCost, type CostItem } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogService } from './catalog.service';
 import { ChannelOrderDto, ChannelSettingDto, MarketplaceCode } from './cardapio.dto';
@@ -75,7 +75,7 @@ export class ChannelOrdersService {
     const codes = [...new Set(dto.items.map((i) => i.pdvCode?.trim()).filter((c): c is string => !!c))];
     const products = await this.prisma.product.findMany({
       where: { tenantId, pdvCode: { in: codes } },
-      include: { optionGroups: { include: { options: true } } },
+      include: { optionGroups: { include: { options: { include: { linkedProduct: { select: { costItems: true } } } } } } },
     });
 
     const unmatched: string[] = [];
@@ -93,7 +93,8 @@ export class ChannelOrdersService {
           groupName: o.groupName?.trim() || (match ? (product!.optionGroups.find((g) => g.id === match.groupId)?.name ?? 'Adicionais') : 'Adicionais'),
           name: qty > 1 ? `${qty}x ${o.name.trim()}` : o.name.trim(),
           priceCents: o.priceCents * qty,
-          costCents: (match?.costCents ?? 0) * qty,
+          // Opção de combo segue a ficha do produto que ela representa.
+          costCents: (match ? optionCost({ costCents: match.costCents, linkedCostItems: match.linkedProduct?.costItems as unknown as CostItem[] | null }) : 0) * qty,
         };
       });
       const unitPriceCents = i.unitPriceCents + options.reduce((s, o) => s + o.priceCents, 0);
@@ -102,7 +103,11 @@ export class ChannelOrdersService {
         // Nome do nosso cardápio: a cozinha vê o mesmo item, venha de onde vier.
         name: product?.name ?? i.name.trim(),
         unitPriceCents,
-        unitCostCents: product ? unitCost((product.costItems as unknown as CostItem[]) ?? [], options.map((o) => o.costCents)) : 0,
+        unitCostCents: product
+          ? unitCost((product.costItems as unknown as CostItem[]) ?? [], options.map((o) => o.costCents)) +
+            // Combo sem as escolhas (o app só mandou o combo): estima pelas opções mais baratas de cada etapa.
+            (product.isCombo && options.length === 0 ? comboMinCost(product.optionGroups.map((g) => ({ minSelect: g.minSelect, options: g.options.map((o) => ({ costCents: o.costCents, linkedCostItems: o.linkedProduct?.costItems as unknown as CostItem[] | null })) }))) : 0)
+          : 0,
         quantity: i.quantity,
         notes: i.notes?.trim() || null,
         totalCents: unitPriceCents * i.quantity,

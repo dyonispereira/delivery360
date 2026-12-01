@@ -5,11 +5,12 @@ import { GestaoSyncService } from './gestao-sync.service';
 import { IndicadoresService } from './indicadores.service';
 import { PessoasController } from './pessoas.controller';
 import { PessoasService } from './pessoas.service';
+import { PromocoesService } from './promocoes.service';
 
 /** Módulo Gestão: plano de contas, contas a pagar e receber, lançamentos automáticos, DRE, indicadores e pessoas (folha). */
 @Module({
   controllers: [GestaoController, PessoasController],
-  providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService],
+  providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService],
   exports: [GestaoSyncService],
 })
 export class GestaoModule {}
