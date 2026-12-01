@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MARKETPLACES } from '@delivery360/shared';
+import { cleanTiers, MARKETPLACES } from '@delivery360/shared';
 import { AuditService } from '../core/audit.service';
 import {
   CategoryDto,
@@ -80,10 +80,23 @@ export class CatalogService {
     if (dto.acceptsDelivery === false && dto.acceptsPickup === false) {
       throw new BadRequestException('A loja precisa aceitar entrega ou retirada.');
     }
+    const { deliveryDistanceTiers, ...rest } = dto;
+    const tiers = deliveryDistanceTiers ? cleanTiers(deliveryDistanceTiers) : cleanTiers(before.deliveryDistanceTiers);
+    if (deliveryDistanceTiers && tiers.length !== deliveryDistanceTiers.length) {
+      throw new BadRequestException('Há duas faixas com a mesma distância. Deixe uma só.');
+    }
+    // Por distância: precisa saber onde fica a loja e ter pelo menos uma faixa.
+    if ((dto.deliveryFeeMode ?? before.deliveryFeeMode) === 'DISTANCE') {
+      if ((dto.storeLat ?? before.storeLat) == null || (dto.storeLng ?? before.storeLng) == null) {
+        throw new BadRequestException('Para cobrar por distância, marque onde fica a loja.');
+      }
+      if (!tiers.length) throw new BadRequestException('Para cobrar por distância, cadastre pelo menos uma faixa (ex.: até 3 km, R$ 5,00).');
+    }
     try {
       // Pixel e Analytics: vazio desliga.
       const data = {
-        ...dto,
+        ...rest,
+        ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}),
         ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
         ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
       };

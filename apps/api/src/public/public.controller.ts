@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { Public } from '../access/access.decorators';
-import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
+import { CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
@@ -57,6 +57,14 @@ export class PublicController {
   @Post('stores/:slug/orders')
   createOrder(@Param('slug') slug: string, @Body() dto: CreateOrderDto) {
     return this.orders.createPublicOrder(slug, dto);
+  }
+
+  /** Taxa por distância: o cliente manda a localização (ou o endereço) e recebe a distância e a taxa. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 20, ttl: 60_000 } })
+  @Post('stores/:slug/delivery-fee')
+  @HttpCode(200)
+  deliveryFee(@Param('slug') slug: string, @Body() dto: DeliveryFeeDto) {
+    return this.orders.deliveryFee(slug, dto);
   }
 
   /** Prévia da conta com cupom. Limite por IP para ninguém testar códigos em massa. */

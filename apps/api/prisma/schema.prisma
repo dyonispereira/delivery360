@@ -357,6 +357,13 @@ model Store {
   /// Marketing da loja online: Meta Pixel (só números) e Google Analytics 4 (G-XXXX). Vazio = desligado.
   metaPixelId         String?         @map("meta_pixel_id")
   gaMeasurementId     String?         @map("ga_measurement_id")
+  /// Como cobra a entrega: ZONE = por bairro (DeliveryZone); DISTANCE = por distância em linha reta (faixas abaixo).
+  deliveryFeeMode     String          @default("ZONE") @map("delivery_fee_mode")
+  /// Ponto de saída das entregas (a loja), para medir a distância até o cliente.
+  storeLat            Float?          @map("store_lat")
+  storeLng            Float?          @map("store_lng")
+  /// Faixas da taxa por distância: [{ upToKm, feeCents }]. Acima da última, não entrega. Regra em @delivery360/shared.
+  deliveryDistanceTiers Json          @default("[]") @map("delivery_distance_tiers")
   updatedAt           DateTime        @updatedAt @map("updated_at")
   tenant              Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -519,6 +526,8 @@ model Order {
   destinationLng        Float?               @map("destination_lng")
   deliveryZoneId        String?              @map("delivery_zone_id") @db.Uuid
   deliveryZoneName      String?              @map("delivery_zone_name")
+  /// Taxa por distância: quantos metros (linha reta) da loja até o cliente. Vazio = taxa por bairro.
+  deliveryDistanceMeters Int?                @map("delivery_distance_meters")
   notes                 String?
   subtotalCents         Int                  @map("subtotal_cents")
   deliveryFeeCents      Int                  @map("delivery_fee_cents")

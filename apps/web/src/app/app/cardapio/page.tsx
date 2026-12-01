@@ -8,6 +8,7 @@ import { MenuEditor } from './menu-editor';
 import { StoreSettings } from './store-settings';
 import { ZonesEditor } from './zones-editor';
 import { TrackingSettings } from './tracking-settings';
+import { DistanceSettings } from './distance-settings';
 import { ChannelsEditor } from './channels';
 import { CampaignsPanel } from './campaigns-panel';
 import { PaymentAccount } from './payment-account';
@@ -19,7 +20,7 @@ const TABS = [
   { id: 'menu', label: 'Cardápio' },
   { id: 'loja', label: 'Loja online' },
   { id: 'cupons', label: 'Cupons' },
-  { id: 'bairros', label: 'Bairros e taxas' },
+  { id: 'bairros', label: 'Taxa de entrega' },
   { id: 'canais', label: 'Canais de venda' },
 ] as const;
 
@@ -70,7 +71,12 @@ export default function CardapioPage() {
           <CampaignsPanel canEdit={canEdit} />
         </div>
       )}
-      {tab === 'bairros' && <ZonesEditor canEdit={canEdit} />}
+      {tab === 'bairros' && (
+        <div className="space-y-4">
+          <DistanceSettings canEdit={canEdit} />
+          <ZonesEditor canEdit={canEdit} />
+        </div>
+      )}
       {tab === 'canais' && canEdit && <ChannelsEditor />}
     </div>
   );
