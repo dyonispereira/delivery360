@@ -8,6 +8,7 @@ import {
   IsIn,
   IsInt,
   IsISO8601,
+  IsNumber,
   IsOptional,
   IsString,
   type ValidationOptions,
@@ -60,6 +61,27 @@ export class UpdateStoreDto {
   @IsOptional() @IsBoolean() receiptAutoPrint?: boolean;
   @IsOptional() @IsInt() @Min(1, { message: 'Vias: de 1 a 3.' }) @Max(3, { message: 'Vias: de 1 a 3.' }) receiptCopies?: number;
   @IsOptional() @IsString() @MaxLength(200) receiptFooter?: string;
+  /** Taxa de entrega: por bairro (ZONE) ou por distância (DISTANCE). */
+  @IsOptional() @IsIn(['ZONE', 'DISTANCE'], { message: 'Escolha cobrar por bairro ou por distância.' }) deliveryFeeMode?: 'ZONE' | 'DISTANCE';
+  @IsOptional() @IsNumber({}, { message: 'Latitude inválida.' }) @Min(-90) @Max(90) storeLat?: number;
+  @IsOptional() @IsNumber({}, { message: 'Longitude inválida.' }) @Min(-180) @Max(180) storeLng?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(20, { message: 'Use no máximo 20 faixas.' }) @ValidateNested({ each: true }) @Type(() => DistanceTierDto)
+  deliveryDistanceTiers?: DistanceTierDto[];
+}
+
+export class DistanceTierDto {
+  @IsNumber({}, { message: 'Distância inválida.' }) @Min(0.1, { message: 'A distância começa em 0,1 km.' }) @Max(100, { message: 'Distância até 100 km.' }) upToKm: number;
+  @IsInt() @Min(0) @Max(MAX_CENTS) feeCents: number;
+}
+
+/** Localização do cliente: pelo celular (lat/lng) ou pelo endereço digitado. */
+export class DeliveryFeeDto {
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
+  @IsOptional() @IsString() @MaxLength(120) street?: string;
+  @IsOptional() @IsString() @MaxLength(20) number?: string;
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
 }
 
 export class ZoneDto {
@@ -191,7 +213,12 @@ export class CustomerInputDto {
 }
 
 export class AddressInputDto {
-  @IsUUID() zoneId: string;
+  /** Bairro da lista (taxa por bairro). Na taxa por distância pode vir vazio, com lat/lng. */
+  @IsOptional() @IsUUID() zoneId?: string;
+  /** Bairro digitado (taxa por distância). */
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
   @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
   @IsString() @MinLength(2) @MaxLength(120) street: string;
   @IsString() @MinLength(1) @MaxLength(20) number: string;
@@ -222,6 +249,9 @@ export class CreateOrderDto {
 export class QuoteOrderDto {
   @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
   @IsOptional() @IsUUID() zoneId?: string;
+  /** Taxa por distância: localização do cliente. */
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
   @IsOptional() @IsIn(PAYMENT_METHODS) paymentMethod?: (typeof PAYMENT_METHODS)[number];
   @IsOptional() @IsString() @MaxLength(20) phone?: string;

@@ -55,6 +55,8 @@ export interface OrderRequestItem {
 export interface OrderRequest {
   type: OrderTypeCode;
   zoneId?: string;
+  /** Taxa por distância já calculada (a distância foi conferida antes). Tem prioridade sobre o bairro. */
+  distanceFeeCents?: number;
   paymentMethod: PaymentMethodCode;
   changeForCents?: number;
   items: OrderRequestItem[];
@@ -159,11 +161,12 @@ export function priceOrder(
   if (subtotalCents < store.minOrderCents) fail(`O pedido mínimo é de ${brl(store.minOrderCents)}.`);
 
   let zone: Zone | null = null;
-  if (req.type === 'DELIVERY') {
+  const byDistance = req.type === 'DELIVERY' && req.distanceFeeCents != null;
+  if (req.type === 'DELIVERY' && !byDistance) {
     zone = zones.find((z) => z.id === req.zoneId && z.active) ?? null;
     if (!zone) fail('Escolha um bairro de entrega atendido.');
   }
-  const deliveryFeeCents = zone?.feeCents ?? 0;
+  const deliveryFeeCents = byDistance ? Math.max(0, req.distanceFeeCents!) : (zone?.feeCents ?? 0);
   const totalCents = subtotalCents + deliveryFeeCents;
 
   if (req.paymentMethod === 'CASH_ON_DELIVERY' && req.changeForCents != null && req.changeForCents < totalCents) {
