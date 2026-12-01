@@ -14,6 +14,10 @@ if (!clientId || !clientSecret) {
   console.error('Faltam IFOOD_CLIENT_ID e IFOOD_CLIENT_SECRET no ambiente.');
   process.exit(1);
 }
+if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId.trim())) {
+  console.error(`IFOOD_CLIENT_ID não parece o Client ID do iFood (esperado 36 caracteres no formato xxxxxxxx-xxxx-..., veio com ${clientId.length}). Confira se não entrou letra ou espaço a mais ao colar.`);
+  process.exit(1);
+}
 const args = process.argv.slice(2);
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 
