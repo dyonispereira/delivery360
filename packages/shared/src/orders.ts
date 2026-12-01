@@ -96,6 +96,13 @@ export interface PublicStore {
     schedule?: { days: { date: string; label: string; slots: string[] }[] } | null;
     /** Nota média das avaliações (null com menos de 3 avaliações). */
     rating: { average: number; count: number } | null;
+    /** Taxa por distância (raio). null = taxa por bairro. */
+    deliveryByDistance?: {
+      tiers: { upToKm: number; feeCents: number }[];
+      maxKm: number;
+      /** Dá para achar a localização pelo endereço digitado (sem isso, só pela localização do celular). */
+      addressLookup: boolean;
+    } | null;
   };
   categories: { id: string; name: string; products: PublicProduct[] }[];
   /** Produtos mais pedidos nos últimos 30 dias, do mais para o menos pedido. */
@@ -167,6 +174,8 @@ export interface OrderQuote {
   totalCents: number;
   /** Entrega sem bairro escolhido: a taxa ainda não entrou. */
   zonePending: boolean;
+  /** Taxa por distância: metros da loja até o cliente (null = por bairro). */
+  distanceMeters?: number | null;
 }
 
 export interface QuoteLoyalty {

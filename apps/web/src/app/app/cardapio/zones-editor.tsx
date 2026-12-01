@@ -50,7 +50,7 @@ export function ZonesEditor({ canEdit }: { canEdit: boolean }) {
       )}
       <ErrorBox message={error} />
       {zones.length === 0 ? (
-        <p className="text-sm text-zinc-500">Nenhum bairro cadastrado. Sem bairro, a loja só aceita retirada.</p>
+        <p className="text-sm text-zinc-500">Nenhum bairro cadastrado. Sem bairro e sem taxa por distância, a loja só aceita retirada.</p>
       ) : (
         <ul className="divide-y divide-zinc-100">
           {zones.map((z) => (
