@@ -7,6 +7,7 @@ import { useCurrentTenant } from '../tenant-context';
 import { MenuEditor } from './menu-editor';
 import { StoreSettings } from './store-settings';
 import { ZonesEditor } from './zones-editor';
+import { MarketingPanel } from './marketing-panel';
 import { TrackingSettings } from './tracking-settings';
 import { DistanceSettings } from './distance-settings';
 import { ChannelsEditor } from './channels';
@@ -22,6 +23,7 @@ const TABS = [
   { id: 'cupons', label: 'Cupons' },
   { id: 'bairros', label: 'Taxa de entrega' },
   { id: 'canais', label: 'Canais de venda' },
+  { id: 'marketing', label: 'WhatsApp marketing' },
 ] as const;
 
 export default function CardapioPage() {
@@ -44,7 +46,7 @@ export default function CardapioPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Cardápio e loja</h1>
         <div className="flex gap-1 overflow-x-auto rounded-lg bg-zinc-100 p-1">
-          {TABS.filter((t) => t.id !== 'canais' || canEdit).map((t) => (
+          {TABS.filter((t) => (t.id !== 'canais' && t.id !== 'marketing') || canEdit).map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
@@ -78,6 +80,7 @@ export default function CardapioPage() {
         </div>
       )}
       {tab === 'canais' && canEdit && <ChannelsEditor />}
+      {tab === 'marketing' && canEdit && <MarketingPanel />}
     </div>
   );
 }

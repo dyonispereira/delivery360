@@ -1037,6 +1037,8 @@ function Checkout({
   const [geoError, setGeoError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [doc, setDoc] = useState(saved.document ?? '');
+  // Aniversário (dia/mês), só quando a loja manda parabéns no WhatsApp.
+  const [birthday, setBirthday] = useState('');
   const methods = store.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod | ''>(methods[0] ?? '');
   const [change, setChange] = useState('');
@@ -1190,6 +1192,8 @@ function Checkout({
     if (type === 'DELIVERY' && postalCode && postalCode.length !== 8) return setError('Informe um CEP de oito números.');
     if (when === 'later' && !scheduledFor) return setError('Escolha o dia e o horário do agendamento.');
     if (!method) return setError('Escolha a forma de pagamento.');
+    const bm = birthday.match(/^(\d{1,2})\/(\d{1,2})$/);
+    if (store.askBirthday && birthday.trim() && !bm) return setError('Aniversário: use dia/mês (ex.: 25/03) ou deixe vazio.');
     const needsDoc = (method === 'PIX' || method === 'CREDIT_CARD') && !!store.pixNeedsDocument;
     if (needsDoc && ![11, 14].includes(doc.replace(/\D/g, '').length)) return setError(`Informe seu CPF para pagar com ${method === 'PIX' ? 'Pix' : 'cartão'}.`);
     if (method === 'CREDIT_CARD') {
@@ -1212,7 +1216,7 @@ function Checkout({
         method: 'POST',
         body: {
           type,
-          customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}) },
+          customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}), ...(store.askBirthday && bm ? { birthDay: Number(bm[1]), birthMonth: Number(bm[2]) } : {}) },
           address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
@@ -1316,6 +1320,14 @@ function Checkout({
           <label className="label" htmlFor="c-phone">Telefone (WhatsApp)</label>
           <input id="c-phone" className="input" type="tel" autoComplete="tel" placeholder="(11) 99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
+        {store.askBirthday && (
+          <div>
+            <label className="label" htmlFor="c-bday">Aniversário (opcional) 🎁</label>
+            <input id="c-bday" className="input" inputMode="numeric" placeholder="dia/mês, ex.: 25/03" maxLength={5} value={birthday}
+              onChange={(e) => setBirthday(e.target.value.replace(/[^\d/]/g, '').replace(/^(\d{2})(\d)/, '$1/$2'))} />
+            <p className="mt-1 text-xs text-zinc-500">A loja manda um presente no seu WhatsApp no dia.</p>
+          </div>
+        )}
 
         {type === 'DELIVERY' && (
           <>

@@ -110,6 +110,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Cardápio e pedidos:** cardápio, loja online, horários de agendamento, bairros, cupons, canais (iFood, 99Food, Keeta),
   pagamento online (Asaas) e WhatsApp.
   A conta Asaas do restaurante (aba Loja online) também é conectada pela nossa equipe em Admin > Restaurantes > (restaurante) > "Conta Asaas do restaurante", com passo a passo: implantação entrega a conta pronta (PR #72).
+- **WhatsApp marketing** (Cardápio > WhatsApp marketing; `whatsapp/marketing.service.ts`, regras em `marketing-rules.ts`): pelo número da loja (Evolution).
+  Automáticas: cliente sumido (N dias, uma vez por "sumiço"), aniversário (o carrinho pergunta dia/mês só com ela ligada) e pedir avaliação
+  (X min depois de concluído). Campanhas para todos, ativos ou sumidos, com cupom do restaurante e prévia. Fila `whatsapp_outbox` (sem repetir por
+  `dedupeKey`): uma mensagem a cada 20 a 40 s por loja, só 9h às 21h de Brasília, até 250 por dia, só quem pediu no último ano. Toda mensagem
+  leva o link `/sair/<token>` (assinado) para o cliente sair da lista (`Customer.marketingOptOut`).
 - **Entregas:** motoboys (link secreto `/entregador/<token>`), lotes, código de 4 dígitos, ocorrências, histórico e mapa ao vivo.
 - **Gestão (dono e gerente):**
   - **Indicadores** (PR #45, aba da Gestão, API `GET /gestao/indicadores?from&to`): faturamento pelo valor pago, pedidos, ticket

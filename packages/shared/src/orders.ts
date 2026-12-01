@@ -96,6 +96,8 @@ export interface PublicStore {
     schedule?: { days: { date: string; label: string; slots: string[] }[] } | null;
     /** Nota média das avaliações (null com menos de 3 avaliações). */
     rating: { average: number; count: number } | null;
+    /** Pergunta o aniversário no carrinho (mensagem de parabéns no WhatsApp ligada). */
+    askBirthday?: boolean;
     /** Meta Pixel e Google Analytics 4 do restaurante. null = desligado. */
     tracking?: { metaPixelId: string | null; gaMeasurementId: string | null };
     /** Taxa por distância (raio). null = taxa por bairro. */

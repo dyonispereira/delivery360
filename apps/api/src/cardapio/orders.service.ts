@@ -26,6 +26,7 @@ import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } fro
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, unitCost, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
+import { validBirthday } from '../whatsapp/marketing-rules';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -233,6 +234,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         estimatedMinutes: store.estimatedMinutes,
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
         schedule: store.schedulingEnabled ? { days: scheduleSlots(store, now) } : null,
+        /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
+        askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
         /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
         tracking: { metaPixelId: store.metaPixelId, gaMeasurementId: store.gaMeasurementId },
         deliveryByDistance: this.publicDistance(store),
@@ -797,14 +800,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
 
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      const birthday =
+        dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
+          ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
+          : {};
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone } },
         update: {
+          ...birthday,
           name: dto.customer.name.trim(),
           ...(document ? { document } : {}),
           ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
         },
-        create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null },
+        create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null, ...birthday },
       });
       // Prêmio e cashback: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam o mesmo saldo).
       if (loyalty.pointsSpent > 0 || loyalty.cashbackCents > 0) {
