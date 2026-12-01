@@ -354,6 +354,9 @@ model Store {
   receiptCopies       Int             @default(1) @map("receipt_copies")
   /// Mensagem no rodapé do cupom (ex.: "Obrigado! Volte sempre").
   receiptFooter       String?         @map("receipt_footer")
+  /// Marketing da loja online: Meta Pixel (só números) e Google Analytics 4 (G-XXXX). Vazio = desligado.
+  metaPixelId         String?         @map("meta_pixel_id")
+  gaMeasurementId     String?         @map("ga_measurement_id")
   /// Como cobra a entrega: ZONE = por bairro (DeliveryZone); DISTANCE = por distância em linha reta (faixas abaixo).
   deliveryFeeMode     String          @default("ZONE") @map("delivery_fee_mode")
   /// Ponto de saída das entregas (a loja), para medir a distância até o cliente.
