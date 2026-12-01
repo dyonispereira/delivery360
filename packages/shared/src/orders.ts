@@ -190,6 +190,8 @@ export interface QuoteLoyalty {
   referralDiscountCents: number;
   /** Por que a indicação não entrou (null = entrou ou não veio código). */
   referralNote: string | null;
+  /** Cashback: saldo do cliente e quanto entra neste pedido (se ele marcou para usar). */
+  cashback?: { enabled: boolean; balanceCents: number; usedCents: number; bps: number; minOrderCents: number; note: string | null };
   totalCents: number;
 }
 
@@ -204,9 +206,11 @@ export interface PublicLoyalty {
     rewards: { id: string; name: string; pointsCost: number; type: RewardType; valueCents: number; productId: string | null; minOrderCents: number }[];
     levels: { name: string; minPoints: number; discountBps: number; freeDelivery: boolean }[];
     referral: { friendCents: number; minOrderCents: number; referrerPoints: number } | null;
+    cashback?: { bps: number; expireDays: number; minOrderCents: number } | null;
   } | null;
   customer: {
     points: number;
+    cashbackCents?: number;
     earned12m?: number;
     level: { name: string; discountBps: number; freeDelivery: boolean } | null;
     next: { name: string; missing: number } | null;
@@ -250,6 +254,7 @@ export interface OrderTracking {
   clubLevelName?: string | null;
   clubDiscountCents?: number;
   referralDiscountCents?: number;
+  cashbackUsedCents?: number;
   loyalty?: {
     pointsEnabled: boolean;
     /** Pontos deste pedido (ganhos, ou a ganhar quando for entregue). */
@@ -257,6 +262,8 @@ export interface OrderTracking {
     orderPointsEarned: boolean;
     balance: number;
     referral: { code: string; friendCents: number; referrerPoints: number; minOrderCents: number } | null;
+    /** Cashback deste pedido (ganho, ou a ganhar quando for entregue) e o saldo. */
+    cashback?: { orderCents: number; earned: boolean; balanceCents: number; expireDays: number } | null;
   } | null;
   deliveryFeeCents: number;
   totalCents: number;

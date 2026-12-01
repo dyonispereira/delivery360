@@ -73,7 +73,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   do cliente já vai para o mapa do motoboy. Com bairros cadastrados, o cliente ainda pode escolher o bairro.
 - Pagamento por Pix ou cartão online (Asaas), ou dinheiro ou maquininha na entrega.
 - Cupons do restaurante e campanhas da rede; parte delas é bancada pela Restora360 ("Impulso").
-- **Fidelidade:** pontos por real gasto, prêmios, clube de níveis com desconto ou entrega grátis, e "Indique e Ganhe".
+- **Fidelidade:** pontos por real gasto, prêmios, clube de níveis com desconto ou entrega grátis, "Indique e Ganhe" e cashback.
+  - Cashback: % dos produtos pagos volta em reais quando o pedido é entregue/retirado (extrato `CashbackTransaction`);
+    o cliente marca "Usar meu cashback" no checkout, soma com cupom e prêmio e entra por último. No Pix/cartão online
+    sobram R$ 5,00 para cobrar. Vence após N dias sem pedir. Pedido cancelado devolve o saldo usado. Usado vai em
+    `loyaltyDiscountCents` (DRE 2.4); o caixa recebe só o que o cliente pagou. Regras em `loyalty-rules.ts`.
 - **Pedido agendado:** o cliente escolhe dia e hora (funciona com a loja fechada). O pedido fica em "Agendados" e só
   entra na cozinha perto da hora.
 - **Meta Pixel e Google Analytics 4 por loja** (Cardápio > Loja online; `Store.metaPixelId`, `gaMeasurementId`): a loja carrega os
@@ -258,6 +262,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #70 | Argumento de venda ao lado do plano na tela do vendedor (texto padrão sem prometer número, editável em Admin → Vendas) |
 | #69 | Plano anual à vista no portal de vendas: cards anual × mensal, limites 35/40/45%, cobrança única (Pix/cartão), 12 meses pagos sem fatura mensal |
 | #64 | Portal de vendas: leads, proposta, contrato Autentique, cobrança no fechamento (Asaas GestorPec), restaurante "aguardando implantação", `/vendas`, `/proposta/<token>`, `/admin/vendas` |
+| #77 | Cashback na fidelidade: % de volta em reais, uso no checkout, vencimento, devolução no cancelamento e saldo no painel |
 | #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 

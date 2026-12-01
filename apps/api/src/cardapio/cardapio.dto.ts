@@ -242,6 +242,8 @@ export class CreateOrderDto {
   @IsOptional() @IsISO8601() scheduledFor?: string;
   /** Prêmio da fidelidade trocado por pontos. */
   @IsOptional() @IsUUID() rewardId?: string;
+  /** O cliente quer usar o saldo de cashback neste pedido. */
+  @IsOptional() @IsBoolean() useCashback?: boolean;
   /** Indique e Ganhe: código de quem indicou (vem do link ?indicacao=). */
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
 }
@@ -258,6 +260,8 @@ export class QuoteOrderDto {
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
   @IsOptional() @IsUUID() rewardId?: string;
+  /** O cliente quer usar o saldo de cashback neste pedido. */
+  @IsOptional() @IsBoolean() useCashback?: boolean;
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
   @IsOptional() @IsISO8601() scheduledFor?: string;
 }
@@ -543,6 +547,11 @@ export class LoyaltyProgramDto {
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) referralFriendCents?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) referralMinOrderCents?: number;
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000) referralReferrerPoints?: number;
+  @IsOptional() @IsBoolean() cashbackEnabled?: boolean;
+  /** Pontos-base: 500 = 5%. De 0,5% a 30%. */
+  @IsOptional() @IsInt() @Min(50, { message: 'O cashback precisa ser de pelo menos 0,5%.' }) @Max(3000, { message: 'O cashback vai até 30%.' }) cashbackBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(3650) cashbackExpireDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) cashbackMinOrderCents?: number;
 }
 
 export class LoyaltyRewardDto {

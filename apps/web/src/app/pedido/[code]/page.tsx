@@ -268,6 +268,9 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           {!!order.referralDiscountCents && (
             <div className="flex justify-between text-emerald-700"><dt>Indicação de amigo</dt><dd>−{formatBRL(order.referralDiscountCents)}</dd></div>
           )}
+          {!!order.cashbackUsedCents && (
+            <div className="flex justify-between text-emerald-700"><dt>Cashback usado</dt><dd>−{formatBRL(order.cashbackUsedCents)}</dd></div>
+          )}
           {!!order.rewardDiscountCents && (
             <div className="flex justify-between text-emerald-700"><dt>Prêmio: {order.rewardName} ({order.pointsSpent} pts)</dt><dd>−{formatBRL(order.rewardDiscountCents)}</dd></div>
           )}

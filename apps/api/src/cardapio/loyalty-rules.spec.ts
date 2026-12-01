@@ -1,4 +1,4 @@
-import { LoyaltyError, levelFor, loyaltyDiscounts, makeReferralCode, nextLevel, pointsFor, type RewardRule } from './loyalty-rules';
+import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, makeReferralCode, nextLevel, pointsFor, type RewardRule } from './loyalty-rules';
 
 const cart = (over: Partial<Parameters<typeof loyaltyDiscounts>[0]> = {}) => ({
   subtotalCents: 10_000,
@@ -94,5 +94,25 @@ describe('Indique e Ganhe', () => {
     expect(makeReferralCode('Átila Souza', () => 0)).toBe('ATILAAA');
     expect(makeReferralCode('Jo', () => 0.99)).toMatch(/^JO[A-Z2-9]{3}$/);
     expect(makeReferralCode('123', () => 0)).toBe('AMIGOAAA');
+  });
+});
+
+describe('cashback', () => {
+  it('devolve o percentual sobre os produtos pagos, sem a taxa de entrega', () => {
+    expect(cashbackFor(5800, 800, 500)).toBe(250);
+    expect(cashbackFor(5899, 800, 500)).toBe(254);
+    expect(cashbackFor(500, 800, 500)).toBe(0);
+    expect(cashbackFor(10_000, 0, 0)).toBe(0);
+  });
+
+  it('usa o saldo só quando o pedido chega no mínimo', () => {
+    expect(cashbackToUse(1500, 10_000, 0, 10_800)).toBe(1500);
+    expect(cashbackToUse(1500, 2000, 3000, 2800)).toBe(0);
+    expect(cashbackToUse(0, 10_000, 0, 10_800)).toBe(0);
+  });
+
+  it('nunca passa do que falta pagar', () => {
+    expect(cashbackToUse(5000, 10_000, 0, 1000)).toBe(1000);
+    expect(cashbackToUse(5000, 10_000, 0, -50)).toBe(0);
   });
 });
