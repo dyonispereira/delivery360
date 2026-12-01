@@ -6,6 +6,7 @@ import type { AuthUser, TenantContext } from '../access/access.types';
 import { AccountDto, EntryDto, FinanceSettingsDto, MarginQuery, PayDto, PayManyDto, PayoutDto, PeriodQuery, UpdateAccountDto, UpdateEntryDto } from './gestao.dto';
 import { GestaoService } from './gestao.service';
 import { IndicadoresService } from './indicadores.service';
+import { PromocoesService } from './promocoes.service';
 
 const UUID = new ParseUUIDPipe();
 const TYPES: EntryType[] = ['RECEIVABLE', 'PAYABLE'];
@@ -19,6 +20,7 @@ export class GestaoController {
   constructor(
     private readonly gestao: GestaoService,
     private readonly indicadores: IndicadoresService,
+    private readonly promocoes: PromocoesService,
   ) {}
 
   @Get('status')
@@ -51,6 +53,18 @@ export class GestaoController {
   @Get('products-margin')
   productsMargin(@CurrentTenant() t: TenantContext, @Query() q: MarginQuery) {
     return this.gestao.productsMargin(t.tenantId, q.from, q.to, q.channel);
+  }
+
+  /** Alerta de prejuízo: itens vendidos abaixo do custo no período (desconto, comissão, taxas e ficha técnica), por canal. */
+  @Get('prejuizo')
+  promoLoss(@CurrentTenant() t: TenantContext, @Query() q: PeriodQuery) {
+    return this.promocoes.loss(t.tenantId, q.from, q.to);
+  }
+
+  /** Base do simulador de promoção: produtos (preço por canal e custo), taxas dos apps e imposto. */
+  @Get('simulador-promocao')
+  promoSimulator(@CurrentTenant() t: TenantContext) {
+    return this.promocoes.simulatorBase(t.tenantId);
   }
 
   /** Resultado por canal de venda (loja, iFood, 99Food, Keeta) e o que cada app tem para repassar. */
