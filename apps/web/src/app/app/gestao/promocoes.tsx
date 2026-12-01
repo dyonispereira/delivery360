@@ -105,7 +105,7 @@ function PrejuizoDoMes() {
             {data.channels.map((c) => (
               <div key={c.channel} className="card space-y-1">
                 <p className="text-sm text-zinc-500">{c.label}</p>
-                <p className="text-xl font-bold text-red-600">{formatBRL(c.lossCents)}</p>
+                <p className="text-xl font-bold text-red-600">− {formatBRL(-c.lossCents)}</p>
                 <p className="text-xs text-zinc-500">
                   {c.quantity} un. em {c.orders} {c.orders === 1 ? 'pedido' : 'pedidos'}
                 </p>
@@ -308,7 +308,7 @@ function Simulador() {
               <p className="text-3xl font-bold">{formatBRL(Math.abs(sim.profitCents))}</p>
               <p className="text-sm">
                 {sim.status === 'prejuizo'
-                  ? `Em ${n} pedidos: ${formatBRL(sim.profitCents * n)} de prejuízo.`
+                  ? `Em ${n} pedidos: ${formatBRL(-sim.profitCents * n)} de prejuízo.`
                   : sim.status === 'apertado'
                     ? `Lucro apertado (${sim.resultPct?.toLocaleString('pt-BR')}% do que o cliente paga). Em ${n} pedidos: ${formatBRL(sim.profitCents * n)}.`
                     : `Em ${n} pedidos: ${formatBRL(sim.profitCents * n)} de lucro.`}

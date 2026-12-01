@@ -116,7 +116,7 @@ function Resumo({ go }: { go: (t: Tab) => void }) {
           className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-red-900 hover:border-red-300"
         >
           <span className="font-semibold">Atenção: {formatBRL(-loss.totalLossCents)} perdidos este mês com vendas abaixo do custo</span>
-          <span className="text-sm">{loss.channels.map((c) => `${c.label} ${formatBRL(c.lossCents)}`).join(' · ')}</span>
+          <span className="text-sm">{loss.channels.map((c) => `${c.label} ${formatBRL(-c.lossCents)}`).join(' · ')}</span>
           <span className="ml-auto text-sm underline">Ver o que vendeu com prejuízo</span>
         </button>
       )}
