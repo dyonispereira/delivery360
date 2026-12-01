@@ -15,6 +15,8 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(IfoodPollingService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  /** Última rodada da busca automática (para o dono conferir que ela está rodando). */
+  private last?: { at: string; received: number; error?: string };
   private client?: IfoodApiClient | null;
 
   constructor(
@@ -26,7 +28,18 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
     if (process.env.NODE_ENV === 'test') return;
     if (process.env.IFOOD_POLLING_ENABLED !== 'true' || !this.api()) return;
     this.log.log('Polling do iFood ligado (a cada 30 s).');
-    this.timer = setInterval(() => void this.pollOnce().catch((e) => this.log.error((e as Error).message)), 30_000);
+    this.timer = setInterval(
+      () =>
+        void this.pollOnce()
+          .then((r) => {
+            if (!r.skipped) this.last = { at: new Date().toISOString(), received: r.received };
+          })
+          .catch((e: Error) => {
+            this.last = { at: new Date().toISOString(), received: 0, error: e.message };
+            this.log.error(e.message);
+          }),
+      30_000,
+    );
   }
 
   onModuleDestroy() {
@@ -119,6 +132,7 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
         linkedFound: !!mine,
         storeStatus: mine ? await api.merchantStatus(mine.id).catch((e: Error) => ({ error: e.message })) : null,
         pollingOn: !!this.timer,
+        lastAutoPoll: this.last ?? null,
       };
     } catch (err) {
       if (err instanceof IfoodApiError) return { login: false, error: err.message };

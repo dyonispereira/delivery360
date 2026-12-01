@@ -11,6 +11,7 @@ type Test = {
   linkedMerchantId?: string | null;
   linkedFound?: boolean;
   pollingOn?: boolean;
+  lastAutoPoll?: { at: string; received: number; error?: string } | null;
 };
 
 type ChannelEvent = { id: string; type: string; orderExternalId: string | null; status: 'RECEIVED' | 'PROCESSED' | 'IGNORED' | 'FAILED'; error: string | null; createdAt: string };
@@ -117,6 +118,13 @@ export function IfoodLive() {
           {test.login && (
             <li className={test.pollingOn ? 'text-emerald-700' : 'text-amber-700'}>
               {test.pollingOn ? '✓ Busca automática ligada.' : '! Busca automática desligada (IFOOD_POLLING_ENABLED). Use "Buscar pedidos agora".'}
+            </li>
+          )}
+          {test.login && test.pollingOn && (
+            <li className={test.lastAutoPoll?.error ? 'text-red-700' : 'text-zinc-600'}>
+              {test.lastAutoPoll
+                ? `Última busca automática: ${new Date(test.lastAutoPoll.at).toLocaleTimeString('pt-BR')} (${test.lastAutoPoll.received} aviso(s))${test.lastAutoPoll.error ? ` com erro: ${test.lastAutoPoll.error}` : ''}.`
+                : 'A busca automática ainda não rodou desde que o sistema ligou (roda a cada 30 s).'}
             </li>
           )}
         </ul>
