@@ -125,6 +125,12 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     sem ciclo: `orgTree`/`wouldCycle` em `@delivery360/shared`), custo por setor e relação de funcionários para imprimir;
   - plano de contas, lançamentos e DRE;
   - margem dos produtos e canais de venda (repasses);
+  - **Promoções e prejuízo** (PR #78, aba da Gestão): alerta das vendas abaixo do custo no mês, por canal e produto
+    (`GET /gestao/prejuizo?from&to`; aviso vermelho no Resumo) e simulador de promoção dos apps (lucro ou perda por pedido,
+    preço mínimo, preço da meta e desconto máximo; `GET /gestao/simulador-promocao` traz produtos, custo e taxas).
+    Mesma conta da DRE: comissão, taxa e imposto sobre o que o cliente pagou; a parte que o app banca volta no repasse.
+    Regras puras em `shared/promo-loss.ts` (`orderItemsResult`, `simulatePromo`). Combo vindo do app sem as escolhas usa
+    o custo das opções mais baratas (`comboMinCost`); opção de combo segue a ficha do produto ligado (`optionCost`);
   - impostos e taxas;
   - pessoas: funcionários, folgas e folha gerencial.
   - **Pessoas > Funcionários e escala** (PR #48): botões Editar e Excluir (`DELETE /gestao/employees/:id`; quem já está
