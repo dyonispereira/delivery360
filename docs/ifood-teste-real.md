@@ -22,6 +22,12 @@ Na nuvem do Claude: guardar as chaves nas configurações do ambiente e liberar 
 4. Confirmar e despachar pela rota de ações; o iFood mostra a mudança.
 5. Cancelar um pedido de teste no iFood: o pedido interno é cancelado.
 
+## Resultado do teste real (01/12/2026)
+- Login OK; loja de teste "Teste - dyonis-pereira" (merchantId `0b613f68-7448-49b3-8e91-f529fbd89ffc`).
+- A loja só aparece aberta no iFood enquanto há polling a cada 30 s ("Gestor de Pedidos ou PDV desconectado" sem ele).
+- Pedido de teste #4477: chegou como PLACED, "recebido" (202), confirmado e despachado; o iFood devolveu CONFIRMED, DELIVERY_DROP_CODE_REQUESTED e DISPATCHED.
+- Falta: passar o pedido pelo Hub com a API rodando (ligar merchantId a um restaurante) e testar cancelamento.
+
 ## Pendências
 - Perfil Pessoal no iFood Developer não cria nem homologa app; para produção é preciso o perfil Profissional (CNAE de software na GestorPec).
 - Ainda não liga sozinho o confirmar/despachar aos botões do painel (vem depois do teste real).
