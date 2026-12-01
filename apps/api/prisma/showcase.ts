@@ -350,6 +350,20 @@ async function addExtras(prisma: PrismaClient, tenantId: string) {
       skipDuplicates: true,
     });
   }
+  // Cashback de exemplo (5%), só na primeira vez: saldo dos pedidos já entregues, lançado hoje para não vencer.
+  if (!(await prisma.cashbackTransaction.findFirst({ where: { tenantId } }))) {
+    await prisma.loyaltyProgram.updateMany({ where: { tenantId }, data: { cashbackEnabled: true, cashbackBps: 500, cashbackExpireDays: 60, cashbackMinOrderCents: 4000 } });
+    const done = await prisma.order.findMany({
+      where: { tenantId, status: 'COMPLETED', channel: 'LOJA', type: { not: 'DINE_IN' } },
+      select: { id: true, number: true, customerId: true, totalCents: true, deliveryFeeCents: true },
+    });
+    await prisma.cashbackTransaction.createMany({
+      data: done
+        .map((o) => ({ tenantId, customerId: o.customerId, cents: Math.floor((Math.max(0, o.totalCents - o.deliveryFeeCents) * 500) / 10_000), kind: 'EARN', orderId: o.id, note: `Pedido #${o.number}` }))
+        .filter((t) => t.cents > 0),
+      skipDuplicates: true,
+    });
+  }
   // Nota fiscal de demonstração (homologação, emissor simulado): dá para testar a NFC-e no PDV sem certificado.
   if (!(await prisma.fiscalSettings.findUnique({ where: { tenantId } }))) {
     await prisma.fiscalSettings.create({

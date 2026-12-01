@@ -61,6 +61,10 @@ export class UpdateStoreDto {
   @IsOptional() @IsBoolean() receiptAutoPrint?: boolean;
   @IsOptional() @IsInt() @Min(1, { message: 'Vias: de 1 a 3.' }) @Max(3, { message: 'Vias: de 1 a 3.' }) receiptCopies?: number;
   @IsOptional() @IsString() @MaxLength(200) receiptFooter?: string;
+  /** Meta Pixel da loja online: só números (vazio desliga). */
+  @IsOptional() @Matches(/^(\d{10,20})?$/, { message: 'Meta Pixel: cole só o número do pixel (10 a 20 dígitos).' }) metaPixelId?: string;
+  /** Google Analytics 4: G-XXXXXXX (vazio desliga). */
+  @IsOptional() @Matches(/^(G-[A-Z0-9]{4,15})?$/, { message: 'Google Analytics: use o ID que começa com G- (ex.: G-AB12CD34EF).' }) gaMeasurementId?: string;
   /** Taxa de entrega: por bairro (ZONE) ou por distância (DISTANCE). */
   @IsOptional() @IsIn(['ZONE', 'DISTANCE'], { message: 'Escolha cobrar por bairro ou por distância.' }) deliveryFeeMode?: 'ZONE' | 'DISTANCE';
   @IsOptional() @IsNumber({}, { message: 'Latitude inválida.' }) @Min(-90) @Max(90) storeLat?: number;
@@ -241,6 +245,8 @@ export class CreateOrderDto {
   @IsOptional() @IsISO8601() scheduledFor?: string;
   /** Prêmio da fidelidade trocado por pontos. */
   @IsOptional() @IsUUID() rewardId?: string;
+  /** O cliente quer usar o saldo de cashback neste pedido. */
+  @IsOptional() @IsBoolean() useCashback?: boolean;
   /** Indique e Ganhe: código de quem indicou (vem do link ?indicacao=). */
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
 }
@@ -257,6 +263,8 @@ export class QuoteOrderDto {
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
   @IsOptional() @IsUUID() rewardId?: string;
+  /** O cliente quer usar o saldo de cashback neste pedido. */
+  @IsOptional() @IsBoolean() useCashback?: boolean;
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
   @IsOptional() @IsISO8601() scheduledFor?: string;
 }
@@ -542,6 +550,11 @@ export class LoyaltyProgramDto {
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) referralFriendCents?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) referralMinOrderCents?: number;
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000) referralReferrerPoints?: number;
+  @IsOptional() @IsBoolean() cashbackEnabled?: boolean;
+  /** Pontos-base: 500 = 5%. De 0,5% a 30%. */
+  @IsOptional() @IsInt() @Min(50, { message: 'O cashback precisa ser de pelo menos 0,5%.' }) @Max(3000, { message: 'O cashback vai até 30%.' }) cashbackBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(3650) cashbackExpireDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) cashbackMinOrderCents?: number;
 }
 
 export class LoyaltyRewardDto {

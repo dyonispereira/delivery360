@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { levelFor, makeReferralCode, nextLevel, pointsFor } from './loyalty-rules';
+import { cashbackFor, levelFor, makeReferralCode, nextLevel, pointsFor } from './loyalty-rules';
 import type { ClubLevelDto, LoyaltyAdjustDto, LoyaltyProgramDto, LoyaltyRewardDto } from './cardapio.dto';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -16,6 +16,10 @@ const PROGRAM_DEFAULTS = {
   referralFriendCents: 1000,
   referralMinOrderCents: 3000,
   referralReferrerPoints: 100,
+  cashbackEnabled: false,
+  cashbackBps: 500,
+  cashbackExpireDays: 60,
+  cashbackMinOrderCents: 0,
 };
 
 export async function loyaltyProgram(db: Db, tenantId: string) {
@@ -39,6 +43,26 @@ export async function pointsBalance(db: Db, tenantId: string, customerId: string
     await db.loyaltyTransaction.create({
       data: { tenantId, customerId, points: -balance, kind: 'EXPIRE', note: `Venceram: ${expireDays} dias sem pedir` },
     });
+    return 0;
+  }
+  return balance;
+}
+
+/**
+ * Saldo de cashback (centavos). Igual aos pontos: se o cliente ficou mais que o prazo sem pedir, o saldo vence
+ * (grava o vencimento, idempotente).
+ */
+export async function cashbackBalance(db: Db, tenantId: string, customerId: string, expireDays = 0, now = new Date()) {
+  const sum = await db.cashbackTransaction.aggregate({ where: { tenantId, customerId }, _sum: { cents: true } });
+  const balance = sum._sum.cents ?? 0;
+  if (balance <= 0 || expireDays <= 0) return Math.max(0, balance);
+  const last = await db.cashbackTransaction.findFirst({
+    where: { tenantId, customerId, kind: { in: ['EARN', 'USE'] } },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  });
+  if (last && now.getTime() - last.createdAt.getTime() > expireDays * 24 * 60 * 60 * 1000) {
+    await db.cashbackTransaction.create({ data: { tenantId, customerId, cents: -balance, kind: 'EXPIRE', note: `Venceu: ${expireDays} dias sem pedir` } });
     return 0;
   }
   return balance;
@@ -90,6 +114,16 @@ export async function awardOrderPoints(tx: Prisma.TransactionClient, orderId: st
       });
     }
   }
+  if (program.cashbackEnabled) {
+    const cents = cashbackFor(order.totalCents, order.deliveryFeeCents, program.cashbackBps);
+    if (cents > 0) {
+      await tx.cashbackTransaction.upsert({
+        where: { orderId_kind: { orderId, kind: 'EARN' } },
+        update: {},
+        create: { tenantId: order.tenantId, customerId: order.customerId, cents, kind: 'EARN', orderId, note: `Pedido #${order.number}` },
+      });
+    }
+  }
   const referrerId = order.customer.referredById;
   if (program.referralEnabled && referrerId && program.referralReferrerPoints > 0) {
     const completed = await tx.order.count({ where: { customerId: order.customerId, status: 'COMPLETED' } });
@@ -110,10 +144,18 @@ export async function awardOrderPoints(tx: Prisma.TransactionClient, orderId: st
   }
 }
 
-/** Pedido cancelado: devolve os pontos trocados por prêmio. */
+/** Pedido cancelado: devolve os pontos trocados por prêmio e o cashback usado. */
 export async function refundOrderPoints(tx: Prisma.TransactionClient, orderId: string) {
-  const order = await tx.order.findUnique({ where: { id: orderId }, select: { tenantId: true, customerId: true, number: true, pointsSpent: true } });
-  if (!order || order.pointsSpent <= 0) return;
+  const order = await tx.order.findUnique({ where: { id: orderId }, select: { tenantId: true, customerId: true, number: true, pointsSpent: true, cashbackUsedCents: true } });
+  if (!order) return;
+  if (order.cashbackUsedCents > 0) {
+    await tx.cashbackTransaction.upsert({
+      where: { orderId_kind: { orderId, kind: 'REFUND' } },
+      update: {},
+      create: { tenantId: order.tenantId, customerId: order.customerId, cents: order.cashbackUsedCents, kind: 'REFUND', orderId, note: `Pedido #${order.number} cancelado` },
+    });
+  }
+  if (order.pointsSpent <= 0) return;
   await tx.loyaltyTransaction.upsert({
     where: { orderId_kind: { orderId, kind: 'REFUND' } },
     update: {},
@@ -131,7 +173,7 @@ export class LoyaltyService {
   /** O que a loja mostra sobre o programa: regras, prêmios e níveis. */
   async publicProgram(tenantId: string) {
     const program = await loyaltyProgram(this.prisma, tenantId);
-    if (!program.enabled && !program.referralEnabled) return null;
+    if (!program.enabled && !program.referralEnabled && !program.cashbackEnabled) return null;
     const [rewards, levels] = await Promise.all([
       program.enabled ? this.activeRewards(tenantId) : [],
       program.clubEnabled ? this.prisma.clubLevel.findMany({ where: { tenantId }, orderBy: { minPoints: 'asc' } }) : [],
@@ -145,6 +187,9 @@ export class LoyaltyService {
       referral: program.referralEnabled
         ? { friendCents: program.referralFriendCents, minOrderCents: program.referralMinOrderCents, referrerPoints: program.referralReferrerPoints }
         : null,
+      cashback: program.cashbackEnabled
+        ? { bps: program.cashbackBps, expireDays: program.cashbackExpireDays, minOrderCents: program.cashbackMinOrderCents }
+        : null,
     };
   }
 
@@ -152,16 +197,18 @@ export class LoyaltyService {
   async customerStatus(tenantId: string, phone: string) {
     const program = await loyaltyProgram(this.prisma, tenantId);
     const customer = await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } });
-    if (!customer) return { points: 0, level: null, next: null, known: false };
-    const [points, earned, levels] = await Promise.all([
+    if (!customer) return { points: 0, cashbackCents: 0, level: null, next: null, known: false };
+    const [points, earned, levels, cashbackCents] = await Promise.all([
       pointsBalance(this.prisma, tenantId, customer.id, program.expireDays),
       earnedLastYear(this.prisma, tenantId, customer.id),
       program.clubEnabled ? this.prisma.clubLevel.findMany({ where: { tenantId } }) : Promise.resolve([]),
+      program.cashbackEnabled ? cashbackBalance(this.prisma, tenantId, customer.id, program.cashbackExpireDays) : Promise.resolve(0),
     ]);
     const level = levelFor(levels, earned);
     const next = nextLevel(levels, earned);
     return {
       points: program.enabled ? points : 0,
+      cashbackCents,
       earned12m: earned,
       level: level ? { name: level.name, discountBps: level.discountBps, freeDelivery: level.freeDelivery } : null,
       next: next ? { name: next.name, missing: next.missing } : null,
@@ -179,7 +226,7 @@ export class LoyaltyService {
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
-    const [program, rewards, levels, issued, redeemed, discounts, referrals] = await Promise.all([
+    const [program, rewards, levels, issued, redeemed, discounts, referrals, cbEarned, cbUsed] = await Promise.all([
       loyaltyProgram(this.prisma, tenantId),
       this.prisma.loyaltyReward.findMany({ where: { tenantId }, orderBy: [{ pointsCost: 'asc' }, { position: 'asc' }] }),
       this.prisma.clubLevel.findMany({ where: { tenantId }, orderBy: { minPoints: 'asc' } }),
@@ -187,10 +234,12 @@ export class LoyaltyService {
       this.prisma.loyaltyTransaction.aggregate({ where: { tenantId, kind: 'REDEEM', createdAt: { gte: monthStart } }, _sum: { points: true }, _count: true }),
       this.prisma.order.aggregate({
         where: { tenantId, status: { not: 'CANCELLED' }, createdAt: { gte: monthStart }, loyaltyDiscountCents: { gt: 0 } },
-        _sum: { loyaltyDiscountCents: true, totalCents: true, rewardDiscountCents: true, clubDiscountCents: true, referralDiscountCents: true },
+        _sum: { loyaltyDiscountCents: true, totalCents: true, rewardDiscountCents: true, clubDiscountCents: true, referralDiscountCents: true, cashbackUsedCents: true },
         _count: true,
       }),
       this.prisma.customer.count({ where: { tenantId, referredById: { not: null }, createdAt: { gte: monthStart } } }),
+      this.prisma.cashbackTransaction.aggregate({ where: { tenantId, kind: 'EARN', createdAt: { gte: monthStart } }, _sum: { cents: true } }),
+      this.prisma.cashbackTransaction.aggregate({ where: { tenantId, kind: { in: ['USE', 'REFUND'] }, createdAt: { gte: monthStart } }, _sum: { cents: true } }),
     ]);
     return {
       program,
@@ -207,6 +256,8 @@ export class LoyaltyService {
         clubCents: discounts._sum.clubDiscountCents ?? 0,
         referralCents: discounts._sum.referralDiscountCents ?? 0,
         newReferred: referrals,
+        cashbackIssuedCents: cbEarned._sum.cents ?? 0,
+        cashbackUsedCents: -(cbUsed._sum.cents ?? 0),
       },
     };
   }
@@ -302,7 +353,7 @@ export class LoyaltyService {
     });
     const ids = customers.map((c) => c.id);
     const since = new Date(Date.now() - YEAR_MS);
-    const [balances, earned, levels] = await Promise.all([
+    const [balances, earned, levels, cashbacks] = await Promise.all([
       this.prisma.loyaltyTransaction.groupBy({ by: ['customerId'], where: { tenantId, customerId: { in: ids } }, _sum: { points: true } }),
       this.prisma.loyaltyTransaction.groupBy({
         by: ['customerId'],
@@ -310,7 +361,9 @@ export class LoyaltyService {
         _sum: { points: true },
       }),
       this.prisma.clubLevel.findMany({ where: { tenantId } }),
+      this.prisma.cashbackTransaction.groupBy({ by: ['customerId'], where: { tenantId, customerId: { in: ids } }, _sum: { cents: true } }),
     ]);
+    const cb = new Map(cashbacks.map((b) => [b.customerId, b._sum.cents ?? 0]));
     const bal = new Map(balances.map((b) => [b.customerId, b._sum.points ?? 0]));
     const earn = new Map(earned.map((b) => [b.customerId, b._sum.points ?? 0]));
     return customers
@@ -325,11 +378,12 @@ export class LoyaltyService {
           orders: c._count.orders,
           referrals: c._count.referrals,
           points: Math.max(0, bal.get(c.id) ?? 0),
+          cashbackCents: Math.max(0, cb.get(c.id) ?? 0),
           earned12m: e,
           level: levelFor(levels, e)?.name ?? null,
         };
       })
-      .sort((a, b) => b.points - a.points || b.orders - a.orders)
+      .sort((a, b) => b.points - a.points || b.cashbackCents - a.cashbackCents || b.orders - a.orders)
       .slice(0, 200);
   }
 
