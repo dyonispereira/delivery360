@@ -6,6 +6,7 @@ import { CHANNEL_LABELS, type ChannelConfig } from '@delivery360/shared';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { IfoodCatalogImport } from './ifood-catalog-import';
+import { IfoodLive } from './ifood-live';
 import type { Category } from './types';
 
 const pctText = (bps: number) => (bps / 100).toString().replace('.', ',');
@@ -144,9 +145,13 @@ function ChannelCard({ config, onSaved }: { config: ChannelConfig; onSaved: (lis
         </div>
       </div>
       <p className="text-xs text-zinc-500">{HINTS[config.channel]}</p>
-      <p className="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
-        Integração automática: pronta para conectar assim que tivermos o acesso de parceiro do {label}. Até lá, use o pedido de teste para ver o caminho completo.
-      </p>
+      {config.channel === 'IFOOD' ? (
+        <IfoodLive />
+      ) : (
+        <p className="rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+          Integração automática: pronta para conectar assim que tivermos o acesso de parceiro do {label}. Até lá, use o pedido de teste para ver o caminho completo.
+        </p>
+      )}
       <ErrorBox message={error} />
       {notice && <p className="text-sm text-emerald-700">{notice}</p>}
       <div className="flex flex-wrap gap-2">
