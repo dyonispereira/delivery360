@@ -1,4 +1,4 @@
-import { orderItemsResult, simulatePromo, splitCents } from '@delivery360/shared';
+import { comboMinCost, optionCost, orderItemsResult, simulatePromo, splitCents } from '@delivery360/shared';
 
 describe('Promoções nos apps: prejuízo por item', () => {
   it('divide sem perder centavo', () => {
@@ -86,5 +86,21 @@ describe('Simulador de promoção', () => {
     const s = simulatePromo({ ...combo, costCents: 3000, discountType: 'PERCENT', discountValue: 1000 });
     expect(s.maxDiscountBps).toBe(0);
     expect(s.profitWithoutPromoCents).toBeLessThan(0);
+  });
+});
+
+describe('Custo do combo', () => {
+  const pao = [{ name: 'Pão', kind: 'INGREDIENT' as const, costCents: 300 }];
+  it('opção de combo segue a ficha do produto que ela representa', () => {
+    expect(optionCost({ costCents: 50, linkedCostItems: pao })).toBe(350);
+    expect(optionCost({ costCents: 80 })).toBe(80);
+  });
+  it('combo sem as escolhas: soma as opções mais baratas de cada etapa obrigatória', () => {
+    const cost = comboMinCost([
+      { minSelect: 1, options: [{ costCents: 0, linkedCostItems: pao }, { costCents: 200 }] },
+      { minSelect: 2, options: [{ costCents: 100 }, { costCents: 50 }, { costCents: 400 }] },
+      { minSelect: 0, options: [{ costCents: 999 }] },
+    ]);
+    expect(cost).toBe(200 + 50 + 100);
   });
 });

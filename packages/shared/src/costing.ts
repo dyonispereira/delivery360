@@ -99,3 +99,19 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
 export function unitCost(items: CostItem[], optionCosts: number[] = []): number {
   return items.reduce((s, i) => s + i.costCents, 0) + optionCosts.reduce((s, c) => s + c, 0);
 }
+
+/** Custo de uma opção: o custo dela + a ficha do produto do cardápio que ela representa (opção de combo). */
+export function optionCost(o: { costCents: number; linkedCostItems?: CostItem[] | null }): number {
+  return o.costCents + (o.linkedCostItems ? unitCost(o.linkedCostItems) : 0);
+}
+
+/**
+ * Custo mínimo das escolhas de um combo: em cada etapa obrigatória, as opções mais baratas.
+ * Usado quando o app manda o combo sem dizer o que foi escolhido, e no simulador de promoção.
+ */
+export function comboMinCost(groups: { minSelect: number; options: { costCents: number; linkedCostItems?: CostItem[] | null }[] }[]): number {
+  return groups.reduce((s, g) => {
+    const costs = g.options.map(optionCost).sort((a, b) => a - b);
+    return s + costs.slice(0, Math.max(0, g.minSelect)).reduce((t, c) => t + c, 0);
+  }, 0);
+}

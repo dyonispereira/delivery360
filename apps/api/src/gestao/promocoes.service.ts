@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   CHANNEL_LABELS,
+  comboMinCost,
   orderItemsResult,
   paymentFeeBps,
   SALES_CHANNELS,
@@ -182,16 +183,14 @@ export class PromocoesService {
         .filter((s) => s.channel !== 'LOJA')
         .map((s) => ({ channel: s.channel, label: CHANNEL_LABELS[s.channel], active: s.active, commissionBps: s.commissionBps, paymentFeeBps: s.paymentFeeBps })),
       products: products.map((p) => {
-        let costCents = unitCost((p.costItems as unknown as CostItem[]) ?? []);
         // Combo: soma o custo das opções mais baratas de cada etapa obrigatória (estimativa; o dono pode ajustar).
-        if (p.isCombo) {
-          for (const g of p.optionGroups) {
-            const costs = g.options
-              .map((o) => o.costCents + (o.linkedProduct ? unitCost((o.linkedProduct.costItems as unknown as CostItem[]) ?? []) : 0))
-              .sort((a, b) => a - b);
-            costCents += costs.slice(0, g.minSelect).reduce((s, c) => s + c, 0);
-          }
-        }
+        const linked = (o: { costCents: number; linkedProduct: { costItems: unknown } | null }) => ({
+          costCents: o.costCents,
+          linkedCostItems: (o.linkedProduct?.costItems ?? null) as CostItem[] | null,
+        });
+        const costCents =
+          unitCost((p.costItems as unknown as CostItem[]) ?? []) +
+          (p.isCombo ? comboMinCost(p.optionGroups.map((g) => ({ minSelect: g.minSelect, options: g.options.map(linked) }))) : 0);
         return { id: p.id, name: p.name, isCombo: p.isCombo, priceCents: p.priceCents, channelPrices: (p.channelPrices ?? {}) as Partial<Record<SalesChannel, number>>, costCents };
       }),
     };
