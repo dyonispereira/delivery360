@@ -103,6 +103,13 @@ describe('priceOrder', () => {
   it('exige bairro atendido e ativo', () =>
     expectError(() => priceOrder({ ...base, zoneId: 'longe', items: [{ productId: 'pizza', quantity: 1, optionIds: ['tradicional'] }] }, store, products, zones), /bairro/));
 
+  it('taxa por distância vale no lugar do bairro', () => {
+    const r = priceOrder({ ...base, zoneId: undefined, distanceFeeCents: 750, items: [{ productId: 'pizza', quantity: 1, optionIds: ['tradicional'] }] }, store, products, zones);
+    expect(r.deliveryFeeCents).toBe(750);
+    expect(r.zone).toBeNull();
+    expect(r.totalCents).toBe(r.subtotalCents + 750);
+  });
+
   it('loja fechada não recebe pedido', () =>
     expectError(() => priceOrder({ ...base, items: [] }, { ...store, isOpen: false }, products, zones), /fechada/));
 

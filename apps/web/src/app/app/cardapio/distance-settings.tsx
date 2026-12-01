@@ -1,0 +1,184 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { formatBRL, parseBRL } from '@delivery360/shared';
+import { ErrorBox, Spinner } from '@/components/ui';
+import { api } from '@/lib/api';
+
+interface DistanceStore {
+  deliveryFeeMode: 'ZONE' | 'DISTANCE';
+  storeLat: number | null;
+  storeLng: number | null;
+  deliveryDistanceTiers: { upToKm: number; feeCents: number }[];
+}
+interface Row {
+  km: string;
+  fee: string;
+}
+
+const kmText = (n: number) => String(n).replace('.', ',');
+const toRows = (s: DistanceStore): Row[] =>
+  s.deliveryDistanceTiers.length
+    ? s.deliveryDistanceTiers.map((t) => ({ km: kmText(t.upToKm), fee: formatBRL(t.feeCents).replace('R$', '').trim() }))
+    : [{ km: '3', fee: '5,00' }, { km: '6', fee: '8,00' }];
+
+/** "-15.59, -56.09" (como o Google Maps copia) vira { lat, lng }. */
+function parsePoint(text: string) {
+  const m = text.trim().match(/^(-?\d{1,2}(?:[.,]\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:[.,]\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1].replace(',', '.'));
+  const lng = Number(m[2].replace(',', '.'));
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+/** Como cobrar a entrega: por bairro (lista abaixo) ou por distância da loja até o cliente. */
+export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
+  const [store, setStore] = useState<DistanceStore | null>(null);
+  const [mode, setMode] = useState<'ZONE' | 'DISTANCE'>('ZONE');
+  const [point, setPoint] = useState('');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [locating, setLocating] = useState(false);
+
+  const fill = (s: DistanceStore) => {
+    setStore(s);
+    setMode(s.deliveryFeeMode === 'DISTANCE' ? 'DISTANCE' : 'ZONE');
+    setPoint(s.storeLat != null && s.storeLng != null ? `${s.storeLat}, ${s.storeLng}` : '');
+    setRows(toRows(s));
+  };
+  useEffect(() => {
+    api<DistanceStore>('/cardapio/store', { tenant: true }).then(fill).catch((e) => setError(e.message));
+  }, []);
+  if (!store) return error ? <ErrorBox message={error} /> : <Spinner />;
+
+  const changed = () => setSaved(false);
+
+  function here() {
+    if (!navigator.geolocation) return setError('Este aparelho não informa a localização. Cole a localização do Google Maps.');
+    setLocating(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPoint(`${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`);
+        setLocating(false);
+        changed();
+      },
+      () => {
+        setLocating(false);
+        setError('Não deu para pegar a localização. Libere a localização no navegador ou cole a do Google Maps.');
+      },
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    setError(null);
+    const body: Record<string, unknown> = { deliveryFeeMode: mode };
+    if (mode === 'DISTANCE') {
+      const p = parsePoint(point);
+      if (!p) return setError('Localização da loja: use "Usar a localização deste aparelho" ou cole do Google Maps (ex.: -15.5961, -56.0967).');
+      const tiers = [];
+      for (const r of rows) {
+        if (!r.km.trim() && !r.fee.trim()) continue;
+        const upToKm = Number(r.km.replace(',', '.'));
+        const feeCents = parseBRL(r.fee || '0');
+        if (!Number.isFinite(upToKm) || upToKm <= 0) return setError('Confira a distância de cada faixa (ex.: 3 ou 2,5).');
+        if (feeCents === null) return setError('Confira a taxa de cada faixa (ex.: 5,00).');
+        tiers.push({ upToKm, feeCents });
+      }
+      if (!tiers.length) return setError('Cadastre pelo menos uma faixa.');
+      Object.assign(body, { storeLat: p.lat, storeLng: p.lng, deliveryDistanceTiers: tiers });
+    }
+    setSaving(true);
+    try {
+      fill(await api<DistanceStore>('/cardapio/store', { method: 'PUT', tenant: true, body }));
+      setSaved(true);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const p = parsePoint(point);
+  return (
+    <form onSubmit={save} className="card max-w-2xl space-y-4">
+      <div>
+        <h2 className="font-semibold">Como cobrar a entrega</h2>
+        <p className="text-sm text-zinc-500">Por bairro (lista abaixo) ou pela distância da loja até o cliente.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {(['ZONE', 'DISTANCE'] as const).map((m) => (
+          <button key={m} type="button" disabled={!canEdit} className={mode === m ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode(m); changed(); }}>
+            {m === 'ZONE' ? 'Por bairro' : 'Por distância (km)'}
+          </button>
+        ))}
+      </div>
+
+      {mode === 'DISTANCE' && (
+        <>
+          <div>
+            <label className="label" htmlFor="ds-point">Onde fica a loja</label>
+            <div className="flex flex-wrap gap-2">
+              <input id="ds-point" className="input flex-1" placeholder="-15.5961, -56.0967" disabled={!canEdit} value={point} onChange={(e) => { setPoint(e.target.value); changed(); }} />
+              {canEdit && (
+                <button type="button" className="btn-ghost" onClick={here} disabled={locating}>
+                  {locating ? 'Buscando...' : 'Usar a localização deste aparelho'}
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">
+              Faça isso de dentro da loja. Ou, no Google Maps, toque e segure em cima da loja e copie os números.
+              {p && (
+                <>
+                  {' '}
+                  <a className="text-[var(--brand)] underline" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer">Conferir no mapa</a>
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <span className="label">Faixas de distância</span>
+            {rows.map((r, i) => (
+              <div key={i} className="flex items-center gap-2 text-sm">
+                <span className="w-8 text-zinc-500">até</span>
+                <input className="input w-20" inputMode="decimal" aria-label={`Distância da faixa ${i + 1} (km)`} disabled={!canEdit} value={r.km}
+                  onChange={(e) => { setRows(rows.map((x, j) => (j === i ? { ...x, km: e.target.value } : x))); changed(); }} />
+                <span className="text-zinc-500">km, taxa R$</span>
+                <input className="input w-24" inputMode="decimal" aria-label={`Taxa da faixa ${i + 1} (R$)`} disabled={!canEdit} value={r.fee}
+                  onChange={(e) => { setRows(rows.map((x, j) => (j === i ? { ...x, fee: e.target.value } : x))); changed(); }} />
+                {canEdit && rows.length > 1 && (
+                  <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => { setRows(rows.filter((_, j) => j !== i)); changed(); }}>
+                    Tirar
+                  </button>
+                )}
+              </div>
+            ))}
+            {canEdit && rows.length < 20 && (
+              <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setRows([...rows, { km: '', fee: '' }])}>
+                + Outra faixa
+              </button>
+            )}
+            <p className="text-xs text-zinc-500">
+              A distância é em linha reta (raio) da loja até o cliente. Acima da última faixa a loja não entrega e o cliente vê a opção de retirar.
+              O cliente toca em &quot;Usar minha localização&quot; no carrinho. Se ele não quiser, pode escolher um bairro da lista abaixo (deixe a lista vazia para aceitar só por distância).
+            </p>
+          </div>
+        </>
+      )}
+
+      <ErrorBox message={error} />
+      {canEdit && (
+        <div className="flex items-center gap-3">
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+          {saved && <span className="text-sm text-emerald-700">Salvo.</span>}
+        </div>
+      )}
+    </form>
+  );
+}
