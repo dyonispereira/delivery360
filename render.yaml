@@ -77,6 +77,14 @@ services:
         sync: false
       - key: WHATSAPP_API_KEY
         sync: false
+      # iFood (app centralizado do iFood Developer): chaves do app e busca automática dos pedidos a cada 30 s.
+      # As chaves ficam só no painel do Render (Environment do serviço delivery360). Ver docs/ifood-teste-real.md.
+      - key: IFOOD_CLIENT_ID
+        sync: false
+      - key: IFOOD_CLIENT_SECRET
+        sync: false
+      - key: IFOOD_POLLING_ENABLED
+        value: "true"
 
   # Site institucional (restora360.com.br e www): estático, pasta /site, sem build. Ver docs/site-institucional.md.
   - type: web
