@@ -30,6 +30,14 @@ export class ChannelHubService {
     const secret = process.env.IFOOD_WEBHOOK_SECRET;
     if (!secret) throw new UnauthorizedException('Integração com o iFood desligada neste ambiente.');
     if (!validIfoodSignature(secret, rawBody, signature)) throw new UnauthorizedException('Assinatura do iFood inválida.');
+    return this.ingestIfood(body);
+  }
+
+  /**
+   * Grava e processa um evento do iFood já autenticado (pelo webhook assinado ou pelo polling da API oficial).
+   * O mesmo evento duas vezes não processa de novo.
+   */
+  async ingestIfood(body: unknown) {
     let parsed;
     try {
       parsed = parseIfoodEvent(body);
