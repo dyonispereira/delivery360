@@ -15,6 +15,8 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(IfoodPollingService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  /** Última rodada da busca automática (para o dono conferir que ela está rodando). */
+  private last?: { at: string; received: number; error?: string };
   private client?: IfoodApiClient | null;
 
   constructor(
@@ -26,7 +28,18 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
     if (process.env.NODE_ENV === 'test') return;
     if (process.env.IFOOD_POLLING_ENABLED !== 'true' || !this.api()) return;
     this.log.log('Polling do iFood ligado (a cada 30 s).');
-    this.timer = setInterval(() => void this.pollOnce().catch((e) => this.log.error((e as Error).message)), 30_000);
+    this.timer = setInterval(
+      () =>
+        void this.pollOnce()
+          .then((r) => {
+            if (!r.skipped) this.last = { at: new Date().toISOString(), received: r.received };
+          })
+          .catch((e: Error) => {
+            this.last = { at: new Date().toISOString(), received: 0, error: e.message };
+            this.log.error(e.message);
+          }),
+      30_000,
+    );
   }
 
   onModuleDestroy() {
@@ -84,6 +97,26 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Traz um pedido pelo ID do iFood, sem depender do evento (ex.: o aviso foi pego por outro sistema com as mesmas chaves).
+   * Só entra se o pedido for da loja ligada a este restaurante. Repetir não duplica.
+   */
+  async importById(tenantId: string, orderId: string) {
+    const api = this.required();
+    const linked = await this.prisma.channelMerchant.findUnique({ where: { tenantId_channel: { tenantId, channel: 'IFOOD' } } });
+    if (!linked) throw new BadRequestException('Salve antes o código da loja do iFood.');
+    let order: Record<string, unknown>;
+    try {
+      order = await api.order(orderId);
+    } catch (err) {
+      if (err instanceof IfoodApiError) throw new BadRequestException(err.message);
+      throw err;
+    }
+    const merchantId = String((order.merchant as { id?: string } | undefined)?.id ?? '');
+    if (merchantId && merchantId !== linked.merchantId) throw new BadRequestException('Este pedido é de outra loja do iFood.');
+    return this.hub.ingestIfood({ id: `manual-${orderId}`, fullCode: 'PLACED', orderId, merchantId: linked.merchantId, order });
+  }
+
   /** Teste de conexão para o dono/equipe: login no iFood e lojas que autorizaram o app. */
   async testConnection(tenantId: string) {
     const api = this.required();
@@ -99,6 +132,7 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
         linkedFound: !!mine,
         storeStatus: mine ? await api.merchantStatus(mine.id).catch((e: Error) => ({ error: e.message })) : null,
         pollingOn: !!this.timer,
+        lastAutoPoll: this.last ?? null,
       };
     } catch (err) {
       if (err instanceof IfoodApiError) return { login: false, error: err.message };

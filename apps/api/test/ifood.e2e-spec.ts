@@ -236,4 +236,28 @@ describe('Hub iFood: webhook simulado, eventos, vínculo e cancelamento (e2e)', 
     const list = (await as('a').get('/cardapio/canais/ifood/eventos?status=IGNORED')).body;
     expect(list.find((e: { eventId: string }) => e.eventId === 'ev-9').error).toContain('cancelou');
   });
+  it('traz um pedido pelo ID do iFood (aviso pego por outro sistema) só da loja ligada, sem duplicar', async () => {
+    const { IfoodPollingService } = require('../src/cardapio/ifood-polling.service');
+    const { IfoodApiClient } = require('../src/cardapio/ifood-api');
+    const id = '11111111-2222-3333-4444-555555555555';
+    const other = '99999999-2222-3333-4444-555555555555';
+    const order = (oid: string, merchant: string) =>
+      ({ ...placed('x', oid, merchant).order, merchant: { id: merchant } });
+    const fetcher = async (url: string) => {
+      const body = url.includes('/oauth/token') ? { accessToken: 'tk', expiresIn: 3600 } : url.endsWith(id) ? order(id, 'merchant-a') : order(other, 'merchant-b');
+      return { status: 200, ok: true, text: async () => JSON.stringify(body) };
+    };
+    const svc = app.get(IfoodPollingService);
+    svc.setClient(new IfoodApiClient({ clientId: 'a', clientSecret: 'b' }, fetcher));
+    try {
+      const ok = await as('a').post('/cardapio/canais/ifood/pedidos/importar').send({ orderId: id });
+      expect(ok.body.status).toBe('PROCESSED');
+      expect(await prisma.order.count({ where: { tenantId: tenants.a, externalId: id } })).toBe(1);
+      expect((await as('a').post('/cardapio/canais/ifood/pedidos/importar').send({ orderId: id })).body.duplicated).toBe(true);
+      expect((await as('a').post('/cardapio/canais/ifood/pedidos/importar').send({ orderId: other })).status).toBe(400);
+      expect(await prisma.order.count({ where: { externalId: other } })).toBe(0);
+    } finally {
+      svc.setClient(null);
+    }
+  });
 });

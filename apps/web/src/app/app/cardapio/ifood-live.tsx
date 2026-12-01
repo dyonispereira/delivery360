@@ -11,6 +11,7 @@ type Test = {
   linkedMerchantId?: string | null;
   linkedFound?: boolean;
   pollingOn?: boolean;
+  lastAutoPoll?: { at: string; received: number; error?: string } | null;
 };
 
 type ChannelEvent = { id: string; type: string; orderExternalId: string | null; status: 'RECEIVED' | 'PROCESSED' | 'IGNORED' | 'FAILED'; error: string | null; createdAt: string };
@@ -25,6 +26,7 @@ export function IfoodLive() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [orderId, setOrderId] = useState('');
 
   const loadEvents = () =>
     api<ChannelEvent[]>('/cardapio/canais/ifood/eventos', { tenant: true })
@@ -47,6 +49,24 @@ export function IfoodLive() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao falar com o iFood.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function importOrder() {
+    setError(null);
+    setNotice(null);
+    setBusy('importar');
+    try {
+      const r = await api<{ status: string; error?: string | null; duplicated?: boolean }>('/cardapio/canais/ifood/pedidos/importar', { method: 'POST', tenant: true, body: { orderId: orderId.trim() } });
+      if (r.duplicated) setNotice('Este pedido já tinha sido trazido.');
+      else if (r.status === 'FAILED') setError(r.error ?? 'Não deu para trazer o pedido.');
+      else setNotice(r.error ? r.error : 'Pedido trazido do iFood. Veja no Painel de pedidos.');
+      setOrderId('');
+      await loadEvents();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao trazer o pedido.');
     } finally {
       setBusy(null);
     }
@@ -77,6 +97,12 @@ export function IfoodLive() {
           {busy === 'buscar' ? 'Buscando...' : 'Buscar pedidos agora'}
         </button>
       </div>
+      <div className="flex flex-wrap gap-2">
+        <input className="input flex-1 text-xs" placeholder="ID do pedido no iFood (se não entrou sozinho)" value={orderId} onChange={(e) => setOrderId(e.target.value)} />
+        <button type="button" className="btn-ghost text-xs" disabled={!!busy || orderId.trim().length < 36} onClick={importOrder}>
+          {busy === 'importar' ? 'Trazendo...' : 'Trazer pedido'}
+        </button>
+      </div>
       {test && (
         <ul className="space-y-0.5">
           {test.login ? <li className="text-emerald-700">✓ Entrou no iFood com as chaves do sistema.</li> : <li className="text-red-700">✗ {test.error}</li>}
@@ -92,6 +118,13 @@ export function IfoodLive() {
           {test.login && (
             <li className={test.pollingOn ? 'text-emerald-700' : 'text-amber-700'}>
               {test.pollingOn ? '✓ Busca automática ligada.' : '! Busca automática desligada (IFOOD_POLLING_ENABLED). Use "Buscar pedidos agora".'}
+            </li>
+          )}
+          {test.login && test.pollingOn && (
+            <li className={test.lastAutoPoll?.error ? 'text-red-700' : 'text-zinc-600'}>
+              {test.lastAutoPoll
+                ? `Última busca automática: ${new Date(test.lastAutoPoll.at).toLocaleTimeString('pt-BR')} (${test.lastAutoPoll.received} aviso(s))${test.lastAutoPoll.error ? ` com erro: ${test.lastAutoPoll.error}` : ''}.`
+                : 'A busca automática ainda não rodou desde que o sistema ligou (roda a cada 30 s).'}
             </li>
           )}
         </ul>
