@@ -1,7 +1,8 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { Public } from '../access/access.decorators';
-import { CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
+import { CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TableCallDto, TableOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
+import { SalaoService } from '../cardapio/salao.service';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
@@ -17,7 +18,30 @@ export class PublicController {
     private readonly loyalty: LoyaltyService,
     private readonly totem: TotemService,
     private readonly billing: CommissionBillingService,
+    private readonly salao: SalaoService,
   ) {}
+
+  /** QR Code da mesa: a loja, a mesa e a conta até agora. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 60, ttl: 60_000 } })
+  @Get('mesa/:token')
+  mesa(@Param('token') token: string) {
+    return this.salao.publicTable(token);
+  }
+
+  /** Pedido do cliente pela mesa: vai direto para a cozinha, na conta da mesa. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 60_000 } })
+  @Post('mesa/:token/orders')
+  mesaOrder(@Param('token') token: string, @Body() dto: TableOrderDto) {
+    return this.salao.publicOrder(token, dto);
+  }
+
+  /** Chamar o garçom ou pedir a conta. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 60_000 } })
+  @Post('mesa/:token/call')
+  @HttpCode(200)
+  mesaCall(@Param('token') token: string, @Body() dto: TableCallDto) {
+    return this.salao.callWaiter(token, dto.reason);
+  }
 
   /** Totem de autoatendimento: nome, se está ligado e os modos de consumo. */
   @Get('stores/:slug/totem/:id')

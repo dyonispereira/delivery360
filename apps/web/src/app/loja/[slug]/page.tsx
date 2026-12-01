@@ -22,6 +22,7 @@ import {
 } from '@delivery360/shared';
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
+import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -94,6 +95,9 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   const [coupon, setCoupon] = useState<string | null>(null);
   const [loyalty, setLoyalty] = useState<PublicLoyalty | null>(null);
   const [referral, setReferral] = useState<string | null>(null);
+  // Pedido pelo QR Code da mesa (?mesa=<código>): sem entrega nem pagamento, vai direto para a cozinha.
+  const [mesa, setMesa] = useState<{ token: string; info: MesaInfo } | null>(null);
+  const cartStore = (s: string) => (mesa ? `${cartKey(s)}.mesa` : cartKey(s));
 
   // Meta Pixel e Google Analytics do restaurante (se ele preencheu).
   useEffect(() => {
@@ -124,6 +128,17 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     api<PublicStore>(`/public/stores/${encodeURIComponent(slug)}`)
       .then(setData)
       .catch((e: ApiError) => setError(e.status === 404 ? 'Loja não encontrada.' : e.message));
+    const mesaToken = new URLSearchParams(window.location.search).get('mesa');
+    if (mesaToken) {
+      api<MesaInfo>(`/public/mesa/${encodeURIComponent(mesaToken)}`)
+        .then((info) => {
+          if (info.enabled && info.slug === slug) {
+            setMesa({ token: mesaToken, info });
+            setCart(load<CartItem[]>(`${cartKey(slug)}.mesa`, []));
+          }
+        })
+        .catch(() => undefined);
+    }
     setCart(load<CartItem[]>(cartKey(slug), []));
     const orders = load<PastOrder[]>(ordersKey(slug), []);
     setPast(orders);
@@ -147,7 +162,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
 
   const updateCart = (next: CartItem[]) => {
     setCart(next);
-    save(cartKey(slug), next);
+    save(cartStore(slug), next);
   };
   const addToCart = (item: CartItem) => {
     updateCart([...cart, item]);
@@ -215,7 +230,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     : data.categories;
   const canSchedule = !!store.schedule?.days.length;
   // Loja fechada que agenda: o cliente monta o pedido e escolhe o horário no carrinho.
-  const canOrder = store.isOpen || canSchedule;
+  const canOrder = !!mesa || store.isOpen || canSchedule;
   const offerFor = (id: string) => data.offers.find((o) => o.productIds.includes(id));
   const combos = data.categories.flatMap((c) => c.products).filter((p) => p.isCombo && p.available);
   const storeWide = data.offers.filter((o) => o.productIds.length === 0);
@@ -224,6 +239,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     <main className="mx-auto min-h-screen max-w-2xl bg-white pb-36">
       {tab === 'inicio' ? (
         <>
+          {mesa && <MesaBar token={mesa.token} info={mesa.info} onInfo={(info) => setMesa({ ...mesa, info })} />}
           <StoreHeader store={store} />
 
           {last && (
@@ -535,7 +551,23 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         />
       )}
 
-      {checkout && (
+      {checkout && mesa && (
+        <MesaCheckout
+          token={mesa.token}
+          info={mesa.info}
+          cart={cart}
+          onCart={updateCart}
+          onClose={() => setCheckout(false)}
+          onSent={(info, number) => {
+            setMesa({ ...mesa, info });
+            updateCart([]);
+            setCheckout(false);
+            setToast(`Pedido nº ${number} enviado! Já está na cozinha.`);
+          }}
+        />
+      )}
+
+      {checkout && !mesa && (
         <Checkout
           slug={slug}
           data={data}

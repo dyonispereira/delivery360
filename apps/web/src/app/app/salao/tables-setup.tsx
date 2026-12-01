@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { SalaoTable } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { TableQrSettings } from './table-qr';
 
 /** Cadastro das mesas (criar várias de uma vez, renomear, tirar da tela) e taxa de serviço. Dono e gerente. */
 export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onBack: () => void; onChanged: () => void }) {
@@ -13,6 +14,7 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
   const [fee, setFee] = useState(String(feeBps / 100).replace('.', ','));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [qrKey, setQrKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -32,6 +34,7 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
       await fn();
       if (ok) setSaved(ok);
       await load();
+      setQrKey((k) => k + 1);
       onChanged();
     } catch (e) {
       setError((e as Error).message);
@@ -126,6 +129,8 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
           </div>
         )}
       </section>
+
+      <TableQrSettings refreshKey={qrKey} />
     </>
   );
 }
