@@ -13,6 +13,11 @@ const IFOOD_ACTION = new ParseEnumPipe(Object.fromEntries(IFOOD_ORDER_ACTIONS.ma
   exceptionFactory: () => new BadRequestException('Ação inválida.'),
 });
 
+class IfoodImportDto {
+  @Matches(/^[0-9a-f-]{36}$/i, { message: 'ID do pedido inválido (formato xxxxxxxx-xxxx-...).' })
+  orderId!: string;
+}
+
 class IfoodCatalogPreviewDto {
   @IsBoolean()
   revised!: boolean;
@@ -54,6 +59,13 @@ export class ChannelsController {
   @HttpCode(200)
   pollIfood(@CurrentTenant() t: TenantContext) {
     return this.ifood.pollOnce(t.tenantId);
+  }
+
+  /** Traz um pedido do iFood pelo ID (quando o aviso automático não chegou). */
+  @Post('ifood/pedidos/importar')
+  @HttpCode(200)
+  importIfoodOrder(@CurrentTenant() t: TenantContext, @Body() dto: IfoodImportDto) {
+    return this.ifood.importById(t.tenantId, dto.orderId);
   }
 
   /** Avisa o iFood: confirm, startPreparation, readyToPickup ou dispatch. */

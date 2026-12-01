@@ -84,6 +84,26 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Traz um pedido pelo ID do iFood, sem depender do evento (ex.: o aviso foi pego por outro sistema com as mesmas chaves).
+   * Só entra se o pedido for da loja ligada a este restaurante. Repetir não duplica.
+   */
+  async importById(tenantId: string, orderId: string) {
+    const api = this.required();
+    const linked = await this.prisma.channelMerchant.findUnique({ where: { tenantId_channel: { tenantId, channel: 'IFOOD' } } });
+    if (!linked) throw new BadRequestException('Salve antes o código da loja do iFood.');
+    let order: Record<string, unknown>;
+    try {
+      order = await api.order(orderId);
+    } catch (err) {
+      if (err instanceof IfoodApiError) throw new BadRequestException(err.message);
+      throw err;
+    }
+    const merchantId = String((order.merchant as { id?: string } | undefined)?.id ?? '');
+    if (merchantId && merchantId !== linked.merchantId) throw new BadRequestException('Este pedido é de outra loja do iFood.');
+    return this.hub.ingestIfood({ id: `manual-${orderId}`, fullCode: 'PLACED', orderId, merchantId: linked.merchantId, order });
+  }
+
   /** Teste de conexão para o dono/equipe: login no iFood e lojas que autorizaram o app. */
   async testConnection(tenantId: string) {
     const api = this.required();

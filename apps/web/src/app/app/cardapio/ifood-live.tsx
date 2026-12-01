@@ -25,6 +25,7 @@ export function IfoodLive() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [orderId, setOrderId] = useState('');
 
   const loadEvents = () =>
     api<ChannelEvent[]>('/cardapio/canais/ifood/eventos', { tenant: true })
@@ -47,6 +48,24 @@ export function IfoodLive() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao falar com o iFood.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function importOrder() {
+    setError(null);
+    setNotice(null);
+    setBusy('importar');
+    try {
+      const r = await api<{ status: string; error?: string | null; duplicated?: boolean }>('/cardapio/canais/ifood/pedidos/importar', { method: 'POST', tenant: true, body: { orderId: orderId.trim() } });
+      if (r.duplicated) setNotice('Este pedido já tinha sido trazido.');
+      else if (r.status === 'FAILED') setError(r.error ?? 'Não deu para trazer o pedido.');
+      else setNotice(r.error ? r.error : 'Pedido trazido do iFood. Veja no Painel de pedidos.');
+      setOrderId('');
+      await loadEvents();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao trazer o pedido.');
     } finally {
       setBusy(null);
     }
@@ -75,6 +94,12 @@ export function IfoodLive() {
         </button>
         <button type="button" className="btn-ghost text-xs" disabled={!!busy} onClick={() => run('buscar')}>
           {busy === 'buscar' ? 'Buscando...' : 'Buscar pedidos agora'}
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <input className="input flex-1 text-xs" placeholder="ID do pedido no iFood (se não entrou sozinho)" value={orderId} onChange={(e) => setOrderId(e.target.value)} />
+        <button type="button" className="btn-ghost text-xs" disabled={!!busy || orderId.trim().length < 36} onClick={importOrder}>
+          {busy === 'importar' ? 'Trazendo...' : 'Trazer pedido'}
         </button>
       </div>
       {test && (
