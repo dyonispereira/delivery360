@@ -93,6 +93,7 @@ model Tenant {
   loyaltyRewards   LoyaltyReward[]
   clubLevels       ClubLevel[]
   loyaltyMoves     LoyaltyTransaction[]
+  cashbackMoves    CashbackTransaction[]
   cashSessions     CashSession[]
   counterPayments  CounterPayment[]
   fiscalSettings   FiscalSettings?
@@ -356,6 +357,9 @@ model Store {
   receiptCopies       Int             @default(1) @map("receipt_copies")
   /// Mensagem no rodapé do cupom (ex.: "Obrigado! Volte sempre").
   receiptFooter       String?         @map("receipt_footer")
+  /// Marketing da loja online: Meta Pixel (só números) e Google Analytics 4 (G-XXXX). Vazio = desligado.
+  metaPixelId         String?         @map("meta_pixel_id")
+  gaMeasurementId     String?         @map("ga_measurement_id")
   /// Como cobra a entrega: ZONE = por bairro (DeliveryZone); DISTANCE = por distância em linha reta (faixas abaixo).
   deliveryFeeMode     String          @default("ZONE") @map("delivery_fee_mode")
   /// Ponto de saída das entregas (a loja), para medir a distância até o cliente.
@@ -496,6 +500,7 @@ model Customer {
   tenant            Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   orders            Order[]
   loyaltyMoves      LoyaltyTransaction[]
+  cashbackMoves     CashbackTransaction[]
 
   @@unique([tenantId, phone])
   @@unique([tenantId, referralCode])
@@ -560,6 +565,8 @@ model Order {
   clubDiscountCents     Int                  @default(0) @map("club_discount_cents")
   /// Indique e Ganhe: desconto do primeiro pedido de quem chegou por indicação.
   referralDiscountCents Int                  @default(0) @map("referral_discount_cents")
+  /// Saldo de cashback usado neste pedido (também soma em loyaltyDiscountCents).
+  cashbackUsedCents     Int                  @default(0) @map("cashback_used_cents")
   totalCents            Int                  @map("total_cents")
   /// Comissão da Restora360 nesta venda online (o Asaas separa na hora pelo split). Despesa 2.6 no DRE do restaurante.
   platformFeeCents      Int                  @default(0) @map("platform_fee_cents")
@@ -1499,6 +1506,14 @@ model LoyaltyProgram {
   referralMinOrderCents  Int      @default(3000) @map("referral_min_order_cents")
   /// Pontos de quem indicou, quando o primeiro pedido do amigo é entregue.
   referralReferrerPoints Int      @default(100) @map("referral_referrer_points")
+  /// Cashback: o cliente ganha de volta uma parte do que pagou, em reais, para usar no próximo pedido.
+  cashbackEnabled        Boolean  @default(false) @map("cashback_enabled")
+  /// Percentual devolvido em pontos-base (500 = 5%), sobre os produtos (sem a taxa de entrega).
+  cashbackBps            Int      @default(500) @map("cashback_bps")
+  /// O saldo vence depois de N dias sem pedir (0 = não vence).
+  cashbackExpireDays     Int      @default(60) @map("cashback_expire_days")
+  /// Pedido mínimo (produtos) para usar o saldo (centavos).
+  cashbackMinOrderCents  Int      @default(0) @map("cashback_min_order_cents")
   updatedAt              DateTime @updatedAt @map("updated_at")
   tenant                 Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1584,6 +1599,25 @@ model LoyaltyTransaction {
   @@unique([orderId, kind])
   @@index([tenantId, customerId, createdAt])
   @@map("loyalty_transactions")
+}
+
+/// Extrato do cashback (em centavos). O saldo é a soma. Um movimento por pedido e tipo.
+model CashbackTransaction {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  cents      Int
+  /// EARN (ganhou num pedido entregue), USE (usou num pedido), REFUND (pedido cancelado), EXPIRE (venceu), ADJUST (ajuste manual).
+  kind       String
+  orderId    String?  @map("order_id") @db.Uuid
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, kind])
+  @@index([tenantId, customerId, createdAt])
+  @@map("cashback_transactions")
 }
 
 model Upload {

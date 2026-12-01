@@ -161,6 +161,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
               order.rewardDiscountCents > 0 ? `prêmio ${order.rewardName ?? ''}`.trim() : null,
               order.clubDiscountCents > 0 ? `clube ${order.clubLevelName ?? ''}`.trim() : null,
               order.referralDiscountCents > 0 ? 'indicação' : null,
+              order.cashbackUsedCents > 0 ? 'cashback' : null,
             ].filter(Boolean);
             await this.upsert(tx, t, `order:${order.id}:loyalty`, {
               ...memo,
@@ -492,6 +493,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         clubLevelName: true,
         clubDiscountCents: true,
         referralDiscountCents: true,
+        cashbackUsedCents: true,
         paymentMethod: true,
         channel: true,
         externalCode: true,

@@ -5,6 +5,7 @@
  * - Prêmio: troca pontos por desconto em reais, entrega grátis ou um produto de graça.
  * - Clube: nível pelos pontos ganhos em 12 meses, com desconto automático.
  * - Indique e Ganhe: o amigo ganha desconto no primeiro pedido; quem indicou ganha pontos.
+ * - Cashback: o cliente ganha de volta uma parte do que pagou (em reais) e usa como desconto no próximo pedido.
  *
  * Tudo é custo do restaurante (vai para "Descontos e cupons" no DRE). O caixa recebe só o que o cliente pagou.
  */
@@ -123,6 +124,21 @@ export function loyaltyDiscounts(cart: LoyaltyCart, input: LoyaltyInput): Loyalt
 export function pointsFor(paidCents: number, deliveryFeeCents: number, pointsPerReal: number) {
   const products = Math.max(0, paidCents - deliveryFeeCents);
   return Math.floor((products * Math.max(0, pointsPerReal)) / 100);
+}
+
+/** Cashback ganho com o pedido: percentual (pontos-base) sobre o que foi pago nos produtos, sem a taxa de entrega. */
+export function cashbackFor(paidCents: number, deliveryFeeCents: number, bps: number) {
+  const products = Math.max(0, paidCents - deliveryFeeCents);
+  return Math.floor((products * Math.max(0, bps)) / 10_000);
+}
+
+/**
+ * Quanto do saldo de cashback usar neste carrinho. É dinheiro do cliente: soma com cupom, prêmio e clube
+ * e entra por último, cobrindo no máximo o que ainda falta pagar. 0 se o pedido não chega no mínimo.
+ */
+export function cashbackToUse(balance: number, subtotalCents: number, minOrderCents: number, remainingCents: number) {
+  if (balance <= 0 || subtotalCents < minOrderCents) return 0;
+  return Math.max(0, Math.min(balance, remainingCents));
 }
 
 /** Nível do clube pelos pontos ganhos em 12 meses (o maior que o cliente alcança). */

@@ -23,6 +23,7 @@ import {
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
 import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
+import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
 
@@ -98,6 +99,23 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   const [mesa, setMesa] = useState<{ token: string; info: MesaInfo } | null>(null);
   const cartStore = (s: string) => (mesa ? `${cartKey(s)}.mesa` : cartKey(s));
 
+  // Meta Pixel e Google Analytics do restaurante (se ele preencheu).
+  useEffect(() => {
+    if (data) loadTracking(data.store.tracking);
+  }, [data]);
+  useEffect(() => {
+    if (selected) trackEvent('view_item', { valueCents: selected.priceCents, items: [{ id: selected.id, name: selected.name, priceCents: selected.priceCents, quantity: 1 }] });
+  }, [selected]);
+  useEffect(() => {
+    if (!checkout) return;
+    trackEvent('begin_checkout', {
+      valueCents: cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0),
+      items: cart.map((i) => ({ id: i.productId, name: i.name, priceCents: i.unitPriceCents, quantity: i.quantity })),
+    });
+    // Só quando o carrinho abre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkout]);
+
   useEffect(() => {
     setCoupon(load<string | null>(couponKey(slug), null));
     const ref = new URLSearchParams(window.location.search).get('indicacao')?.trim().toUpperCase();
@@ -148,6 +166,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   };
   const addToCart = (item: CartItem) => {
     updateCart([...cart, item]);
+    trackEvent('add_to_cart', { valueCents: item.unitPriceCents * item.quantity, items: [{ id: item.productId, name: item.name, priceCents: item.unitPriceCents, quantity: item.quantity }] });
     setToast(`${item.name} no carrinho`);
   };
 
@@ -1107,6 +1126,7 @@ function Checkout({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [rewardId, setRewardId] = useState<string | null>(null);
+  const [useCashback, setUseCashback] = useState(false);
   // Quando: o quanto antes (loja aberta) ou um horário agendado.
   const days = store.schedule?.days ?? [];
   const [when, setWhen] = useState<'now' | 'later'>(store.isOpen || !days.length ? 'now' : 'later');
@@ -1139,6 +1159,7 @@ function Checkout({
           couponCode: couponCode ?? undefined,
           rewardId: rewardId ?? undefined,
           referralCode: referral ?? undefined,
+          useCashback: useCashback || undefined,
           scheduledFor,
         },
       });
@@ -1169,7 +1190,7 @@ function Checkout({
       alive = false;
       clearTimeout(t);
     };
-  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor]);
+  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback]);
 
   const discount = quote?.coupon ? quote.discountCents : 0;
   const special = quote?.platformDiscountCents ?? 0;
@@ -1231,6 +1252,7 @@ function Checkout({
           couponCode: quote?.coupon ? coupon : undefined,
           rewardId: fid?.reward ? rewardId : undefined,
           referralCode: referral ?? undefined,
+          useCashback: fid?.cashback?.usedCents ? true : undefined,
           scheduledFor,
           utmSource: utm.source ?? undefined,
           utmCampaign: utm.campaign ?? undefined,
@@ -1252,6 +1274,11 @@ function Checkout({
           cardFailure = (e as ApiError).message;
         }
       }
+      trackEvent('purchase', {
+        valueCents: order.totalCents,
+        orderId: order.trackingCode,
+        items: order.items.map((i) => ({ id: i.productId ?? i.name, name: i.name, priceCents: i.unitPriceCents, quantity: i.quantity })),
+      });
       router.push(`/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`);
     } catch (e) {
       setError((e as ApiError).message);
@@ -1477,6 +1504,8 @@ function Checkout({
               setRewardId(id);
             }}
             error={rewardError}
+            useCashback={useCashback}
+            onCashback={setUseCashback}
           />
         )}
 
@@ -1514,6 +1543,9 @@ function Checkout({
           )}
           {fid?.reward && (
             <div className="flex justify-between text-emerald-700"><dt>Prêmio: {fid.reward.name} ({fid.reward.points} pts)</dt><dd>−{formatBRL(fid.reward.discountCents)}</dd></div>
+          )}
+          {!!fid?.cashback?.usedCents && (
+            <div className="flex justify-between text-emerald-700"><dt>Cashback usado</dt><dd>−{formatBRL(fid.cashback.usedCents)}</dd></div>
           )}
           <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{formatBRL(total)}</dd></div>
           {savings > 0 && <div className="flex justify-between text-emerald-700"><dt>Você economizou com as promoções</dt><dd>{formatBRL(savings)}</dd></div>}

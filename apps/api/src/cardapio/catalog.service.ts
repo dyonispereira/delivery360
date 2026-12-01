@@ -93,7 +93,13 @@ export class CatalogService {
       if (!tiers.length) throw new BadRequestException('Para cobrar por distância, cadastre pelo menos uma faixa (ex.: até 3 km, R$ 5,00).');
     }
     try {
-      const data = { ...rest, ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}) };
+      // Pixel e Analytics: vazio desliga.
+      const data = {
+        ...rest,
+        ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}),
+        ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
+        ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
+      };
       const after = await this.prisma.store.update({ where: { tenantId }, data });
       await this.audit.log({ tenantId, userId, action: 'store.update', entity: 'store', entityId: tenantId, before, after });
       return after;
