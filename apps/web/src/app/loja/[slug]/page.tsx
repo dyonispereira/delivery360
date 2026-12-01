@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   discountPct,
   formatBRL,
+  formatDistance,
   parseBRL,
   rebuildOrder,
   ORDER_STATUS_LABELS,
@@ -1033,7 +1034,8 @@ function Checkout({
 }) {
   const router = useRouter();
   const { store, zones } = data;
-  const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '', postalCode: '' }), []);
+  const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '', postalCode: '', neighborhood: '' }), []);
+  const dist = store.deliveryByDistance ?? null;
   const [type, setType] = useState<'DELIVERY' | 'PICKUP'>(store.acceptsDelivery ? 'DELIVERY' : 'PICKUP');
   const [name, setName] = useState(saved.name);
   const [phone, setPhone] = useState(saved.phone);
@@ -1042,6 +1044,11 @@ function Checkout({
   const [number, setNumber] = useState(saved.number);
   const [complement, setComplement] = useState(saved.complement);
   const [postalCode, setPostalCode] = useState(saved.postalCode ?? '');
+  const [neighborhood, setNeighborhood] = useState(saved.neighborhood ?? '');
+  // Taxa por distância: onde o cliente está (pelo celular ou pelo endereço) e a taxa que o servidor achou.
+  const [geo, setGeo] = useState<{ lat: number; lng: number; meters: number; feeCents: number; byAddress: boolean } | null>(null);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
   const [doc, setDoc] = useState(saved.document ?? '');
   const methods = store.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod | ''>(methods[0] ?? '');
@@ -1057,7 +1064,41 @@ function Checkout({
     const p = listOf.get(i.productId);
     return s + (p?.listPriceCents != null ? (p.listPriceCents - p.priceCents) * i.quantity : 0);
   }, 0);
-  const fee = type === 'DELIVERY' ? (zones.find((z) => z.id === zoneId)?.feeCents ?? 0) : 0;
+  const fee = type !== 'DELIVERY' ? 0 : geo ? geo.feeCents : (zones.find((z) => z.id === zoneId)?.feeCents ?? 0);
+  const feeKnown = !!geo || !!zoneId;
+
+  async function askFee(body: Record<string, unknown>, byAddress: boolean) {
+    setLocating(true);
+    setGeoError(null);
+    try {
+      const r = await api<{ lat: number; lng: number; distanceMeters: number; feeCents: number }>(`/public/stores/${encodeURIComponent(slug)}/delivery-fee`, { method: 'POST', body });
+      setGeo({ lat: r.lat, lng: r.lng, meters: r.distanceMeters, feeCents: r.feeCents, byAddress });
+      setZoneId('');
+    } catch (e) {
+      setGeo(null);
+      setGeoError((e as ApiError).message);
+    } finally {
+      setLocating(false);
+    }
+  }
+  function locateMe() {
+    if (!navigator.geolocation) return setGeoError('Seu celular não informou a localização.' + (zones.length ? ' Escolha o bairro.' : ''));
+    setLocating(true);
+    setGeoError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => void askFee({ lat: pos.coords.latitude, lng: pos.coords.longitude }, false),
+      () => {
+        setLocating(false);
+        setGeoError('Não deu para pegar sua localização. Libere a localização no navegador' + (dist?.addressLookup ? ' ou calcule pelo endereço.' : zones.length ? ' ou escolha o bairro.' : '.'));
+      },
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }
+  // Mudou rua ou número depois de calcular pelo endereço: precisa calcular de novo.
+  const editAddress = (fn: () => void) => {
+    fn();
+    if (geo?.byAddress) setGeo(null);
+  };
 
   // Cupom: quem calcula é o servidor. Recalcula quando muda o carrinho, a entrega, o bairro ou o telefone.
   const [couponInput, setCouponInput] = useState('');
@@ -1090,7 +1131,8 @@ function Checkout({
         method: 'POST',
         body: {
           type,
-          zoneId: type === 'DELIVERY' && zoneId ? zoneId : undefined,
+          zoneId: type === 'DELIVERY' && zoneId && !geo ? zoneId : undefined,
+          ...(type === 'DELIVERY' && geo ? { lat: geo.lat, lng: geo.lng } : {}),
           items: JSON.parse(cartSig).map(([productId, quantity, optionIds]: [string, number, string[]]) => ({ productId, quantity, optionIds })),
           paymentMethod: method || undefined,
           phone: phoneOk || undefined,
@@ -1127,7 +1169,7 @@ function Checkout({
       alive = false;
       clearTimeout(t);
     };
-  }, [needsQuote, coupon, type, zoneId, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor]);
+  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor]);
 
   const discount = quote?.coupon ? quote.discountCents : 0;
   const special = quote?.platformDiscountCents ?? 0;
@@ -1149,7 +1191,11 @@ function Checkout({
     setError(null);
     if (name.trim().length < 2) return setError('Informe seu nome.');
     if (phone.replace(/\D/g, '').length < 10) return setError('Informe um telefone com DDD.');
-    if (type === 'DELIVERY' && (!zoneId || street.trim().length < 2 || !number.trim())) {
+    if (type === 'DELIVERY' && dist && !feeKnown) {
+      return setError(zones.length ? 'Toque em "Usar minha localização" ou escolha o bairro para calcular a entrega.' : 'Toque em "Usar minha localização" para calcular a entrega.');
+    }
+    if (type === 'DELIVERY' && geo && neighborhood.trim().length < 2) return setError('Informe o bairro.');
+    if (type === 'DELIVERY' && (!feeKnown || street.trim().length < 2 || !number.trim())) {
       return setError('Preencha bairro, rua e número para a entrega.');
     }
     if (type === 'DELIVERY' && postalCode && postalCode.length !== 8) return setError('Informe um CEP de oito números.');
@@ -1167,7 +1213,7 @@ function Checkout({
       if (c === null || c < total) return setError(`O troco precisa ser para um valor de pelo menos ${formatBRL(total)}.`);
       changeForCents = c;
     }
-    save(customerKey, { name, phone, street, number, complement, postalCode, zoneId, document: doc });
+    save(customerKey, { name, phone, street, number, complement, postalCode, zoneId, document: doc, neighborhood });
     const clicked = load<{ source: string | null; campaign: string | null; at?: number }>(`d360.utm.${slug}`, { source: null, campaign: null });
     const utm = clicked.at && Date.now() - clicked.at < 30 * 86_400_000 ? clicked : { source: null, campaign: null };
 
@@ -1178,7 +1224,7 @@ function Checkout({
         body: {
           type,
           customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}) },
-          address: type === 'DELIVERY' ? { zoneId, street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
+          address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
           changeForCents,
@@ -1278,9 +1324,38 @@ function Checkout({
 
         {type === 'DELIVERY' && (
           <>
+            {dist && (
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
+                <p className="text-zinc-600">Entregamos até {String(dist.maxKm).replace('.', ',')} km da loja. A taxa depende da distância.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-primary" disabled={locating} onClick={locateMe}>
+                    {locating ? 'Calculando...' : '📍 Usar minha localização'}
+                  </button>
+                  {dist.addressLookup && (
+                    <button type="button" className="btn-ghost" disabled={locating || street.trim().length < 2 || !number.trim()}
+                      onClick={() => void askFee({ street: street.trim(), number: number.trim(), neighborhood: neighborhood.trim() || undefined, postalCode: postalCode || undefined }, true)}>
+                      Calcular pelo endereço
+                    </button>
+                  )}
+                </div>
+                {geo && (
+                  <p className="font-medium text-emerald-700">
+                    {formatDistance(geo.meters)} da loja · entrega {geo.feeCents === 0 ? 'grátis' : formatBRL(geo.feeCents)}
+                  </p>
+                )}
+                {geoError && <p className="text-red-600">{geoError}</p>}
+              </div>
+            )}
+            {dist && (
+              <div>
+                <label className="label" htmlFor="c-nb">Bairro</label>
+                <input id="c-nb" className="input" value={neighborhood} onChange={(e) => editAddress(() => setNeighborhood(e.target.value))} />
+              </div>
+            )}
+            {(!dist || zones.length > 0) && (
             <div>
-              <label className="label" htmlFor="c-zone">Bairro</label>
-              <select id="c-zone" className="input" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+              <label className="label" htmlFor="c-zone">{dist ? 'Ou escolha o bairro da lista' : 'Bairro'}</label>
+              <select id="c-zone" className="input" value={geo ? '' : zoneId} onChange={(e) => { setZoneId(e.target.value); setGeo(null); }}>
                 <option value="">Selecione</option>
                 {zones.map((z) => (
                   <option key={z.id} value={z.id}>
@@ -1289,14 +1364,15 @@ function Checkout({
                 ))}
               </select>
             </div>
+            )}
             <div className="grid grid-cols-[1fr_6rem] gap-2">
               <div>
                 <label className="label" htmlFor="c-street">Rua</label>
-                <input id="c-street" className="input" autoComplete="address-line1" value={street} onChange={(e) => setStreet(e.target.value)} />
+                <input id="c-street" className="input" autoComplete="address-line1" value={street} onChange={(e) => editAddress(() => setStreet(e.target.value))} />
               </div>
               <div>
                 <label className="label" htmlFor="c-number">Número</label>
-                <input id="c-number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} />
+                <input id="c-number" className="input" value={number} onChange={(e) => editAddress(() => setNumber(e.target.value))} />
               </div>
             </div>
             <div>
@@ -1423,7 +1499,7 @@ function Checkout({
 
         <dl className="space-y-1 border-t border-zinc-200 pt-3 text-sm">
           <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatBRL(subtotal)}</dd></div>
-          {type === 'DELIVERY' && <div className="flex justify-between"><dt>Entrega</dt><dd>{zoneId ? formatBRL(fee) : '—'}</dd></div>}
+          {type === 'DELIVERY' && <div className="flex justify-between"><dt>Entrega{geo ? ` (${formatDistance(geo.meters)})` : ''}</dt><dd>{feeKnown ? formatBRL(fee) : '—'}</dd></div>}
           {discount > 0 && (
             <div className="flex justify-between text-emerald-700"><dt>Cupom {quote!.coupon!.code}</dt><dd>−{formatBRL(discount)}</dd></div>
           )}

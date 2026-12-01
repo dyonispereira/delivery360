@@ -65,7 +65,12 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 
 ### 3.1 Cardápio Digital (loja online): `/loja/<slug>`
 - Cardápio com categorias, adicionais, combos, preço de/por, "mais pedidos", banners e avaliações.
-- Entrega por bairro (taxa por zona) ou retirada.
+- Entrega por bairro (taxa por zona), por distância ou retirada.
+- **Taxa por distância (raio)** (PR #73): em Cardápio > Taxa de entrega o dono marca onde fica a loja e as faixas "até X km = R$ Y"
+  (`Store.deliveryFeeMode`, `storeLat/storeLng`, `deliveryDistanceTiers`; regra em `shared/delivery-distance.ts`). O cliente toca em
+  "Usar minha localização" (ou "Calcular pelo endereço", se o `DELIVERY_GEOCODING_URL` estiver ligado); `POST /public/stores/:slug/delivery-fee`.
+  Linha reta; acima da última faixa não entrega. O servidor recalcula a taxa no pedido, guarda `Order.deliveryDistanceMeters` e o ponto
+  do cliente já vai para o mapa do motoboy. Com bairros cadastrados, o cliente ainda pode escolher o bairro.
 - Pagamento por Pix ou cartão online (Asaas), ou dinheiro ou maquininha na entrega.
 - Cupons do restaurante e campanhas da rede; parte delas é bancada pela Restora360 ("Impulso").
 - **Fidelidade:** pontos por real gasto, prêmios, clube de níveis com desconto ou entrega grátis, e "Indique e Ganhe".
