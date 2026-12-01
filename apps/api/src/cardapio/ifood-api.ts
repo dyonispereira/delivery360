@@ -39,6 +39,9 @@ export interface IfoodPolledEvent {
 export type IfoodOrderAction = 'confirm' | 'startPreparation' | 'readyToPickup' | 'dispatch';
 export const IFOOD_ORDER_ACTIONS: IfoodOrderAction[] = ['confirm', 'startPreparation', 'readyToPickup', 'dispatch'];
 
+/** Código de loja do iFood: UUID (o "Merchant UUID" do portal, não o número). */
+export const isIfoodMerchantId = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
 export class IfoodApiError extends Error {
   constructor(
     message: string,
@@ -138,7 +141,10 @@ export class IfoodApiClient {
 
   /** Eventos novos. Sem lojas informadas, traz de todas as que autorizaram o app. */
   async poll(merchantIds: string[] = []): Promise<IfoodPolledEvent[]> {
-    const headers = merchantIds.length ? { 'x-polling-merchants': merchantIds.slice(0, 100).join(',') } : undefined;
+    // O iFood recusa a busca inteira se um código não for UUID (ex.: lojas simuladas "xxx-ifood-001").
+    const valid = [...new Set(merchantIds.map((m) => m.trim()).filter(isIfoodMerchantId))].slice(0, 100);
+    if (merchantIds.length && valid.length === 0) return [];
+    const headers = valid.length ? { 'x-polling-merchants': valid.join(',') } : undefined;
     const { status, data } = await this.call('GET', '/events/v1.0/events:polling', { headers });
     if (status === 204 || !Array.isArray(data)) return [];
     return data as IfoodPolledEvent[];

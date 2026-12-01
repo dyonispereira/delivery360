@@ -62,11 +62,17 @@ describe('IfoodApiClient', () => {
       'POST /events/v1.0/events/acknowledgment': () => ({ status: 202 }),
     });
     const api = new IfoodApiClient(creds, fetcher);
-    expect(await api.poll(['m1'])).toEqual([]);
+    const m1 = '0b613f68-7448-49b3-8e91-f529fbd89ffc';
+    const m2 = '11111111-2222-3333-4444-555555555555';
+    expect(await api.poll([m1])).toEqual([]);
     empty = false;
-    const events = await api.poll(['m1', 'm2']);
+    // Lojas simuladas (código que não é UUID) ficam fora do cabeçalho: o iFood recusaria a busca inteira.
+    const events = await api.poll([m1, 'pz-centro-ifood-001', m2, m1]);
     expect(events).toHaveLength(1);
-    expect(calls.filter((c) => c.url.includes('polling')).at(-1)?.headers?.['x-polling-merchants']).toBe('m1,m2');
+    expect(calls.filter((c) => c.url.includes('polling')).at(-1)?.headers?.['x-polling-merchants']).toBe(`${m1},${m2}`);
+    const before = calls.length;
+    expect(await api.poll(['pz-centro-ifood-001'])).toEqual([]);
+    expect(calls.length).toBe(before);
     await api.acknowledge(['e1']);
     expect(JSON.parse(calls.at(-1)!.body!)).toEqual([{ id: 'e1' }]);
   });
