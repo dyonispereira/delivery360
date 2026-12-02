@@ -1836,7 +1836,7 @@ model CounterPayment {
 model FiscalSettings {
   tenantId          String   @id @map("tenant_id") @db.Uuid
   enabled           Boolean  @default(false)
-  /// Emissor: "simulado" por enquanto (o emissor real entra depois).
+  /// Emissor: "simulado" (teste, sem SEFAZ) ou "focus" (Focus NFe, manda para a SEFAZ).
   provider          String   @default("simulado")
   /// HOMOLOGACAO (teste, sem valor fiscal) ou PRODUCAO.
   environment       String   @default("HOMOLOGACAO")
@@ -1850,6 +1850,9 @@ model FiscalSettings {
   /// Código de Segurança do Contribuinte (CSC), dado pela SEFAZ para o QR Code.
   cscId             String?  @map("csc_id")
   cscTokenEncrypted String?  @map("csc_token_encrypted")
+  /// Tokens da empresa na Focus NFe (um por ambiente), cifrados. Sem eles vale o token geral do ambiente (FOCUS_NFE_TOKEN_*).
+  focusTokenHomologEncrypted String? @map("focus_token_homolog_encrypted")
+  focusTokenProdEncrypted    String? @map("focus_token_prod_encrypted")
   series            Int      @default(1)
   nextNumber        Int      @default(1) @map("next_number")
   /// Padrões dos produtos sem NCM/CFOP próprios.
@@ -1893,6 +1896,8 @@ model FiscalDocument {
   document     String?
   totalCents   Int          @map("total_cents")
   message      String?
+  /// DANFC-e (página da nota pronta para imprimir), quando o emissor devolve.
+  danfeUrl     String?      @map("danfe_url")
   authorizedAt DateTime?    @map("authorized_at")
   cancelledAt  DateTime?    @map("cancelled_at")
   cancelReason String?      @map("cancel_reason")

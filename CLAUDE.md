@@ -55,6 +55,7 @@ Nunca use `migrate reset` nem `migrate dev`.
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;
    - use `orderOrigin()` de `@delivery360/shared`.
 5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. O pagamento pode ter vários cartões e rateio entre clientes.
+   - Emissor de NFC-e: **Focus NFe** (`fiscal/focus-nfe.ts`, conta GestorPec), um token por loja ou o geral `FOCUS_NFE_TOKEN_*`. Guia: `docs/nfce-focus.md`.
 
 ## Fluxo de trabalho
 - Um PR por item, com prints em `/mnt/project-files/<item>/`.

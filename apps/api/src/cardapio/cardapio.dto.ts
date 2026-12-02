@@ -642,6 +642,11 @@ export class EmitNfceDto {
 export class FiscalSettingsDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsIn(['HOMOLOGACAO', 'PRODUCAO']) environment?: 'HOMOLOGACAO' | 'PRODUCAO';
+  /** Emissor: simulado (teste) ou Focus NFe (real). */
+  @IsOptional() @IsIn(['simulado', 'focus'], { message: 'Emissor inválido.' }) provider?: 'simulado' | 'focus';
+  /** Tokens da empresa na Focus NFe (só se for trocar; guardados cifrados). */
+  @IsOptional() @IsString() @MinLength(10, { message: 'Token da Focus muito curto.' }) @MaxLength(120) focusTokenHomolog?: string;
+  @IsOptional() @IsString() @MinLength(10, { message: 'Token da Focus muito curto.' }) @MaxLength(120) focusTokenProd?: string;
   @IsOptional() @Matches(/^\d{14}$/, { message: 'CNPJ: 14 números.' }) cnpj?: string;
   @IsOptional() @Matches(/^(\d{2,14}|ISENTO)$/, { message: 'Inscrição estadual: só números (ou ISENTO).' }) stateRegistration?: string;
   @IsOptional() @IsString() @MaxLength(120) legalName?: string;
