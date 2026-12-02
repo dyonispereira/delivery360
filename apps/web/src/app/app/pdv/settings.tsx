@@ -18,6 +18,7 @@ interface Fiscal {
   taxRegime: number;
   cscId: string | null;
   hasCscToken: boolean;
+  focus: { hasHomologToken: boolean; hasProdToken: boolean; sharedHomolog: boolean; sharedProd: boolean };
   series: number;
   nextNumber: number;
   defaultNcm: string;
@@ -51,6 +52,8 @@ export function PdvSettings({ onSaved }: { onSaved: () => void }) {
 function FiscalForm({ onSaved }: { onSaved: () => void }) {
   const [f, setF] = useState<Fiscal | null>(null);
   const [csc, setCsc] = useState('');
+  const [focusHomolog, setFocusHomolog] = useState('');
+  const [focusProd, setFocusProd] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -73,7 +76,10 @@ function FiscalForm({ onSaved }: { onSaved: () => void }) {
         tenant: true,
         body: {
           enabled: f.enabled,
+          provider: f.provider,
           environment: f.environment,
+          focusTokenHomolog: focusHomolog.trim() || undefined,
+          focusTokenProd: focusProd.trim() || undefined,
           cnpj: f.cnpj?.replace(/\D/g, '') || undefined,
           stateRegistration: f.stateRegistration?.replace(/[^\dA-Za-z]/g, '').toUpperCase() || undefined,
           legalName: f.legalName?.trim() || undefined,
@@ -91,6 +97,8 @@ function FiscalForm({ onSaved }: { onSaved: () => void }) {
       });
       setF(saved);
       setCsc('');
+      setFocusHomolog('');
+      setFocusProd('');
       setOk(true);
       onSaved();
     } catch (e) {
@@ -109,10 +117,66 @@ function FiscalForm({ onSaved }: { onSaved: () => void }) {
         </div>
         <Toggle checked={f.enabled} onChange={(v) => set({ enabled: v })} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-        <Badge tone="amber">Emissor: {f.providerLabel}</Badge>
-        <span>Por enquanto as notas saem em homologação (teste, sem valor fiscal). O emissor real entra quando for contratado.</span>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Emissor da nota">
+          <select
+            className="input"
+            value={f.provider}
+            onChange={(e) => set({ provider: e.target.value, ...(e.target.value === 'simulado' ? { environment: 'HOMOLOGACAO' as const } : {}) })}
+          >
+            <option value="simulado">Simulado (teste, não vai para a SEFAZ)</option>
+            <option value="focus">Focus NFe (nota de verdade)</option>
+          </select>
+        </Field>
+        <Field label="Ambiente">
+          <select className="input" value={f.environment} disabled={f.provider === 'simulado'} onChange={(e) => set({ environment: e.target.value as Fiscal['environment'] })}>
+            <option value="HOMOLOGACAO">Homologação (teste, sem valor fiscal)</option>
+            <option value="PRODUCAO">Produção (nota com valor fiscal)</option>
+          </select>
+        </Field>
       </div>
+      {f.provider === 'focus' ? (
+        <div className="space-y-3 rounded-xl bg-sky-50 p-3 text-sm text-sky-900">
+          <p>
+            A Focus NFe assina a nota com o certificado digital da loja e manda para a SEFAZ. CNPJ, certificado A1 e CSC ficam cadastrados no painel da Focus; aqui
+            vai só o token que ela gera para a empresa.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label={f.focus.hasHomologToken ? 'Token de homologação (já salvo; preencha para trocar)' : 'Token de homologação'}>
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                value={focusHomolog}
+                onChange={(e) => {
+                  setOk(false);
+                  setFocusHomolog(e.target.value);
+                }}
+                placeholder={f.focus.hasHomologToken ? '••••••••' : f.focus.sharedHomolog ? 'Opcional: usa o token geral' : 'Token da empresa na Focus'}
+              />
+            </Field>
+            <Field label={f.focus.hasProdToken ? 'Token de produção (já salvo; preencha para trocar)' : 'Token de produção'}>
+              <input
+                className="input"
+                type="password"
+                autoComplete="off"
+                value={focusProd}
+                onChange={(e) => {
+                  setOk(false);
+                  setFocusProd(e.target.value);
+                }}
+                placeholder={f.focus.hasProdToken ? '••••••••' : f.focus.sharedProd ? 'Opcional: usa o token geral' : 'Só quando for emitir de verdade'}
+              />
+            </Field>
+          </div>
+          {f.environment === 'PRODUCAO' && <Badge tone="amber">Produção: cada nota tem valor fiscal e vai para a SEFAZ.</Badge>}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+          <Badge tone="amber">Emissor: {f.providerLabel}</Badge>
+          <span>As notas saem só para teste (sem valor fiscal e sem ir para a SEFAZ). Para emitir de verdade, escolha Focus NFe.</span>
+        </div>
+      )}
       {f.enabled && f.missing.length > 0 && <p className="text-sm text-amber-700">Falta preencher: {f.missing.join(', ')}.</p>}
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -140,12 +204,16 @@ function FiscalForm({ onSaved }: { onSaved: () => void }) {
             <option value={3}>Regime normal</option>
           </select>
         </Field>
-        <Field label="ID do CSC">
+        {f.provider !== 'focus' && (
+          <>
+            <Field label="ID do CSC">
           <input className="input" inputMode="numeric" value={f.cscId ?? ''} onChange={(e) => set({ cscId: e.target.value.replace(/\D/g, '') })} placeholder="Ex.: 000001" />
         </Field>
         <Field label={f.hasCscToken ? 'CSC (já salvo; preencha para trocar)' : 'CSC (código da SEFAZ)'}>
           <input className="input" type="password" autoComplete="off" value={csc} onChange={(e) => setCsc(e.target.value)} placeholder={f.hasCscToken ? '••••••••' : 'Gerado no site da SEFAZ'} />
-        </Field>
+            </Field>
+          </>
+        )}
         <Field label="Série">
           <input className="input" inputMode="numeric" value={f.series} onChange={(e) => set({ series: Number(e.target.value.replace(/\D/g, '')) || 1 })} />
         </Field>

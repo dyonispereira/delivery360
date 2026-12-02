@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { accessKey, consultUrl, qrCodeUrl } from './nfce';
+import { FocusNfceProvider } from './focus-nfe';
 
 export interface EmitRequest {
   ref: string;
@@ -15,11 +16,12 @@ export interface EmitRequest {
 }
 
 export interface EmitResult {
-  status: 'AUTHORIZED' | 'REJECTED' | 'PROCESSING';
+  status: 'AUTHORIZED' | 'REJECTED' | 'PROCESSING' | 'CANCELLED';
   accessKey?: string;
   protocol?: string;
   qrCodeUrl?: string;
   consultUrl?: string;
+  danfeUrl?: string;
   message?: string;
   authorizedAt?: Date;
 }
@@ -31,6 +33,8 @@ export interface EmitResult {
 export interface NfceProvider {
   readonly name: string;
   emit(req: EmitRequest): Promise<EmitResult>;
+  /** Situação de uma nota já mandada (null = o emissor não conhece essa referência). */
+  consult(ref: string): Promise<EmitResult | null>;
   cancel(req: { ref: string; accessKey: string; reason: string }): Promise<{ ok: boolean; protocol?: string; message?: string }>;
 }
 
@@ -54,13 +58,31 @@ export class SimulatedNfceProvider implements NfceProvider {
     };
   }
 
+  async consult() {
+    return null;
+  }
+
   async cancel() {
     return { ok: true, protocol: `CANC${Date.now().toString().slice(-11)}`, message: 'Cancelamento homologado (simulado)' };
   }
 }
 
-export function providerFor(name: string): NfceProvider {
+export const PROVIDERS = ['simulado', 'focus'] as const;
+export type ProviderName = (typeof PROVIDERS)[number];
+
+/** Token geral da Focus NFe por ambiente (conta GestorPec), usado quando a loja não tem token próprio. */
+export function focusEnvToken(environment: 'HOMOLOGACAO' | 'PRODUCAO') {
+  const v = environment === 'PRODUCAO' ? process.env.FOCUS_NFE_TOKEN_PROD : process.env.FOCUS_NFE_TOKEN_HOMOLOG;
+  return v?.trim() || null;
+}
+
+export function providerFor(name: string, ctx: { environment: 'HOMOLOGACAO' | 'PRODUCAO'; token?: string | null }): NfceProvider {
   switch (name) {
+    case 'focus': {
+      const token = ctx.token || focusEnvToken(ctx.environment);
+      if (!token) throw new Error('Falta o token da Focus NFe para este ambiente.');
+      return new FocusNfceProvider({ token, environment: ctx.environment });
+    }
     case 'simulado':
     default:
       return new SimulatedNfceProvider();

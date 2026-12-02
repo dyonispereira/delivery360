@@ -88,6 +88,12 @@ services:
         sync: false
       - key: IFOOD_POLLING_ENABLED
         value: "true"
+      # NFC-e pela Focus NFe (conta GestorPec): token geral por ambiente, usado pela loja sem token próprio.
+      # Ficam só no painel do Render. Ver docs/nfce-focus.md.
+      - key: FOCUS_NFE_TOKEN_HOMOLOG
+        sync: false
+      - key: FOCUS_NFE_TOKEN_PROD
+        sync: false
 
   # Site institucional (restora360.com.br e www): estático, pasta /site, sem build. Ver docs/site-institucional.md.
   - type: web

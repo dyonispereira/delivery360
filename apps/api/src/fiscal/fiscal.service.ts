@@ -7,7 +7,8 @@ import { normalizeDocument } from '../cardapio/document';
 import { open, seal } from '../payments/secret-box';
 import type { FiscalSettingsDto } from '../cardapio/cardapio.dto';
 import { buildNfcePayload, FiscalError, TPAG, UF_CODES } from './nfce';
-import { providerFor } from './nfce-provider';
+import type { EmitResult } from './nfce-provider';
+import { focusEnvToken, providerFor, type NfceProvider } from './nfce-provider';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
@@ -45,30 +46,43 @@ export class FiscalService {
       this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { cnpj: true, legalName: true, name: true } }),
     ]);
     const base = s ?? ({ ...defaults(), tenantId } as FiscalSettings);
-    const { cscTokenEncrypted, ...rest } = base;
+    const { cscTokenEncrypted, focusTokenHomologEncrypted, focusTokenProdEncrypted, ...rest } = base;
     return {
       ...rest,
       cnpj: base.cnpj ?? tenant?.cnpj ?? null,
       legalName: base.legalName ?? tenant?.legalName ?? tenant?.name ?? null,
       hasCscToken: !!cscTokenEncrypted,
+      focus: {
+        hasHomologToken: !!focusTokenHomologEncrypted,
+        hasProdToken: !!focusTokenProdEncrypted,
+        // Token geral da conta (variável de ambiente): serve quando a loja não tem token próprio.
+        sharedHomolog: !!focusEnvToken('HOMOLOGACAO'),
+        sharedProd: !!focusEnvToken('PRODUCAO'),
+      },
       missing: missingFields({ ...base, cnpj: base.cnpj ?? tenant?.cnpj ?? null }),
-      providerLabel: base.provider === 'simulado' ? 'Simulado (sem envio à SEFAZ)' : base.provider,
+      providerLabel: base.provider === 'focus' ? 'Focus NFe' : 'Simulado (sem envio à SEFAZ)',
     };
   }
 
   async updateSettings(tenantId: string, userId: string, dto: FiscalSettingsDto) {
     const current = await this.prisma.fiscalSettings.findUnique({ where: { tenantId } });
-    const provider = current?.provider ?? 'simulado';
-    if (dto.environment === 'PRODUCAO' && provider === 'simulado') {
-      throw new BadRequestException('Para emitir em produção (nota com valor fiscal), é preciso ligar o emissor de NFC-e. Por enquanto use homologação.');
+    const provider = dto.provider ?? current?.provider ?? 'simulado';
+    const environment = dto.environment ?? current?.environment ?? 'HOMOLOGACAO';
+    if (environment === 'PRODUCAO' && provider === 'simulado') {
+      throw new BadRequestException('Para emitir em produção (nota com valor fiscal), escolha o emissor Focus NFe. O simulado só serve para teste.');
     }
-    const { cscToken, ...data } = dto;
+    const { cscToken, focusTokenHomolog, focusTokenProd, ...data } = dto;
+    const secrets = {
+      ...(cscToken ? { cscTokenEncrypted: seal(cscToken) } : {}),
+      ...(focusTokenHomolog ? { focusTokenHomologEncrypted: seal(focusTokenHomolog.trim()) } : {}),
+      ...(focusTokenProd ? { focusTokenProdEncrypted: seal(focusTokenProd.trim()) } : {}),
+    };
     const saved = await this.prisma.fiscalSettings.upsert({
       where: { tenantId },
-      update: { ...data, ...(cscToken ? { cscTokenEncrypted: seal(cscToken) } : {}) },
-      create: { tenantId, ...data, ...(cscToken ? { cscTokenEncrypted: seal(cscToken) } : {}) },
+      update: { ...data, ...secrets },
+      create: { tenantId, ...data, ...secrets },
     });
-    const { cscTokenEncrypted: _hidden, ...after } = saved;
+    const { cscTokenEncrypted: _hidden, focusTokenHomologEncrypted: _h, focusTokenProdEncrypted: _p, ...after } = saved;
     await this.audit.log({ tenantId, userId, action: 'fiscal.settings', entity: 'fiscal_settings', entityId: tenantId, after });
     return this.settings(tenantId);
   }
@@ -108,7 +122,12 @@ export class FiscalService {
     if (order.type === 'DINE_IN') throw new ConflictException('A nota do salão sai pela conta da mesa (em breve).');
     if (order.channel !== 'LOJA') throw new ConflictException('Pedido de app: a nota é emitida pelo próprio app ou pelo restaurante no sistema do app.');
     const existing = order.fiscalDocuments.find((d) => d.status === 'AUTHORIZED' || d.status === 'PROCESSING');
-    if (existing) return existing;
+    if (existing?.status === 'AUTHORIZED') return existing;
+    if (existing) {
+      // Ficou "processando" (o emissor não respondeu): pergunta ao emissor; se ele não conhece a nota, manda de novo.
+      const refreshed = await this.refresh(tenantId, existing.id);
+      if (refreshed) return refreshed;
+    }
 
     let document: string | null = null;
     const rawDoc = documentRaw ?? order.customerDocument;
@@ -157,7 +176,8 @@ export class FiscalService {
     const doc = await this.prisma.$transaction(async (tx) => {
       const [row] = await tx.$queryRaw<{ next_number: number }[]>`SELECT next_number FROM fiscal_settings WHERE tenant_id = ${tenantId}::uuid FOR UPDATE`;
       const again = await tx.fiscalDocument.findFirst({ where: { orderId, status: { in: ['AUTHORIZED', 'PROCESSING'] } } });
-      if (again) return again;
+      if (again && again.id !== existing?.id) return again;
+      if (again) return { ...again, resend: true as const };
       const data = {
         status: 'PROCESSING' as const,
         document,
@@ -185,7 +205,7 @@ export class FiscalService {
     });
     if (doc.status !== 'PROCESSING') return doc;
 
-    const provider = providerFor(settings.provider);
+    const provider = this.provider(settings, environment);
     let result;
     try {
       result = await provider.emit({
@@ -205,20 +225,41 @@ export class FiscalService {
       this.log.warn(`NFC-e ${doc.ref}: emissor não respondeu (${(e as Error).message})`);
       return this.prisma.fiscalDocument.update({ where: { id: doc.id }, data: { message: 'O emissor não respondeu. Tente de novo em instantes.' } });
     }
-    const saved = await this.prisma.fiscalDocument.update({
-      where: { id: doc.id },
-      data: {
-        status: result.status,
-        accessKey: result.accessKey ?? null,
-        protocol: result.protocol ?? null,
-        qrCodeUrl: result.qrCodeUrl ?? null,
-        consultUrl: result.consultUrl ?? null,
-        message: result.message ?? null,
-        authorizedAt: result.authorizedAt ?? null,
-      },
-    });
+    const saved = await this.prisma.fiscalDocument.update({ where: { id: doc.id }, data: resultData(result) });
     await this.audit.log({ tenantId, userId, action: 'fiscal.nfce_emit', entity: 'order', entityId: orderId, after: { ref: saved.ref, number: saved.number, status: saved.status, accessKey: saved.accessKey } });
     return saved;
+  }
+
+  /** Emissor da loja no ambiente (com o token da loja ou o token geral). */
+  private provider(
+    s: Pick<FiscalSettings, 'provider' | 'focusTokenHomologEncrypted' | 'focusTokenProdEncrypted'>,
+    environment: 'HOMOLOGACAO' | 'PRODUCAO',
+  ): NfceProvider {
+    const sealed = environment === 'PRODUCAO' ? s.focusTokenProdEncrypted : s.focusTokenHomologEncrypted;
+    try {
+      return providerFor(s.provider, { environment, token: sealed ? open(sealed) : null });
+    } catch (e) {
+      throw new BadRequestException((e as Error).message);
+    }
+  }
+
+  /**
+   * Nota "processando": pergunta ao emissor como ela está e grava. Devolve null quando o emissor não conhece
+   * a nota (a chamada anterior nem chegou), e aí ela é mandada de novo com a mesma referência.
+   */
+  private async refresh(tenantId: string, docId: string) {
+    const doc = await this.prisma.fiscalDocument.findUniqueOrThrow({ where: { id: docId } });
+    const settings = await this.prisma.fiscalSettings.findUnique({ where: { tenantId } });
+    if (!settings) return doc;
+    let r;
+    try {
+      r = await this.provider({ ...settings, provider: doc.provider }, doc.environment as 'HOMOLOGACAO' | 'PRODUCAO').consult(doc.ref);
+    } catch (e) {
+      this.log.warn(`NFC-e ${doc.ref}: consulta falhou (${(e as Error).message})`);
+      return this.prisma.fiscalDocument.update({ where: { id: doc.id }, data: { message: 'O emissor não respondeu. Tente de novo em instantes.' } });
+    }
+    if (!r) return null;
+    return this.prisma.fiscalDocument.update({ where: { id: doc.id }, data: resultData(r) });
   }
 
   /** Cancela a NFC-e autorizada (até 30 minutos depois, com justificativa de 15 a 255 letras). */
@@ -230,7 +271,8 @@ export class FiscalService {
       throw new ConflictException(`A NFC-e só pode ser cancelada até ${CANCEL_WINDOW_MIN} minutos depois de emitida. Fale com o contador para fazer a devolução.`);
     }
     if (reason.trim().length < 15) throw new BadRequestException('Explique o motivo do cancelamento com pelo menos 15 letras.');
-    const r = await providerFor(doc.provider).cancel({ ref: doc.ref, accessKey: doc.accessKey ?? '', reason: reason.trim() });
+    const settings = await db.fiscalSettings.findUnique({ where: { tenantId } });
+    const r = await this.provider({ provider: doc.provider, focusTokenHomologEncrypted: settings?.focusTokenHomologEncrypted ?? null, focusTokenProdEncrypted: settings?.focusTokenProdEncrypted ?? null }, doc.environment as 'HOMOLOGACAO' | 'PRODUCAO').cancel({ ref: doc.ref, accessKey: doc.accessKey ?? '', reason: reason.trim() });
     if (!r.ok) throw new ConflictException(r.message ?? 'A SEFAZ não aceitou o cancelamento.');
     const saved = await db.fiscalDocument.update({ where: { id: doc.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason.trim(), message: r.message ?? null } });
     await this.audit.log({ tenantId, userId, action: 'fiscal.nfce_cancel', entity: 'order', entityId: orderId, after: { ref: doc.ref, reason } }, db);
@@ -318,6 +360,19 @@ export class FiscalService {
   }
 }
 
+function resultData(r: EmitResult) {
+  return {
+    status: r.status,
+    accessKey: r.accessKey ?? null,
+    protocol: r.protocol ?? null,
+    qrCodeUrl: r.qrCodeUrl ?? null,
+    consultUrl: r.consultUrl ?? null,
+    danfeUrl: r.danfeUrl ?? null,
+    message: r.message ?? null,
+    authorizedAt: r.authorizedAt ?? null,
+  };
+}
+
 function defaults() {
   return {
     enabled: false,
@@ -330,6 +385,8 @@ function defaults() {
     taxRegime: 1,
     cscId: null,
     cscTokenEncrypted: null,
+    focusTokenHomologEncrypted: null,
+    focusTokenProdEncrypted: null,
     series: 1,
     nextNumber: 1,
     defaultNcm: '21069090',
@@ -341,13 +398,27 @@ function defaults() {
 }
 
 /** O que falta preencher para emitir (nomes como aparecem na tela). */
-export function missingFields(s: { cnpj: string | null; uf: string | null; stateRegistration: string | null; cscId: string | null; cscTokenEncrypted: string | null; provider: string }) {
+export function missingFields(s: {
+  cnpj: string | null;
+  uf: string | null;
+  stateRegistration: string | null;
+  cscId: string | null;
+  cscTokenEncrypted: string | null;
+  provider: string;
+  environment: string;
+  focusTokenHomologEncrypted?: string | null;
+  focusTokenProdEncrypted?: string | null;
+}) {
   const out: string[] = [];
   if (!s.cnpj || s.cnpj.replace(/\D/g, '').length !== 14) out.push('CNPJ');
   if (!s.stateRegistration) out.push('inscrição estadual');
   if (!s.uf || !UF_CODES[s.uf]) out.push('UF');
-  // No simulado o CSC é opcional (o QR Code sai com um CSC de teste).
-  if (s.provider !== 'simulado' && (!s.cscId || !s.cscTokenEncrypted)) out.push('CSC (ID e código)');
+  if (s.provider === 'focus') {
+    // Na Focus o CSC e o certificado ficam no cadastro da empresa lá; aqui só precisa do token do ambiente.
+    const prod = s.environment === 'PRODUCAO';
+    const own = prod ? s.focusTokenProdEncrypted : s.focusTokenHomologEncrypted;
+    if (!own && !focusEnvToken(prod ? 'PRODUCAO' : 'HOMOLOGACAO')) out.push(`token da Focus NFe (${prod ? 'produção' : 'homologação'})`);
+  }
   return out;
 }
 
