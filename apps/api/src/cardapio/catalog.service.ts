@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { cleanTiers, MARKETPLACES } from '@delivery360/shared';
+import { cleanTiers, MARKETPLACES, printerProfile } from '@delivery360/shared';
 import { AuditService } from '../core/audit.service';
 import {
   CategoryDto,
@@ -99,6 +99,9 @@ export class CatalogService {
         ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}),
         ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
         ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
+        // Impressora escolhida na lista: a largura do papel vem do modelo.
+        ...printerFields('receipt', dto.receiptPrinterModel),
+        ...printerFields('kitchen', dto.kitchenPrinterModel),
       };
       const after = await this.prisma.store.update({ where: { tenantId }, data });
       await this.audit.log({ tenantId, userId, action: 'store.update', entity: 'store', entityId: tenantId, before, after });
@@ -332,4 +335,12 @@ export class CatalogService {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return new ConflictException(message);
     return err;
   }
+}
+
+function printerFields(kind: 'receipt' | 'kitchen', model: string | undefined) {
+  if (model === undefined) return {};
+  const profile = printerProfile(model);
+  return kind === 'receipt'
+    ? { receiptPrinterModel: profile?.id ?? null, ...(profile ? { receiptWidthMm: profile.widthMm } : {}) }
+    : { kitchenPrinterModel: profile?.id ?? null, ...(profile ? { kitchenWidthMm: profile.widthMm } : {}) };
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import QRCode from 'qrcode';
-import { BRAND_SIGNATURE, formatAccessKey, formatBRL, formatDocument, type Receipt } from '@delivery360/shared';
+import { BRAND_SIGNATURE, formatAccessKey, formatBRL, formatDocument, printerLabel, printerProfile, printerSummary, type PrinterProfile, type Receipt } from '@delivery360/shared';
 import { apiBlobUrl } from '@/lib/api';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -61,7 +61,11 @@ export async function receiptHtml(r: Receipt): Promise<string> {
     }
     ${r.footer ? `<div class="c s">${esc(r.footer)}</div>` : ''}
     <div class="c s">${BRAND_SIGNATURE}</div>`;
-  const copies = Array.from({ length: Math.max(1, r.copies) }, () => `<section>${one}</section>`).join('<div class="cut"></div>');
+  // Sem guilhotina (ex.: Knup 58 mm): marca onde destacar cada via.
+  const noCutter = printerProfile(r.printerModel)?.cutter === 'NENHUMA';
+  const copies = Array.from({ length: Math.max(1, r.copies) }, () => `<section>${one}</section>`).join(
+    noCutter ? '<div class="c s">- - - - destaque aqui - - - -</div><div class="cut"></div>' : '<div class="cut"></div>',
+  );
   return `<!doctype html><html><head><meta charset="utf-8"><title>${r.kind === 'NFCE' ? 'NFC-e' : 'Cupom'} ${r.number}</title><style>
     @page { size: ${w}mm auto; margin: 2mm; }
     * { box-sizing: border-box; }
@@ -75,7 +79,28 @@ export async function receiptHtml(r: Receipt): Promise<string> {
 
 /** Imprime na térmica pela janela de impressão do navegador (escolha a impressora do caixa uma vez; o navegador lembra). */
 export async function printReceipt(r: Receipt) {
-  const html = await receiptHtml(r);
+  await printHtml(await receiptHtml(r));
+}
+
+/** Página de teste da impressora: largura, régua de colunas, acentos e origem (para conferir antes de vender). */
+export async function printTestPage(p: PrinterProfile, where: string) {
+  const w = p.widthMm;
+  const ruler = '1234567890'.repeat(5).slice(0, p.columns);
+  await printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>Teste de impressora</title><style>
+    @page { size: ${w}mm auto; margin: 2mm; } body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 10 : 12}px; max-width: ${w - 4}mm; margin: 0; color: #000; }
+    .c { text-align: center; } .b { font-weight: bold; } hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; } .r { white-space: pre; overflow: hidden; }
+  </style></head><body>
+    <div class="c b">TESTE DE IMPRESSORA</div><div class="c">${esc(where)}</div><hr>
+    <div class="c b">${esc(printerLabel(p))}</div><div class="c">${esc(printerSummary(p))}</div><hr>
+    <div class="r">${ruler}</div><div>A régua acima deve caber numa linha só.</div><hr>
+    <div>Acentos: ação, pão, café, avó, você, Ç Ã Õ É Ê Á Í Ó Ú À</div>
+    <div class="b">Origem: PDV (balcão)</div><hr>
+    <div class="c">${BRAND_SIGNATURE}</div>
+    ${p.cutter === 'NENHUMA' ? '<div class="c">- - - - destaque aqui - - - -</div>' : ''}
+  </body></html>`);
+}
+
+async function printHtml(html: string) {
   const frame = document.createElement('iframe');
   frame.setAttribute('aria-hidden', 'true');
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';

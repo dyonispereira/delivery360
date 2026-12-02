@@ -190,6 +190,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - **rateio entre clientes** (divide o total por N pessoas, cada uma com a sua forma e o seu nome).
 - **Cupom:** em cada venda, **não fiscal ou NFC-e**. Sai na térmica (58 ou 80 mm, com vias e rodapé) e em **PDF**.
 - **Origem em todo cupom:** PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta.
+- **Impressoras (PR #84):** o dono escolhe o modelo do caixa e da cozinha numa lista pronta (`shared/printers.ts`: Epson TM-T20, Elgin i9/i8, Bematech MP-4200 TH/MP-100S TH, Daruma DR800, Tanca TP-650, Sweda SI-300, Control iD Print iD, Knup KP-IM607 58 mm + genéricas). O perfil traz papel, colunas, guilhotina, gaveta, acentos (CP850/CP860) e dica de driver; botão "Imprimir página de teste". Impressão hoje: janela do navegador (driver do fabricante); comandos ESC/POS já prontos (`escposDocument`) para a futura impressão direta sem janela (programinha no caixa), que também vai abrir a gaveta.
 - **NFC-e:**
   - dados fiscais (CNPJ, IE, UF, regime, CSC, série, NCM/CFOP/CSOSN padrão e por produto);
   - chave de acesso, QR Code, cancelamento em até 30 min;
@@ -279,6 +280,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #76 | QR Code na mesa: cliente pede pelo celular, chama o garçom e pede a conta; chamados no salão e folha de QR para imprimir |
 | #77 | Cashback na fidelidade: % de volta em reais, uso no checkout, vencimento, devolução no cancelamento e saldo no painel |
 | #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
+| #84 | Impressoras térmicas: 10 modelos pré-configurados, página de teste, ESC/POS pronto |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 
 ---
@@ -291,7 +293,7 @@ Lista de diferenças para a degusta.ai, um item por vez:
 3. ~~PDV e NFC-e~~ (PR #32; falta escolher o **emissor real** de NFC-e: Focus NFe recomendado, ou Nuvem Fiscal ou PlugNotas)
 4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real pronta para teste (login, polling, pedido, confirmar/despachar; `docs/ifood-teste-real.md`), falta testar na loja de teste do iFood, ligar as ações aos botões do painel e o catálogo real
 5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
-6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras
+6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; falta impressão direta ESC/POS e mais de uma impressora por setor)
 7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
 
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.

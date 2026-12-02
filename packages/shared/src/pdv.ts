@@ -158,6 +158,8 @@ export interface Receipt {
   footer: string | null;
   widthMm: number;
   copies: number;
+  /** Modelo da impressora do caixa (PRINTER_PROFILES); null = só a largura. */
+  printerModel: string | null;
 }
 
 /** Chave de acesso em blocos de 4 (como sai no cupom). */
