@@ -10,7 +10,7 @@ import {
   autoPrint,
   minutesSince,
   scheduleText,
-  setKitchenWidth,
+  setKitchenPrinter,
   playAlert,
   primaryAction,
   printOrder,
@@ -42,8 +42,8 @@ export default function PainelPedidosPage() {
   useEffect(() => {
     setSound(readPref('sound', true));
     setAuto(readPref('autoprint', false));
-    api<{ kitchenWidthMm?: number }>('/cardapio/store', { tenant: true })
-      .then((st) => setKitchenWidth(st.kitchenWidthMm))
+    api<{ kitchenWidthMm?: number; kitchenPrinterModel?: string | null }>('/cardapio/store', { tenant: true })
+      .then((st) => setKitchenPrinter(st.kitchenWidthMm, st.kitchenPrinterModel))
       .catch(() => undefined);
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);

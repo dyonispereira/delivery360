@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { type ReceiptKind } from '@delivery360/shared';
+import { PRINTER_PROFILES, printerLabel, printerProfile, printerSummary, type ReceiptKind } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
+import { printTestPage } from '@/components/receipt';
 
 interface Fiscal {
   enabled: boolean;
@@ -28,6 +29,8 @@ interface Fiscal {
 interface Printers {
   receiptWidthMm: number;
   kitchenWidthMm: number;
+  receiptPrinterModel: string | null;
+  kitchenPrinterModel: string | null;
   receiptAutoPrint: boolean;
   receiptCopies: number;
   receiptFooter: string | null;
@@ -198,7 +201,12 @@ function PrinterForm() {
       await api('/cardapio/store', {
         method: 'PUT',
         tenant: true,
-        body: { receiptWidthMm: p.receiptWidthMm, kitchenWidthMm: p.kitchenWidthMm, receiptAutoPrint: p.receiptAutoPrint, receiptCopies: p.receiptCopies, receiptFooter: p.receiptFooter ?? '' },
+        body: {
+          receiptWidthMm: p.receiptWidthMm,
+          kitchenWidthMm: p.kitchenWidthMm,
+          receiptPrinterModel: p.receiptPrinterModel ?? '',
+          kitchenPrinterModel: p.kitchenPrinterModel ?? '',
+          receiptAutoPrint: p.receiptAutoPrint, receiptCopies: p.receiptCopies, receiptFooter: p.receiptFooter ?? '' },
       });
       setOk(true);
     } catch (e) {
@@ -207,31 +215,31 @@ function PrinterForm() {
       setBusy(false);
     }
   }
-  const Width = ({ value, onChange }: { value: number; onChange: (v: number) => void }) => (
-    <div className="grid grid-cols-2 gap-2">
-      {[58, 80].map((w) => (
-        <button key={w} type="button" onClick={() => onChange(w)} className={`rounded-xl border px-3 py-2 text-sm ${value === w ? 'border-[var(--brand)] bg-orange-50 font-semibold' : 'border-zinc-200'}`}>
-          {w} mm
-        </button>
-      ))}
-    </div>
-  );
   return (
     <section className="card space-y-4">
       <div>
         <h2 className="font-semibold">Impressoras térmicas</h2>
         <p className="text-sm text-zinc-500">
-          O cupom e a comanda saem pela janela de impressão do navegador. Na primeira vez, escolha a impressora térmica como padrão: o navegador lembra.
+          Escolha o modelo: papel, guilhotina, gaveta e acentos já vêm prontos. O cupom e a comanda saem pela janela de impressão do navegador; na primeira
+          vez, deixe a térmica como padrão (o navegador lembra).
         </p>
       </div>
-      <div role="group" aria-label="Papel da impressora do caixa">
-        <span className="label">Impressora do caixa (cupom não fiscal e NFC-e)</span>
-        <Width value={p.receiptWidthMm} onChange={(v) => set({ receiptWidthMm: v })} />
-      </div>
-      <div role="group" aria-label="Papel da impressora da cozinha">
-        <span className="label">Impressora da cozinha (comanda)</span>
-        <Width value={p.kitchenWidthMm} onChange={(v) => set({ kitchenWidthMm: v })} />
-      </div>
+      <PrinterPick
+        title="Impressora do caixa (cupom não fiscal e NFC-e)"
+        where="Caixa (PDV)"
+        model={p.receiptPrinterModel}
+        width={p.receiptWidthMm}
+        onModel={(m) => set({ receiptPrinterModel: m, ...(printerProfile(m) ? { receiptWidthMm: printerProfile(m)!.widthMm } : {}) })}
+        onWidth={(v) => set({ receiptWidthMm: v })}
+      />
+      <PrinterPick
+        title="Impressora da cozinha (comanda)"
+        where="Cozinha"
+        model={p.kitchenPrinterModel}
+        width={p.kitchenWidthMm}
+        onModel={(m) => set({ kitchenPrinterModel: m, ...(printerProfile(m) ? { kitchenWidthMm: printerProfile(m)!.widthMm } : {}) })}
+        onWidth={(v) => set({ kitchenWidthMm: v })}
+      />
       <div className="flex items-center justify-between gap-3 text-sm">
         <span>
           <b>Imprimir o cupom ao finalizar a venda</b>
@@ -255,6 +263,54 @@ function PrinterForm() {
         {busy ? 'Salvando...' : 'Salvar impressoras'}
       </button>
     </section>
+  );
+}
+
+const brands = [...new Set(PRINTER_PROFILES.map((x) => x.brand))];
+
+/** Escolha do modelo (lista pronta). Sem modelo, só a largura do papel. */
+function PrinterPick(props: { title: string; where: string; model: string | null; width: number; onModel: (m: string | null) => void; onWidth: (v: number) => void }) {
+  const profile = printerProfile(props.model);
+  return (
+    <div className="space-y-2 rounded-xl border border-zinc-200 p-3">
+      <label className="block">
+        <span className="label">{props.title}</span>
+        <select className="input" value={props.model ?? ''} onChange={(e) => props.onModel(e.target.value || null)}>
+          <option value="">Não sei o modelo (escolher só o papel)</option>
+          {brands.map((b) => (
+            <optgroup key={b} label={b}>
+              {PRINTER_PROFILES.filter((x) => x.brand === b).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {printerLabel(x)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {profile ? (
+        <div className="space-y-1 text-xs text-zinc-600">
+          <p className="font-medium text-zinc-800">{printerSummary(profile)}</p>
+          <p>Liga por: {profile.connections.join(', ')}.</p>
+          <p>{profile.tip}</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2" role="group" aria-label={`Papel: ${props.title}`}>
+          {[58, 80].map((w) => (
+            <button key={w} type="button" onClick={() => props.onWidth(w)} className={`rounded-xl border px-3 py-2 text-sm ${props.width === w ? 'border-[var(--brand)] bg-orange-50 font-semibold' : 'border-zinc-200'}`}>
+              {w} mm
+            </button>
+          ))}
+        </div>
+      )}
+      <button
+        type="button"
+        className="btn-ghost text-sm"
+        onClick={() => void printTestPage(profile ?? printerProfile(props.width === 58 ? 'generica-58' : 'generica-80')!, props.where)}
+      >
+        Imprimir página de teste
+      </button>
+    </div>
   );
 }
 

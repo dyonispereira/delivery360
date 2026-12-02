@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
+import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, printerProfile, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
 import { api } from '@/lib/api';
 
 export interface BoardOrder {
@@ -173,10 +173,12 @@ export function useBoard(intervalMs: number, onNew?: (orders: BoardOrder[]) => v
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-/** Largura do papel da impressora da cozinha (Nota fiscal e impressoras, no PDV). */
+/** Impressora da cozinha (Nota fiscal e impressoras, no PDV): largura do papel e se tem guilhotina. */
 let kitchenWidthMm = 80;
-export function setKitchenWidth(mm: number | undefined) {
+let kitchenNoCutter = false;
+export function setKitchenPrinter(mm: number | undefined, model?: string | null) {
   if (mm === 58 || mm === 80) kitchenWidthMm = mm;
+  kitchenNoCutter = printerProfile(model)?.cutter === 'NENHUMA';
 }
 
 /** Comanda para impressora térmica (58 ou 80 mm, como configurado). Abre a janela de impressão do navegador. */
@@ -229,6 +231,7 @@ export function printOrder(o: BoardOrder, storeName: string, markPrinted = true)
     ${o.rewardName ? `<div class="obs">PRÊMIO FIDELIDADE: ${esc(o.rewardName)}</div>` : ''}
     <div class="row big"><span>TOTAL</span><span>${formatBRL(o.totalCents)}</span></div>
     <div>${o.type === 'DINE_IN' ? 'Soma na conta da mesa' : o.type === 'COUNTER' ? 'PAGO NO BALCÃO' : payment}</div><hr><div class="c">${BRAND_SIGNATURE}</div>
+    ${kitchenNoCutter ? '<div class="c">- - - - destaque aqui - - - -</div>' : ''}
   </body></html>`;
 
   const frame = document.createElement('iframe');
