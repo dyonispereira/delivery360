@@ -42,6 +42,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 - Tráfego pago: nossa equipe lança os números em `/admin/trafego`; o dono só vê o resultado em `/app/trafego` (pedido conta pela `utm_campaign` do link ou pelo cupom).
 - Marca: nome comercial **Restora360** (empresa GestorPec) em `packages/shared/src/brand.ts`; repo, pacotes `@delivery360/*`, env e Render mantêm o nome antigo. Domínio: `docs/dominio-e-marca.md`.
 - Demonstração: a Fornalha (`prisma/showcase.ts`, `addExtras()` idempotente, roda com `SEED_DEMO=true`). Login `dono@fornalha.local`.
+- Loja fixa de teste: **Lobão Burger** (Várzea Grande - MT, `/loja/lobao-burger`, `prisma/lobao-burger.ts`). Roda em todo deploy sem depender do `SEED_DEMO`, cria uma vez e não mexe mais. Dono `dono@lobaoburger.local`, senha `SEED_LOBAO_PASSWORD`; `SEED_LOBAO=false` desliga.
 - Segredos só em variável de ambiente (nunca no código): segredo novo vai no `.env.example` sem valor e, se obrigatório, em `apps/api/src/config/env.ts`. Veja `SEGURANCA.md`.
 - Não comite `apps/web/AGENTS.md` nem `apps/web/tsconfig.tsbuildinfo` (gerados pelo `next dev`).
 

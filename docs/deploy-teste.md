@@ -22,6 +22,7 @@ As senhas são geradas pelo Render. Veja em **delivery360 > Environment**:
 | Dono da Pizzaria Simulada | `dono@pizzaria-simulada.local` | `SEED_SIMULATION_PASSWORD` |
 | Dono da franquia Pizza Cerrado (6 unidades em MT) | `dono@pizzacerrado.local` | `SEED_FRANQUIA_PASSWORD` |
 | Dono da Fornalha Pizzaria (loja modelo) | `dono@fornalha.local` | `SEED_DEMO_PASSWORD` |
+| Dono da Lobão Burger (loja fixa de teste) | `dono@lobaoburger.local` | `SEED_LOBAO_PASSWORD` |
 
 Loja de demonstração: `<link>/loja/pizzaria-demo`. O PIX é simulado (botão "Simular pagamento").
 
