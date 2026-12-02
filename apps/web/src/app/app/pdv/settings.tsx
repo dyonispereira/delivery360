@@ -130,8 +130,8 @@ function FiscalForm({ onSaved }: { onSaved: () => void }) {
         </Field>
         <Field label="Ambiente">
           <select className="input" value={f.environment} disabled={f.provider === 'simulado'} onChange={(e) => set({ environment: e.target.value as Fiscal['environment'] })}>
-            <option value="HOMOLOGACAO">Homologação (teste, sem valor fiscal)</option>
-            <option value="PRODUCAO">Produção (nota com valor fiscal)</option>
+            <option value="HOMOLOGACAO">Homologação (teste)</option>
+            <option value="PRODUCAO">Produção (valor fiscal)</option>
           </select>
         </Field>
       </div>
@@ -165,7 +165,7 @@ function FiscalForm({ onSaved }: { onSaved: () => void }) {
                   setOk(false);
                   setFocusProd(e.target.value);
                 }}
-                placeholder={f.focus.hasProdToken ? '••••••••' : f.focus.sharedProd ? 'Opcional: usa o token geral' : 'Só quando for emitir de verdade'}
+                placeholder={f.focus.hasProdToken ? '••••••••' : f.focus.sharedProd ? 'Opcional: usa o token geral' : 'Só para produção'}
               />
             </Field>
           </div>

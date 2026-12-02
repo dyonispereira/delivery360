@@ -53,7 +53,7 @@ Referências de mercado:
 | Código comum | `packages/shared` (tipos e regras puras) |
 | Pagamento | Asaas (conta de cada restaurante), Pix e cartão com checkout transparente |
 | WhatsApp | Evolution API (número da loja via QR Code) |
-| NFC-e | Interface pronta, emissor **simulado** (o emissor real ainda vai ser escolhido) |
+| NFC-e | **Focus NFe** (conta GestorPec, PR #86) ou simulado; homologação primeiro. Ver `docs/nfce-focus.md` |
 | Hospedagem de teste | Render, plano grátis: https://delivery360-wgi4.onrender.com (deploy manual) |
 | Testes | Jest: cerca de 110 unitários e 119 e2e; o CI roda em todo PR |
 
@@ -194,7 +194,8 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **NFC-e:**
   - dados fiscais (CNPJ, IE, UF, regime, CSC, série, NCM/CFOP/CSOSN padrão e por produto);
   - chave de acesso, QR Code, cancelamento em até 30 min;
-  - **emissor simulado** por enquanto (homologação, sem valor fiscal).
+  - emissor **Focus NFe** (PR #86): emitir, consultar (nota que ficou "processando") e cancelar; token da empresa por loja (cifrado) ou token geral `FOCUS_NFE_TOKEN_HOMOLOG/PROD`; CNPJ, certificado A1 e CSC ficam no cadastro da empresa na Focus. Guia: `docs/nfce-focus.md`;
+  - **emissor simulado** continua para teste sem certificado.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
 
 ---
@@ -290,7 +291,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 Lista de diferenças para a degusta.ai, um item por vez:
 1. ~~Fidelidade~~ (feito)
 2. ~~Pedido agendado~~ (feito)
-3. ~~PDV e NFC-e~~ (PR #32; falta escolher o **emissor real** de NFC-e: Focus NFe recomendado, ou Nuvem Fiscal ou PlugNotas)
+3. ~~PDV e NFC-e~~ (PR #32; emissor real Focus NFe no PR #86: falta o 1º teste em homologação com CNPJ e certificado reais)
 4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real pronta para teste (login, polling, pedido, confirmar/despachar; `docs/ifood-teste-real.md`), falta testar na loja de teste do iFood, ligar as ações aos botões do painel e o catálogo real
 5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
 6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; falta impressão direta ESC/POS e mais de uma impressora por setor)
