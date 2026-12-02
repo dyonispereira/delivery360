@@ -1,4 +1,4 @@
-import { formatBRL, TIP_MAX_CENTS, TIP_MIN_CENTS } from '@delivery360/shared';
+import { formatBRL, PRINTER_MODEL_IDS, TIP_MAX_CENTS, TIP_MIN_CENTS } from '@delivery360/shared';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -58,6 +58,9 @@ export class UpdateStoreDto {
   /** Impressoras térmicas: papel de 58 ou 80 mm. */
   @IsOptional() @IsIn([58, 80], { message: 'Papel: 58 ou 80 mm.' }) receiptWidthMm?: number;
   @IsOptional() @IsIn([58, 80], { message: 'Papel: 58 ou 80 mm.' }) kitchenWidthMm?: number;
+  /** Modelo da lista pronta de impressoras (vazio = nenhum). A largura do papel segue o modelo. */
+  @IsOptional() @IsIn(['', ...PRINTER_MODEL_IDS], { message: 'Modelo de impressora desconhecido.' }) receiptPrinterModel?: string;
+  @IsOptional() @IsIn(['', ...PRINTER_MODEL_IDS], { message: 'Modelo de impressora desconhecido.' }) kitchenPrinterModel?: string;
   @IsOptional() @IsBoolean() receiptAutoPrint?: boolean;
   @IsOptional() @IsInt() @Min(1, { message: 'Vias: de 1 a 3.' }) @Max(3, { message: 'Vias: de 1 a 3.' }) receiptCopies?: number;
   @IsOptional() @IsString() @MaxLength(200) receiptFooter?: string;

@@ -355,6 +355,9 @@ model Store {
   /// Impressoras térmicas: largura do papel (58 ou 80 mm) do cupom do caixa e da comanda da cozinha.
   receiptWidthMm      Int             @default(80) @map("receipt_width_mm")
   kitchenWidthMm      Int             @default(80) @map("kitchen_width_mm")
+  /// Modelo escolhido na lista pronta (PRINTER_PROFILES do shared). Vazio = só a largura acima.
+  receiptPrinterModel String?         @map("receipt_printer_model")
+  kitchenPrinterModel String?         @map("kitchen_printer_model")
   /// PDV: imprimir o cupom sozinho ao finalizar a venda, e quantas vias.
   receiptAutoPrint    Boolean         @default(true) @map("receipt_auto_print")
   receiptCopies       Int             @default(1) @map("receipt_copies")

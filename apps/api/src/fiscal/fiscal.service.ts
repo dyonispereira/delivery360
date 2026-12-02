@@ -313,6 +313,7 @@ export class FiscalService {
       footer: store?.receiptFooter || null,
       widthMm: store?.receiptWidthMm ?? 80,
       copies: store?.receiptCopies ?? 1,
+      printerModel: store?.receiptPrinterModel ?? null,
     };
   }
 }
