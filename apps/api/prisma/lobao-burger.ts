@@ -1,12 +1,13 @@
 import type { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
-import { isProduction, seedPassword } from '../src/config/env';
+import { isProduction } from '../src/config/env';
 
 /**
  * Loja fixa de teste "Lobão Burger" (Várzea Grande - MT): hamburgueria com cardápio pronto para testar
  * pedidos, PDV e integrações em produção. Não depende da Fornalha nem do SEED_DEMO: roda em todo deploy,
  * cria uma vez só e depois não mexe em nada (o que for editado no painel fica como está).
- * Desligar: SEED_LOBAO=false. Senha do dono: SEED_LOBAO_PASSWORD (sem ela, em produção, a loja não é criada).
+ * Desligar: SEED_LOBAO=false. Senha do dono: SEED_LOBAO_PASSWORD (8+ caracteres; sem ela, em produção, a loja não é criada).
+ * A cada deploy a senha do dono volta a ser a da variável (trocar a senha = mudar a variável no Render).
  */
 export const LOBAO_SLUG = 'lobao-burger';
 
@@ -52,13 +53,22 @@ const ZONES: [string, number][] = [
 
 export async function seedLobaoBurger(prisma: PrismaClient) {
   if (process.env.SEED_LOBAO === 'false') return;
-  if (await prisma.store.findUnique({ where: { slug: LOBAO_SLUG } })) return;
-  if (isProduction() && !process.env.SEED_LOBAO_PASSWORD) {
-    console.log('[lobão] Defina SEED_LOBAO_PASSWORD (12+ caracteres) para criar a loja de teste Lobão Burger.');
+  const email = process.env.SEED_LOBAO_EMAIL ?? 'dono@lobaoburger.local';
+  // Loja de teste: o dono escolhe a senha (mínimo 8 caracteres). Fica só na variável, nunca no código.
+  const password = process.env.SEED_LOBAO_PASSWORD || (isProduction() ? '' : 'lobao1234');
+  if (password.length < 8) {
+    console.log('[lobão] Defina SEED_LOBAO_PASSWORD (8+ caracteres) para criar a loja de teste Lobão Burger.');
     return;
   }
-  const email = process.env.SEED_LOBAO_EMAIL ?? 'dono@lobaoburger.local';
-  const password = seedPassword('SEED_LOBAO_PASSWORD', 'lobao1234');
+  if (await prisma.store.findUnique({ where: { slug: LOBAO_SLUG } })) {
+    // Loja já existe: só aplica a senha da variável se ela mudou (troca de senha = mudar a variável e reiniciar).
+    const owner = await prisma.user.findUnique({ where: { email } });
+    if (owner && !(await bcrypt.compare(password, owner.passwordHash))) {
+      await prisma.user.update({ where: { id: owner.id }, data: { passwordHash: await bcrypt.hash(password, 10) } });
+      console.log('[lobão] Senha do dono atualizada pela SEED_LOBAO_PASSWORD.');
+    }
+    return;
+  }
 
   const plan = await prisma.plan.findUniqueOrThrow({ where: { name: 'Gestão 360' }, include: { modules: true } });
   const tenant = await prisma.tenant.create({
