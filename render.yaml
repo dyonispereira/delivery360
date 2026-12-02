@@ -47,6 +47,9 @@ services:
         value: "true"
       - key: SEED_DEMO_PASSWORD
         generateValue: true
+      # Loja fixa de teste Lobão Burger (cria uma vez; dono dono@lobaoburger.local). Senha definida pelo Dyonis no painel do Render.
+      - key: SEED_LOBAO_PASSWORD
+        sync: false
       # Pizzaria Simulada: 30 dias de operação até a data do primeiro deploy (cria uma vez só).
       - key: SEED_SIMULATION
         value: "true"

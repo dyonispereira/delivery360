@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { MODULES, MODULE_CODES, type ModuleCode } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, GROUPS } from '../src/gestao/chart';
 import { seedShowcase } from './showcase';
+import { seedLobaoBurger } from './lobao-burger';
 import { seedPassword } from '../src/config/env';
 
 const prisma = new PrismaClient();
@@ -88,6 +89,10 @@ async function main() {
   });
 
   console.log(`Seed concluído. Super admin: ${email}`);
+
+  // Loja fixa de teste (não depende do SEED_DEMO; some só com SEED_LOBAO=false).
+  await seedLobaoBurger(prisma);
+  await seedDemoTables('lobao-burger');
 
   if (process.env.SEED_DEMO === 'true') {
     await seedDemo();
