@@ -88,6 +88,13 @@ services:
         sync: false
       - key: IFOOD_POLLING_ENABLED
         value: "true"
+      # Keeta (Open Delivery): chaves do app só no painel; busca automática a cada 30 s. Ver docs/keeta.md.
+      - key: KEETA_CLIENT_ID
+        sync: false
+      - key: KEETA_CLIENT_SECRET
+        sync: false
+      - key: KEETA_POLLING_ENABLED
+        value: "true"
       # NFC-e pela Focus NFe (conta GestorPec): token geral por ambiente, usado pela loja sem token próprio.
       # Ficam só no painel do Render. Ver docs/nfce-focus.md.
       - key: FOCUS_NFE_TOKEN_HOMOLOG
