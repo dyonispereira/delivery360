@@ -7,6 +7,12 @@ import { IsBoolean, Matches } from 'class-validator';
 import { IfoodCatalogService } from './ifood-catalog.service';
 import { ChannelHubService } from './channel-hub.service';
 import { IfoodPollingService } from './ifood-polling.service';
+import { KeetaPollingService } from './keeta-polling.service';
+import { KEETA_ORDER_ACTIONS, type KeetaOrderAction } from './keeta-api';
+
+const KEETA_ACTION = new ParseEnumPipe(Object.fromEntries(KEETA_ORDER_ACTIONS.map((a) => [a, a])), {
+  exceptionFactory: () => new BadRequestException('Ação inválida.'),
+});
 import { IFOOD_ORDER_ACTIONS, type IfoodOrderAction } from './ifood-api';
 
 const IFOOD_ACTION = new ParseEnumPipe(Object.fromEntries(IFOOD_ORDER_ACTIONS.map((a) => [a, a])), {
@@ -45,7 +51,39 @@ export class ChannelsController {
     private readonly hub: ChannelHubService,
     private readonly catalog: IfoodCatalogService,
     private readonly ifood: IfoodPollingService,
+    private readonly keeta: KeetaPollingService,
   ) {}
+
+  /** Keeta: login, busca desta loja e situação da busca automática. */
+  @Post('keeta/testar-conexao')
+  @HttpCode(200)
+  testKeeta(@CurrentTenant() t: TenantContext) {
+    return this.keeta.testConnection(t.tenantId);
+  }
+
+  /** Keeta: liga a loja da Keeta (número) a este restaurante (merchantOnboarding). */
+  @Post('keeta/conectar')
+  @HttpCode(200)
+  connectKeeta(@CurrentTenant() t: TenantContext) {
+    return this.keeta.connect(t.tenantId);
+  }
+
+  @Post('keeta/buscar-eventos')
+  @HttpCode(200)
+  pollKeeta(@CurrentTenant() t: TenantContext) {
+    return this.keeta.pollTenant(t.tenantId);
+  }
+
+  @Get('keeta/eventos')
+  keetaEvents(@CurrentTenant() t: TenantContext, @Query('status') status?: string) {
+    return this.hub.listEvents(t.tenantId, status, 'KEETA');
+  }
+
+  @Post('keeta/pedidos/:orderId/:action')
+  @HttpCode(200)
+  keetaOrderAction(@CurrentTenant() t: TenantContext, @Param('orderId', ParseUUIDPipe) orderId: string, @Param('action', KEETA_ACTION) action: KeetaOrderAction) {
+    return this.keeta.orderAction(t.tenantId, orderId, action);
+  }
 
   /** Testa a ligação real com o iFood: login com as chaves do ambiente e lojas que autorizaram o app. */
   @Post('ifood/testar-conexao')
