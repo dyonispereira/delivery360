@@ -3,10 +3,12 @@
  * na venda (custo gravado no pedido) e nos relatórios da Gestão.
  */
 
-export type CostItemKind = 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+/** PRODUCT = produto pronto de revenda (ex.: refrigerante lata); entra no CMV como ingrediente. */
+export type CostItemKind = 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
 
 export const COST_KIND_LABELS: Record<CostItemKind, string> = {
   INGREDIENT: 'Ingrediente',
+  PRODUCT: 'Produto pronto',
   PACKAGING: 'Embalagem',
   OTHER: 'Outro custo direto',
 };
@@ -16,6 +18,10 @@ export interface CostItem {
   kind: CostItemKind;
   /** Custo deste item em uma unidade do produto (ex.: pão R$ 3,00). */
   costCents: number;
+  /** Item que vem de um preparo (ex.: hambúrguer da casa): o custo acompanha o preparo. */
+  prepId?: string;
+  /** Quantas unidades do preparo vão no produto (ex.: 2 hambúrgueres). */
+  prepQty?: number;
 }
 
 /** Percentuais em pontos-base (100 = 1%). */
@@ -68,7 +74,7 @@ const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / who
 
 export function costSheet(priceCents: number, items: CostItem[], rates: FinanceRates, extraCostBps = 0): CostSheet {
   const sum = (k: CostItemKind) => items.filter((i) => i.kind === k).reduce((s, i) => s + i.costCents, 0);
-  const ingredientsCents = sum('INGREDIENT');
+  const ingredientsCents = sum('INGREDIENT') + sum('PRODUCT');
   const packagingCents = sum('PACKAGING');
   const otherDirectCents = sum('OTHER');
   const cmvCents = ingredientsCents + packagingCents + otherDirectCents;

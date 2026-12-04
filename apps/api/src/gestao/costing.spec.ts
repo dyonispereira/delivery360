@@ -23,6 +23,12 @@ describe('Ficha técnica (CMV)', () => {
     expect(s.cmvHealth).toBe('attention');
   });
 
+  it('produto pronto (revenda) entra no CMV como ingrediente', () => {
+    const s = costSheet(800, [{ name: 'Coca-Cola lata', kind: 'PRODUCT', costCents: 350 }], rates);
+    expect(s.ingredientsCents).toBe(350);
+    expect(s.cmvCents).toBe(350);
+  });
+
   it('outras despesas do produto somam aos impostos e taxas', () => {
     expect(costSheet(3000, burger, rates, 500).variableCents).toBe(450);
   });

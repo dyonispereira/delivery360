@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   CHANNEL_LABELS,
@@ -10,12 +10,15 @@ import {
   DEFAULT_RATES,
   formatBRL,
   parseBRL,
+  prepItemCost,
+  type Prep,
   type ChannelConfig,
   type ChannelPrices,
   type CostItem,
   type CostItemKind,
   type FinanceRates,
 } from '@delivery360/shared';
+import { api } from '@/lib/api';
 
 export type RatesInfo = FinanceRates & { configured: boolean; channels?: ChannelConfig[] };
 
@@ -23,6 +26,9 @@ interface Row {
   name: string;
   kind: CostItemKind;
   text: string;
+  /** Item que vem de um preparo (aba Preparos): custo = quantidade × custo de 1 unidade. */
+  prepId?: string;
+  prepQty?: string;
 }
 
 const toText = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
@@ -48,17 +54,34 @@ export function CostSheetEditor({
   rates: RatesInfo | null;
   onChange: (items: CostItem[], extraCostBps: number) => void;
 }) {
-  const [rows, setRows] = useState<Row[]>(() => items.map((i) => ({ name: i.name, kind: i.kind, text: toText(i.costCents) })));
+  const [rows, setRows] = useState<Row[]>(() =>
+    items.map((i) => ({ name: i.name, kind: i.kind, text: toText(i.costCents), prepId: i.prepId, prepQty: i.prepId ? String(i.prepQty ?? 1).replace('.', ',') : undefined })),
+  );
   const [extraText, setExtraText] = useState(pctText(extraCostBps));
+  const [preps, setPreps] = useState<Prep[]>([]);
+  useEffect(() => {
+    api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch(() => undefined);
+  }, []);
   const r = rates ?? { ...DEFAULT_RATES, configured: false };
+  const prepById = new Map(preps.map((p) => [p.id, p]));
 
-  const parsed = (list: Row[]): CostItem[] => list.map((x) => ({ name: x.name, kind: x.kind, costCents: parseBRL(x.text || '0') ?? 0 }));
+  const qtyOf = (x: Row) => Number((x.prepQty ?? '1').replace(',', '.')) || 0;
+  const parsed = (list: Row[]): CostItem[] =>
+    list.map((x) => {
+      const prep = x.prepId ? prepById.get(x.prepId) : undefined;
+      // Enquanto a lista de preparos carrega, mantém o custo salvo.
+      if (x.prepId && prep) return { name: prep.name, kind: x.kind, costCents: prepItemCost(prep.unitCostCents, qtyOf(x)), prepId: x.prepId, prepQty: qtyOf(x) };
+      if (x.prepId) return { name: x.name, kind: x.kind, costCents: parseBRL(x.text || '0') ?? 0, prepId: x.prepId, prepQty: qtyOf(x) };
+      return { name: x.name, kind: x.kind, costCents: parseBRL(x.text || '0') ?? 0 };
+    });
   const extraBps = Math.round((Number(extraText.replace(',', '.')) || 0) * 100);
   const update = (list: Row[], extra = extraBps) => {
     setRows(list);
     onChange(parsed(list), extra);
   };
   const s = costSheet(priceCents, parsed(rows), r, extraBps);
+  // No resumo, cada item aparece pelo próprio nome (ex.: "Coca-Cola lata"), não pelo tipo.
+  const named = parsed(rows).filter((x) => x.name.trim());
   const taxFee = r.salesTaxBps + Math.max(r.pixFeeBps, r.creditFeeBps, r.cardOnDeliveryFeeBps);
   const health = {
     good: ['bg-emerald-50 text-emerald-800', 'CMV saudável (até 30% do preço)'],
@@ -71,16 +94,51 @@ export function CostSheetEditor({
     <section className="space-y-3 rounded-xl border border-zinc-200 p-3" aria-label="Ficha técnica">
       <div>
         <h3 className="font-semibold">Ficha técnica (CMV)</h3>
-        <p className="text-xs text-zinc-500">Custo de cada item usado em 1 unidade. Ex.: pão R$ 3,00, hambúrguer R$ 5,00, queijo R$ 1,00, embalagem R$ 0,30.</p>
+        <p className="text-xs text-zinc-500">
+          Custo de cada item usado em 1 unidade, com o nome que quiser. Ex.: pão R$ 3,00, hambúrguer R$ 5,00, queijo R$ 1,00, embalagem R$ 0,30.
+          Produto de revenda (ex.: refrigerante lata): use &quot;+ Produto pronto&quot; com o nome e o valor pago ao fornecedor. O que você
+          produz (hambúrguer, molho): cadastre na aba Preparos e use &quot;+ Preparo&quot;.
+        </p>
       </div>
 
       <div className="space-y-2">
-        {rows.map((row, i) => (
+        {rows.map((row, i) =>
+          row.prepId ? (
+            <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
+              <select
+                className="input px-2 py-1.5 text-sm"
+                aria-label={`Preparo do item ${i + 1}`}
+                value={row.prepId}
+                onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, prepId: e.target.value, name: prepById.get(e.target.value)?.name ?? x.name } : x)))}
+              >
+                {!prepById.has(row.prepId) && <option value={row.prepId}>{row.name}</option>}
+                {preps.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1 text-xs text-zinc-500">
+                <input
+                  className="input w-14 px-2 py-1.5 text-right text-sm"
+                  aria-label={`Quantidade do preparo ${i + 1}`}
+                  inputMode="decimal"
+                  value={row.prepQty ?? '1'}
+                  onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, prepQty: e.target.value } : x)))}
+                />
+                un.
+              </label>
+              <span className="px-2 text-right text-sm text-zinc-700" title="Custo pelo preparo (aba Preparos)">
+                {toText(parsed([row])[0].costCents) || '0,00'}
+              </span>
+              <button type="button" className="px-1 text-zinc-400 hover:text-red-600" aria-label={`Remover item ${i + 1}`} onClick={() => update(rows.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+          ) : (
           <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
             <input
               className="input px-2 py-1.5 text-sm"
               aria-label={`Item ${i + 1}`}
-              placeholder="Item"
+              placeholder="Nome (ex.: Pão, Coca-Cola lata)"
               value={row.name}
               onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
             />
@@ -106,11 +164,24 @@ export function CostSheetEditor({
               ✕
             </button>
           </div>
-        ))}
+          ),
+        )}
         <div className="flex flex-wrap gap-3 text-sm">
           <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'INGREDIENT', text: '' }])}>
             + Ingrediente
           </button>
+          <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'PRODUCT', text: '' }])}>
+            + Produto pronto
+          </button>
+          {preps.length > 0 && (
+            <button
+              type="button"
+              className="text-[var(--brand)] hover:underline"
+              onClick={() => update([...rows, { name: preps[0].name, kind: 'INGREDIENT', text: '', prepId: preps[0].id, prepQty: '1' }])}
+            >
+              + Preparo
+            </button>
+          )}
           <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: 'Embalagem', kind: 'PACKAGING', text: '' }])}>
             + Embalagem
           </button>
@@ -140,9 +211,10 @@ export function CostSheetEditor({
 
       <dl className="space-y-1 rounded-lg bg-zinc-50 p-3 text-sm">
         <Line label="Preço de venda" value={formatBRL(priceCents)} />
-        <Line label={`Ingredientes`} value={`− ${formatBRL(s.ingredientsCents)}`} />
-        {s.packagingCents > 0 && <Line label="Embalagem" value={`− ${formatBRL(s.packagingCents)}`} />}
-        {s.otherDirectCents > 0 && <Line label="Outros custos diretos" value={`− ${formatBRL(s.otherDirectCents)}`} />}
+        {named.length === 0 && <Line label="Itens da ficha" value={`− ${formatBRL(0)}`} />}
+        {named.map((it, i) => (
+          <Line key={i} label={it.name.trim()} value={`− ${formatBRL(it.costCents)}`} />
+        ))}
         <Line label={`CMV (${fmtPct(s.cmvPct)} do preço)`} value={formatBRL(s.cmvCents)} strong />
         <Line
           label={`Impostos e taxas (${fmtPct(taxFee / 100)})${extraBps ? ` + outras (${fmtPct(extraBps / 100)})` : ''}`}

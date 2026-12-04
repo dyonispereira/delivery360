@@ -283,6 +283,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #84 | Impressoras térmicas: 10 modelos pré-configurados, página de teste, ESC/POS pronto |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
+| #88 | Ficha técnica: "Produto pronto" (revenda), resumo item por item e **Preparos** (aba em Cardápio: matéria-prima + rendimento = custo por unidade; "+ Preparo" na ficha do lanche, custo acompanha a receita). Sem estoque ainda |
 
 ---
 

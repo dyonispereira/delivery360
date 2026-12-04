@@ -115,8 +115,26 @@ export class UpdateCategoryDto {
 
 export class CostItemDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada item da ficha técnica.' }) @MaxLength(80) name: string;
-  @IsIn(['INGREDIENT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+  @IsIn(['INGREDIENT', 'PRODUCT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
   @IsInt() @Min(0) @Max(MAX_CENTS) costCents: number;
+  /** Item que vem de um preparo: o custo é recalculado pelo preparo. */
+  @IsOptional() @IsUUID() prepId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(1000) prepQty?: number;
+}
+
+export class PrepInputDto {
+  @IsString() @MinLength(1, { message: 'Dê um nome a cada matéria-prima.' }) @MaxLength(80) name: string;
+  @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
+  @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
+  @IsInt() @Min(0) @Max(MAX_CENTS) priceCents: number;
+}
+
+/** Preparo (hambúrguer, molho...): matéria-prima de uma receita e quantas unidades ela rende. */
+export class PrepDto {
+  @IsString() @MinLength(1, { message: 'Dê um nome ao preparo.' }) @MaxLength(80) name: string;
+  @IsInt({ message: 'O rendimento é um número inteiro (ex.: 100).' }) @Min(1, { message: 'O rendimento precisa ser pelo menos 1.' }) @Max(1_000_000) yieldQty: number;
+  @IsOptional() @IsString() @MaxLength(60) yieldLabel?: string;
+  @IsArray() @ArrayMinSize(1, { message: 'Cadastre pelo menos uma matéria-prima.' }) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => PrepInputDto) inputs: PrepInputDto[];
 }
 
 /** Preço em cada app, em centavos. Sem valor = mesmo preço da loja. */
