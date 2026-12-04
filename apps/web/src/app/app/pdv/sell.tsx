@@ -613,7 +613,7 @@ function PixQr({ amountCents, document, state, onChange }: { amountCents: number
         </>
       )}
       <ErrorBox message={error} />
-      <button type="button" className="text-sm text-zinc-500 underline" onClick={() => void cancel()}>
+      <button type="button" className="mx-auto block text-sm text-zinc-500 underline" onClick={() => void cancel()}>
         {charge.status === 'EXPIRED' || changed ? 'Gerar outro Pix' : 'Cancelar Pix'}
       </button>
     </div>
