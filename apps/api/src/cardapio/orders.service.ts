@@ -18,6 +18,7 @@ import type { PaymentGateway } from '../payments/payment-gateway';
 import { CommissionService } from '../payments/commission.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { PdvPixService } from './pdv-pix.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
@@ -91,6 +92,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly campaigns: CampaignsService,
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
+    private readonly pdvPix: PdvPixService,
   ) {}
 
   onModuleInit() {
@@ -1437,7 +1439,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       return { received: true };
     }
     const tip = await this.prisma.tip.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
-    if (tip && tip.tenantId === tenantId) await this.markTipPaid('asaas', id);
+    if (tip && tip.tenantId === tenantId) {
+      await this.markTipPaid('asaas', id);
+      return { received: true };
+    }
+    // Pix gerado no caixa do PDV.
+    const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
+    if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid('asaas', id, PaymentAccountsService.feeCents(body.payment ?? {}));
     return { received: true };
   }
 

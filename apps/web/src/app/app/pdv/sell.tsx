@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatBRL, parseBRL, PDV_PAYMENT_METHODS, splitAmong, type PdvPayKey, type PublicProduct, type Receipt, type ReceiptKind, type TotemPendingOrder } from '@delivery360/shared';
 import { TotemQueue } from './totem-queue';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
@@ -10,13 +10,19 @@ import { lineOptions, lineUnit, MenuPicker, type CartLine } from '../salao/menu-
 import type { PdvState } from './page';
 
 type Menu = { categories: { id: string; name: string; products: PublicProduct[] }[]; topProductIds: string[] };
-interface PayLine {
+interface PayLine extends PixState {
   id: number;
   key: PdvPayKey;
   amount: string;
   received: string;
   /** Rateio: de quem é (vazio = pagamento único). */
   label: string;
+}
+/** Pix com QR Code: cobrança gerada, já caiu, ou registrado sem QR (recebido por fora). */
+interface PixState {
+  pixId?: string;
+  pixPaid?: boolean;
+  pixManual?: boolean;
 }
 interface SaleResult {
   orderId: string;
@@ -34,10 +40,11 @@ const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 /** Venda de balcão: escolhe os itens, cobra (pode dividir e calcular o troco) e sai o cupom. */
 export function SellView({ state, onSold }: { state: PdvState; onSold: () => void }) {
   const [menu, setMenu] = useState<Menu | null>(null);
-  const [autoPrint, setAutoPrint] = useState(true);
+  const [autoPrint, setAutoPrint] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [step, setStep] = useState<'cart' | 'pay'>('cart');
-  const [done, setDone] = useState<SaleResult | null>(null);
+  /** Última venda finalizada: aviso no topo com troco e botões de cupom (não trava a próxima venda). */
+  const [last, setLast] = useState<SaleResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Pedido do totem sendo recebido no caixa (no lugar do carrinho). */
   const [totem, setTotem] = useState<TotemPendingOrder | null>(null);
@@ -45,7 +52,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
   useEffect(() => {
     Promise.all([
       api<Menu>('/cardapio/salao/menu', { tenant: true }),
-      api<{ receiptAutoPrint: boolean }>('/cardapio/store', { tenant: true }).catch(() => ({ receiptAutoPrint: true })),
+      api<{ receiptAutoPrint: boolean }>('/cardapio/store', { tenant: true }).catch(() => ({ receiptAutoPrint: false })),
     ])
       .then(([m, s]) => {
         setMenu(m);
@@ -65,23 +72,11 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
   }
   const setQty = (key: string, q: number) => setCart((c) => (q <= 0 ? c.filter((l) => l.key !== key) : c.map((l) => (l.key === key ? { ...l, quantity: Math.min(50, q) } : l))));
 
-  if (done) {
-    return (
-      <SaleDone
-        result={done}
-        onNew={() => {
-          setDone(null);
-          if (!totem) setCart([]);
-          setTotem(null);
-          setStep('cart');
-        }}
-      />
-    );
-  }
   if (!menu) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   return (
     <div className="space-y-4">
+    {last && <LastSale key={last.orderId} result={last} onClose={() => setLast(null)} />}
     <TotemQueue
       activeId={totem?.id ?? null}
       onReceive={(o) => {
@@ -140,12 +135,17 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
             subtotal={totem ? totem.totalCents : subtotal}
             totem={totem}
             nfce={state.nfce}
+            pixQr={state.pixQr}
             onBack={() => {
               setTotem(null);
               setStep('cart');
             }}
             onDone={(r) => {
-              setDone(r);
+              // Finalizou: já volta para uma venda nova. O cupom fica no aviso do topo.
+              setLast(r);
+              if (!totem) setCart([]);
+              setTotem(null);
+              setStep('cart');
               onSold();
               if (autoPrint) void printReceipt(r.receipt).catch(() => undefined);
             }}
@@ -164,6 +164,7 @@ function Checkout({
   subtotal,
   totem,
   nfce,
+  pixQr,
   onBack,
   onDone,
 }: {
@@ -172,6 +173,8 @@ function Checkout({
   /** Recebendo um pedido do totem: total fixo, sem desconto e sempre vai para a cozinha. */
   totem: TotemPendingOrder | null;
   nfce: PdvState['nfce'];
+  /** A loja gera Pix com QR Code no caixa (conta Asaas conectada). */
+  pixQr: boolean;
   onBack: () => void;
   onDone: (r: SaleResult) => void;
 }) {
@@ -181,32 +184,58 @@ function Checkout({
   const [kitchen, setKitchen] = useState(true);
   const [receipt, setReceipt] = useState<ReceiptKind>(nfce.available ? nfce.defaultReceipt : 'NAO_FISCAL');
   const hint = totem?.payHint ? HINT_KEY[totem.payHint] : null;
-  const [pays, setPays] = useState<PayLine[]>(hint ? [{ id: 1, key: hint, amount: money(subtotal), received: '', label: '' }] : []);
+  /** Pagamento único (padrão): uma forma, valor = total. */
+  const [method, setMethod] = useState<PdvPayKey | null>(hint);
+  const [received, setReceived] = useState('');
+  const [single, setSingle] = useState<PixState>({});
+  /** Dividir: várias formas/cartões ou rateio entre clientes. Só liga quando o caixa pede. */
+  const [divide, setDivide] = useState(false);
+  const [pays, setPays] = useState<PayLine[]>([]);
   const [people, setPeople] = useState(2);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const discountCents = Math.min(subtotal, cents(discount));
   const total = subtotal - discountCents;
-  const paid = pays.reduce((s, p) => s + cents(p.amount), 0);
+  const lines: PayLine[] = divide ? pays : method ? [{ id: 0, key: method, amount: money(total), received, label: '', ...single }] : [];
+  // Com QR Code, a venda só fecha quando o Pix cai (ou o caixa marca que recebeu por fora).
+  const waitingPix = pixQr && lines.some((p) => p.key === 'PIX' && !p.pixPaid && !p.pixManual);
+  const paid = lines.reduce((s, p) => s + cents(p.amount), 0);
   const left = total - paid;
-  const change = pays.filter((p) => p.key === 'CASH').reduce((s, p) => s + Math.max(0, cents(p.received) - cents(p.amount)), 0);
+  const change = lines.filter((p) => p.key === 'CASH').reduce((s, p) => s + Math.max(0, cents(p.received) - cents(p.amount)), 0);
 
   const addPay = (key: PdvPayKey) => setPays((ps) => [...ps, { id: Date.now(), key, amount: money(Math.max(0, total - ps.reduce((s, p) => s + cents(p.amount), 0))), received: '', label: '' }]);
   // Rateio entre clientes: uma linha por pessoa, cada uma escolhe a forma (pode ser um cartão para cada).
-  const split = () => setPays(splitAmong(total, people).map((c, i) => ({ id: Date.now() + i, key: 'CREDIT', amount: money(c), received: '', label: `Cliente ${i + 1}` })));
+  const split = () => setPays(splitAmong(total, people).map((c, i) => ({ id: Date.now() + i, key: method ?? 'CREDIT', amount: money(c), received: '', label: `Cliente ${i + 1}` })));
+  function startDivide() {
+    // Leva o que já foi escolhido como primeira linha; o caixa completa com as outras formas.
+    setPays(method ? [{ id: Date.now(), key: method, amount: money(total), received, label: '', pixManual: single.pixManual }] : []);
+    setDivide(true);
+  }
   const setPay = (id: number, patch: Partial<PayLine>) => setPays((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-  // Notas comuns para o "valor entregue" (a próxima nota acima do valor em dinheiro).
-  const notesFor = useMemo(() => (amount: number) => [amount, ...[2000, 5000, 10000, 20000].filter((n) => n > amount)].slice(0, 4), []);
+
+  // Pagamento único em Pix: quando o Pix cai, a venda fecha sozinha (o caixa não precisa tocar em nada).
+  const pixPaidSingle = !divide && method === 'PIX' && !!single.pixPaid;
+  const autoFinished = useRef(false);
+  useEffect(() => {
+    if (pixPaidSingle && !autoFinished.current && left === 0) {
+      autoFinished.current = true;
+      void finish();
+    }
+  });
+  /** Já entrou dinheiro por Pix: não pode largar a venda sem finalizar. */
+  const pixLocked = lines.some((p) => p.pixPaid);
 
   async function finish() {
     setError(null);
     if (left > 0) return setError(`Falta receber ${formatBRL(left)}.`);
     setBusy(true);
-    const payments = pays.map((p) => ({ key: p.key, amountCents: cents(p.amount), receivedCents: p.key === 'CASH' && p.received ? cents(p.received) : undefined, label: p.label.trim() || undefined }));
+    if (waitingPix) return setError('Espere o Pix cair para finalizar.');
+    const pixChargeIds = lines.filter((p) => p.key === 'PIX' && p.pixPaid && p.pixId).map((p) => p.pixId!);
+    const payments = lines.map((p) => ({ key: p.key, amountCents: cents(p.amount), receivedCents: p.key === 'CASH' && p.received ? cents(p.received) : undefined, label: p.label.trim() || undefined }));
     try {
       if (totem) {
-        onDone(await api<SaleResult>(`/cardapio/pdv/totem/pedidos/${totem.id}/receber`, { method: 'POST', tenant: true, body: { payments, receipt, document: doc.trim() || undefined } }));
+        onDone(await api<SaleResult>(`/cardapio/pdv/totem/pedidos/${totem.id}/receber`, { method: 'POST', tenant: true, body: { payments, receipt, document: doc.trim() || undefined, pixChargeIds } }));
         return;
       }
       const r = await api<SaleResult>('/cardapio/pdv/vendas', {
@@ -220,6 +249,7 @@ function Checkout({
           discountCents: discountCents || undefined,
           kitchen,
           receipt,
+          pixChargeIds,
         },
       });
       onDone(r);
@@ -233,7 +263,7 @@ function Checkout({
   return (
     <div className="card space-y-4">
       <div className="flex items-center justify-between">
-        <button className="text-sm text-zinc-500 underline" onClick={onBack}>
+        <button className="text-sm text-zinc-500 underline disabled:no-underline disabled:opacity-40" disabled={pixLocked} title={pixLocked ? 'O Pix já foi pago: finalize a venda.' : undefined} onClick={onBack}>
           ← Itens
         </button>
         <h2 className="font-semibold">{totem ? `Totem · senha ${totem.ticket}` : 'Pagamento'}</h2>
@@ -262,7 +292,7 @@ function Checkout({
         </label>
         {!totem && <label className="block">
           <span className="label">Desconto (R$)</span>
-          <input className="input" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="0,00" />
+          <input className="input" inputMode="decimal" value={discount} disabled={lines.some((p) => p.pixId)} onChange={(e) => setDiscount(e.target.value)} placeholder="0,00" />
         </label>}
       </div>
 
@@ -314,77 +344,74 @@ function Checkout({
         </div>
       </div>
 
-      <div>
-        <p className="mb-1 text-sm font-semibold">Forma de pagamento</p>
-        <div className="grid grid-cols-4 gap-2">
-          {PDV_PAYMENT_METHODS.map((m) => (
-            <button key={m.key} type="button" className="rounded-xl border border-zinc-200 bg-white px-2 py-2 text-sm font-medium transition hover:border-[var(--brand)]" onClick={() => addPay(m.key)}>
-              <span className="block text-lg" aria-hidden>
-                {ICON[m.key]}
-              </span>
-              {m.label}
+      {divide ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold">Pagamento dividido</p>
+            <button type="button" className="text-sm text-zinc-500 underline" onClick={() => setDivide(false)}>
+              Voltar para pagamento único
             </button>
-          ))}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-50 p-2 text-sm">
-        <span className="font-medium">Dividir entre</span>
-        <div className="flex items-center rounded-lg border border-zinc-200 bg-white">
-          <button type="button" className="px-2.5 py-1" aria-label="Menos pessoas" onClick={() => setPeople((n) => Math.max(2, n - 1))}>
-            −
-          </button>
-          <span className="w-6 text-center font-semibold">{people}</span>
-          <button type="button" className="px-2.5 py-1" aria-label="Mais pessoas" onClick={() => setPeople((n) => Math.min(20, n + 1))}>
-            +
-          </button>
-        </div>
-        <span>clientes</span>
-        <button type="button" className="btn-ghost ml-auto px-3 py-1 text-sm" onClick={split}>
-          Ratear {formatBRL(total)}
-        </button>
-      </div>
-
-      {pays.length > 0 && (
-        <ul className="space-y-2">
-          {pays.map((p) => {
-            const label = PDV_PAYMENT_METHODS.find((m) => m.key === p.key)!.label;
-            return (
-              <li key={p.id} className="rounded-xl border border-zinc-200 p-2">
-                {(p.label || pays.length > 1) && (
-                  <input className="input mb-2 py-1 text-sm" aria-label="De quem é este pagamento" placeholder="De quem? (ex.: Ana)" maxLength={40} value={p.label} onChange={(e) => setPay(p.id, { label: e.target.value })} />
-                )}
-                <div className="flex items-center gap-2">
-                  <select className="input w-24 py-1.5 text-sm font-semibold" aria-label="Forma de pagamento" value={p.key} onChange={(e) => setPay(p.id, { key: e.target.value as PdvPayKey })}>
-                    {PDV_PAYMENT_METHODS.map((m) => (
-                      <option key={m.key} value={m.key}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input className="input flex-1 py-1.5" inputMode="decimal" aria-label={`Valor em ${label}`} value={p.amount} onChange={(e) => setPay(p.id, { amount: e.target.value })} />
-                  <button className="h-8 w-8 rounded-full text-zinc-400 hover:bg-zinc-100" aria-label={`Tirar ${label}`} onClick={() => setPays((ps) => ps.filter((x) => x.id !== p.id))}>
-                    ✕
-                  </button>
-                </div>
-                {p.key === 'CASH' && (
-                  <div className="mt-2 space-y-1">
+          </div>
+          <p className="text-xs text-zinc-500">Toque numa forma para somar mais um pagamento (ex.: dois cartões).</p>
+          <MethodButtons onPick={addPay} />
+          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-50 p-2 text-sm">
+            <span className="font-medium">Ratear entre</span>
+            <div className="flex items-center rounded-lg border border-zinc-200 bg-white">
+              <button type="button" className="px-2.5 py-1" aria-label="Menos pessoas" onClick={() => setPeople((n) => Math.max(2, n - 1))}>
+                −
+              </button>
+              <span className="w-6 text-center font-semibold">{people}</span>
+              <button type="button" className="px-2.5 py-1" aria-label="Mais pessoas" onClick={() => setPeople((n) => Math.min(20, n + 1))}>
+                +
+              </button>
+            </div>
+            <span>clientes</span>
+            <button type="button" className="btn-ghost ml-auto px-3 py-1 text-sm" onClick={split}>
+              Ratear {formatBRL(total)}
+            </button>
+          </div>
+          {pays.length > 0 && (
+            <ul className="space-y-2">
+              {pays.map((p) => {
+                const label = PDV_PAYMENT_METHODS.find((m) => m.key === p.key)!.label;
+                return (
+                  <li key={p.id} className="rounded-xl border border-zinc-200 p-2">
+                    <input className="input mb-2 py-1 text-sm" aria-label="De quem é este pagamento" placeholder="De quem? (opcional, ex.: Ana)" maxLength={40} value={p.label} onChange={(e) => setPay(p.id, { label: e.target.value })} />
                     <div className="flex items-center gap-2">
-                      <span className="w-20 text-xs text-zinc-500">Recebido</span>
-                      <input className="input flex-1 py-1.5" inputMode="decimal" aria-label="Valor entregue pelo cliente" placeholder="Quanto o cliente deu" value={p.received} onChange={(e) => setPay(p.id, { received: e.target.value })} />
+                      <select className="input w-24 py-1.5 text-sm font-semibold" aria-label="Forma de pagamento" disabled={!!p.pixId} value={p.key} onChange={(e) => setPay(p.id, { key: e.target.value as PdvPayKey })}>
+                        {PDV_PAYMENT_METHODS.map((m) => (
+                          <option key={m.key} value={m.key}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <input className="input flex-1 py-1.5" inputMode="decimal" aria-label={`Valor em ${label}`} disabled={!!p.pixId} value={p.amount} onChange={(e) => setPay(p.id, { amount: e.target.value })} />
+                      <button className="h-8 w-8 rounded-full text-zinc-400 hover:bg-zinc-100 disabled:opacity-30" aria-label={`Tirar ${label}`} disabled={!!p.pixPaid} onClick={() => setPays((ps) => ps.filter((x) => x.id !== p.id))}>
+                        ✕
+                      </button>
                     </div>
-                    <div className="flex flex-wrap gap-1 pl-[5.5rem]">
-                      {notesFor(cents(p.amount)).map((n, i) => (
-                        <button key={n} type="button" className="rounded-full border border-zinc-200 px-2 py-0.5 text-xs" onClick={() => setPay(p.id, { received: money(n) })}>
-                          {i === 0 ? 'Exato' : formatBRL(n)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                    {p.key === 'CASH' && <CashReceived amount={cents(p.amount)} received={p.received} onChange={(v) => setPay(p.id, { received: v })} />}
+                    {p.key === 'PIX' && pixQr && cents(p.amount) > 0 && (
+                      <PixQr amountCents={cents(p.amount)} document={doc} state={p} onChange={(patch) => setPay(p.id, patch)} />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-sm font-semibold">Forma de pagamento</p>
+          <MethodButtons selected={method} locked={!!single.pixId} onPick={setMethod} />
+          {method === 'CASH' && <CashReceived amount={total} received={received} onChange={setReceived} />}
+          {method === 'PIX' && pixQr && total > 0 && (
+            <PixQr amountCents={total} document={doc} state={single} onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))} />
+          )}
+          <button type="button" className="text-sm text-zinc-600 underline disabled:opacity-40" disabled={!!single.pixId} onClick={startDivide}>
+            Dividir pagamento (vários cartões ou clientes)
+          </button>
+        </div>
       )}
 
       {change > 0 && (
@@ -393,16 +420,208 @@ function Checkout({
           <p className="text-3xl font-bold text-emerald-700">{formatBRL(change)}</p>
         </div>
       )}
-      {pays.length > 0 && left !== 0 && <p className={`text-sm font-medium ${left > 0 ? 'text-amber-700' : 'text-red-700'}`}>{left > 0 ? `Falta ${formatBRL(left)}` : `Passou ${formatBRL(-left)} do total`}</p>}
+      {divide && pays.length > 0 && left !== 0 && <p className={`text-sm font-medium ${left > 0 ? 'text-amber-700' : 'text-red-700'}`}>{left > 0 ? `Falta ${formatBRL(left)}` : `Passou ${formatBRL(-left)} do total`}</p>}
+      {waitingPix && <p className="text-sm font-medium text-amber-700">Esperando o Pix cair para finalizar.</p>}
       <ErrorBox message={error} />
-      <button className="btn-primary w-full py-3 text-base" disabled={busy || !pays.length || left !== 0} onClick={finish}>
+      <button className="btn-primary w-full py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix} onClick={() => void finish()}>
         {busy ? 'Finalizando...' : `${totem ? 'Recebido, mandar para a cozinha' : 'Finalizar venda'} · ${receipt === 'NFCE' ? 'NFC-e' : 'cupom não fiscal'}`}
       </button>
     </div>
   );
 }
 
-function SaleDone({ result, onNew }: { result: SaleResult; onNew: () => void }) {
+/** Botões das formas de pagamento. Com `selected`, funcionam como escolha única (o escolhido fica marcado). */
+function MethodButtons({ selected, locked, onPick }: { selected?: PdvPayKey | null; locked?: boolean; onPick: (k: PdvPayKey) => void }) {
+  return (
+    <div className="grid grid-cols-4 gap-2" role={selected !== undefined ? 'radiogroup' : undefined} aria-label="Forma de pagamento">
+      {PDV_PAYMENT_METHODS.map((m) => {
+        const on = selected === m.key;
+        return (
+          <button
+            key={m.key}
+            type="button"
+            role={selected !== undefined ? 'radio' : undefined}
+            aria-checked={selected !== undefined ? on : undefined}
+            disabled={locked && !on}
+            className={`rounded-xl border px-2 py-2 text-sm font-medium transition hover:border-[var(--brand)] disabled:opacity-40 ${on ? 'border-[var(--brand)] bg-orange-50 ring-1 ring-[var(--brand)]' : 'border-zinc-200 bg-white'}`}
+            onClick={() => onPick(m.key)}
+          >
+            <span className="block text-lg" aria-hidden>
+              {ICON[m.key]}
+            </span>
+            {m.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Dinheiro: quanto o cliente entregou, com atalhos de notas (o troco aparece embaixo). */
+function CashReceived({ amount, received, onChange }: { amount: number; received: string; onChange: (v: string) => void }) {
+  const notes = [amount, ...[2000, 5000, 10000, 20000].filter((n) => n > amount)].slice(0, 4);
+  return (
+    <div className="mt-2 space-y-1">
+      <div className="flex items-center gap-2">
+        <span className="w-20 text-xs text-zinc-500">Recebido</span>
+        <input className="input flex-1 py-1.5" inputMode="decimal" aria-label="Valor entregue pelo cliente" placeholder="Quanto o cliente deu" value={received} onChange={(e) => onChange(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap gap-1 pl-[5.5rem]">
+        {notes.map((n, i) => (
+          <button key={n} type="button" className="rounded-full border border-zinc-200 px-2 py-0.5 text-xs" onClick={() => onChange(money(n))}>
+            {i === 0 ? 'Exato' : formatBRL(n)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+interface PixCharge {
+  id: string;
+  amountCents: number;
+  status: 'PENDING' | 'PAID' | 'EXPIRED';
+  pixCopyPaste: string | null;
+  pixQrImage: string | null;
+  expiresAt: string | null;
+  test: boolean;
+}
+
+/**
+ * Pix com QR Code na tela do caixa (conta Asaas da loja). Fica conferindo até o Pix cair.
+ * "Recebi por fora" registra sem QR (ex.: Pix na chave da loja, conferido no app do banco).
+ */
+function PixQr({ amountCents, document, state, onChange }: { amountCents: number; document: string; state: PixState; onChange: (patch: Partial<PixState>) => void }) {
+  const [charge, setCharge] = useState<PixCharge | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const notify = useRef(onChange);
+  notify.current = onChange;
+
+  // Voltou para esta tela com um Pix já gerado: carrega de novo (não gera outro).
+  const pixId = state.pixId;
+  useEffect(() => {
+    if (pixId && !charge) api<PixCharge>(`/cardapio/pdv/pix/${pixId}`, { tenant: true }).then(setCharge).catch(() => undefined);
+  }, [pixId, charge]);
+
+  // Confere a cada 3 s enquanto espera (o aviso do Asaas costuma chegar em segundos).
+  const pendingId = charge?.status === 'PENDING' ? charge.id : null;
+  useEffect(() => {
+    if (!pendingId) return;
+    const t = setInterval(() => {
+      api<PixCharge>(`/cardapio/pdv/pix/${pendingId}`, { tenant: true })
+        .then((c) => {
+          setCharge(c);
+          if (c.status === 'PAID') notify.current({ pixPaid: true });
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(t);
+  }, [pendingId]);
+
+  async function generate() {
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await api<PixCharge>('/cardapio/pdv/pix', { method: 'POST', tenant: true, body: { amountCents, document: document.trim() || undefined } });
+      setCharge(c);
+      onChange({ pixId: c.id, pixPaid: false, pixManual: false });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancel() {
+    if (charge) await api(`/cardapio/pdv/pix/${charge.id}/cancelar`, { method: 'POST', tenant: true, body: {} }).catch(() => undefined);
+    setCharge(null);
+    onChange({ pixId: undefined, pixPaid: false });
+  }
+  async function simulate() {
+    if (!charge) return;
+    const c = await api<PixCharge>(`/cardapio/pdv/pix/${charge.id}/simular`, { method: 'POST', tenant: true, body: {} }).catch((e) => {
+      setError((e as Error).message);
+      return null;
+    });
+    if (c) {
+      setCharge(c);
+      if (c.status === 'PAID') onChange({ pixPaid: true });
+    }
+  }
+
+  if (state.pixManual) {
+    return (
+      <p className="mt-2 rounded-xl bg-zinc-50 p-2 text-xs text-zinc-600">
+        Pix registrado sem QR Code (recebido por fora).{' '}
+        <button type="button" className="underline" onClick={() => onChange({ pixManual: false })}>
+          Gerar QR Code
+        </button>
+      </p>
+    );
+  }
+  if (state.pixPaid) {
+    return <p className="mt-2 rounded-xl bg-emerald-50 p-3 text-center font-semibold text-emerald-700">✓ Pix {charge ? `de ${formatBRL(charge.amountCents)} ` : ''}recebido</p>;
+  }
+  if (!charge && pixId) return <Spinner />;
+  if (!charge) {
+    return (
+      <div className="mt-2 space-y-1">
+        <button type="button" className="btn-primary w-full" disabled={busy} onClick={() => void generate()}>
+          {busy ? 'Gerando Pix...' : `Gerar QR Code do Pix · ${formatBRL(amountCents)}`}
+        </button>
+        <button type="button" className="w-full text-xs text-zinc-500 underline" onClick={() => onChange({ pixManual: true })}>
+          Já recebi o Pix por fora (chave da loja)
+        </button>
+        <ErrorBox message={error} />
+      </div>
+    );
+  }
+  const changed = charge.amountCents !== amountCents;
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-zinc-200 bg-white p-3 text-center">
+      {charge.status === 'EXPIRED' ? (
+        <p className="text-sm text-amber-800">Este Pix venceu sem pagamento.</p>
+      ) : changed ? (
+        <p className="text-sm text-amber-800">O valor mudou depois de gerar o Pix. Cancele e gere de novo.</p>
+      ) : (
+        <>
+          <p className="text-sm font-semibold">Mostre o QR Code para o cliente · {formatBRL(charge.amountCents)}</p>
+          {charge.pixQrImage ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={`data:image/png;base64,${charge.pixQrImage}`} alt="QR Code do Pix" className="mx-auto h-52 w-52" />
+          ) : (
+            <p className="rounded-lg bg-zinc-50 p-2 text-xs text-zinc-500">Pix de teste: sem imagem de QR Code.</p>
+          )}
+          {charge.pixCopyPaste && (
+            <button
+              type="button"
+              className="btn-ghost w-full text-sm"
+              onClick={() => void navigator.clipboard?.writeText(charge.pixCopyPaste!).then(() => setCopied(true)).catch(() => undefined)}
+            >
+              {copied ? 'Código copiado' : 'Copiar Pix copia e cola'}
+            </button>
+          )}
+          <p className="flex items-center justify-center gap-2 text-sm text-zinc-600">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" aria-hidden /> Esperando o pagamento...
+          </p>
+          {charge.test && (
+            <button type="button" className="text-xs text-zinc-500 underline" onClick={() => void simulate()}>
+              Simular pagamento (teste)
+            </button>
+          )}
+        </>
+      )}
+      <ErrorBox message={error} />
+      <button type="button" className="text-sm text-zinc-500 underline" onClick={() => void cancel()}>
+        {charge.status === 'EXPIRED' || changed ? 'Gerar outro Pix' : 'Cancelar Pix'}
+      </button>
+    </div>
+  );
+}
+
+/** Aviso da última venda no topo do PDV: troco, NFC-e e botões do cupom, sem travar a próxima venda. */
+function LastSale({ result, onClose }: { result: SaleResult; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState(result.receipt);
   const [busy, setBusy] = useState(false);
@@ -424,26 +643,31 @@ function SaleDone({ result, onNew }: { result: SaleResult; onNew: () => void }) 
   }
 
   return (
-    <div className="card mx-auto max-w-md space-y-4 text-center">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-3xl text-emerald-700" aria-hidden>
-        ✓
-      </div>
-      <div>
-        <h2 className="text-lg font-semibold">Venda #{result.number} finalizada</h2>
-        <p className="text-sm text-zinc-500">{formatBRL(result.totalCents)}</p>
-      </div>
-      {result.changeCents > 0 && (
-        <div className="rounded-xl bg-emerald-50 p-3">
-          <p className="text-sm text-emerald-800">Troco</p>
-          <p className="text-4xl font-bold text-emerald-700">{formatBRL(result.changeCents)}</p>
+    <div className="card space-y-3 border-emerald-200 bg-emerald-50/60" role="status">
+      <div className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xl text-emerald-700" aria-hidden>
+          ✓
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">Venda #{result.number} finalizada · {formatBRL(result.totalCents)}</p>
+          {receipt.kind === 'NFCE' && fiscal && (
+            <p className="text-sm text-zinc-600">
+              NFC-e nº {fiscal.number} autorizada{receipt.test ? ' (homologação, sem valor fiscal)' : ''}.
+            </p>
+          )}
         </div>
-      )}
-      {receipt.kind === 'NFCE' && fiscal ? (
-        <p className="rounded-xl bg-zinc-50 p-2 text-sm">
-          NFC-e nº {fiscal.number} autorizada{receipt.test ? ' (homologação, sem valor fiscal)' : ''}.
-        </p>
-      ) : result.fiscalError ? (
-        <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-left text-sm text-amber-900">
+        {result.changeCents > 0 && (
+          <div className="text-right">
+            <p className="text-xs text-emerald-800">Troco</p>
+            <p className="text-2xl font-bold text-emerald-700">{formatBRL(result.changeCents)}</p>
+          </div>
+        )}
+        <button className="h-8 w-8 shrink-0 rounded-full text-zinc-400 hover:bg-white" aria-label="Fechar aviso" onClick={onClose}>
+          ✕
+        </button>
+      </div>
+      {!(receipt.kind === 'NFCE' && fiscal) && result.fiscalError && (
+        <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           <p>
             <b>A NFC-e não saiu:</b> {result.fiscalError} A venda está registrada.
           </p>
@@ -451,19 +675,16 @@ function SaleDone({ result, onNew }: { result: SaleResult; onNew: () => void }) 
             {busy ? 'Emitindo...' : 'Tentar emitir de novo'}
           </button>
         </div>
-      ) : null}
+      )}
       <ErrorBox message={error} />
-      <div className="grid grid-cols-2 gap-2">
-        <button className="btn-ghost" onClick={() => void printReceipt(receipt).catch((e) => setError((e as Error).message))}>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-ghost bg-white text-sm" onClick={() => void printReceipt(receipt).catch((e) => setError((e as Error).message))}>
           🖨️ Imprimir cupom
         </button>
-        <button className="btn-ghost" onClick={() => void openReceiptPdf(result.orderId).catch((e) => setError((e as Error).message))}>
+        <button className="btn-ghost bg-white text-sm" onClick={() => void openReceiptPdf(result.orderId).catch((e) => setError((e as Error).message))}>
           📄 Ver PDF
         </button>
       </div>
-      <button className="btn-primary w-full py-3 text-base" onClick={onNew} autoFocus>
-        Nova venda
-      </button>
     </div>
   );
 }

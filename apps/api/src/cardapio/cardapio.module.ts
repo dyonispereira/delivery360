@@ -22,12 +22,13 @@ import { LoyaltyService } from './loyalty.service';
 import { PdvController } from './pdv.controller';
 import { TotemService } from './totem.service';
 import { PdvService } from './pdv.service';
+import { PdvPixService } from './pdv-pix.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 
 @Module({
   imports: [EstoqueModule],
   controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiscalService, TotemService],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, PdvPixService, FiscalService, TotemService],
   exports: [OrdersService],
 })
 export class CardapioModule {}

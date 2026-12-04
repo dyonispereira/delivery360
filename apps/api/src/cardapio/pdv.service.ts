@@ -9,6 +9,7 @@ import { normalizeDocument } from './document';
 import { CashMovementDto, CloseCashDto, OpenCashDto, PdvSaleDto } from './cardapio.dto';
 import { OrdersService, trackingCode } from './orders.service';
 import { refundOrderPoints } from './loyalty.service';
+import { attachPdvPix } from './pdv-pix.service';
 
 type Db = Prisma.TransactionClient | PrismaService;
 const BALCAO_CUSTOMER_KEY = 'balcao';
@@ -273,6 +274,7 @@ export class PdvService {
           },
         },
       });
+      await attachPdvPix(tx, tenantId, created.id, dto.pixChargeIds ?? [], settled.filter((p) => p.key === 'PIX').reduce((s, p) => s + p.amountCents, 0));
       await this.orders.publishReceived(tx, created.id, tenantId, totalCents, main);
       await this.events.publish(tenantId, 'pdv.venda_paga', { orderId: created.id }, tx);
       if (!dto.kitchen) await this.events.publish(tenantId, 'pedido.status', { orderId: created.id, from: 'PAID', to: 'COMPLETED', totalCents }, tx);

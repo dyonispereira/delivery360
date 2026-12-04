@@ -652,6 +652,14 @@ export class PdvSaleDto {
   @IsBoolean() kitchen: boolean;
   /** Cupom não fiscal ou NFC-e. */
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
+  /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+}
+
+/** Pix do balcão: valor a cobrar e, se o cliente quiser, o CPF/CNPJ dele. */
+export class PdvPixDto {
+  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
 export class CancelSaleDto {
@@ -717,4 +725,6 @@ export class TotemPayDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
 }
