@@ -6,6 +6,7 @@ import { ErrorBox } from '@/components/ui';
 import { useCurrentTenant } from '../tenant-context';
 import { MenuEditor } from './menu-editor';
 import { PrepsEditor } from './preps-editor';
+import { EstoquePanel } from './estoque-panel';
 import { StoreSettings } from './store-settings';
 import { ZonesEditor } from './zones-editor';
 import { MarketingPanel } from './marketing-panel';
@@ -21,6 +22,7 @@ import { SchedulingSettings } from './scheduling-settings';
 const TABS = [
   { id: 'menu', label: 'Cardápio' },
   { id: 'preparos', label: 'Preparos' },
+  { id: 'estoque', label: 'Estoque' },
   { id: 'loja', label: 'Loja online' },
   { id: 'cupons', label: 'Cupons' },
   { id: 'bairros', label: 'Taxa de entrega' },
@@ -48,7 +50,7 @@ export default function CardapioPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Cardápio e loja</h1>
         <div className="flex gap-1 overflow-x-auto rounded-lg bg-zinc-100 p-1">
-          {TABS.filter((t) => !['canais', 'marketing', 'preparos'].includes(t.id) || canEdit).map((t) => (
+          {TABS.filter((t) => !['canais', 'marketing', 'preparos', 'estoque'].includes(t.id) || canEdit).map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
@@ -61,6 +63,7 @@ export default function CardapioPage() {
       </div>
       {tab === 'menu' && <MenuEditor canEdit={canEdit} />}
       {tab === 'preparos' && canEdit && <PrepsEditor />}
+      {tab === 'estoque' && canEdit && <EstoquePanel />}
       {tab === 'loja' && (
         <div className="space-y-4">
           <StoreSettings canEdit={canEdit} />

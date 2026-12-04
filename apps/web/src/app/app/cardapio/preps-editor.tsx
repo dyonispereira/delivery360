@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatBRL, parseBRL, PREP_UNIT_LABELS, prepSummary, type Prep, type PrepInput, type PrepUnit } from '@delivery360/shared';
+import { formatBRL, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
+import { Combobox } from '@/components/combobox';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
@@ -35,10 +36,17 @@ const toForm = (p: Prep): Form => ({
   yieldLabel: p.yieldLabel,
   inputs: p.inputs.map((i) => ({ name: i.name, qty: qtyText(i.qty), unit: i.unit, price: money(i.priceCents) })),
 });
-const parsedInputs = (rows: InputRow[]): PrepInput[] =>
+const plain = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+type StockByName = Map<string, StockItem>;
+/** Matéria-prima com o mesmo nome de um item do estoque fica ligada a ele: medida e preço (custo médio) vêm do estoque. */
+const parsedInputs = (rows: InputRow[], stock: StockByName): PrepInput[] =>
   rows
     .filter((r) => r.name.trim())
-    .map((r) => ({ name: r.name.trim(), qty: num(r.qty) || 0, unit: r.unit, priceCents: parseBRL(r.price || '0') ?? 0 }));
+    .map((r) => {
+      const s = stock.get(plain(r.name));
+      if (s) return { name: s.name, qty: num(r.qty) || 0, unit: s.unit, priceCents: s.avgCostCents, stockItemId: s.id };
+      return { name: r.name.trim(), qty: num(r.qty) || 0, unit: r.unit, priceCents: parseBRL(r.price || '0') ?? 0 };
+    });
 
 /**
  * Preparos de produção própria: hambúrguer, molho, massa...
@@ -47,6 +55,7 @@ const parsedInputs = (rows: InputRow[]): PrepInput[] =>
  */
 export function PrepsEditor() {
   const [preps, setPreps] = useState<Prep[] | null>(null);
+  const [stock, setStock] = useState<StockByName>(new Map());
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -54,13 +63,16 @@ export function PrepsEditor() {
   const load = () => api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch((e) => setError(e.message));
   useEffect(() => {
     load();
+    api<StockItem[]>('/estoque/itens', { tenant: true })
+      .then((list) => setStock(new Map(list.map((i) => [plain(i.name), i]))))
+      .catch(() => undefined);
   }, []);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form || saving) return;
     const yieldQty = Math.round(num(form.yieldQty));
-    const inputs = parsedInputs(form.inputs);
+    const inputs = parsedInputs(form.inputs, stock);
     if (!form.name.trim()) return setError('Dê um nome ao preparo.');
     if (!inputs.length) return setError('Cadastre pelo menos uma matéria-prima.');
     if (inputs.some((i) => !(i.qty > 0))) return setError('Confira a quantidade de cada matéria-prima.');
@@ -129,13 +141,14 @@ export function PrepsEditor() {
           ))}
         </div>
       </div>
-      {form && <PrepForm form={form} setForm={setForm} onSubmit={save} onRemove={remove} prep={preps.find((p) => p.id === form.id)} saving={saving} error={error} />}
+      {form && <PrepForm stock={stock} form={form} setForm={setForm} onSubmit={save} onRemove={remove} prep={preps.find((p) => p.id === form.id)} saving={saving} error={error} />}
       {!form && <ErrorBox message={error} />}
     </div>
   );
 }
 
 function PrepForm({
+  stock,
   form,
   setForm,
   onSubmit,
@@ -144,6 +157,7 @@ function PrepForm({
   saving,
   error,
 }: {
+  stock: StockByName;
   form: Form;
   setForm: (f: Form | null) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -153,7 +167,7 @@ function PrepForm({
   error: string | null;
 }) {
   const yieldQty = Math.round(num(form.yieldQty)) || 0;
-  const s = prepSummary(parsedInputs(form.inputs), yieldQty);
+  const s = prepSummary(parsedInputs(form.inputs, stock), yieldQty);
   const setRow = (i: number, patch: Partial<InputRow>) => setForm({ ...form, inputs: form.inputs.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   const unitName = form.yieldLabel.trim() || 'unidade';
 
@@ -179,22 +193,39 @@ function PrepForm({
               <span>Preço (R$)</span>
               <span className="w-4" />
             </div>
-            {form.inputs.map((r, i) => (
-              <div key={i} className="grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
-                <input className="input px-2 py-1.5 text-sm" aria-label={`Matéria-prima ${i + 1}`} placeholder="Ex.: Coxão duro" value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} />
+            {form.inputs.map((r, i) => {
+              const linked = stock.get(plain(r.name));
+              return (
+                <div key={i} className="grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
+                {stock.size > 0 ? (
+                  <Combobox id={`prep-input-${i}`} placeholder="Ex.: Coxão duro" value={r.name} onChange={(v) => setRow(i, { name: v })} options={[...stock.values()].map((x) => x.name)} />
+                ) : (
+                  <input className="input px-2 py-1.5 text-sm" aria-label={`Matéria-prima ${i + 1}`} placeholder="Ex.: Coxão duro" value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} />
+                )}
                 <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${i + 1}`} inputMode="decimal" placeholder="6" value={r.qty} onChange={(e) => setRow(i, { qty: e.target.value })} />
-                <select className="input px-1 py-1.5 text-xs" aria-label={`Medida ${i + 1}`} value={r.unit} onChange={(e) => setRow(i, { unit: e.target.value as PrepUnit })}>
-                  {(Object.keys(PREP_UNIT_LABELS) as PrepUnit[]).map((u) => (
-                    <option key={u} value={u}>{PREP_UNIT_LABELS[u]}</option>
-                  ))}
-                </select>
-                <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Preço por ${PREP_UNIT_LABELS[r.unit]} ${i + 1}`} inputMode="decimal" placeholder="0,00" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} />
+                {linked ? (
+                  <span className="px-1 text-sm text-zinc-600">{STOCK_UNIT_SHORT[linked.unit]}</span>
+                ) : (
+                  <select className="input px-1 py-1.5 text-xs" aria-label={`Medida ${i + 1}`} value={r.unit} onChange={(e) => setRow(i, { unit: e.target.value as PrepUnit })}>
+                    {(Object.keys(PREP_UNIT_LABELS) as PrepUnit[]).map((u) => (
+                      <option key={u} value={u}>{PREP_UNIT_LABELS[u]}</option>
+                    ))}
+                  </select>
+                )}
+                {linked ? (
+                  <span className="px-2 text-right text-sm text-zinc-700" title="Custo médio do estoque">{money(linked.avgCostCents)}</span>
+                ) : (
+                  <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Preço por ${PREP_UNIT_LABELS[r.unit]} ${i + 1}`} inputMode="decimal" placeholder="0,00" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} />
+                )}
                 <button type="button" className="w-4 text-zinc-400 hover:text-red-600" aria-label={`Remover matéria-prima ${i + 1}`} onClick={() => setForm({ ...form, inputs: form.inputs.filter((_, j) => j !== i) })}>
                   ✕
                 </button>
-              </div>
-            ))}
-            <p className="text-xs text-zinc-500">Preço de compra por medida: ex.: R$ 42,99 o kg.</p>
+                </div>
+              );
+            })}
+            <p className="text-xs text-zinc-500">
+              Preço de compra por medida: ex.: R$ 42,99 o kg. Item do estoque usa o custo médio das compras e a produção dá baixa nele.
+            </p>
             <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setForm({ ...form, inputs: [...form.inputs, { name: '', qty: '', unit: 'KG', price: '' }] })}>
               + Matéria-prima
             </button>

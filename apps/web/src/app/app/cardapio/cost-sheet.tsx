@@ -12,6 +12,10 @@ import {
   parseBRL,
   prepItemCost,
   type Prep,
+  type StockItem,
+  STOCK_UNIT_SHORT,
+  costOfMilli,
+  toMilli,
   type ChannelConfig,
   type ChannelPrices,
   type CostItem,
@@ -29,6 +33,9 @@ interface Row {
   /** Item que vem de um preparo (aba Preparos): custo = quantidade × custo de 1 unidade. */
   prepId?: string;
   prepQty?: string;
+  /** Item do estoque: custo = custo médio × quantidade; a venda dá baixa. */
+  stockItemId?: string;
+  stockQty?: string;
 }
 
 const toText = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
@@ -55,19 +62,28 @@ export function CostSheetEditor({
   onChange: (items: CostItem[], extraCostBps: number) => void;
 }) {
   const [rows, setRows] = useState<Row[]>(() =>
-    items.map((i) => ({ name: i.name, kind: i.kind, text: toText(i.costCents), prepId: i.prepId, prepQty: i.prepId ? String(i.prepQty ?? 1).replace('.', ',') : undefined })),
+    items.map((i) => ({ name: i.name, kind: i.kind, text: toText(i.costCents), prepId: i.prepId, prepQty: i.prepId ? String(i.prepQty ?? 1).replace('.', ',') : undefined, stockItemId: i.stockItemId, stockQty: i.stockItemId ? String(i.stockQty ?? 1).replace('.', ',') : undefined })),
   );
   const [extraText, setExtraText] = useState(pctText(extraCostBps));
   const [preps, setPreps] = useState<Prep[]>([]);
+  const [stock, setStock] = useState<StockItem[]>([]);
   useEffect(() => {
     api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch(() => undefined);
+    api<StockItem[]>('/estoque/itens', { tenant: true }).then(setStock).catch(() => undefined);
   }, []);
+  const stockById = new Map(stock.map((x) => [x.id, x]));
+  const stockQtyOf = (x: Row) => Number((x.stockQty ?? '1').replace(',', '.')) || 0;
   const r = rates ?? { ...DEFAULT_RATES, configured: false };
   const prepById = new Map(preps.map((p) => [p.id, p]));
 
   const qtyOf = (x: Row) => Number((x.prepQty ?? '1').replace(',', '.')) || 0;
   const parsed = (list: Row[]): CostItem[] =>
     list.map((x) => {
+      if (x.stockItemId) {
+        const it = stockById.get(x.stockItemId);
+        const costCents = it ? costOfMilli(toMilli(stockQtyOf(x)), it.avgCostCents) : (parseBRL(x.text || '0') ?? 0);
+        return { name: it?.name ?? x.name, kind: x.kind, costCents, stockItemId: x.stockItemId, stockQty: stockQtyOf(x) };
+      }
       const prep = x.prepId ? prepById.get(x.prepId) : undefined;
       // Enquanto a lista de preparos carrega, mantém o custo salvo.
       if (x.prepId && prep) return { name: prep.name, kind: x.kind, costCents: prepItemCost(prep.unitCostCents, qtyOf(x)), prepId: x.prepId, prepQty: qtyOf(x) };
@@ -97,13 +113,44 @@ export function CostSheetEditor({
         <p className="text-xs text-zinc-500">
           Custo de cada item usado em 1 unidade, com o nome que quiser. Ex.: pão R$ 3,00, hambúrguer R$ 5,00, queijo R$ 1,00, embalagem R$ 0,30.
           Produto de revenda (ex.: refrigerante lata): use &quot;+ Produto pronto&quot; com o nome e o valor pago ao fornecedor. O que você
-          produz (hambúrguer, molho): cadastre na aba Preparos e use &quot;+ Preparo&quot;.
+          produz (hambúrguer, molho): cadastre na aba Preparos e use &quot;+ Preparo&quot;. Com o
+          estoque, use &quot;+ Do estoque&quot;: o custo acompanha as compras e a venda dá baixa.
         </p>
       </div>
 
       <div className="space-y-2">
         {rows.map((row, i) =>
-          row.prepId ? (
+          row.stockItemId ? (
+            <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
+              <select
+                className="input px-2 py-1.5 text-sm"
+                aria-label={`Item do estoque ${i + 1}`}
+                value={row.stockItemId}
+                onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, stockItemId: e.target.value, name: stockById.get(e.target.value)?.name ?? x.name } : x)))}
+              >
+                {!stockById.has(row.stockItemId) && <option value={row.stockItemId}>{row.name}</option>}
+                {stock.map((it) => (
+                  <option key={it.id} value={it.id}>{it.name}</option>
+                ))}
+              </select>
+              <label className="flex items-center gap-1 text-xs text-zinc-500">
+                <input
+                  className="input w-14 px-2 py-1.5 text-right text-sm"
+                  aria-label={`Quantidade do item ${i + 1}`}
+                  inputMode="decimal"
+                  value={row.stockQty ?? '1'}
+                  onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, stockQty: e.target.value } : x)))}
+                />
+                {STOCK_UNIT_SHORT[stockById.get(row.stockItemId)?.unit ?? 'UN']}
+              </label>
+              <span className="px-2 text-right text-sm text-zinc-700" title="Custo médio do estoque × quantidade">
+                {toText(parsed([row])[0].costCents) || '0,00'}
+              </span>
+              <button type="button" className="px-1 text-zinc-400 hover:text-red-600" aria-label={`Remover item ${i + 1}`} onClick={() => update(rows.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </div>
+          ) : row.prepId ? (
             <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
               <select
                 className="input px-2 py-1.5 text-sm"
@@ -173,6 +220,15 @@ export function CostSheetEditor({
           <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'PRODUCT', text: '' }])}>
             + Produto pronto
           </button>
+          {stock.length > 0 && (
+            <button
+              type="button"
+              className="text-[var(--brand)] hover:underline"
+              onClick={() => update([...rows, { name: stock[0].name, kind: 'INGREDIENT', text: '', stockItemId: stock[0].id, stockQty: '1' }])}
+            >
+              + Do estoque
+            </button>
+          )}
           {preps.length > 0 && (
             <button
               type="button"

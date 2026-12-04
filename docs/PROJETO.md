@@ -284,6 +284,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #84 | Impressoras térmicas: 10 modelos pré-configurados, página de teste, ESC/POS pronto |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 | #88 | Ficha técnica: "Produto pronto" (revenda), resumo item por item e **Preparos** (aba em Cardápio: matéria-prima + rendimento = custo por unidade; "+ Preparo" na ficha do lanche, custo acompanha a receita). Sem estoque ainda |
+| #89 | **Estoque** (aba em Cardápio): compra do mercado entra no estoque com custo médio e vira UMA conta a pagar (3.1/3.2/3.3); produção de preparo tira a matéria-prima e soma o pronto; venda (todos os canais) baixa pela ficha técnica e o cancelamento devolve; contagem/perda; "quanto dá para montar" |
 
 ---
 
