@@ -59,6 +59,8 @@ export function CostSheetEditor({
     onChange(parsed(list), extra);
   };
   const s = costSheet(priceCents, parsed(rows), r, extraBps);
+  // No resumo, cada item aparece pelo próprio nome (ex.: "Coca-Cola lata"), não pelo tipo.
+  const named = parsed(rows).filter((x) => x.name.trim());
   const taxFee = r.salesTaxBps + Math.max(r.pixFeeBps, r.creditFeeBps, r.cardOnDeliveryFeeBps);
   const health = {
     good: ['bg-emerald-50 text-emerald-800', 'CMV saudável (até 30% do preço)'],
@@ -71,7 +73,10 @@ export function CostSheetEditor({
     <section className="space-y-3 rounded-xl border border-zinc-200 p-3" aria-label="Ficha técnica">
       <div>
         <h3 className="font-semibold">Ficha técnica (CMV)</h3>
-        <p className="text-xs text-zinc-500">Custo de cada item usado em 1 unidade. Ex.: pão R$ 3,00, hambúrguer R$ 5,00, queijo R$ 1,00, embalagem R$ 0,30.</p>
+        <p className="text-xs text-zinc-500">
+          Custo de cada item usado em 1 unidade, com o nome que quiser. Ex.: pão R$ 3,00, hambúrguer R$ 5,00, queijo R$ 1,00, embalagem R$ 0,30.
+          Produto de revenda (ex.: refrigerante lata): use &quot;+ Produto pronto&quot; com o nome e o valor pago ao fornecedor.
+        </p>
       </div>
 
       <div className="space-y-2">
@@ -80,7 +85,7 @@ export function CostSheetEditor({
             <input
               className="input px-2 py-1.5 text-sm"
               aria-label={`Item ${i + 1}`}
-              placeholder="Item"
+              placeholder="Nome (ex.: Pão, Coca-Cola lata)"
               value={row.name}
               onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
             />
@@ -111,6 +116,9 @@ export function CostSheetEditor({
           <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'INGREDIENT', text: '' }])}>
             + Ingrediente
           </button>
+          <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'PRODUCT', text: '' }])}>
+            + Produto pronto
+          </button>
           <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: 'Embalagem', kind: 'PACKAGING', text: '' }])}>
             + Embalagem
           </button>
@@ -140,9 +148,10 @@ export function CostSheetEditor({
 
       <dl className="space-y-1 rounded-lg bg-zinc-50 p-3 text-sm">
         <Line label="Preço de venda" value={formatBRL(priceCents)} />
-        <Line label={`Ingredientes`} value={`− ${formatBRL(s.ingredientsCents)}`} />
-        {s.packagingCents > 0 && <Line label="Embalagem" value={`− ${formatBRL(s.packagingCents)}`} />}
-        {s.otherDirectCents > 0 && <Line label="Outros custos diretos" value={`− ${formatBRL(s.otherDirectCents)}`} />}
+        {named.length === 0 && <Line label="Itens da ficha" value={`− ${formatBRL(0)}`} />}
+        {named.map((it, i) => (
+          <Line key={i} label={it.name.trim()} value={`− ${formatBRL(it.costCents)}`} />
+        ))}
         <Line label={`CMV (${fmtPct(s.cmvPct)} do preço)`} value={formatBRL(s.cmvCents)} strong />
         <Line
           label={`Impostos e taxas (${fmtPct(taxFee / 100)})${extraBps ? ` + outras (${fmtPct(extraBps / 100)})` : ''}`}

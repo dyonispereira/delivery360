@@ -115,7 +115,7 @@ export class UpdateCategoryDto {
 
 export class CostItemDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada item da ficha técnica.' }) @MaxLength(80) name: string;
-  @IsIn(['INGREDIENT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+  @IsIn(['INGREDIENT', 'PRODUCT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
   @IsInt() @Min(0) @Max(MAX_CENTS) costCents: number;
 }
 
