@@ -17,3 +17,4 @@ export * from './sales-pitch';
 export * from './delivery-distance';
 export * from './promo-loss';
 export * from './printers';
+export * from './prep';

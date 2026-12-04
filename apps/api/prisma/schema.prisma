@@ -75,6 +75,7 @@ model Tenant {
   deliveryZones    DeliveryZone[]
   menuCategories   MenuCategory[]
   products         Product[]
+  preps            Prep[]
   customers        Customer[]
   orders           Order[]
   couriers         Courier[]
@@ -423,7 +424,7 @@ model Product {
   pdvCode         String?       @map("pdv_code")
   /// Preço em cada app, em centavos ({ "IFOOD": 3290 }). Sem preço = mesmo da loja.
   channelPrices   Json          @default("{}") @map("channel_prices")
-  /// Ficha técnica: [{ name, kind: INGREDIENT|PACKAGING|OTHER, costCents }] por unidade.
+  /// Ficha técnica: [{ name, kind: INGREDIENT|PRODUCT|PACKAGING|OTHER, costCents, prepId?, prepQty? }] por unidade.
   costItems       Json          @default("[]") @map("cost_items")
   /// Outras despesas variáveis só deste produto (pontos-base, 100 = 1%).
   extraCostBps    Int           @default(0) @map("extra_cost_bps")
@@ -447,6 +448,28 @@ model Product {
   @@unique([tenantId, pdvCode])
   @@index([tenantId, categoryId, position])
   @@map("products")
+}
+
+/// Preparo de produção própria (hambúrguer, molho...): matéria-prima e rendimento dão o custo de 1 unidade,
+/// que entra na ficha técnica dos produtos (costItems com prepId).
+model Prep {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid
+  name          String
+  /// Quantas unidades a receita rende (ex.: 100 hambúrgueres).
+  yieldQty      Int      @map("yield_qty")
+  /// Nome da unidade pronta (ex.: "hambúrguer de 100 g").
+  yieldLabel    String   @default("unidade") @map("yield_label")
+  /// Matéria-prima: [{ name, qty, unit: KG|G|L|ML|UN, priceCents }].
+  inputs        Json     @default("[]")
+  /// Custo de 1 unidade pronta, em centavos (calculado ao salvar).
+  unitCostCents Int      @default(0) @map("unit_cost_cents")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, name])
+  @@map("preps")
 }
 
 /// Grupo de adicionais de um produto (ex.: "Escolha a borda", mín. 1, máx. 1).

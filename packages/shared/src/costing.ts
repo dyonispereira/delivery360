@@ -18,6 +18,10 @@ export interface CostItem {
   kind: CostItemKind;
   /** Custo deste item em uma unidade do produto (ex.: pão R$ 3,00). */
   costCents: number;
+  /** Item que vem de um preparo (ex.: hambúrguer da casa): o custo acompanha o preparo. */
+  prepId?: string;
+  /** Quantas unidades do preparo vão no produto (ex.: 2 hambúrgueres). */
+  prepQty?: number;
 }
 
 /** Percentuais em pontos-base (100 = 1%). */

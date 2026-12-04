@@ -11,6 +11,7 @@ import { IfoodWebhookController } from './ifood-webhook.controller';
 import { IfoodPollingService } from './ifood-polling.service';
 import { CouponsService } from './coupons.service';
 import { CombosService } from './combos.service';
+import { PrepsService } from './preps.service';
 import { CampaignsService } from './campaigns.service';
 import { CampaignsController } from './campaigns.controller';
 import { SalaoController } from './salao.controller';
@@ -24,7 +25,7 @@ import { FiscalService } from '../fiscal/fiscal.service';
 
 @Module({
   controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, IfoodCatalogService, CouponsService, CombosService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiscalService, TotemService],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiscalService, TotemService],
   exports: [OrdersService],
 })
 export class CardapioModule {}

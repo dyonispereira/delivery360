@@ -481,6 +481,49 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await prisma.campaign.deleteMany({ where: { id: store.body.id } });
   });
 
+  it('preparos: blend do hambúrguer dá o custo por unidade e a ficha técnica do lanche acompanha', async () => {
+    const blend = {
+      name: 'Hambúrguer da casa',
+      yieldQty: 100,
+      yieldLabel: 'hambúrguer de 100 g',
+      inputs: [
+        { name: 'Coxão duro', qty: 6, unit: 'KG', priceCents: 4299 },
+        { name: 'Ponta de peito', qty: 4, unit: 'KG', priceCents: 3799 },
+      ],
+    };
+    expect((await as(staffToken).post('/cardapio/preparos').send(blend)).status).toBe(403);
+    expect((await owner().post('/cardapio/preparos').send({ ...blend, yieldQty: 0 })).status).toBe(400);
+    const prep = await owner().post('/cardapio/preparos').send(blend);
+    expect(prep.status).toBe(201);
+    expect(prep.body.unitCostCents).toBe(410);
+
+    const cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
+    const lanche = await owner()
+      .post('/cardapio/products')
+      .send({
+        categoryId: cat,
+        name: 'X-Duplo',
+        priceCents: 3500,
+        // o custo enviado é ignorado: vale o do preparo (2 × R$ 4,10)
+        costItems: [{ name: 'Hambúrguer da casa', kind: 'INGREDIENT', costCents: 1, prepId: prep.body.id, prepQty: 2 }, { name: 'Pão', kind: 'INGREDIENT', costCents: 150 }],
+      });
+    expect(lanche.status).toBe(201);
+    expect(lanche.body.costItems[0]).toMatchObject({ costCents: 820, prepId: prep.body.id, prepQty: 2 });
+
+    // carne subiu: o lanche acompanha
+    const caro = { ...blend, inputs: [{ ...blend.inputs[0], priceCents: 5000 }, blend.inputs[1]] };
+    expect((await owner().put(`/cardapio/preparos/${prep.body.id}`).send(caro)).body.unitCostCents).toBe(452);
+    const list = (await owner().get('/cardapio/preparos')).body;
+    expect(list.find((p: { id: string }) => p.id === prep.body.id).usedBy).toBe(1);
+    let saved = await prisma.product.findUnique({ where: { id: lanche.body.id } });
+    expect((saved!.costItems as { costCents: number }[])[0].costCents).toBe(904);
+
+    // apagar o preparo: o lanche fica com o último custo, como item comum
+    expect((await owner().delete(`/cardapio/preparos/${prep.body.id}`)).status).toBe(204);
+    saved = await prisma.product.findUnique({ where: { id: lanche.body.id } });
+    expect((saved!.costItems as { costCents: number; prepId?: string }[])[0]).toEqual({ name: 'Hambúrguer da casa', kind: 'INGREDIENT', costCents: 904 });
+  });
+
   it('combos: cria com produtos do cardápio e item só do combo, loja mostra a economia, pedido e CMV', async () => {
     const combosCat = (await owner().post('/cardapio/categories').send({ name: 'Combos' })).body.id;
     const coca = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Coca 2L', priceCents: 1400, costItems: [{ name: 'Coca', kind: 'INGREDIENT', costCents: 700 }] })).body.id;
