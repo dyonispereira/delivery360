@@ -43,7 +43,7 @@ const prices = (v: object | undefined) => (v === undefined ? undefined : (Object
 const PDV_TAKEN = 'Já existe outro produto com este código PDV.';
 
 const toJson = (items: CostItem[]) =>
-  items.map((i) => ({ name: i.name.trim(), kind: i.kind, costCents: i.costCents, ...(i.prepId ? { prepId: i.prepId, prepQty: i.prepQty } : {}) })) as Prisma.InputJsonValue;
+  items.map((i) => ({ name: i.name.trim(), kind: i.kind, costCents: i.costCents, ...(i.prepId ? { prepId: i.prepId, prepQty: i.prepQty } : {}), ...(i.stockItemId ? { stockItemId: i.stockItemId, stockQty: i.stockQty } : {}) })) as Prisma.InputJsonValue;
 
 @Injectable()
 export class CatalogService {

@@ -22,6 +22,10 @@ export interface CostItem {
   prepId?: string;
   /** Quantas unidades do preparo vão no produto (ex.: 2 hambúrgueres). */
   prepQty?: number;
+  /** Item do estoque (ex.: Pão brioche): o custo acompanha o custo médio e a venda dá baixa. */
+  stockItemId?: string;
+  /** Quanto do item vai em 1 produto, na medida do item (ex.: 1 un, 0,02 kg). */
+  stockQty?: number;
 }
 
 /** Percentuais em pontos-base (100 = 1%). */

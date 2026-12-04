@@ -25,6 +25,8 @@ export interface PrepInput {
   unit: PrepUnit;
   /** Preço pago por 1 unidade de compra (ex.: R$ 42,99 por kg), em centavos. */
   priceCents: number;
+  /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
+  stockItemId?: string;
 }
 
 export interface PrepSummary {
@@ -66,4 +68,6 @@ export interface Prep {
   unitCostCents: number;
   /** Quantos produtos do cardápio usam este preparo. */
   usedBy?: number;
+  /** Item do estoque com o preparo pronto (criado na primeira produção). */
+  stockItemId?: string | null;
 }
