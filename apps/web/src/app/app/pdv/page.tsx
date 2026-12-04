@@ -15,6 +15,8 @@ import { TotemSettings } from './totems';
 export interface PdvState {
   session: CashSessionView | null;
   nfce: { available: boolean; defaultReceipt: ReceiptKind; environment: string };
+  /** A loja tem conta Asaas: o Pix do balcão sai com QR Code na tela. */
+  pixQr: boolean;
 }
 
 type Tab = 'vender' | 'caixa' | 'vendas' | 'totens' | 'config';

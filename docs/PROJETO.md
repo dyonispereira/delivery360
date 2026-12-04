@@ -187,7 +187,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Pagamento:**
   - Dinheiro (com troco), Pix, Débito ou Crédito;
   - **vários cartões** na mesma venda;
-  - **rateio entre clientes** (divide o total por N pessoas, cada uma com a sua forma e o seu nome).
+  - **rateio entre clientes** (divide o total por N pessoas, cada uma com a sua forma e o seu nome);
+  - padrão é **pagamento único** na forma escolhida; dividir/ratear só abre no link "Dividir pagamento";
+  - **Pix com QR Code** (loja com Asaas conectado): o caixa gera o QR na tela (`PdvPixCharge`, conta Asaas da loja, **sem split**: a comissão vai na fatura mensal), confere pelo webhook e por consulta a cada 5 s, e a venda fecha sozinha quando o Pix cai. "Já recebi por fora" registra sem QR. Sem Asaas, o Pix só é registrado.
+- **Depois de finalizar:** volta direto para nova venda; aviso no topo com troco, Imprimir cupom e Ver PDF. Impressão automática é opcional (Configurações > Impressoras, desligada por padrão).
 - **Cupom:** em cada venda, **não fiscal ou NFC-e**. Sai na térmica (58 ou 80 mm, com vias e rodapé) e em **PDF**.
 - **Origem em todo cupom:** PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta.
 - **Impressoras (PR #84):** o dono escolhe o modelo do caixa e da cozinha numa lista pronta (`shared/printers.ts`: Epson TM-T20, Elgin i9/i8, Bematech MP-4200 TH/MP-100S TH, Daruma DR800, Tanca TP-650, Sweda SI-300, Control iD Print iD, Knup KP-IM607 58 mm + genéricas). O perfil traz papel, colunas, guilhotina, gaveta, acentos (CP850/CP860) e dica de driver; botão "Imprimir página de teste". Impressão hoje: janela do navegador (driver do fabricante); comandos ESC/POS já prontos (`escposDocument`) para a futura impressão direta sem janela (programinha no caixa), que também vai abrir a gaveta.

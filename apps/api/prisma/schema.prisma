@@ -363,7 +363,7 @@ model Store {
   receiptPrinterModel   String?         @map("receipt_printer_model")
   kitchenPrinterModel   String?         @map("kitchen_printer_model")
   /// PDV: imprimir o cupom sozinho ao finalizar a venda, e quantas vias.
-  receiptAutoPrint      Boolean         @default(true) @map("receipt_auto_print")
+  receiptAutoPrint      Boolean         @default(false) @map("receipt_auto_print")
   receiptCopies         Int             @default(1) @map("receipt_copies")
   /// Mensagem no rodapé do cupom (ex.: "Obrigado! Volte sempre").
   receiptFooter         String?         @map("receipt_footer")
@@ -2245,4 +2245,30 @@ model SalesSettings {
   updatedAt           DateTime @updatedAt @map("updated_at")
 
   @@map("sales_settings")
+}
+
+/// Pix gerado no PDV (QR Code na tela do caixa) pela conta Asaas da loja. Sem split: entra na fatura mensal da comissão.
+model PdvPixCharge {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  amountCents  Int           @map("amount_cents")
+  provider     String
+  status       PaymentStatus @default(PENDING)
+  externalId   String        @map("external_id")
+  pixCopyPaste String?       @map("pix_copy_paste")
+  pixQrImage   String?       @map("pix_qr_image")
+  expiresAt    DateTime?     @map("expires_at")
+  paidAt       DateTime?     @map("paid_at")
+  /// Taxa do Asaas (centavos), quando o aviso de pagamento informa.
+  feeCents     Int           @default(0) @map("fee_cents")
+  /// Venda em que o Pix foi usado (preenchido ao finalizar).
+  orderId      String?       @map("order_id") @db.Uuid
+  createdById  String?       @map("created_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  @@unique([provider, externalId])
+  @@index([tenantId, createdAt])
+  @@index([orderId])
+  @@map("pdv_pix_charges")
 }

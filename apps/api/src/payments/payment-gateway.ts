@@ -48,7 +48,12 @@ export interface PaymentGateway {
    * Os dados do cartão só passam pela memória do servidor a caminho do gateway: nunca são gravados nem logados.
    */
   payCard(externalId: string, input: PayCardInput): Promise<PayCardResult>;
+  /** Consulta a cobrança no gateway (reserva para quando o aviso do webhook atrasa ou não chega). */
+  chargeStatus(externalId: string): Promise<ChargeStatus>;
 }
+
+/** paid: já caiu (feeCents = taxa do gateway, quando informada). */
+export type ChargeStatus = { paid: boolean; feeCents?: number };
 
 export interface PayCardInput {
   card: CardData;
@@ -95,6 +100,11 @@ export class FakePaymentGateway implements PaymentGateway {
 
   async cancelCharge() {}
 
+  /** No teste o pagamento só cai pelo "simular pagamento". */
+  async chargeStatus(): Promise<ChargeStatus> {
+    return { paid: false };
+  }
+
   async payCard(_externalId: string, input: PayCardInput): Promise<PayCardResult> {
     if (TEST_DECLINED_CARDS.includes(input.card.number)) throw new AsaasError('Transação não autorizada. Verifique os dados do cartão ou use outro cartão.', 400);
     return { outcome: 'paid' };
@@ -140,7 +150,7 @@ export class AsaasGateway implements PaymentGateway {
     const document = input.customer.document;
     if (!document) throw new Error('CPF obrigatório para pagar pelo Asaas.');
     let customer = input.customer.gatewayCustomerId ?? (await this.client.findCustomerByDocument(document));
-    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone });
+    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone || undefined });
     const { payment, feeCents } = await this.createWithSplit(
       {
         customer,
@@ -171,6 +181,12 @@ export class AsaasGateway implements PaymentGateway {
 
   async cancelCharge(externalId: string) {
     await this.client.deletePayment(externalId);
+  }
+
+  async chargeStatus(externalId: string): Promise<ChargeStatus> {
+    const p = await this.client.getPayment(externalId);
+    if (!PAID_STATUSES.includes(p.status)) return { paid: false };
+    return { paid: true, feeCents: p.netValue != null ? Math.max(0, Math.round((p.value - p.netValue) * 100)) : 0 };
   }
 
   async payCard(externalId: string, input: PayCardInput): Promise<PayCardResult> {
