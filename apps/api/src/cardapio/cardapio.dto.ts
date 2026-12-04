@@ -120,6 +120,9 @@ export class CostItemDto {
   /** Item que vem de um preparo: o custo é recalculado pelo preparo. */
   @IsOptional() @IsUUID() prepId?: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(1000) prepQty?: number;
+  /** Item do estoque: o custo é o custo médio × quantidade, e a venda dá baixa. */
+  @IsOptional() @IsUUID() stockItemId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(100_000) stockQty?: number;
 }
 
 export class PrepInputDto {
@@ -127,6 +130,8 @@ export class PrepInputDto {
   @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
   @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
   @IsInt() @Min(0) @Max(MAX_CENTS) priceCents: number;
+  /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
+  @IsOptional() @IsUUID() stockItemId?: string;
 }
 
 /** Preparo (hambúrguer, molho...): matéria-prima de uma receita e quantas unidades ela rende. */

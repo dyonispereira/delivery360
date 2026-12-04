@@ -2,7 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod } from '@delivery360/shared';
-import { DEFAULT_ACCOUNTS, GROUPS, localDate, toDbDate } from './chart';
+import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
+import { StockService } from '../estoque/stock.service';
 
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, unknown>;
@@ -26,6 +27,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
  * - gorjeta.recebida  → entrada 11.1 + a pagar 11.2 ao motoboy (fora da DRE)
  * - gorjeta.repassada → baixa do 11.2
+ * - estoque.compra    → conta a pagar 3.1/3.2/3.3 da compra; estoque.compra_cancelada cancela
+ * - pedido.recebido/pedido.cancelado também baixam/devolvem o estoque pela ficha técnica
  */
 @Injectable()
 export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
@@ -33,7 +36,10 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: StockService,
+  ) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
@@ -94,7 +100,36 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     const p = ev.payload as Payload;
     const day = localDate(ev.createdAt);
     const t = ev.tenantId;
+    // Estoque: a venda tira pela ficha técnica; o cancelamento devolve.
+    if (ev.type === 'pedido.recebido') await this.stock.consumeOrder(tx, t, String(p.orderId));
+    if (ev.type === 'pedido.cancelado') await this.stock.returnOrder(tx, t, String(p.orderId));
     switch (ev.type) {
+      case 'estoque.compra': {
+        // A compra do estoque vira UMA conta a pagar (3.1/3.2/3.3): é o dinheiro que sai, sem lançar de novo.
+        const c = await tx.stockPurchase.findUnique({ where: { id: String(p.purchaseId) } });
+        if (!c) return;
+        const items = (c.items as unknown as { name: string }[]) ?? [];
+        const names = items.map((i) => i.name);
+        await this.upsert(tx, t, `estoque:compra:${c.id}`, {
+          type: 'PAYABLE',
+          code: c.accountCode,
+          description: `Compra de estoque: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` e mais ${names.length - 3}` : ''}`,
+          counterparty: c.supplier,
+          amountCents: c.totalCents,
+          day: fromDbDate(c.date),
+          dueDay: fromDbDate(c.dueDate),
+          status: c.paid ? 'PAID' : 'OPEN',
+          source: 'estoque',
+        });
+        return;
+      }
+      case 'estoque.compra_cancelada': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `estoque:compra:${String(p.purchaseId)}`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Compra de estoque cancelada' },
+        });
+        return;
+      }
       case 'pedido.recebido': {
         const order = await this.order(tx, String(p.orderId));
         if (!order) return;

@@ -1,0 +1,370 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  buildableUnits,
+  costOfMilli,
+  prepItemCost,
+  prepSummary,
+  productConsumption,
+  toMilli,
+  weightedAvgCost,
+  type CostItem,
+  type PrepInput,
+  type StockMoveKind,
+} from '@delivery360/shared';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuditService } from '../core/audit.service';
+import { EventsService } from '../core/events.service';
+import { AdjustDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
+
+type Db = PrismaService | Prisma.TransactionClient;
+const json = (v: unknown) => v as Prisma.InputJsonValue;
+const items = (v: Prisma.JsonValue) => ((v as unknown as CostItem[]) ?? []) as CostItem[];
+const inputsOf = (v: Prisma.JsonValue) => ((v as unknown as PrepInput[]) ?? []) as PrepInput[];
+
+/**
+ * Estoque do restaurante: compra (entra e vira conta a pagar), produção de preparo (sai a matéria-prima,
+ * entra o pronto), venda (sai pela ficha técnica) e contagem. O custo médio de cada item alimenta a ficha
+ * técnica e os preparos, então o CMV acompanha o preço real de compra.
+ */
+@Injectable()
+export class StockService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly events: EventsService,
+  ) {}
+
+  // ---------- Itens ----------
+
+  listItems(tenantId: string) {
+    return this.prisma.stockItem.findMany({ where: { tenantId }, orderBy: { name: 'asc' } });
+  }
+
+  async createItem(tenantId: string, dto: StockItemDto) {
+    const name = dto.name.trim();
+    if (await this.prisma.stockItem.findFirst({ where: { tenantId, name }, select: { id: true } })) {
+      throw new BadRequestException(`Já existe o item "${name}" no estoque.`);
+    }
+    return this.prisma.stockItem.create({ data: { tenantId, name, unit: dto.unit, minQtyMilli: dto.minQty == null ? null : toMilli(dto.minQty) } });
+  }
+
+  async updateItem(tenantId: string, id: string, dto: UpdateStockItemDto) {
+    await this.item(tenantId, id);
+    const name = dto.name?.trim();
+    if (name && (await this.prisma.stockItem.findFirst({ where: { tenantId, name, id: { not: id } }, select: { id: true } }))) {
+      throw new BadRequestException(`Já existe o item "${name}" no estoque.`);
+    }
+    return this.prisma.stockItem.update({
+      where: { id },
+      data: { name, minQtyMilli: dto.minQty === undefined ? undefined : dto.minQty === null ? null : toMilli(dto.minQty) },
+    });
+  }
+
+  /** Apagar: a ficha técnica e os preparos que usavam o item ficam com o último custo, como item comum. */
+  async deleteItem(tenantId: string, userId: string, id: string) {
+    const before = await this.item(tenantId, id);
+    await this.prisma.$transaction(async (tx) => {
+      for (const p of await tx.product.findMany({ where: { tenantId }, select: { id: true, costItems: true } })) {
+        const list = items(p.costItems);
+        if (!list.some((i) => i.stockItemId === id)) continue;
+        const next = list.map((i) => (i.stockItemId === id ? { name: i.name, kind: i.kind, costCents: i.costCents } : i));
+        await tx.product.update({ where: { id: p.id }, data: { costItems: json(next) } });
+      }
+      for (const p of await tx.prep.findMany({ where: { tenantId }, select: { id: true, inputs: true } })) {
+        const list = inputsOf(p.inputs);
+        if (!list.some((i) => i.stockItemId === id)) continue;
+        await tx.prep.update({ where: { id: p.id }, data: { inputs: json(list.map(({ stockItemId, ...rest }) => (stockItemId === id ? rest : { ...rest, stockItemId }))) } });
+      }
+      await tx.stockItem.delete({ where: { id } });
+    });
+    await this.audit.log({ tenantId, userId, action: 'stock.item.delete', entity: 'stock_item', entityId: id, before });
+  }
+
+  moves(tenantId: string, itemId: string) {
+    return this.prisma.stockMove.findMany({ where: { tenantId, itemId }, orderBy: { createdAt: 'desc' }, take: 100 });
+  }
+
+  // ---------- Compra ----------
+
+  listPurchases(tenantId: string) {
+    return this.prisma.stockPurchase.findMany({ where: { tenantId }, orderBy: [{ date: 'desc' }, { createdAt: 'desc' }], take: 50 });
+  }
+
+  /**
+   * Lança a compra: cada item entra no estoque com o custo pago (custo médio ponderado) e a compra inteira
+   * vira UMA conta a pagar na Gestão (não lance de novo em Contas a pagar).
+   */
+  async purchase(tenantId: string, userId: string, dto: PurchaseDto) {
+    const date = dto.date.slice(0, 10);
+    const purchase = await this.prisma.$transaction(async (tx) => {
+      const lines: { itemId: string; name: string; unit: string; qtyMilli: number; totalCents: number }[] = [];
+      for (const l of dto.items) {
+        let item = l.itemId ? await tx.stockItem.findFirst({ where: { id: l.itemId, tenantId } }) : null;
+        if (l.itemId && !item) throw new BadRequestException('Um dos itens da compra não existe no estoque.');
+        if (!item) {
+          const name = l.name?.trim();
+          if (!name || !l.unit) throw new BadRequestException('Informe o nome e a medida de cada item novo.');
+          item = (await tx.stockItem.findFirst({ where: { tenantId, name } })) ?? (await tx.stockItem.create({ data: { tenantId, name, unit: l.unit } }));
+        }
+        lines.push({ itemId: item.id, name: item.name, unit: item.unit, qtyMilli: toMilli(l.qty), totalCents: l.totalCents });
+      }
+      const totalCents = lines.reduce((s, l) => s + l.totalCents, 0);
+      if (totalCents <= 0) throw new BadRequestException('Informe o valor pago na compra.');
+      const created = await tx.stockPurchase.create({
+        data: {
+          tenantId,
+          supplier: dto.supplier?.trim() || null,
+          date: new Date(`${date}T00:00:00.000Z`),
+          dueDate: new Date(`${(dto.dueDate ?? dto.date).slice(0, 10)}T00:00:00.000Z`),
+          accountCode: dto.accountCode,
+          paid: dto.paid,
+          totalCents,
+          items: json(lines),
+          userId,
+        },
+      });
+      for (const [n, l] of lines.entries()) {
+        const unitCents = Math.round((l.totalCents * 1000) / l.qtyMilli);
+        await this.move(tx, tenantId, l.itemId, 'COMPRA', l.qtyMilli, { unitCents, refKey: `compra:${created.id}:${n}`, userId, note: dto.supplier?.trim() || undefined });
+      }
+      await this.events.publish(tenantId, 'estoque.compra', { purchaseId: created.id }, tx);
+      await this.refreshCosts(tx, tenantId, lines.map((l) => l.itemId));
+      return created;
+    });
+    await this.audit.log({ tenantId, userId, action: 'stock.purchase', entity: 'stock_purchase', entityId: purchase.id, after: dto });
+    return purchase;
+  }
+
+  /** Cancela uma compra lançada errado: tira do estoque e cancela a conta a pagar. */
+  async cancelPurchase(tenantId: string, userId: string, id: string) {
+    const p = await this.prisma.stockPurchase.findFirst({ where: { id, tenantId } });
+    if (!p) throw new NotFoundException('Compra não encontrada.');
+    if (p.cancelledAt) return p;
+    const done = await this.prisma.$transaction(async (tx) => {
+      const lines = (p.items as unknown as { itemId: string; qtyMilli: number }[]) ?? [];
+      for (const [n, l] of lines.entries()) {
+        const exists = await tx.stockItem.findUnique({ where: { id: l.itemId }, select: { id: true } });
+        if (exists) await this.move(tx, tenantId, l.itemId, 'COMPRA_CANCELADA', -l.qtyMilli, { refKey: `compra-cancelada:${p.id}:${n}`, userId });
+      }
+      await this.events.publish(tenantId, 'estoque.compra_cancelada', { purchaseId: p.id }, tx);
+      return tx.stockPurchase.update({ where: { id }, data: { cancelledAt: new Date() } });
+    });
+    await this.audit.log({ tenantId, userId, action: 'stock.purchase.cancel', entity: 'stock_purchase', entityId: id, before: p });
+    return done;
+  }
+
+  // ---------- Contagem e perda ----------
+
+  async adjust(tenantId: string, userId: string, id: string, dto: AdjustDto) {
+    const item = await this.item(tenantId, id);
+    const delta = toMilli(dto.countedQty) - item.qtyMilli;
+    if (delta === 0) return item;
+    await this.prisma.$transaction((tx) => this.move(tx, tenantId, id, dto.kind, delta, { userId, note: dto.note?.trim() || undefined }));
+    return this.item(tenantId, id);
+  }
+
+  // ---------- Produção de preparo ----------
+
+  /**
+   * Registra uma produção: a matéria-prima ligada ao estoque sai na proporção da receita
+   * (ex.: 100 hambúrgueres de uma receita que rende 100 = a receita inteira) e o preparo pronto entra,
+   * com o custo de verdade da matéria-prima usada.
+   */
+  async produce(tenantId: string, userId: string, dto: ProductionDto) {
+    const prep = await this.prisma.prep.findFirst({ where: { id: dto.prepId, tenantId } });
+    if (!prep) throw new NotFoundException('Preparo não encontrado.');
+    const factor = dto.qty / prep.yieldQty;
+    const refKey = `producao:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+    const result = await this.prisma.$transaction(async (tx) => {
+      let costCents = 0;
+      for (const input of inputsOf(prep.inputs)) {
+        const milli = toMilli(input.qty * factor);
+        const stock = input.stockItemId ? await tx.stockItem.findFirst({ where: { id: input.stockItemId, tenantId } }) : null;
+        if (stock) {
+          costCents += costOfMilli(milli, stock.avgCostCents);
+          await this.move(tx, tenantId, stock.id, 'PRODUCAO_SAIDA', -milli, { unitCents: stock.avgCostCents, refKey, userId, note: prep.name });
+        } else {
+          costCents += costOfMilli(milli, input.priceCents);
+        }
+      }
+      const out = await this.prepStockItem(tx, tenantId, prep);
+      const unitCents = Math.round(costCents / dto.qty);
+      await this.move(tx, tenantId, out.id, 'PRODUCAO_ENTRADA', toMilli(dto.qty), { unitCents, refKey, userId });
+      await this.refreshCosts(tx, tenantId, [out.id]);
+      return { item: await tx.stockItem.findUniqueOrThrow({ where: { id: out.id } }), costCents, unitCostCents: unitCents };
+    });
+    await this.audit.log({ tenantId, userId, action: 'stock.production', entity: 'prep', entityId: prep.id, after: dto });
+    return result;
+  }
+
+  /** Item do estoque do preparo pronto (criado na primeira produção, em unidades). */
+  private async prepStockItem(tx: Prisma.TransactionClient, tenantId: string, prep: { id: string; name: string }) {
+    const linked = await tx.stockItem.findUnique({ where: { prepId: prep.id } });
+    if (linked) return linked;
+    const taken = await tx.stockItem.findFirst({ where: { tenantId, name: prep.name }, select: { id: true } });
+    return tx.stockItem.create({ data: { tenantId, name: taken ? `${prep.name} (pronto)` : prep.name, unit: 'UN', prepId: prep.id } });
+  }
+
+  // ---------- Venda ----------
+
+  /** Venda: tira do estoque o que a ficha técnica de cada produto usa (uma vez só por pedido). */
+  async consumeOrder(tx: Prisma.TransactionClient, tenantId: string, orderId: string) {
+    const refKey = `venda:${orderId}`;
+    if (await tx.stockMove.findFirst({ where: { tenantId, refKey }, select: { id: true } })) return;
+    const order = await tx.order.findFirst({
+      where: { id: orderId, tenantId },
+      select: { number: true, items: { select: { productId: true, quantity: true, options: { select: { optionId: true } } } } },
+    });
+    if (!order) return;
+    const optionIds = order.items.flatMap((i) => i.options.map((o) => o.optionId)).filter((x): x is string => !!x);
+    const options = optionIds.length ? await tx.option.findMany({ where: { id: { in: optionIds } }, select: { id: true, linkedProductId: true } }) : [];
+    const linked = new Map(options.map((o) => [o.id, o.linkedProductId]));
+    const productIds = new Set<string>();
+    for (const i of order.items) {
+      if (i.productId) productIds.add(i.productId);
+      for (const o of i.options) if (o.optionId && linked.get(o.optionId)) productIds.add(linked.get(o.optionId)!);
+    }
+    if (!productIds.size) return;
+    const products = new Map(
+      (await tx.product.findMany({ where: { id: { in: [...productIds] }, tenantId }, select: { id: true, costItems: true } })).map((p) => [p.id, items(p.costItems)]),
+    );
+    const prepStock = await this.prepStockMap(tx, tenantId);
+    const total = new Map<string, number>();
+    const add = (productId: string | null | undefined, qty: number) => {
+      const list = productId ? products.get(productId) : undefined;
+      if (!list) return;
+      for (const [id, milli] of productConsumption(list, prepStock)) total.set(id, (total.get(id) ?? 0) + milli * qty);
+    };
+    for (const i of order.items) {
+      add(i.productId, i.quantity);
+      for (const o of i.options) if (o.optionId) add(linked.get(o.optionId), i.quantity);
+    }
+    for (const [itemId, milli] of total) {
+      const item = await tx.stockItem.findFirst({ where: { id: itemId, tenantId }, select: { avgCostCents: true } });
+      if (!item) continue;
+      await this.move(tx, tenantId, itemId, 'VENDA', -milli, { unitCents: item.avgCostCents, refKey, note: `Pedido #${order.number}` });
+    }
+  }
+
+  /** Pedido cancelado: devolve ao estoque o que a venda tirou. */
+  async returnOrder(tx: Prisma.TransactionClient, tenantId: string, orderId: string) {
+    const refKey = `estorno:${orderId}`;
+    if (await tx.stockMove.findFirst({ where: { tenantId, refKey }, select: { id: true } })) return;
+    for (const m of await tx.stockMove.findMany({ where: { tenantId, refKey: `venda:${orderId}` } })) {
+      await this.move(tx, tenantId, m.itemId, 'ESTORNO_VENDA', -m.qtyMilli, { unitCents: m.unitCostCents, refKey, note: m.note ?? undefined });
+    }
+  }
+
+  // ---------- Quanto dá para montar ----------
+
+  async buildable(tenantId: string) {
+    const [stock, products, prepStock] = await Promise.all([
+      this.prisma.stockItem.findMany({ where: { tenantId }, select: { id: true, name: true, qtyMilli: true } }),
+      this.prisma.product.findMany({ where: { tenantId, isCombo: false }, select: { id: true, name: true, active: true, costItems: true }, orderBy: { name: 'asc' } }),
+      this.prepStockMap(this.prisma, tenantId),
+    ]);
+    const balances = new Map(stock.map((s) => [s.id, s.qtyMilli]));
+    const names = new Map(stock.map((s) => [s.id, s.name]));
+    return products
+      .map((p) => {
+        const b = buildableUnits(productConsumption(items(p.costItems), prepStock), balances);
+        return b ? { productId: p.id, name: p.name, active: p.active, units: b.units, limitedBy: names.get(b.limitingItemId) ?? '' } : null;
+      })
+      .filter((x) => x !== null);
+  }
+
+  // ---------- Custo na ficha técnica ----------
+
+  /**
+   * Ficha técnica de um produto ao salvar: item do estoque pega o custo médio × quantidade,
+   * preparo pega o custo de 1 unidade × quantidade. Item ou preparo apagado vira item comum.
+   */
+  async resolveCostItems(tenantId: string, list: CostItem[], db: Db = this.prisma): Promise<CostItem[]> {
+    const prepIds = [...new Set(list.map((i) => i.prepId).filter((x): x is string => !!x))];
+    const stockIds = [...new Set(list.map((i) => i.stockItemId).filter((x): x is string => !!x))];
+    const preps = new Map((prepIds.length ? await db.prep.findMany({ where: { tenantId, id: { in: prepIds } } }) : []).map((p) => [p.id, p]));
+    const stock = new Map((stockIds.length ? await db.stockItem.findMany({ where: { tenantId, id: { in: stockIds } } }) : []).map((s) => [s.id, s]));
+    return list.map((i) => {
+      const plain = { name: i.name, kind: i.kind, costCents: i.costCents };
+      if (i.stockItemId) {
+        const s = stock.get(i.stockItemId);
+        if (!s) return plain;
+        const qty = i.stockQty && i.stockQty > 0 ? i.stockQty : 1;
+        return { name: i.name?.trim() || s.name, kind: i.kind, costCents: costOfMilli(toMilli(qty), s.avgCostCents), stockItemId: s.id, stockQty: qty };
+      }
+      if (i.prepId) {
+        const p = preps.get(i.prepId);
+        if (!p) return plain;
+        const qty = i.prepQty && i.prepQty > 0 ? i.prepQty : 1;
+        return { name: i.name?.trim() || p.name, kind: i.kind, costCents: prepItemCost(p.unitCostCents, qty), prepId: p.id, prepQty: qty };
+      }
+      return plain;
+    });
+  }
+
+  /** Matéria-prima de um preparo: a que está no estoque usa o custo médio como preço. */
+  async resolvePrepInputs(tenantId: string, inputs: PrepInput[], db: Db = this.prisma): Promise<PrepInput[]> {
+    const ids = [...new Set(inputs.map((i) => i.stockItemId).filter((x): x is string => !!x))];
+    const stock = new Map((ids.length ? await db.stockItem.findMany({ where: { tenantId, id: { in: ids } } }) : []).map((s) => [s.id, s]));
+    return inputs.map(({ stockItemId, ...rest }) => {
+      const s = stockItemId ? stock.get(stockItemId) : undefined;
+      return s ? { ...rest, priceCents: s.avgCostCents, stockItemId: s.id } : rest;
+    });
+  }
+
+  /**
+   * O custo de itens do estoque mudou (compra, produção): atualiza os preparos que os usam
+   * e a ficha técnica dos produtos que usam os itens ou esses preparos.
+   */
+  async refreshCosts(db: Db, tenantId: string, stockItemIds: string[], prepIds: string[] = []) {
+    const changedStock = new Set(stockItemIds);
+    const changedPreps = new Set(prepIds);
+    if (changedStock.size) {
+      for (const p of await db.prep.findMany({ where: { tenantId } })) {
+        const list = inputsOf(p.inputs);
+        if (!list.some((i) => i.stockItemId && changedStock.has(i.stockItemId))) continue;
+        const inputs = await this.resolvePrepInputs(tenantId, list, db);
+        await db.prep.update({ where: { id: p.id }, data: { inputs: json(inputs), unitCostCents: prepSummary(inputs, p.yieldQty).unitCostCents } });
+        changedPreps.add(p.id);
+      }
+    }
+    if (!changedStock.size && !changedPreps.size) return;
+    for (const p of await db.product.findMany({ where: { tenantId }, select: { id: true, costItems: true } })) {
+      const list = items(p.costItems);
+      if (!list.some((i) => (i.stockItemId && changedStock.has(i.stockItemId)) || (i.prepId && changedPreps.has(i.prepId)))) continue;
+      await db.product.update({ where: { id: p.id }, data: { costItems: json(await this.resolveCostItems(tenantId, list, db)) } });
+    }
+  }
+
+  // ---------- Auxiliares ----------
+
+  private async prepStockMap(db: Db, tenantId: string) {
+    const linked = await db.stockItem.findMany({ where: { tenantId, prepId: { not: null } }, select: { id: true, prepId: true } });
+    return new Map(linked.map((s) => [s.prepId!, s.id]));
+  }
+
+  private async item(tenantId: string, id: string) {
+    const item = await this.prisma.stockItem.findFirst({ where: { id, tenantId } });
+    if (!item) throw new NotFoundException('Item do estoque não encontrado.');
+    return item;
+  }
+
+  /** Movimento + saldo (+ custo médio, quando entra com custo). O saldo pode ficar negativo: a venda nunca trava. */
+  private async move(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    itemId: string,
+    kind: StockMoveKind,
+    qtyMilli: number,
+    o: { unitCents?: number; refKey?: string; userId?: string; note?: string },
+  ) {
+    const item = await tx.stockItem.findUniqueOrThrow({ where: { id: itemId } });
+    const entersWithCost = qtyMilli > 0 && (kind === 'COMPRA' || kind === 'PRODUCAO_ENTRADA') && o.unitCents !== undefined;
+    const avgCostCents = entersWithCost ? weightedAvgCost(item.qtyMilli, item.avgCostCents, qtyMilli, o.unitCents!) : item.avgCostCents;
+    await tx.stockMove.create({
+      data: { tenantId, itemId, kind, qtyMilli, unitCostCents: o.unitCents ?? item.avgCostCents, refKey: o.refKey ?? null, userId: o.userId ?? null, note: o.note ?? null },
+    });
+    await tx.stockItem.update({ where: { id: itemId }, data: { qtyMilli: { increment: qtyMilli }, avgCostCents } });
+  }
+}

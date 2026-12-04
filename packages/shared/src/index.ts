@@ -18,3 +18,4 @@ export * from './delivery-distance';
 export * from './promo-loss';
 export * from './printers';
 export * from './prep';
+export * from './stock';

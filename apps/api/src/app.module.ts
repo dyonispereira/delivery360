@@ -13,6 +13,7 @@ import { HealthController } from './health/health.controller';
 import { CardapioModule } from './cardapio/cardapio.module';
 import { EntregasModule } from './entregas/entregas.module';
 import { GestaoModule } from './gestao/gestao.module';
+import { EstoqueModule } from './estoque/estoque.module';
 import { PaymentsModule } from './payments/payments.module';
 import { WhatsappModule } from './whatsapp/whatsapp.module';
 import { BusinessModulesModule } from './modules/business-modules.module';
@@ -38,6 +39,7 @@ import { TrafegoModule } from './trafego/trafego.module';
     CardapioModule,
     EntregasModule,
     GestaoModule,
+    EstoqueModule,
     TrafegoModule,
     // Limite geral generoso; rotas públicas sensíveis têm limite próprio (@Throttle).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: process.env.NODE_ENV === 'test' ? 10_000 : 300 }]),
