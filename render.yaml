@@ -80,6 +80,11 @@ services:
         sync: false
       - key: WHATSAPP_API_KEY
         sync: false
+      # Informe diário ao dono (PNG pelo WhatsApp da loja). JSON {"slug-da-loja":"5565..."}; vazio = desligado.
+      - key: WHATSAPP_DAILY_REPORT_RECIPIENTS
+        sync: false
+      - key: WHATSAPP_DAILY_REPORT_HOUR_BRT
+        value: "9"
       # iFood (app centralizado do iFood Developer): chaves do app e busca automática dos pedidos a cada 30 s.
       # As chaves ficam só no painel do Render (Environment do serviço delivery360). Ver docs/ifood-teste-real.md.
       - key: IFOOD_CLIENT_ID
