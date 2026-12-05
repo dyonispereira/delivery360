@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   DAILY_REPORT_MAX_ATTEMPTS, DAILY_REPORT_RETRY_MS, dailyRanking, maskPhone, sendOutcome, type DailyReportStatus,
 } from './daily-report';
+import { dailyChartsPng } from './daily-report-charts';
 import { dailyReportPng } from './daily-report-image';
 import { whatsappNumber } from './order-messages';
 import { WhatsappService } from './whatsapp.service';
@@ -47,6 +48,7 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
 
   onModuleInit() {
     if (!this.recipients.size || process.env.NODE_ENV === 'test' || !this.whatsapp.provider?.sendImage) return;
+    void this.allowResend().catch(() => this.log.error('Falha ao liberar o reenvio de teste do informe.'));
     if (!Number.isInteger(this.hour) || this.hour < 0 || this.hour > 23) {
       this.log.error('Horário inválido para o informe diário de WhatsApp.');
       return;
@@ -54,6 +56,21 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
     const run = () => void this.tick(new Date()).catch(() => this.log.error('Falha ao consultar a fila de informes diários.'));
     this.timer = setInterval(run, 60_000);
     run();
+  }
+
+  /**
+   * Reenvio de teste controlado: WHATSAPP_DAILY_REPORT_RESEND="AAAA-MM-DD@AAAA-MM-DDTHH:MMZ" libera de novo o dia
+   * só para envios feitos antes do horário-limite. Depois de reenviar, o novo envio é mais recente e não repete.
+   */
+  async allowResend(raw = process.env.WHATSAPP_DAILY_REPORT_RESEND) {
+    const m = raw ? /^(\d{4}-\d{2}-\d{2})@(.+)$/.exec(raw.trim()) : null;
+    const until = m ? new Date(m[2]) : null;
+    if (!m || !until || Number.isNaN(until.getTime())) return 0;
+    const r = await this.prisma.whatsappDailyReport.deleteMany({
+      where: { date: new Date(`${m[1]}T00:00:00Z`), createdAt: { lt: until }, account: { tenant: { store: { slug: { in: [...this.recipients.keys()] } } } } },
+    });
+    if (r.count) this.log.log(`Informe diário: reenvio de teste liberado para ${m[1]} (${r.count} loja(s)).`);
+    return r.count;
   }
 
   onModuleDestroy() {
@@ -67,18 +84,36 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
 
   /** Monta o PNG do dia (mesmos números da Gestão > Indicadores para o mesmo dia). */
   async image(tenantId: string, day: string) {
+    return (await this.images(tenantId, day))[0];
+  }
+
+  /** As duas imagens do informe: [resumo e rankings, gráficos]. */
+  async images(tenantId: string, day: string) {
     if (!DAY.test(day)) throw new BadRequestException('Data inválida.');
-    const [store, report, catalog] = await Promise.all([
+    const from7 = addDays(day, -6);
+    const [store, report, month, deliveries, catalog] = await Promise.all([
       this.prisma.store.findUnique({ where: { tenantId }, select: { displayName: true } }),
       this.indicadores.indicators(tenantId, day, day),
+      // Últimas 4 semanas: base dos 7 dias e dos dias da semana mais fracos.
+      this.indicadores.indicators(tenantId, addDays(day, -27), day),
+      this.indicadores.deliveries(tenantId, from7, day),
       this.prisma.product.findMany({ where: { tenantId, active: true, available: true }, select: { id: true, name: true } }),
     ]);
     if (!store) throw new NotFoundException('Loja não encontrada.');
     const { top, bottom } = dailyRanking(report.abc.rows, catalog);
-    return dailyReportPng({
+    const delivered = new Map(deliveries.byDay.map((d) => [d.day, d.deliveries]));
+    const summary = dailyReportPng({
       store: store.displayName, date: day, revenueCents: report.sales.revenueCents,
-      orders: report.sales.orders, netProfitCents: report.result.netProfitCents, top, bottom,
+      orders: report.sales.orders, deliveries: delivered.get(day) ?? 0, netProfitCents: report.result.netProfitCents, top, bottom,
     });
+    const charts = dailyChartsPng({
+      store: store.displayName, date: day,
+      last7: month.byDay.filter((d) => d.day >= from7).map((d) => ({ ...d, deliveries: delivered.get(d.day) ?? 0 })),
+      weekdays: month.byWeekday.map((w) => ({ label: w.label, avgRevenueCents: w.avgRevenueCents, orders: w.orders, days: w.days })),
+      byHour: report.byHour,
+      byOrigin: report.byOrigin,
+    });
+    return [summary, charts] as const;
   }
 
   /** Situação do informe da loja: número autorizado (mascarado) e últimos envios. */
@@ -134,8 +169,9 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
     }
 
     let png: Buffer;
+    let charts: Buffer;
     try {
-      png = await this.image(tenantId, day);
+      [png, charts] = await this.images(tenantId, day);
     } catch {
       // Nada foi enviado: falha confirmada, pode tentar de novo.
       await this.prisma.whatsappDailyReport.update({ where: key, data: { status: 'FAILED', error: 'Não foi possível montar o informe.' } });
@@ -146,6 +182,11 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
       await provider.sendImage(account.instanceName, recipient, png, `Informe diário · ${store.displayName} · ${day.split('-').reverse().join('/')}`);
       await this.prisma.whatsappDailyReport.update({ where: key, data: { status: 'SENT', sentAt: new Date() } });
       this.log.log(`Informe diário ${store.slug} ${day}: SENT para ${maskPhone(recipient)}.`);
+      // Gráficos na segunda imagem: se falhar, o resumo já foi; só anota (não reenvia o dia).
+      await provider.sendImage(account.instanceName, recipient, charts, `Gráficos · ${store.displayName}`).catch(async () => {
+        await this.prisma.whatsappDailyReport.update({ where: key, data: { error: 'Os gráficos não saíram (o resumo foi enviado).' } });
+        this.log.error(`Informe diário ${store.slug} ${day}: gráficos não saíram.`);
+      });
       return { status: 'SENT' };
     } catch (e) {
       const status = sendOutcome(e);
