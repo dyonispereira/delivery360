@@ -194,4 +194,28 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     const entry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:compra:${wrong.body.id}` } });
     expect(entry!.status).toBe('CANCELLED');
   });
+  it('parar de vender sem insumo: ligado esgota e recusa (contando pedidos recém-aceitos); desligado vende', async () => {
+    const pdv = (quantity: number) =>
+      owner().post('/cardapio/pdv/vendas').send({ items: [{ productId: ids.xb, quantity }], payments: [{ key: 'PIX', amountCents: 3500 * quantity }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect((await owner().put('/cardapio/store').send({ blockOutOfStock: true })).body.blockOutOfStock).toBe(true);
+    const tooMany = await pdv(26); // 50 hambúrgueres = 25 X-Duplo
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.message).toContain('X-Duplo está esgotado');
+    expect((await pdv(24)).status).toBe(201);
+    // Ainda não baixou no estoque (a Gestão roda a cada 30 s), mas o pedido aceito já conta.
+    expect((await pdv(2)).status).toBe(400);
+    expect((await pdv(1)).status).toBe(201);
+    await sync();
+    await sync();
+    expect((await owner().get('/estoque/montar')).body.find((m: { name: string }) => m.name === 'X-Duplo').units).toBe(0);
+    const slug = (await owner().get('/cardapio/store')).body.slug;
+    await owner().put('/cardapio/store').send({ isOpen: true });
+    const menu = (await http().get(`/public/stores/${slug}`)).body;
+    const xb = menu.categories.flatMap((c: { products: { id: string; available: boolean }[] }) => c.products).find((p: { id: string }) => p.id === ids.xb);
+    expect(xb.available).toBe(false);
+
+    // Desligado (padrão): vende mesmo sem insumo e o saldo fica negativo.
+    await owner().put('/cardapio/store').send({ blockOutOfStock: false });
+    expect((await pdv(1)).status).toBe(201);
+  });
 });

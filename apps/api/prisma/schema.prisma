@@ -333,6 +333,8 @@ model Store {
   /// Cidade e UF (ex.: "Campinas - SP"), usada na rota do motoboy.
   city                  String?
   isOpen                Boolean         @default(false) @map("is_open")
+  /// Estoque: desligado vende mesmo sem insumo (e avisa); ligado esconde o produto e recusa o pedido.
+  blockOutOfStock       Boolean         @default(false) @map("block_out_of_stock")
   acceptsDelivery       Boolean         @default(true) @map("accepts_delivery")
   acceptsPickup         Boolean         @default(true) @map("accepts_pickup")
   minOrderCents         Int             @default(0) @map("min_order_cents")

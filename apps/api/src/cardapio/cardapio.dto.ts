@@ -42,6 +42,8 @@ export class UpdateStoreDto {
   @IsOptional() @Matches(/^\d{10,13}$/, { message: 'WhatsApp: só números, com DDD.' }) whatsapp?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsBoolean() isOpen?: boolean;
+  /** Estoque: parar de vender o que não tem insumo (desligado = vende e avisa). */
+  @IsOptional() @IsBoolean() blockOutOfStock?: boolean;
   @IsOptional() @IsBoolean() acceptsDelivery?: boolean;
   @IsOptional() @IsBoolean() acceptsPickup?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) minOrderCents?: number;

@@ -70,6 +70,8 @@ export function EstoquePanel() {
   const [preps, setPreps] = useState<Prep[]>([]);
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);
+  const [block, setBlock] = useState<boolean | null>(null);
+  const [savingBlock, setSavingBlock] = useState(false);
 
   const load = async () => {
     try {
@@ -83,6 +85,7 @@ export function EstoquePanel() {
       setMontar(m);
       setPurchases(c);
       setPreps(p);
+      setBlock((await api<{ blockOutOfStock: boolean }>('/cardapio/store', { tenant: true })).blockOutOfStock);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro ao carregar o estoque.');
     }
@@ -98,6 +101,18 @@ export function EstoquePanel() {
   };
   const totalValue = items.reduce((s, i) => s + Math.max(0, Math.round((i.qtyMilli * i.avgCostCents) / 1000)), 0);
   const low = items.filter((i) => i.qtyMilli < 0 || (i.minQtyMilli != null && i.qtyMilli < i.minQtyMilli));
+  const missing = montar.filter((m) => m.active && m.units === 0);
+  const toggleBlock = async (next: boolean) => {
+    setSavingBlock(true);
+    setError(null);
+    try {
+      setBlock((await api<{ blockOutOfStock: boolean }>('/cardapio/store', { method: 'PUT', tenant: true, body: { blockOutOfStock: next } })).blockOutOfStock);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao salvar.');
+    } finally {
+      setSavingBlock(false);
+    }
+  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
@@ -120,6 +135,26 @@ export function EstoquePanel() {
           <p className="text-xs text-zinc-500">
             A compra entra no estoque e vira uma conta a pagar na Gestão (não lance de novo lá). A venda tira do estoque pela ficha técnica de cada produto.
           </p>
+        </div>
+
+        <div className="card space-y-2">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={!!block} disabled={block === null || savingBlock} onChange={(e) => void toggleBlock(e.target.checked)} />
+            <span>
+              <b>Parar de vender quando faltar insumo</b>
+              <span className="block text-xs text-zinc-500">
+                Ligado: o produto aparece como esgotado na loja, no totem, no salão e no PDV, e o pedido não passa se a quantidade for maior que o estoque.
+                Desligado: continua vendendo (o saldo pode ficar negativo) e avisamos aqui.
+              </span>
+            </span>
+          </label>
+          {missing.length > 0 && (
+            <p className={`rounded-lg px-3 py-2 text-sm ${block ? 'bg-zinc-50 text-zinc-700' : 'bg-red-50 text-red-800'}`}>
+              {block ? 'Esgotados por falta de insumo: ' : 'Atenção: vendendo sem insumo no estoque: '}
+              {missing.map((m) => m.name).join(', ')}.
+            </p>
+          )}
+          <ErrorBox message={error} />
         </div>
 
         <div className="card overflow-x-auto p-0">

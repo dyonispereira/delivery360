@@ -20,6 +20,13 @@ import { EventsService } from '../core/events.service';
 import { AdjustDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
 
 type Db = PrismaService | Prisma.TransactionClient;
+/** Item de pedido para a conta do estoque: produto, quantidade e adicionais escolhidos. */
+export type SaleLine = { productId?: string | null; quantity: number; optionIds?: string[] };
+const toLine = (i: { productId: string | null; quantity: number; options: { optionId: string | null }[] }): SaleLine => ({
+  productId: i.productId,
+  quantity: i.quantity,
+  optionIds: i.options.map((o) => o.optionId).filter((x): x is string => !!x),
+});
 /** Quantidade em milésimos para texto ("7 un", "1,5 kg"). */
 const fmtQty = (milli: number, unit: string) => `${(milli / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${STOCK_UNIT_SHORT[unit as StockUnit] ?? unit.toLowerCase()}`;
 const json = (v: unknown) => v as Prisma.InputJsonValue;
@@ -223,6 +230,34 @@ export class StockService {
 
   // ---------- Venda ----------
 
+  /** Quanto de cada item do estoque um conjunto de itens de pedido usa (ficha técnica + combos). */
+  private async consumptionOf(db: Db, tenantId: string, lines: SaleLine[]) {
+    const total = new Map<string, number>();
+    const optionIds = [...new Set(lines.flatMap((l) => l.optionIds ?? []))];
+    const options = optionIds.length ? await db.option.findMany({ where: { id: { in: optionIds }, tenantId }, select: { id: true, linkedProductId: true } }) : [];
+    const linked = new Map(options.map((o) => [o.id, o.linkedProductId]));
+    const productIds = new Set<string>();
+    for (const l of lines) {
+      if (l.productId) productIds.add(l.productId);
+      for (const o of l.optionIds ?? []) if (linked.get(o)) productIds.add(linked.get(o)!);
+    }
+    if (!productIds.size) return total;
+    const products = new Map(
+      (await db.product.findMany({ where: { id: { in: [...productIds] }, tenantId }, select: { id: true, costItems: true } })).map((p) => [p.id, items(p.costItems)]),
+    );
+    const prepStock = await this.prepStockMap(db, tenantId);
+    const add = (productId: string | null | undefined, qty: number) => {
+      const list = productId ? products.get(productId) : undefined;
+      if (!list) return;
+      for (const [id, milli] of productConsumption(list, prepStock)) total.set(id, (total.get(id) ?? 0) + milli * qty);
+    };
+    for (const l of lines) {
+      add(l.productId, l.quantity);
+      for (const o of l.optionIds ?? []) add(linked.get(o), l.quantity);
+    }
+    return total;
+  }
+
   /** Venda: tira do estoque o que a ficha técnica de cada produto usa (uma vez só por pedido). */
   async consumeOrder(tx: Prisma.TransactionClient, tenantId: string, orderId: string) {
     const refKey = `venda:${orderId}`;
@@ -232,34 +267,65 @@ export class StockService {
       select: { number: true, items: { select: { productId: true, quantity: true, options: { select: { optionId: true } } } } },
     });
     if (!order) return;
-    const optionIds = order.items.flatMap((i) => i.options.map((o) => o.optionId)).filter((x): x is string => !!x);
-    const options = optionIds.length ? await tx.option.findMany({ where: { id: { in: optionIds } }, select: { id: true, linkedProductId: true } }) : [];
-    const linked = new Map(options.map((o) => [o.id, o.linkedProductId]));
-    const productIds = new Set<string>();
-    for (const i of order.items) {
-      if (i.productId) productIds.add(i.productId);
-      for (const o of i.options) if (o.optionId && linked.get(o.optionId)) productIds.add(linked.get(o.optionId)!);
-    }
-    if (!productIds.size) return;
-    const products = new Map(
-      (await tx.product.findMany({ where: { id: { in: [...productIds] }, tenantId }, select: { id: true, costItems: true } })).map((p) => [p.id, items(p.costItems)]),
-    );
-    const prepStock = await this.prepStockMap(tx, tenantId);
-    const total = new Map<string, number>();
-    const add = (productId: string | null | undefined, qty: number) => {
-      const list = productId ? products.get(productId) : undefined;
-      if (!list) return;
-      for (const [id, milli] of productConsumption(list, prepStock)) total.set(id, (total.get(id) ?? 0) + milli * qty);
-    };
-    for (const i of order.items) {
-      add(i.productId, i.quantity);
-      for (const o of i.options) if (o.optionId) add(linked.get(o.optionId), i.quantity);
-    }
+    const total = await this.consumptionOf(tx, tenantId, order.items.map(toLine));
     for (const [itemId, milli] of total) {
       const item = await tx.stockItem.findFirst({ where: { id: itemId, tenantId }, select: { avgCostCents: true } });
       if (!item) continue;
       await this.move(tx, tenantId, itemId, 'VENDA', -milli, { unitCents: item.avgCostCents, refKey, note: `Pedido #${order.number}` });
     }
+  }
+
+  // ---------- Venda sem insumo (opção da loja) ----------
+
+  /** A loja escolheu "Parar de vender sem insumo"? Desligado (padrão): vende e avisa no estoque. */
+  private async blocks(db: Db, tenantId: string) {
+    return (await db.store.findUnique({ where: { tenantId }, select: { blockOutOfStock: true } }))?.blockOutOfStock ?? false;
+  }
+
+  /** Produtos que não dá para montar nem 1 com o estoque de agora (só quando a loja bloqueia). */
+  async outOfStockProducts(tenantId: string, db: Db = this.prisma): Promise<Set<string>> {
+    if (!(await this.blocks(db, tenantId))) return new Set();
+    const [stock, products, prepStock] = await Promise.all([
+      db.stockItem.findMany({ where: { tenantId }, select: { id: true, qtyMilli: true } }),
+      db.product.findMany({ where: { tenantId, active: true }, select: { id: true, costItems: true } }),
+      this.prepStockMap(db, tenantId),
+    ]);
+    const balances = new Map(stock.map((s) => [s.id, s.qtyMilli]));
+    const out = new Set<string>();
+    for (const p of products) {
+      const b = buildableUnits(productConsumption(items(p.costItems), prepStock), balances);
+      if (b && b.units < 1) out.add(p.id);
+    }
+    return out;
+  }
+
+  /**
+   * Antes de aceitar um pedido (loja bloqueando): o estoque de agora, menos o que os pedidos recém-aceitos
+   * ainda vão baixar, cobre este pedido? Devolve os produtos do pedido que esbarram em insumo em falta.
+   */
+  async shortProducts(tenantId: string, lines: SaleLine[], db: Db = this.prisma): Promise<string[]> {
+    if (!lines.length || !(await this.blocks(db, tenantId))) return [];
+    const need = await this.consumptionOf(db, tenantId, lines);
+    if (!need.size) return [];
+    // Pedidos aceitos que a Gestão ainda não baixou (o sync roda a cada 30 s): conta como já vendido.
+    const pendingIds = (await db.domainEvent.findMany({ where: { tenantId, type: 'pedido.recebido', processedAt: null }, select: { payload: true } }))
+      .map((e) => String((e.payload as { orderId?: string })?.orderId ?? ''))
+      .filter(Boolean);
+    const pendingItems = pendingIds.length
+      ? await db.orderItem.findMany({ where: { orderId: { in: pendingIds }, order: { tenantId, status: { not: 'CANCELLED' } } }, select: { productId: true, quantity: true, options: { select: { optionId: true } } } })
+      : [];
+    const pending = await this.consumptionOf(db, tenantId, pendingItems.map(toLine));
+    const stock = await db.stockItem.findMany({ where: { tenantId, id: { in: [...need.keys()] } }, select: { id: true, qtyMilli: true } });
+    const balance = new Map(stock.map((s) => [s.id, s.qtyMilli - (pending.get(s.id) ?? 0)]));
+    const short = new Set([...need].filter(([id, milli]) => balance.has(id) && balance.get(id)! < milli).map(([id]) => id));
+    if (!short.size) return [];
+    const result: string[] = [];
+    for (const l of lines) {
+      if (!l.productId) continue;
+      const own = await this.consumptionOf(db, tenantId, [{ ...l, quantity: 1 }]);
+      if ([...own.keys()].some((id) => short.has(id)) && !result.includes(l.productId)) result.push(l.productId);
+    }
+    return result;
   }
 
   /** Pedido cancelado: devolve ao estoque o que a venda tirou. */
