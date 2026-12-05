@@ -103,4 +103,46 @@ describe('Tráfego pago (e2e)', () => {
     expect(res.headers['content-type']).toContain('application/pdf');
     expect((res.body as Buffer).subarray(0, 4).toString()).toBe('%PDF');
   });
+
+  it('puxa os números da conta de anúncios da Meta e substitui o lançamento manual do dia', async () => {
+    const d = today();
+    // Sem token configurado, avisa em vez de quebrar.
+    delete process.env.META_ADS_ACCESS_TOKEN;
+    expect((await admin(http().put(`/admin/trafego/${tenantId}/meta`)).send({ adAccountId: 'act_555666777' })).status).toBe(200);
+    const semToken = await admin(http().post(`/admin/trafego/${tenantId}/meta/sincronizar`)).send({});
+    expect(semToken.status).toBe(400);
+    expect(semToken.body.message).toContain('META_ADS_ACCESS_TOKEN');
+
+    process.env.META_ADS_ACCESS_TOKEN = 'token-de-teste';
+    const realFetch = global.fetch;
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: string | URL) => {
+      calls.push(String(url));
+      const body = String(url).includes('/campaigns')
+        ? { data: [{ id: '120001', name: 'Pizza sexta - Meta', effective_status: 'ACTIVE' }] }
+        : { data: [
+          { campaign_id: '120001', campaign_name: 'Pizza sexta - Meta', date_start: d, spend: '42.50', impressions: '5000', reach: '3100', clicks: '120' },
+          { campaign_id: '999', campaign_name: 'Campanha sem ligação', date_start: d, spend: '10.00', impressions: '10', reach: '10', clicks: '1' },
+        ] };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const list = await admin(http().get(`/admin/trafego/${tenantId}/meta/campanhas`));
+      expect(list.body).toEqual([{ id: '120001', name: 'Pizza sexta - Meta', status: 'ACTIVE' }]);
+      const camp = (await admin(http().get(`/admin/trafego/${tenantId}/campanhas`))).body.campaigns[0];
+      const linked = await admin(http().put(`/admin/trafego/campanhas/${campaignId}`)).send({ name: camp.name, platform: camp.platform, utmCampaign: camp.utmCampaign, couponCode: camp.couponCode, metaCampaignId: '120001' });
+      expect(linked.body.metaCampaignId).toBe('120001');
+      const sync = await admin(http().post(`/admin/trafego/${tenantId}/meta/sincronizar`)).send({ from: d, to: d });
+      expect(sync.body).toMatchObject({ days: 1, campaigns: 1, unmatched: ['Campanha sem ligação'] });
+      expect(calls.some((u) => u.includes('/act_555666777/insights'))).toBe(true);
+      const res = await owner(http().get(`/trafego/resultados?from=${d}&to=${d}`));
+      expect(res.body.total).toMatchObject({ spendCents: 4250, clicks: 120, orders: 1, revenueCents: 5000 });
+      const after = (await admin(http().get(`/admin/trafego/${tenantId}/campanhas`))).body;
+      expect(after.meta).toMatchObject({ configured: true, adAccountId: 'act_555666777', lastError: null });
+      expect(after.campaigns[0].metrics[0]).toMatchObject({ date: d, spendCents: 4250, source: 'META' });
+    } finally {
+      global.fetch = realFetch;
+      delete process.env.META_ADS_ACCESS_TOKEN;
+    }
+  });
 });

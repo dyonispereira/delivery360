@@ -20,6 +20,7 @@ export class AdCampaignDto {
   @IsIn(['META', 'GOOGLE', 'TIKTOK', 'OTHER']) platform: 'META' | 'GOOGLE' | 'TIKTOK' | 'OTHER';
   /** Código do link (vira minúsculo, sem espaço). */
   @IsString() @MinLength(2) @MaxLength(60) utmCampaign: string;
+  @IsOptional() @IsString() @MaxLength(30) metaCampaignId?: string | null;
   @IsOptional() @IsString() @MaxLength(30) couponCode?: string | null;
   @IsOptional() @Matches(DATE, DATE_MSG) startsAt?: string | null;
   @IsOptional() @Matches(DATE, DATE_MSG) endsAt?: string | null;
@@ -50,4 +51,13 @@ export class ReportQuery {
 
 export class MonthQuery {
   @Matches(MONTH, { message: 'Mês inválido (use AAAA-MM).' }) month: string;
+}
+
+export class MetaAccountDto {
+  @IsString() @MaxLength(40) adAccountId: string;
+}
+
+export class MetaSyncDto {
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) from?: string;
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) to?: string;
 }

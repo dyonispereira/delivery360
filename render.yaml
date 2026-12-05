@@ -85,6 +85,9 @@ services:
         sync: false
       - key: WHATSAPP_DAILY_REPORT_HOUR_BRT
         value: "9"
+      # Meta Ads: token do usuário do sistema (Business Manager GestorPec, ads_read). Vazio = números à mão.
+      - key: META_ADS_ACCESS_TOKEN
+        sync: false
       # iFood (app centralizado do iFood Developer): chaves do app e busca automática dos pedidos a cada 30 s.
       # As chaves ficam só no painel do Render (Environment do serviço delivery360). Ver docs/ifood-teste-real.md.
       - key: IFOOD_CLIENT_ID
