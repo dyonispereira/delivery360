@@ -161,14 +161,23 @@ export class GestaoService {
   }
 
   /** Dar baixa (pago ou recebido). */
-  async pay(tenantId: string, userId: string, ids: string[], paidAt?: string) {
-    const day = paidAt ?? localDate(new Date());
+  /** Baixa: data, forma, conta e quem deu a baixa ficam registrados (e saem ao desfazer). */
+  async pay(tenantId: string, userId: string, ids: string[], opts: { paidAt?: string; method?: string; account?: string } = {}) {
+    const day = opts.paidAt ?? localDate(new Date());
+    if (day > addDays(localDate(new Date()), 1)) throw new BadRequestException('A data do pagamento não pode ser no futuro.');
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const { count } = await this.prisma.financialEntry.updateMany({
       where: { tenantId, id: { in: ids }, status: 'OPEN', memo: false },
-      data: { status: 'PAID', paidAt: toDbDate(day) },
+      data: {
+        status: 'PAID',
+        paidAt: toDbDate(day),
+        settleMethod: opts.method ?? null,
+        settleAccount: opts.account?.trim() || null,
+        paidByName: user?.name.trim().split(/\s+/).slice(0, 2).join(' ') || null,
+      },
     });
     if (count === 0) throw new ConflictException('Nada para dar baixa: os lançamentos já estão pagos ou cancelados.');
-    await this.audit.log({ tenantId, userId, action: 'entry.pay', entity: 'financial_entry', entityId: ids[0], after: { ids, paidAt: day } });
+    await this.audit.log({ tenantId, userId, action: 'entry.pay', entity: 'financial_entry', entityId: ids[0], after: { ids, paidAt: day, method: opts.method, account: opts.account } });
     return { count };
   }
 
@@ -176,8 +185,8 @@ export class GestaoService {
   async reopen(tenantId: string, userId: string, id: string) {
     const e = await this.own(tenantId, id);
     if (e.status !== 'PAID') throw new ConflictException('Só dá para reabrir um lançamento pago.');
-    await this.prisma.financialEntry.update({ where: { id }, data: { status: 'OPEN', paidAt: null } });
-    await this.audit.log({ tenantId, userId, action: 'entry.reopen', entity: 'financial_entry', entityId: id, before: { paidAt: e.paidAt } });
+    await this.prisma.financialEntry.update({ where: { id }, data: { status: 'OPEN', paidAt: null, settleMethod: null, settleAccount: null, paidByName: null } });
+    await this.audit.log({ tenantId, userId, action: 'entry.reopen', entity: 'financial_entry', entityId: id, before: { paidAt: e.paidAt, settleMethod: e.settleMethod, settleAccount: e.settleAccount, paidByName: e.paidByName } });
     return { ok: true };
   }
 

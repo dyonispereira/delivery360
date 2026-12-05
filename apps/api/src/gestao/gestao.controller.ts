@@ -143,13 +143,13 @@ export class GestaoController {
   @Post('entries/:id/pay')
   @HttpCode(200)
   pay(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: PayDto) {
-    return this.gestao.pay(t.tenantId, u.id, [id], dto.paidAt);
+    return this.gestao.pay(t.tenantId, u.id, [id], dto);
   }
 
   @Post('entries/pay-many')
   @HttpCode(200)
   payMany(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PayManyDto) {
-    return this.gestao.pay(t.tenantId, u.id, [...new Set(dto.ids)], dto.paidAt);
+    return this.gestao.pay(t.tenantId, u.id, [...new Set(dto.ids)], dto);
   }
 
   @Post('entries/:id/reopen')
