@@ -1,7 +1,7 @@
 # Restora360 (repo delivery360): panorama do projeto
 
 Documento para passar a qualquer chat (Claude, ChatGPT etc.) e ele entender o projeto sem ler o código.
-Atualizado em 28/11/2026. Repositório: github.com/dyonispereira/delivery360.
+Atualizado em 05/12/2026 (até o PR #91). Versão curta para anexar em outro chat: `docs/PROJETO-resumo.md`. Repositório: github.com/dyonispereira/delivery360.
 
 ---
 
@@ -54,7 +54,7 @@ Referências de mercado:
 | Pagamento | Asaas (conta de cada restaurante), Pix e cartão com checkout transparente |
 | WhatsApp | Evolution API (número da loja via QR Code) |
 | NFC-e | **Focus NFe** (conta GestorPec, PR #86) ou simulado; homologação primeiro. Ver `docs/nfce-focus.md` |
-| Hospedagem de teste | Render, plano grátis: https://delivery360-wgi4.onrender.com (deploy manual) |
+| Hospedagem | Render, serviço `delivery360` (plano grátis, auto deploy da main): sistema em app.restora360.com.br, site em restora360.com.br. Piloto exige plano Starter (o grátis dorme e para o polling do iFood) |
 | Testes | Jest: cerca de 110 unitários e 119 e2e; o CI roda em todo PR |
 
 Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em português simples.
@@ -288,6 +288,13 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
 | #88 | Ficha técnica: "Produto pronto" (revenda), resumo item por item e **Preparos** (aba em Cardápio: matéria-prima + rendimento = custo por unidade; "+ Preparo" na ficha do lanche, custo acompanha a receita). Sem estoque ainda |
 | #89 | **Estoque** (aba em Cardápio): compra do mercado entra no estoque com custo médio e vira UMA conta a pagar (3.1/3.2/3.3); produção de preparo tira a matéria-prima e soma o pronto; venda (todos os canais) baixa pela ficha técnica e o cancelamento devolve; contagem/perda; "quanto dá para montar" |
+| #73 a #77 | Gaps dos concorrentes: taxa por km, Meta Pixel/GA4 por loja, WhatsApp marketing, QR Code na mesa, cashback |
+| #78 | Alerta de promoção com prejuízo e simulador de promoção dos apps |
+| #79 a #83 | iFood real: login, polling, confirmar/despachar, item sem código PDV entra no painel, "Trazer pedido" pelo ID (testado em produção, pausado) |
+| #85 | Loja fixa de teste Lobão Burger |
+| #86 | NFC-e real pela Focus NFe (homologação validada em 02/12) |
+| #90 | Cardápio: adicionais sem janelas do navegador |
+| #91 | PDV: pagamento único por padrão, volta para nova venda, Pix com QR Code no caixa (Asaas da loja, sem split) |
 
 ---
 
@@ -296,8 +303,8 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 Lista de diferenças para a degusta.ai, um item por vez:
 1. ~~Fidelidade~~ (feito)
 2. ~~Pedido agendado~~ (feito)
-3. ~~PDV e NFC-e~~ (PR #32; emissor real Focus NFe no PR #86: falta o 1º teste em homologação com CNPJ e certificado reais)
-4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real pronta para teste (login, polling, pedido, confirmar/despachar; `docs/ifood-teste-real.md`), falta testar na loja de teste do iFood, ligar as ações aos botões do painel e o catálogo real
+3. ~~PDV e NFC-e~~ (PR #32; emissor real Focus NFe no PR #86: homologação validada em 02/12; nota real fica para o piloto, com o CSC de cada loja)
+4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real feita (PRs #79-#83, testada em produção com a loja de teste; `docs/ifood-teste-real.md`); pausado pelo Dyonis. Falta o catálogo real e a homologação (CNAE de software na GestorPec)
 5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
 6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; falta impressão direta ESC/POS e mais de uma impressora por setor)
 7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
@@ -305,11 +312,12 @@ Lista de diferenças para a degusta.ai, um item por vez:
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.
 
 Outras pendências:
+- **Piloto real** (ainda sem restaurante em 05/12): plano Starter no Render, conta Asaas da loja, CSC da NFC-e, tela "Trocar minha senha".
+- Keeta: conector no PR #87 (aberto), falta cadastro de desenvolvedor e chaves. 99Food: precisa contato comercial.
 - Servidor Evolution (WhatsApp) no ar.
 - App nativo do entregador (contas Apple e Google).
 - NFC-e do salão.
 - Transferir mesa.
-- Pedido por QR Code na mesa.
 - Teste real de entrega.
 
 ---
@@ -320,7 +328,7 @@ Outras pendências:
   `dono@pizzacerrado.local` / `franquia123` (ou `SEED_FRANQUIA_PASSWORD`). Criada sob demanda: `simulation/franquia-run.js`
   ou `SEED_FRANQUIA=true` no Render (veja `docs/deploy-teste.md`).
 
-- Link: https://delivery360-wgi4.onrender.com (dorme após 15 min; o 1º acesso demora cerca de 1 min).
+- Link: https://app.restora360.com.br (plano grátis dorme após 15 min; o 1º acesso demora cerca de 1 min).
 - Loja modelo: `/loja/fornalha`. Dono `dono@fornalha.local` (senha na variável `SEED_DEMO_PASSWORD` do Render).
 - Loja fixa de teste: `/loja/lobao-burger` (Lobão Burger, Várzea Grande - MT, hambúrgueres, X-lanches, porções, bebidas e 2 combos). Dono `dono@lobaoburger.local` (senha em `SEED_LOBAO_PASSWORD`). Independe da Fornalha e do `SEED_DEMO`.
   A Fornalha já vem com NFC-e em homologação para testar o PDV.
