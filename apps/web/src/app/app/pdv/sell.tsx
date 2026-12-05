@@ -196,6 +196,10 @@ function Checkout({
   const [error, setError] = useState<string | null>(null);
 
   const discountCents = Math.min(subtotal, cents(discount));
+  // Desconto digitado errado (negativo, texto ou maior que a venda): avisa e trava o finalizar, em vez de ajustar calado.
+  const discountRaw = discount.trim() ? parseBRL(discount) : 0;
+  const discountError =
+    discountRaw === null ? 'Desconto inválido: use só números, sem sinal de menos.' : discountRaw > subtotal ? `O desconto passa do valor da venda (${formatBRL(subtotal)}).` : null;
   const total = subtotal - discountCents;
   const lines: PayLine[] = divide ? pays : method ? [{ id: 0, key: method, amount: money(total), received, label: '', ...single }] : [];
   // Com QR Code, a venda só fecha quando o Pix cai (ou o caixa marca que recebeu por fora).
@@ -292,7 +296,8 @@ function Checkout({
         </label>
         {!totem && <label className="block">
           <span className="label">Desconto (R$)</span>
-          <input className="input" inputMode="decimal" value={discount} disabled={lines.some((p) => p.pixId)} onChange={(e) => setDiscount(e.target.value)} placeholder="0,00" />
+          <input className={`input ${discountError ? 'border-red-400' : ''}`} inputMode="decimal" value={discount} disabled={lines.some((p) => p.pixId)} onChange={(e) => setDiscount(e.target.value)} placeholder="0,00" aria-invalid={!!discountError} />
+          {discountError && <span className="mt-1 block text-xs text-red-600">{discountError}</span>}
         </label>}
       </div>
 
@@ -423,7 +428,7 @@ function Checkout({
       {divide && pays.length > 0 && left !== 0 && <p className={`text-sm font-medium ${left > 0 ? 'text-amber-700' : 'text-red-700'}`}>{left > 0 ? `Falta ${formatBRL(left)}` : `Passou ${formatBRL(-left)} do total`}</p>}
       {waitingPix && <p className="text-sm font-medium text-amber-700">Esperando o Pix cair para finalizar.</p>}
       <ErrorBox message={error} />
-      <button className="btn-primary w-full py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix} onClick={() => void finish()}>
+      <button className="btn-primary w-full py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix || !!discountError} onClick={() => void finish()}>
         {busy ? 'Finalizando...' : `${totem ? 'Recebido, mandar para a cozinha' : 'Finalizar venda'} · ${receipt === 'NFCE' ? 'NFC-e' : 'cupom não fiscal'}`}
       </button>
     </div>

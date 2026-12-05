@@ -89,6 +89,10 @@ export function TrafficReportView({ path, tenant }: { path: string; tenant?: boo
       .catch((e) => setError(e.message));
   }, [path, range, tenant]);
   useEffect(load, [load]);
+  // O PDF acompanha o período da tela quando ele cabe em um mês (ex.: filtro de novembro gera o PDF de novembro).
+  useEffect(() => {
+    if (range[0].slice(0, 7) === range[1].slice(0, 7)) setPdfMonth(range[0].slice(0, 7));
+  }, [range]);
 
   const custom = (r: [string, string]) => {
     if (!r[0] || !r[1] || r[0] > r[1]) return;
@@ -145,7 +149,7 @@ export function TrafficReportView({ path, tenant }: { path: string; tenant?: boo
             ))}
           </select>
           <button className="btn-ghost text-sm" onClick={openPdf} disabled={opening}>
-            {opening ? 'Gerando...' : 'Relatório do mês (PDF)'}
+            {opening ? 'Gerando...' : `PDF de ${monthLabel(`${pdfMonth}-01`).toLowerCase()}`}
           </button>
         </div>
       </div>

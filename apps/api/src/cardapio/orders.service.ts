@@ -29,6 +29,7 @@ import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDis
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
 import { validBirthday } from '../whatsapp/marketing-rules';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
+import { StockService, type SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { AuditService } from '../core/audit.service';
@@ -93,6 +94,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
     private readonly pdvPix: PdvPixService,
+    private readonly stock: StockService,
   ) {}
 
   onModuleInit() {
@@ -131,6 +133,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
     const now = new Date();
+    // Loja com "Parar de vender sem insumo": o que acabou aparece como esgotado.
+    const outOfStock = await this.stock.outOfStockProducts(tenantId);
     const [categories, zones, ratings, top, coupons, banners, gateway] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { tenantId, active: true },
@@ -245,7 +249,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       },
       categories: categories
         .filter((c) => c.products.length > 0)
-        .map((c) => ({ ...c, products: c.products.map((p) => this.publicProduct(p, now)) })),
+        .map((c) => ({ ...c, products: c.products.map((p) => this.publicProduct(outOfStock.has(p.id) ? { ...p, available: false } : p, now)) })),
       upsellProductIds: this.upsell(categories.flatMap((c) => c.products), top.map((t) => t.productId!), now),
       coupons: coupons
         .filter((c) => c.fundedBy === 'RESTAURANT' && (c.maxUses == null || c._count.orders < c.maxUses))
@@ -376,8 +380,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Cardápio de hoje (promoções e disponibilidade) dos produtos pedidos, e o custo pela ficha técnica. */
-  private async loadMenu(tenantId: string, ids: string[]) {
-    const productIds = [...new Set(ids)];
+  private async loadMenu(tenantId: string, lines: SaleLine[]) {
+    const productIds = [...new Set(lines.map((l) => l.productId).filter((x): x is string => !!x))];
+    // Loja com "Parar de vender sem insumo": o que acabou fica indisponível e o pedido não passa
+    // se a quantidade pedida for maior que o estoque (descontando os pedidos recém-aceitos).
+    const [out, short] = await Promise.all([this.stock.outOfStockProducts(tenantId), this.stock.shortProducts(tenantId, lines)]);
     const products = await this.prisma.product.findMany({
       where: { tenantId, id: { in: productIds } },
       include: {
@@ -411,7 +418,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           priceCents: effectivePrice(p, now),
           listPriceCents: p.priceCents,
           active: p.active,
-          available: p.available,
+          available: p.available && !out.has(p.id) && !short.includes(p.id),
           categoryActive: p.category.active,
           optionGroups: p.optionGroups.map((g) => ({
             id: g.id,
@@ -431,7 +438,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * mas sem as regras da loja (aberta, pedido mínimo, forma de pagamento): a conta fecha depois, na mesa.
    */
   async priceStaffItems(tenantId: string, items: { productId: string; quantity: number; optionIds?: string[]; notes?: string }[]) {
-    const { menu, costOf } = await this.loadMenu(tenantId, items.map((i) => i.productId));
+    const { menu, costOf } = await this.loadMenu(tenantId, items);
     try {
       const priced = priceOrder(
         { type: 'PICKUP', paymentMethod: 'CASH_ON_DELIVERY', items },
@@ -472,7 +479,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   ) {
     const tenantId = store.tenantId;
     const [{ menu, costOf }, zones] = await Promise.all([
-      this.loadMenu(tenantId, input.items.map((i) => i.productId)),
+      this.loadMenu(tenantId, input.items),
       this.prisma.deliveryZone.findMany({ where: { tenantId } }),
     ]);
     const now = new Date();
@@ -1366,6 +1373,20 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (to === 'COMPLETED') {
         await tx.order.update({ where: { id: orderId }, data: { deliveredAt: new Date() } });
         await awardOrderPoints(tx, orderId);
+        // Baixa pelo painel ("Finalizar (entregue)") de um pedido que saiu com motoboy: o custo da entrega
+        // vai para quem está com o lote agora (o último, se foi redistribuído). A chave do financeiro
+        // é por pedido + motoboy, então não duplica se o app do entregador também concluir.
+        if (order.status === 'OUT_FOR_DELIVERY' && order.batchId) {
+          const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true, courier: { select: { feeCents: true } } } });
+          if (batch) {
+            await this.events.publish(
+              tenantId,
+              'entrega.concluida',
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              tx,
+            );
+          }
+        }
       }
       if (to === 'CANCELLED') await refundOrderPoints(tx, orderId);
       await closeBatchIfDone(tx, order.batchId);

@@ -616,7 +616,7 @@ function History({ token }: { token: string }) {
             <article key={i.id} className={`card space-y-1 p-3 text-sm ${i.outcome === 'FAILED' ? 'border-red-200' : ''}`}>
               <header className="flex items-center justify-between gap-2">
                 <b>#{i.order.number} · {i.order.customerName}</b>
-                <span className="text-xs text-zinc-500">{new Date(i.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>
+                <span className="text-xs text-zinc-500">{new Date(i.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}</span>
               </header>
               {i.order.address && <div className="text-xs text-zinc-500">{i.order.address} · {i.order.zone}</div>}
               {i.outcome === 'DELIVERED' ? (

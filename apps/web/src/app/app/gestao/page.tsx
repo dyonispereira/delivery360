@@ -121,7 +121,11 @@ function Resumo({ go }: { go: (t: Tab) => void }) {
         </button>
       )}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi label={`Vendas em ${monthLabel(m.from).toLowerCase()}`} value={formatBRL(m.grossCents)} hint={`${m.orders.count} pedidos entregues · ticket médio ${formatBRL(m.orders.ticketCents)}`} />
+        <Kpi
+          label={`Receita bruta em ${monthLabel(m.from).toLowerCase()}`}
+          value={formatBRL(m.grossCents)}
+          hint={`Preço de tabela, antes dos descontos (eles saem na DRE). ${m.orders.count} pedidos entregues · ticket médio ${formatBRL(m.orders.ticketCents)} pelo valor pago, com entrega`}
+        />
         <Kpi
           label="Resultado do mês até hoje"
           value={formatBRL(profit)}

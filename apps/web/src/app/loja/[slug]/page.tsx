@@ -662,7 +662,7 @@ function OffBadge({ product, className = '' }: { product: PublicProduct; classNa
 }
 
 const untilLabel = (iso: string | null) =>
-  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
+  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
 
 function ProductImage({ product, className }: { product: PublicProduct; className: string }) {
   if (product.imageUrl) {
