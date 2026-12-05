@@ -431,6 +431,7 @@ model Product {
   /// Preço em cada app, em centavos ({ "IFOOD": 3290 }). Sem preço = mesmo da loja.
   channelPrices   Json          @default("{}") @map("channel_prices")
   /// Ficha técnica: [{ name, kind: INGREDIENT|PRODUCT|PACKAGING|OTHER, costCents, prepId?, prepQty? }] por unidade.
+  manageStock     Boolean       @default(true) @map("manage_stock")
   costItems       Json          @default("[]") @map("cost_items")
   /// Outras despesas variáveis só deste produto (pontos-base, 100 = 1%).
   extraCostBps    Int           @default(0) @map("extra_cost_bps")
@@ -487,6 +488,7 @@ model StockItem {
   unit         String
   qtyMilli     Int         @default(0) @map("qty_milli")
   /// Custo médio de 1 medida (ex.: 1 kg), em centavos.
+  referenceCostCents Int? @map("reference_cost_cents")
   avgCostCents Int         @default(0) @map("avg_cost_cents")
   /// Avisa quando o saldo ficar abaixo deste valor (milésimos).
   minQtyMilli  Int?        @map("min_qty_milli")
@@ -511,6 +513,8 @@ model StockMove {
   /// Positivo entra, negativo sai (milésimos).
   qtyMilli      Int       @map("qty_milli")
   unitCostCents Int       @default(0) @map("unit_cost_cents")
+  balanceAfterMilli Int? @map("balance_after_milli")
+  alert String?
   refKey        String?   @map("ref_key")
   note          String?
   userId        String?   @map("user_id") @db.Uuid
@@ -520,6 +524,7 @@ model StockMove {
 
   @@unique([itemId, refKey])
   @@index([tenantId, itemId, createdAt])
+  @@index([tenantId, createdAt])
   @@map("stock_moves")
 }
 

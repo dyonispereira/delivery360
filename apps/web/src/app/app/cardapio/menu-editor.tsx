@@ -248,6 +248,7 @@ function ProductEditor({
     imageUrl: product.imageUrl ?? '',
     categoryId: product.categoryId,
     active: product.active ?? true,
+    manageStock: product.manageStock ?? true,
   });
   const [promoOn, setPromoOn] = useState(product.promoPriceCents != null);
   const [promo, setPromo] = useState({
@@ -287,6 +288,7 @@ function ProductEditor({
       imageUrl: form.imageUrl || undefined,
       categoryId: form.categoryId,
       active: form.active,
+      manageStock: form.manageStock,
       costItems: costItems.filter((i) => i.name.trim()),
       extraCostBps,
       pdvCode: pdvCode.trim(),
@@ -415,6 +417,10 @@ function ProductEditor({
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" disabled={!canEdit} checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
           Aparece no cardápio
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" disabled={!canEdit} checked={form.manageStock} onChange={(e) => setForm({ ...form, manageStock: e.target.checked })} />
+          <span>Gerenciar estoque na venda<span className="block text-xs text-zinc-500">Usa os itens vinculados na ficha técnica. Se faltar saldo, a venda continua.</span></span>
         </label>
         {canEdit && (
           <CostSheetEditor

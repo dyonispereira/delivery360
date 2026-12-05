@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { StockService } from '../estoque/stock.service';
 import { IndicadoresService } from '../gestao/indicadores.service';
 import { addDays, brtParts } from '../gestao/indicators';
 import { PrismaService } from '../prisma/prisma.service';
@@ -29,6 +30,7 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
     private readonly prisma: PrismaService,
     private readonly whatsapp: WhatsappService,
     private readonly indicadores: IndicadoresService,
+    private readonly stock: StockService,
   ) {
     const raw = process.env.WHATSAPP_DAILY_REPORT_RECIPIENTS;
     if (!raw) return;
@@ -170,8 +172,20 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
 
     let png: Buffer;
     let charts: Buffer;
+    let caption: string;
     try {
-      [png, charts] = await this.images(tenantId, day);
+      const [images, alerts] = await Promise.all([this.images(tenantId, day), this.stock.alerts(tenantId)]);
+      [png, charts] = images;
+      const header = `Informe diário · ${store.displayName.slice(0, 100)} · ${day.split('-').reverse().join('/')}`;
+      const lines = [
+        ...alerts.products.map((p) => `• Produto sem saldo: ${p.name} (falta ${p.limitedBy})`),
+        ...alerts.items.map((i) => `• ${i.alert === 'BAIXO' ? 'Baixo' : 'Sem saldo'}: ${i.name} · ${i.balance}`),
+      ];
+      const productCount = alerts.products.length;
+      const visible = [...lines.slice(0, Math.min(4, productCount)), ...lines.slice(productCount, productCount + 4)]
+        .map((line) => line.slice(0, 90));
+      if (lines.length > visible.length) visible.push(`Mais ${lines.length - visible.length} no painel de estoque.`);
+      caption = lines.length ? [header, '', 'Alertas de estoque', ...visible].join('\n') : header;
     } catch {
       // Nada foi enviado: falha confirmada, pode tentar de novo.
       await this.prisma.whatsappDailyReport.update({ where: key, data: { status: 'FAILED', error: 'Não foi possível montar o informe.' } });
@@ -179,7 +193,7 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
       return { status: 'FAILED' };
     }
     try {
-      await provider.sendImage(account.instanceName, recipient, png, `Informe diário · ${store.displayName} · ${day.split('-').reverse().join('/')}`);
+      await provider.sendImage(account.instanceName, recipient, png, caption);
       await this.prisma.whatsappDailyReport.update({ where: key, data: { status: 'SENT', sentAt: new Date() } });
       this.log.log(`Informe diário ${store.slug} ${day}: SENT para ${maskPhone(recipient)}.`);
       // Gráficos na segunda imagem: se falhar, o resumo já foi; só anota (não reenvia o dia).

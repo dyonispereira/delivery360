@@ -356,3 +356,12 @@ Outras pendências:
 - Para ideias, estratégia, preço e textos de venda, use um chat comum com este arquivo anexado.
   Deixe o projeto de código só para construir.
 - Ao começar um assunto novo, abra uma conversa nova: ela lê o `CLAUDE.md` e a memória em vez de carregar o histórico inteiro.
+
+
+### Operação de estoque
+
+- Em **Cardápio > Estoque**, compras integram contas a pagar. Entradas e saídas avulsas exigem motivo e movimentam apenas o estoque. A contagem continua disponível para acertar o saldo físico.
+- Em **Produtos**, Gerenciar estoque dá baixa pelos itens vinculados à ficha técnica na venda. A disponibilidade manual do produto continua valendo. A falta de saldo gera aviso, inclusive para lojas que tinham ativado o bloqueio por insumo em uma versão anterior.
+- Itens podem ter custo por medida de referência. O custo médio positivo tem prioridade. O custo de referência alimenta produtos e preparos enquanto não houver custo médio positivo. A ficha converte g/kg e mL/L para a medida cadastrada.
+- O relatório mostra saldos valorizados atuais e entradas/saídas pelo custo registrado no movimento, com filtro por data da movimentação. O saldo negativo aparece em separado. As vendas anteriores mantêm os custos salvos no pedido.
+- Os alertas de saldo baixo ou zerado ficam no painel e no histórico dos movimentos de saída. Produtos ativos gerenciados e sem insumo para montar aparecem nos alertas. O informe diário por WhatsApp inclui uma prévia das faltas para o número autorizado de cada loja; a relação completa fica no painel.

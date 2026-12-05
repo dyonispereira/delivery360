@@ -5,6 +5,7 @@ const UNITS = ['KG', 'G', 'L', 'ML', 'UN'] as const;
 const QTY = { maxDecimalPlaces: 3 } as const;
 
 export class StockItemDto {
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) referenceCostCents?: number | null;
   @IsString() @MinLength(1, { message: 'Dê um nome ao item.' }) @MaxLength(80) name: string;
   @IsIn(UNITS, { message: 'Escolha a medida (kg, g, litro, ml ou unidade).' }) unit: (typeof UNITS)[number];
   /** Avisar quando o saldo ficar abaixo de (na medida do item). Vazio = sem aviso. */
@@ -12,6 +13,7 @@ export class StockItemDto {
 }
 
 export class UpdateStockItemDto {
+  @IsOptional() @IsInt() @Min(1) @Max(100_000_000) referenceCostCents?: number | null;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;
   @IsOptional() @IsNumber(QTY) @Min(0) @Max(1_000_000) minQty?: number | null;
 }
@@ -47,4 +49,17 @@ export class ProductionDto {
   @IsUUID() prepId: string;
   /** Quantas unidades ficaram prontas (ex.: 100 hambúrgueres). */
   @IsInt({ message: 'Informe quantas unidades ficaram prontas.' }) @Min(1) @Max(1_000_000) qty: number;
+}
+
+
+export class ManualStockMoveDto {
+  @IsUUID() requestId: string;
+  @IsIn(['ENTRADA_AVULSA', 'SAIDA_AVULSA']) kind: 'ENTRADA_AVULSA' | 'SAIDA_AVULSA';
+  @IsNumber(QTY) @Min(0.001) @Max(1_000_000) qty: number;
+  @IsString() @MinLength(1) @MaxLength(200) note: string;
+}
+
+export class StockReportQuery {
+  @IsISO8601({ strict: true }) from: string;
+  @IsISO8601({ strict: true }) to: string;
 }

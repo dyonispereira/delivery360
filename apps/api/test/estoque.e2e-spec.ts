@@ -194,28 +194,37 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     const entry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:compra:${wrong.body.id}` } });
     expect(entry!.status).toBe('CANCELLED');
   });
-  it('parar de vender sem insumo: ligado esgota e recusa (contando pedidos recém-aceitos); desligado vende', async () => {
-    const pdv = (quantity: number) =>
-      owner().post('/cardapio/pdv/vendas').send({ items: [{ productId: ids.xb, quantity }], payments: [{ key: 'PIX', amountCents: 3500 * quantity }], kitchen: false, receipt: 'NAO_FISCAL' });
-    expect((await owner().put('/cardapio/store').send({ blockOutOfStock: true })).body.blockOutOfStock).toBe(true);
-    const tooMany = await pdv(26); // 50 hambúrgueres = 25 X-Duplo
-    expect(tooMany.status).toBe(400);
-    expect(tooMany.body.message).toContain('X-Duplo está esgotado');
-    expect((await pdv(24)).status).toBe(201);
-    // Ainda não baixou no estoque (a Gestão roda a cada 30 s), mas o pedido aceito já conta.
-    expect((await pdv(2)).status).toBe(400);
-    expect((await pdv(1)).status).toBe(201);
-    await sync();
+  it('vende acima do saldo, registra falta e mantém o produto disponível', async () => {
+    await owner().put('/cardapio/store').send({ blockOutOfStock: true, isOpen: true });
+    const sale = await owner().post('/cardapio/pdv/vendas').send({
+      items: [{ productId: ids.xb, quantity: 26 }],
+      payments: [{ key: 'PIX', amountCents: 3500 * 26 }], kitchen: false, receipt: 'NAO_FISCAL',
+    });
+    expect(sale.status).toBe(201);
     await sync();
     expect((await owner().get('/estoque/montar')).body.find((m: { name: string }) => m.name === 'X-Duplo').units).toBe(0);
     const slug = (await owner().get('/cardapio/store')).body.slug;
-    await owner().put('/cardapio/store').send({ isOpen: true });
     const menu = (await http().get(`/public/stores/${slug}`)).body;
     const xb = menu.categories.flatMap((c: { products: { id: string; available: boolean }[] }) => c.products).find((p: { id: string }) => p.id === ids.xb);
-    expect(xb.available).toBe(false);
+    expect(xb.available).toBe(true);
+    expect(await prisma.stockMove.findFirst({ where: { tenantId, kind: 'VENDA', alert: 'SEM_ESTOQUE', balanceAfterMilli: { lt: 0 } } })).not.toBeNull();
+  });
 
-    // Desligado (padrão): vende mesmo sem insumo e o saldo fica negativo.
-    await owner().put('/cardapio/store').send({ blockOutOfStock: false });
-    expect((await pdv(1)).status).toBe(201);
+  it('lança movimentos avulsos idempotentes e mostra o déficit valorizado no relatório', async () => {
+    const created = await owner().post('/estoque/itens').send({ name: 'Leite para teste', unit: 'L', minQty: 1, referenceCostCents: 1000 });
+    expect(created.status).toBe(201);
+    const path = `/estoque/itens/${created.body.id}/movimentos`;
+    const entry = { requestId: 'f922dc80-6871-4ace-8fc3-e8eac7b6982b', kind: 'ENTRADA_AVULSA', qty: 1, note: 'Saldo inicial' };
+    const exit = { requestId: 'e8ae2f39-3f63-4dbf-a95f-c7597b742a01', kind: 'SAIDA_AVULSA', qty: 2, note: 'Consumo interno' };
+    expect((await owner().post(path).send(entry)).body.qtyMilli).toBe(1000);
+    expect((await owner().post(path).send(exit)).body.qtyMilli).toBe(-1000);
+    expect((await owner().post(path).send(exit)).body.qtyMilli).toBe(-1000);
+    const moves = (await owner().get(path)).body;
+    expect(moves).toHaveLength(2);
+    expect(moves.find((m: { kind: string }) => m.kind === 'SAIDA_AVULSA')).toMatchObject({ balanceAfterMilli: -1000, alert: 'SEM_ESTOQUE', unitCostCents: 1000 });
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const report = await owner().get(`/estoque/relatorio?from=${day}&to=${day}`);
+    expect(report.status).toBe(200);
+    expect(report.body.totals).toContainEqual({ kind: 'SAIDA_AVULSA', count: 1, inCents: 0, outCents: 2000 });
   });
 });

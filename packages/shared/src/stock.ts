@@ -11,10 +11,12 @@ export type StockUnit = PrepUnit;
 export const STOCK_UNIT_SHORT: Record<StockUnit, string> = { KG: 'kg', G: 'g', L: 'L', ML: 'ml', UN: 'un' };
 
 /** Tipos de movimento do estoque. */
-export type StockMoveKind = 'COMPRA' | 'PRODUCAO_ENTRADA' | 'PRODUCAO_SAIDA' | 'VENDA' | 'ESTORNO_VENDA' | 'AJUSTE' | 'PERDA' | 'COMPRA_CANCELADA';
+export type StockMoveKind = 'COMPRA' | 'PRODUCAO_ENTRADA' | 'PRODUCAO_SAIDA' | 'VENDA' | 'ESTORNO_VENDA' | 'AJUSTE' | 'PERDA' | 'COMPRA_CANCELADA' | 'ENTRADA_AVULSA' | 'SAIDA_AVULSA';
 
 export const STOCK_MOVE_LABELS: Record<StockMoveKind, string> = {
   COMPRA: 'Compra',
+  ENTRADA_AVULSA: 'Entrada avulsa',
+  SAIDA_AVULSA: 'Saída avulsa',
   PRODUCAO_ENTRADA: 'Produção (entrou)',
   PRODUCAO_SAIDA: 'Produção (usado)',
   VENDA: 'Venda',
@@ -84,8 +86,32 @@ export interface StockItem {
   qtyMilli: number;
   /** Custo médio de 1 medida (ex.: 1 kg). */
   avgCostCents: number;
+  referenceCostCents?: number | null;
   /** Saldo mínimo para avisar (milésimos). */
   minQtyMilli: number | null;
   /** Preparo que produz este item (ex.: Hambúrguer da casa). */
   prepId: string | null;
+}
+
+
+export const stockUnitCost = (item: Pick<StockItem, 'avgCostCents' | 'referenceCostCents'>) =>
+  item.avgCostCents > 0 ? item.avgCostCents : item.referenceCostCents ?? 0;
+
+export function stockAlert(item: { qtyMilli: number; minQtyMilli: number | null }): 'SEM_ESTOQUE' | 'BAIXO' | null {
+  if (item.qtyMilli <= 0) return 'SEM_ESTOQUE';
+  return item.minQtyMilli !== null && item.qtyMilli < item.minQtyMilli ? 'BAIXO' : null;
+}
+
+
+/** Medidas intercambiáveis na ficha, mantendo a quantidade armazenada na medida do estoque. */
+export function stockMeasureOptions(unit: StockUnit): StockUnit[] {
+  if (unit === 'L' || unit === 'ML') return ['L', 'ML'];
+  if (unit === 'KG' || unit === 'G') return ['KG', 'G'];
+  return ['UN'];
+}
+
+export function convertStockQty(qty: number, from: StockUnit, to: StockUnit): number {
+  if (from === to) return qty;
+  if (!stockMeasureOptions(to).includes(from)) return NaN;
+  return to === 'L' || to === 'KG' ? qty / 1000 : qty * 1000;
 }

@@ -1,4 +1,4 @@
-import { buildableUnits, costOfMilli, productConsumption, toMilli, weightedAvgCost } from '@delivery360/shared';
+import { buildableUnits, costOfMilli, convertStockQty, productConsumption, stockAlert, stockUnitCost, toMilli, weightedAvgCost } from '@delivery360/shared';
 
 describe('Estoque (regras)', () => {
   it('custo médio ponderado: 100 pães a R$ 1,50 + 100 a R$ 1,70 = R$ 1,60', () => {
@@ -9,6 +9,20 @@ describe('Estoque (regras)', () => {
 
   it('custo de uma quantidade: 20 g de queijo a R$ 50/kg', () => {
     expect(costOfMilli(toMilli(0.02), 5000)).toBe(100);
+  });
+
+  it('200 ml custam R$ 2,00 com leite a R$ 10,00/L e o custo médio tem prioridade', () => {
+    const item = { avgCostCents: 0, referenceCostCents: 1000 };
+    expect(costOfMilli(toMilli(convertStockQty(200, 'ML', 'L')), stockUnitCost(item))).toBe(200);
+    expect(stockUnitCost({ ...item, avgCostCents: 1200 })).toBe(1200);
+    expect(convertStockQty(1, 'KG', 'L')).toBeNaN();
+  });
+
+  it('alerta saldo zerado ou negativo mesmo sem mínimo', () => {
+    expect(stockAlert({ qtyMilli: 0, minQtyMilli: null })).toBe('SEM_ESTOQUE');
+    expect(stockAlert({ qtyMilli: -1000, minQtyMilli: null })).toBe('SEM_ESTOQUE');
+    expect(stockAlert({ qtyMilli: 500, minQtyMilli: 1000 })).toBe('BAIXO');
+    expect(stockAlert({ qtyMilli: 1000, minQtyMilli: 1000 })).toBeNull();
   });
 
   it('ficha técnica vira consumo; preparo usa o item do preparo pronto', () => {
