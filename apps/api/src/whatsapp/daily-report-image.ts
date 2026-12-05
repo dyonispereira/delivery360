@@ -1,5 +1,11 @@
 import { Resvg } from '@resvg/resvg-js';
 import { formatBRL } from '@delivery360/shared';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Fonte própria: o servidor do Render pode não ter fontes instaladas (texto sumiria do PNG).
+const FONT_DIR = join(__dirname, '..', '..', 'assets', 'fonts');
+const FONTS = ['Inter-Regular.otf', 'Inter-Bold.otf'].map((f) => join(FONT_DIR, f)).filter((f) => existsSync(f));
 
 export interface DailyProduct {
   name: string;
@@ -47,7 +53,7 @@ export function dailyReportPng(data: DailyImage) {
     ['Vendas', data.orders.toLocaleString('pt-BR'), '#fff'],
     ['Resultado DRE', formatBRL(data.netProfitCents), data.netProfitCents < 0 ? '#ffa1a5' : '#76edbe'],
   ];
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1490" font-family="sans-serif">
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1490" font-family="Inter, sans-serif">
     <defs><linearGradient id="brand"><stop stop-color="#ff731c"/><stop offset="1" stop-color="#ef3248"/></linearGradient></defs>
     <rect width="900" height="1490" fill="#14141b"/><rect width="900" height="10" fill="url(#brand)"/>
     ${text('RESTORA360', 42, 60, 23, '#ff9662', 700)}
@@ -64,5 +70,5 @@ export function dailyReportPng(data: DailyImage) {
     ${table('Top 10 menos vendidos', data.bottom, 915)}
     ${text('Resultado conforme DRE do período. Ranking por unidades.', 42, 1477, 19, '#b9b8c9')}
   </svg>`;
-  return new Resvg(svg).render().asPng();
+  return new Resvg(svg, { font: { fontFiles: FONTS, loadSystemFonts: !FONTS.length, defaultFontFamily: 'Inter' } }).render().asPng();
 }

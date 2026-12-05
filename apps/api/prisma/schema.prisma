@@ -1030,7 +1030,7 @@ model WhatsappAccount {
   tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   pilotReceipts WhatsappPilotReceipt[]
-  dailyReports WhatsappDailyReport[]
+  dailyReports  WhatsappDailyReport[]
 
   @@map("whatsapp_accounts")
 }
@@ -1106,7 +1106,12 @@ model WhatsappOutbox {
 model WhatsappDailyReport {
   accountId String          @map("account_id") @db.Uuid
   date      DateTime        @db.Date
+  /// PENDING (enviando), SENT, FAILED (recusado, pode tentar de novo) ou UNCERTAIN (sem resposta: não repete sozinho)
+  status    String          @default("PENDING")
+  attempts  Int             @default(1)
+  error     String?
   createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @default(now()) @updatedAt @map("updated_at")
   sentAt    DateTime?       @map("sent_at")
   account   WhatsappAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
@@ -1119,12 +1124,12 @@ model WhatsappPilotReceipt {
   messageId String          @map("message_id")
   account   WhatsappAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
-  adCampaignId String? @map("ad_campaign_id") @db.Uuid
-  repliedAt    DateTime? @map("replied_at")
+  adCampaignId String?     @map("ad_campaign_id") @db.Uuid
+  repliedAt    DateTime?   @map("replied_at")
   adCampaign   AdCampaign? @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
 
-  @@index([adCampaignId, repliedAt])
   @@id([accountId, messageId])
+  @@index([adCampaignId, repliedAt])
   @@map("whatsapp_pilot_receipts")
 }
 
@@ -2050,26 +2055,26 @@ enum AdPlatform {
 /// Campanha de anúncio (Meta, Google...) rodada pela nossa equipe para um restaurante.
 /// Os pedidos contam para a campanha pelo link (?utm_campaign=<utmCampaign>) ou pelo cupom divulgado no anúncio.
 model AdCampaign {
-  id          String     @id @default(uuid()) @db.Uuid
-  tenantId    String     @map("tenant_id") @db.Uuid
-  name        String
-  platform    AdPlatform @default(META)
+  id              String                 @id @default(uuid()) @db.Uuid
+  tenantId        String                 @map("tenant_id") @db.Uuid
+  name            String
+  platform        AdPlatform             @default(META)
   /// Código que vai no link da loja (minúsculo, sem espaço). Ex.: pizza-sexta.
-  utmCampaign String     @map("utm_campaign")
+  utmCampaign     String                 @map("utm_campaign")
   /// Cupom divulgado no anúncio (opcional). Pedido com esse cupom dentro das datas da campanha também conta.
-  couponCode  String?    @map("coupon_code")
-  startsAt    DateTime?  @map("starts_at") @db.Date
-  endsAt      DateTime?  @map("ends_at") @db.Date
-  notes       String?
-  active      Boolean    @default(true)
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
-  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  metrics     AdMetric[]
-  destination String @default("MENU")
-  creativeSource String @default("CUSTOM") @map("creative_source")
-  assetId String? @map("asset_id") @db.Uuid
-  creatives Json @default("{}")
+  couponCode      String?                @map("coupon_code")
+  startsAt        DateTime?              @map("starts_at") @db.Date
+  endsAt          DateTime?              @map("ends_at") @db.Date
+  notes           String?
+  active          Boolean                @default(true)
+  createdAt       DateTime               @default(now()) @map("created_at")
+  updatedAt       DateTime               @updatedAt @map("updated_at")
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  metrics         AdMetric[]
+  destination     String                 @default("MENU")
+  creativeSource  String                 @default("CUSTOM") @map("creative_source")
+  assetId         String?                @map("asset_id") @db.Uuid
+  creatives       Json                   @default("{}")
   whatsappReplies WhatsappPilotReceipt[]
 
   @@unique([tenantId, utmCampaign])

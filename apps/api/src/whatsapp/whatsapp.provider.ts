@@ -3,6 +3,8 @@ export class WhatsappError extends Error {
   constructor(
     message: string,
     readonly status = 502,
+    /** true = nem chegou resposta do servidor (não dá para saber se a mensagem saiu). */
+    readonly network = false,
   ) {
     super(message);
   }
@@ -64,7 +66,7 @@ export class EvolutionProvider implements WhatsappProvider {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503);
+      throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503, true);
     }
     const text = await res.text();
     let json: unknown = {};
