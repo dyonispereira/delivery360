@@ -1,6 +1,6 @@
 # Restora360 (repo delivery360): guia rápido para o Claude
 
-Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do produto está em `docs/PROJETO.md`.
+Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do produto está em `docs/PROJETO.md` (versão curta para outro chat: `docs/PROJETO-resumo.md`).
 
 ## Stack
 - Monorepo pnpm + Turborepo.
