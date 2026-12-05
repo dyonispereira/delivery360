@@ -176,11 +176,22 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     const moves = (await owner().get(`/estoque/itens/${ids.pao}/movimentos`)).body;
     expect(moves[0]).toMatchObject({ kind: 'PERDA', qtyMilli: -10000, note: 'Pão mofado' });
 
-    const c = await owner().delete(`/estoque/compras/${ids.purchase}`);
+    // Compra já usada (a carne virou blend): não cancela, para o estoque não ficar negativo.
+    const blocked = await owner().delete(`/estoque/compras/${ids.purchase}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.message).toContain('já foi usada');
+    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: 3000 });
+
+    // Compra lançada errado e ainda não usada: cancela, sai do estoque e da conta a pagar.
+    const wrong = await owner()
+      .post('/estoque/compras')
+      .send({ supplier: 'Atacadão', date: '2026-12-04', accountCode: '3.1', paid: false, items: [{ itemId: (await item('Coxão duro')).id, qty: 2, totalCents: 9000 }] });
+    expect(wrong.status).toBe(201);
+    const c = await owner().delete(`/estoque/compras/${wrong.body.id}`);
     expect(c.status).toBe(200);
-    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: -3000 });
+    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: 3000 });
     await sync();
-    const entry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:compra:${ids.purchase}` } });
+    const entry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:compra:${wrong.body.id}` } });
     expect(entry!.status).toBe('CANCELLED');
   });
 });

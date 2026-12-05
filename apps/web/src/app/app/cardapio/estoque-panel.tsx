@@ -566,7 +566,7 @@ function PurchasesList({ purchases, onChanged }: { purchases: Purchase[]; onChan
               <button
                 className="text-xs text-red-600 hover:underline"
                 onClick={async () => {
-                  if (!window.confirm('Cancelar esta compra? Os itens saem do estoque e a conta a pagar é cancelada.')) return;
+                  if (!window.confirm('Cancelar esta compra? Os itens saem do estoque e a conta a pagar é cancelada. Se parte dela já foi usada, o sistema não deixa: corrija pela contagem.')) return;
                   try {
                     await api(`/estoque/compras/${p.id}`, { method: 'DELETE', tenant: true });
                     onChanged();

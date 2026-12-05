@@ -78,7 +78,11 @@ export default function PdvPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                // Ao trocar de aba, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
+                void load();
+              }}
               className={`rounded-lg px-3 py-1.5 font-medium transition ${tab === t.id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}
               aria-current={tab === t.id ? 'page' : undefined}
             >
@@ -91,7 +95,7 @@ export default function PdvPage() {
 
       {tab === 'vender' && (state.session ? <SellView state={state} onSold={load} /> : <OpenCash onOpened={load} />)}
       {tab === 'caixa' && <CashPanel session={state.session} onChange={load} />}
-      {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} />}
+      {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} onChange={load} />}
       {tab === 'totens' && canManage && <TotemSettings />}
       {tab === 'config' && canManage && <PdvSettings onSaved={load} />}
     </div>

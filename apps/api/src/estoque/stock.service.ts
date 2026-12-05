@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   buildableUnits,
@@ -7,6 +7,8 @@ import {
   prepSummary,
   productConsumption,
   toMilli,
+  STOCK_UNIT_SHORT,
+  type StockUnit,
   weightedAvgCost,
   type CostItem,
   type PrepInput,
@@ -18,6 +20,8 @@ import { EventsService } from '../core/events.service';
 import { AdjustDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
 
 type Db = PrismaService | Prisma.TransactionClient;
+/** Quantidade em milésimos para texto ("7 un", "1,5 kg"). */
+const fmtQty = (milli: number, unit: string) => `${(milli / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${STOCK_UNIT_SHORT[unit as StockUnit] ?? unit.toLowerCase()}`;
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 const items = (v: Prisma.JsonValue) => ((v as unknown as CostItem[]) ?? []) as CostItem[];
 const inputsOf = (v: Prisma.JsonValue) => ((v as unknown as PrepInput[]) ?? []) as PrepInput[];
@@ -143,6 +147,17 @@ export class StockService {
     if (p.cancelledAt) return p;
     const done = await this.prisma.$transaction(async (tx) => {
       const lines = (p.items as unknown as { itemId: string; qtyMilli: number }[]) ?? [];
+      // Parte da compra já foi usada (venda, produção): cancelar deixaria o estoque negativo e tiraria
+      // do financeiro um custo que já virou produto. Nesse caso o caminho é a contagem/perda.
+      for (const l of lines) {
+        const item = await tx.stockItem.findUnique({ where: { id: l.itemId }, select: { name: true, unit: true, qtyMilli: true } });
+        if (item && item.qtyMilli < l.qtyMilli) {
+          throw new ConflictException(
+            `Não dá para cancelar: parte do item "${item.name}" desta compra já foi usada (hoje há ${fmtQty(item.qtyMilli, item.unit)} e a compra trouxe ${fmtQty(l.qtyMilli, item.unit)}). ` +
+              'Corrija pela contagem do estoque ou registre a perda, para o saldo e o custo ficarem certos.',
+          );
+        }
+      }
       for (const [n, l] of lines.entries()) {
         const exists = await tx.stockItem.findUnique({ where: { id: l.itemId }, select: { id: true } });
         if (exists) await this.move(tx, tenantId, l.itemId, 'COMPRA_CANCELADA', -l.qtyMilli, { refKey: `compra-cancelada:${p.id}:${n}`, userId });
