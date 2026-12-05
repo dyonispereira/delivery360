@@ -13,6 +13,7 @@ export interface Option {
 }
 export interface Group { id: string; name: string; minSelect: number; maxSelect: number; position: number; options: Option[] }
 export interface Product {
+  manageStock?: boolean;
   id: string;
   categoryId: string;
   name: string;

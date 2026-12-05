@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatBRL, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
+import { formatBRL, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, stockUnitCost, stockMeasureOptions, convertStockQty, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
 import { Combobox } from '@/components/combobox';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -11,6 +11,7 @@ interface InputRow {
   qty: string;
   unit: PrepUnit;
   price: string;
+  stockUnit?: PrepUnit;
 }
 interface Form {
   id?: string;
@@ -44,7 +45,7 @@ const parsedInputs = (rows: InputRow[], stock: StockByName): PrepInput[] =>
     .filter((r) => r.name.trim())
     .map((r) => {
       const s = stock.get(plain(r.name));
-      if (s) return { name: s.name, qty: num(r.qty) || 0, unit: s.unit, priceCents: s.avgCostCents, stockItemId: s.id };
+      if (s) return { name: s.name, qty: convertStockQty(num(r.qty) || 0, r.stockUnit ?? s.unit, s.unit), unit: s.unit, priceCents: stockUnitCost(s), stockItemId: s.id };
       return { name: r.name.trim(), qty: num(r.qty) || 0, unit: r.unit, priceCents: parseBRL(r.price || '0') ?? 0 };
     });
 
@@ -198,13 +199,15 @@ function PrepForm({
               return (
                 <div key={i} className="grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
                 {stock.size > 0 ? (
-                  <Combobox id={`prep-input-${i}`} placeholder="Ex.: Coxão duro" value={r.name} onChange={(v) => setRow(i, { name: v })} options={[...stock.values()].map((x) => x.name)} />
+                  <Combobox id={`prep-input-${i}`} placeholder="Ex.: Coxão duro" value={r.name} onChange={(v) => setRow(i, { name: v, stockUnit: undefined })} options={[...stock.values()].map((x) => x.name)} />
                 ) : (
                   <input className="input px-2 py-1.5 text-sm" aria-label={`Matéria-prima ${i + 1}`} placeholder="Ex.: Coxão duro" value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} />
                 )}
                 <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${i + 1}`} inputMode="decimal" placeholder="6" value={r.qty} onChange={(e) => setRow(i, { qty: e.target.value })} />
                 {linked ? (
-                  <span className="px-1 text-sm text-zinc-600">{STOCK_UNIT_SHORT[linked.unit]}</span>
+                  <select className="input px-1 py-1.5 text-xs" aria-label={`Medida ${i + 1}`} value={r.stockUnit ?? linked.unit} onChange={(e) => setRow(i, { stockUnit: e.target.value as PrepUnit })}>
+                    {stockMeasureOptions(linked.unit).map((unit) => <option key={unit} value={unit}>{STOCK_UNIT_SHORT[unit]}</option>)}
+                  </select>
                 ) : (
                   <select className="input px-1 py-1.5 text-xs" aria-label={`Medida ${i + 1}`} value={r.unit} onChange={(e) => setRow(i, { unit: e.target.value as PrepUnit })}>
                     {(Object.keys(PREP_UNIT_LABELS) as PrepUnit[]).map((u) => (
@@ -213,7 +216,7 @@ function PrepForm({
                   </select>
                 )}
                 {linked ? (
-                  <span className="px-2 text-right text-sm text-zinc-700" title="Custo médio do estoque">{money(linked.avgCostCents)}</span>
+                  <span className="px-2 text-right text-sm text-zinc-700" title={`Custo por ${STOCK_UNIT_SHORT[linked.unit]}`}>{stockUnitCost(linked) ? `${money(stockUnitCost(linked))}/${STOCK_UNIT_SHORT[linked.unit]}` : 'Pendente'}</span>
                 ) : (
                   <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Preço por ${PREP_UNIT_LABELS[r.unit]} ${i + 1}`} inputMode="decimal" placeholder="0,00" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} />
                 )}

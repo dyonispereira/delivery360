@@ -14,6 +14,10 @@ import {
   type Prep,
   type StockItem,
   STOCK_UNIT_SHORT,
+  stockUnitCost,
+  stockMeasureOptions,
+  convertStockQty,
+  type StockUnit,
   costOfMilli,
   toMilli,
   type ChannelConfig,
@@ -36,6 +40,7 @@ interface Row {
   /** Item do estoque: custo = custo médio × quantidade; a venda dá baixa. */
   stockItemId?: string;
   stockQty?: string;
+  stockUnit?: StockUnit;
 }
 
 const toText = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
@@ -76,7 +81,12 @@ export function CostSheetEditor({
     ]).finally(() => setLoadingDeps(false));
   }, []);
   const stockById = new Map(stock.map((x) => [x.id, x]));
-  const stockQtyOf = (x: Row) => Number((x.stockQty ?? '1').replace(',', '.')) || 0;
+  const stockQtyOf = (x: Row) => {
+    const qty = Number((x.stockQty ?? '1').replace(',', '.')) || 0;
+    const base = x.stockItemId ? stockById.get(x.stockItemId)?.unit : undefined;
+    if (!base || !x.stockUnit || base === x.stockUnit) return qty;
+    return convertStockQty(qty, x.stockUnit, base);
+  };
   const r = rates ?? { ...DEFAULT_RATES, configured: false };
   const prepById = new Map(preps.map((p) => [p.id, p]));
 
@@ -85,7 +95,7 @@ export function CostSheetEditor({
     list.map((x) => {
       if (x.stockItemId) {
         const it = stockById.get(x.stockItemId);
-        const costCents = it ? costOfMilli(toMilli(stockQtyOf(x)), it.avgCostCents) : (parseBRL(x.text || '0') ?? 0);
+        const costCents = it ? costOfMilli(toMilli(stockQtyOf(x)), stockUnitCost(it)) : (parseBRL(x.text || '0') ?? 0);
         return { name: it?.name ?? x.name, kind: x.kind, costCents, stockItemId: x.stockItemId, stockQty: stockQtyOf(x) };
       }
       const prep = x.prepId ? prepById.get(x.prepId) : undefined;
@@ -130,7 +140,7 @@ export function CostSheetEditor({
                 className="input px-2 py-1.5 text-sm"
                 aria-label={`Item do estoque ${i + 1}`}
                 value={row.stockItemId}
-                onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, stockItemId: e.target.value, name: stockById.get(e.target.value)?.name ?? x.name } : x)))}
+                onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, stockItemId: e.target.value, stockUnit: undefined, stockQty: '1', name: stockById.get(e.target.value)?.name ?? x.name } : x)))}
               >
                 {!stockById.has(row.stockItemId) && <option value={row.stockItemId}>{row.name}</option>}
                 {stock.map((it) => (
@@ -145,10 +155,17 @@ export function CostSheetEditor({
                   value={row.stockQty ?? '1'}
                   onChange={(e) => update(rows.map((x, j) => (j === i ? { ...x, stockQty: e.target.value } : x)))}
                 />
-                {STOCK_UNIT_SHORT[stockById.get(row.stockItemId)?.unit ?? 'UN']}
+                <select className="input w-auto px-1 py-1 text-xs" aria-label={`Medida do item ${i + 1}`}
+                  value={row.stockUnit ?? stockById.get(row.stockItemId)?.unit ?? 'UN'}
+                  onChange={(e) => update(rows.map((x, j) => j === i ? { ...x, stockUnit: e.target.value as StockUnit } : x))}>
+                  {stockMeasureOptions(stockById.get(row.stockItemId)?.unit ?? 'UN').map((unit) =>
+                    <option key={unit} value={unit}>{STOCK_UNIT_SHORT[unit]}</option>)}
+                </select>
               </label>
               <span className="px-2 text-right text-sm text-zinc-700" title="Custo médio do estoque × quantidade">
-                {toText(parsed([row])[0].costCents) || '0,00'}
+                {stockById.get(row.stockItemId) && !stockUnitCost(stockById.get(row.stockItemId)!)
+                  ? <span className="text-xs text-amber-800">Custo pendente</span>
+                  : toText(parsed([row])[0].costCents) || '0,00'}
               </span>
               <button type="button" className="px-1 text-zinc-400 hover:text-red-600" aria-label={`Remover item ${i + 1}`} onClick={() => update(rows.filter((_, j) => j !== i))}>
                 ✕

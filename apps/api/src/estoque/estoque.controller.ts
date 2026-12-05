@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { AdjustDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
+import { AdjustDto, ManualStockMoveDto, StockReportQuery, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
 import { StockService } from './stock.service';
 
 const UUID = new ParseUUIDPipe();
@@ -42,6 +42,16 @@ export class EstoqueController {
   @Post('itens/:id/contagem')
   adjust(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: AdjustDto) {
     return this.stock.adjust(t.tenantId, u.id, id, dto);
+  }
+
+  @Post('itens/:id/movimentos')
+  manual(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: ManualStockMoveDto) {
+    return this.stock.manualMove(t.tenantId, u.id, id, dto);
+  }
+
+  @Get('relatorio')
+  report(@CurrentTenant() t: TenantContext, @Query() q: StockReportQuery) {
+    return this.stock.report(t.tenantId, q.from, q.to);
   }
 
   @Get('compras')

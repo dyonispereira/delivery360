@@ -8,6 +8,8 @@ import {
   productConsumption,
   toMilli,
   STOCK_UNIT_SHORT,
+  stockAlert,
+  stockUnitCost,
   type StockUnit,
   weightedAvgCost,
   type CostItem,
@@ -17,7 +19,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
-import { AdjustDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
+import { brtRange, daysBetween } from '../gestao/indicators';
+import { AdjustDto, ManualStockMoveDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
 
 type Db = PrismaService | Prisma.TransactionClient;
 /** Item de pedido para a conta do estoque: produto, quantidade e adicionais escolhidos. */
@@ -57,7 +60,7 @@ export class StockService {
     if (await this.prisma.stockItem.findFirst({ where: { tenantId, name }, select: { id: true } })) {
       throw new BadRequestException(`Já existe o item "${name}" no estoque.`);
     }
-    return this.prisma.stockItem.create({ data: { tenantId, name, unit: dto.unit, minQtyMilli: dto.minQty == null ? null : toMilli(dto.minQty) } });
+    return this.prisma.stockItem.create({ data: { tenantId, name, unit: dto.unit, referenceCostCents: dto.referenceCostCents, minQtyMilli: dto.minQty == null ? null : toMilli(dto.minQty) } });
   }
 
   async updateItem(tenantId: string, id: string, dto: UpdateStockItemDto) {
@@ -66,9 +69,13 @@ export class StockService {
     if (name && (await this.prisma.stockItem.findFirst({ where: { tenantId, name, id: { not: id } }, select: { id: true } }))) {
       throw new BadRequestException(`Já existe o item "${name}" no estoque.`);
     }
-    return this.prisma.stockItem.update({
-      where: { id },
-      data: { name, minQtyMilli: dto.minQty === undefined ? undefined : dto.minQty === null ? null : toMilli(dto.minQty) },
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.stockItem.update({
+        where: { id },
+        data: { name, referenceCostCents: dto.referenceCostCents, minQtyMilli: dto.minQty === undefined ? undefined : dto.minQty === null ? null : toMilli(dto.minQty) },
+      });
+      if (dto.referenceCostCents !== undefined) await this.refreshCosts(tx, tenantId, [id]);
+      return updated;
     });
   }
 
@@ -94,6 +101,56 @@ export class StockService {
 
   moves(tenantId: string, itemId: string) {
     return this.prisma.stockMove.findMany({ where: { tenantId, itemId }, orderBy: { createdAt: 'desc' }, take: 100 });
+  }
+
+  async manualMove(tenantId: string, userId: string, id: string, dto: ManualStockMoveDto) {
+    const note = dto.note.trim();
+    if (!note) throw new BadRequestException('Informe o motivo da movimentação.');
+    return this.prisma.$transaction(async (tx) => {
+      const item = await this.lockItem(tx, tenantId, id);
+      const refKey = `avulso:${dto.requestId}`;
+      const duplicate = await tx.stockMove.findUnique({ where: { itemId_refKey: { itemId: id, refKey } } });
+      if (!duplicate) {
+        const delta = toMilli(dto.qty) * (dto.kind === 'ENTRADA_AVULSA' ? 1 : -1);
+        await this.move(tx, tenantId, id, dto.kind, delta, { refKey, userId, note, unitCents: stockUnitCost(item) });
+      }
+      return tx.stockItem.findUniqueOrThrow({ where: { id } });
+    });
+  }
+
+  async alerts(tenantId: string) {
+    const [items, products] = await Promise.all([this.listItems(tenantId), this.buildable(tenantId)]);
+    return {
+      items: items.flatMap((item) => {
+        const alert = stockAlert(item);
+        return alert ? [{ id: item.id, name: item.name, balance: fmtQty(item.qtyMilli, item.unit), alert }] : [];
+      }),
+      products: products.filter((p) => p.active && p.units === 0),
+    };
+  }
+
+  async report(tenantId: string, from: string, to: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || daysBetween(from, to) > 366) {
+      throw new BadRequestException('Escolha um período de até um ano.');
+    }
+    const { start, end } = brtRange(from, to);
+    const where = { tenantId, createdAt: { gte: start, lt: end } };
+    const [items, totals, movements] = await Promise.all([
+      this.listItems(tenantId),
+      this.prisma.$queryRaw<{ kind: StockMoveKind; count: number; inCents: number; outCents: number }[]>`
+        SELECT kind, COUNT(*)::int AS count,
+          SUM(CASE WHEN qty_milli > 0 THEN ROUND(qty_milli::numeric * unit_cost_cents / 1000) ELSE 0 END)::float8 AS "inCents",
+          SUM(CASE WHEN qty_milli < 0 THEN ROUND(-qty_milli::numeric * unit_cost_cents / 1000) ELSE 0 END)::float8 AS "outCents"
+        FROM stock_moves WHERE tenant_id = ${tenantId}::uuid AND created_at >= ${start} AND created_at < ${end}
+        GROUP BY kind ORDER BY kind`,
+      this.prisma.stockMove.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100, include: { item: { select: { name: true, unit: true } } } }),
+    ]);
+    return {
+      totals, movements,
+      inventoryCents: items.reduce((sum, i) => sum + costOfMilli(Math.max(0, i.qtyMilli), stockUnitCost(i)), 0),
+      deficitCents: items.reduce((sum, i) => sum + costOfMilli(Math.max(0, -i.qtyMilli), stockUnitCost(i)), 0),
+      unpricedItems: items.filter((i) => i.qtyMilli !== 0 && !stockUnitCost(i)).length,
+    };
   }
 
   // ---------- Compra ----------
@@ -179,11 +236,13 @@ export class StockService {
   // ---------- Contagem e perda ----------
 
   async adjust(tenantId: string, userId: string, id: string, dto: AdjustDto) {
-    const item = await this.item(tenantId, id);
-    const delta = toMilli(dto.countedQty) - item.qtyMilli;
-    if (delta === 0) return item;
-    await this.prisma.$transaction((tx) => this.move(tx, tenantId, id, dto.kind, delta, { userId, note: dto.note?.trim() || undefined }));
-    return this.item(tenantId, id);
+    return this.prisma.$transaction(async (tx) => {
+      const item = await this.lockItem(tx, tenantId, id);
+      const delta = toMilli(dto.countedQty) - item.qtyMilli;
+      if (delta === 0) return item;
+      await this.move(tx, tenantId, id, dto.kind, delta, { userId, note: dto.note?.trim() || undefined });
+      return tx.stockItem.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   // ---------- Produção de preparo ----------
@@ -204,8 +263,8 @@ export class StockService {
         const milli = toMilli(input.qty * factor);
         const stock = input.stockItemId ? await tx.stockItem.findFirst({ where: { id: input.stockItemId, tenantId } }) : null;
         if (stock) {
-          costCents += costOfMilli(milli, stock.avgCostCents);
-          await this.move(tx, tenantId, stock.id, 'PRODUCAO_SAIDA', -milli, { unitCents: stock.avgCostCents, refKey, userId, note: prep.name });
+          costCents += costOfMilli(milli, stockUnitCost(stock));
+          await this.move(tx, tenantId, stock.id, 'PRODUCAO_SAIDA', -milli, { unitCents: stockUnitCost(stock), refKey, userId, note: prep.name });
         } else {
           costCents += costOfMilli(milli, input.priceCents);
         }
@@ -243,7 +302,7 @@ export class StockService {
     }
     if (!productIds.size) return total;
     const products = new Map(
-      (await db.product.findMany({ where: { id: { in: [...productIds] }, tenantId }, select: { id: true, costItems: true } })).map((p) => [p.id, items(p.costItems)]),
+      (await db.product.findMany({ where: { id: { in: [...productIds] }, tenantId }, select: { id: true, manageStock: true, costItems: true } })).map((p) => [p.id, p.manageStock ? items(p.costItems) : []]),
     );
     const prepStock = await this.prepStockMap(db, tenantId);
     const add = (productId: string | null | undefined, qty: number) => {
@@ -268,64 +327,11 @@ export class StockService {
     });
     if (!order) return;
     const total = await this.consumptionOf(tx, tenantId, order.items.map(toLine));
-    for (const [itemId, milli] of total) {
-      const item = await tx.stockItem.findFirst({ where: { id: itemId, tenantId }, select: { avgCostCents: true } });
+    for (const [itemId, milli] of [...total].sort(([a], [b]) => a.localeCompare(b))) {
+      const item = await tx.stockItem.findFirst({ where: { id: itemId, tenantId }, select: { id: true } });
       if (!item) continue;
-      await this.move(tx, tenantId, itemId, 'VENDA', -milli, { unitCents: item.avgCostCents, refKey, note: `Pedido #${order.number}` });
+      await this.move(tx, tenantId, itemId, 'VENDA', -milli, { refKey, note: `Pedido #${order.number}` });
     }
-  }
-
-  // ---------- Venda sem insumo (opção da loja) ----------
-
-  /** A loja escolheu "Parar de vender sem insumo"? Desligado (padrão): vende e avisa no estoque. */
-  private async blocks(db: Db, tenantId: string) {
-    return (await db.store.findUnique({ where: { tenantId }, select: { blockOutOfStock: true } }))?.blockOutOfStock ?? false;
-  }
-
-  /** Produtos que não dá para montar nem 1 com o estoque de agora (só quando a loja bloqueia). */
-  async outOfStockProducts(tenantId: string, db: Db = this.prisma): Promise<Set<string>> {
-    if (!(await this.blocks(db, tenantId))) return new Set();
-    const [stock, products, prepStock] = await Promise.all([
-      db.stockItem.findMany({ where: { tenantId }, select: { id: true, qtyMilli: true } }),
-      db.product.findMany({ where: { tenantId, active: true }, select: { id: true, costItems: true } }),
-      this.prepStockMap(db, tenantId),
-    ]);
-    const balances = new Map(stock.map((s) => [s.id, s.qtyMilli]));
-    const out = new Set<string>();
-    for (const p of products) {
-      const b = buildableUnits(productConsumption(items(p.costItems), prepStock), balances);
-      if (b && b.units < 1) out.add(p.id);
-    }
-    return out;
-  }
-
-  /**
-   * Antes de aceitar um pedido (loja bloqueando): o estoque de agora, menos o que os pedidos recém-aceitos
-   * ainda vão baixar, cobre este pedido? Devolve os produtos do pedido que esbarram em insumo em falta.
-   */
-  async shortProducts(tenantId: string, lines: SaleLine[], db: Db = this.prisma): Promise<string[]> {
-    if (!lines.length || !(await this.blocks(db, tenantId))) return [];
-    const need = await this.consumptionOf(db, tenantId, lines);
-    if (!need.size) return [];
-    // Pedidos aceitos que a Gestão ainda não baixou (o sync roda a cada 30 s): conta como já vendido.
-    const pendingIds = (await db.domainEvent.findMany({ where: { tenantId, type: 'pedido.recebido', processedAt: null }, select: { payload: true } }))
-      .map((e) => String((e.payload as { orderId?: string })?.orderId ?? ''))
-      .filter(Boolean);
-    const pendingItems = pendingIds.length
-      ? await db.orderItem.findMany({ where: { orderId: { in: pendingIds }, order: { tenantId, status: { not: 'CANCELLED' } } }, select: { productId: true, quantity: true, options: { select: { optionId: true } } } })
-      : [];
-    const pending = await this.consumptionOf(db, tenantId, pendingItems.map(toLine));
-    const stock = await db.stockItem.findMany({ where: { tenantId, id: { in: [...need.keys()] } }, select: { id: true, qtyMilli: true } });
-    const balance = new Map(stock.map((s) => [s.id, s.qtyMilli - (pending.get(s.id) ?? 0)]));
-    const short = new Set([...need].filter(([id, milli]) => balance.has(id) && balance.get(id)! < milli).map(([id]) => id));
-    if (!short.size) return [];
-    const result: string[] = [];
-    for (const l of lines) {
-      if (!l.productId) continue;
-      const own = await this.consumptionOf(db, tenantId, [{ ...l, quantity: 1 }]);
-      if ([...own.keys()].some((id) => short.has(id)) && !result.includes(l.productId)) result.push(l.productId);
-    }
-    return result;
   }
 
   /** Pedido cancelado: devolve ao estoque o que a venda tirou. */
@@ -342,7 +348,7 @@ export class StockService {
   async buildable(tenantId: string) {
     const [stock, products, prepStock] = await Promise.all([
       this.prisma.stockItem.findMany({ where: { tenantId }, select: { id: true, name: true, qtyMilli: true } }),
-      this.prisma.product.findMany({ where: { tenantId, isCombo: false }, select: { id: true, name: true, active: true, costItems: true }, orderBy: { name: 'asc' } }),
+      this.prisma.product.findMany({ where: { tenantId, manageStock: true }, select: { id: true, name: true, active: true, costItems: true }, orderBy: { name: 'asc' } }),
       this.prepStockMap(this.prisma, tenantId),
     ]);
     const balances = new Map(stock.map((s) => [s.id, s.qtyMilli]));
@@ -372,7 +378,7 @@ export class StockService {
         const s = stock.get(i.stockItemId);
         if (!s) return plain;
         const qty = i.stockQty && i.stockQty > 0 ? i.stockQty : 1;
-        return { name: i.name?.trim() || s.name, kind: i.kind, costCents: costOfMilli(toMilli(qty), s.avgCostCents), stockItemId: s.id, stockQty: qty };
+        return { name: i.name?.trim() || s.name, kind: i.kind, costCents: costOfMilli(toMilli(qty), stockUnitCost(s)), stockItemId: s.id, stockQty: qty };
       }
       if (i.prepId) {
         const p = preps.get(i.prepId);
@@ -390,7 +396,7 @@ export class StockService {
     const stock = new Map((ids.length ? await db.stockItem.findMany({ where: { tenantId, id: { in: ids } } }) : []).map((s) => [s.id, s]));
     return inputs.map(({ stockItemId, ...rest }) => {
       const s = stockItemId ? stock.get(stockItemId) : undefined;
-      return s ? { ...rest, priceCents: s.avgCostCents, stockItemId: s.id } : rest;
+      return s ? { ...rest, priceCents: stockUnitCost(s), stockItemId: s.id } : rest;
     });
   }
 
@@ -431,6 +437,12 @@ export class StockService {
     return item;
   }
 
+  private async lockItem(tx: Prisma.TransactionClient, tenantId: string, id: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM stock_items WHERE id = ${id}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+    if (!rows.length) throw new NotFoundException('Item do estoque não encontrado.');
+    return tx.stockItem.findUniqueOrThrow({ where: { id } });
+  }
+
   /** Movimento + saldo (+ custo médio, quando entra com custo). O saldo pode ficar negativo: a venda nunca trava. */
   private async move(
     tx: Prisma.TransactionClient,
@@ -440,11 +452,13 @@ export class StockService {
     qtyMilli: number,
     o: { unitCents?: number; refKey?: string; userId?: string; note?: string },
   ) {
-    const item = await tx.stockItem.findUniqueOrThrow({ where: { id: itemId } });
+    const item = await this.lockItem(tx, tenantId, itemId);
     const entersWithCost = qtyMilli > 0 && (kind === 'COMPRA' || kind === 'PRODUCAO_ENTRADA') && o.unitCents !== undefined;
     const avgCostCents = entersWithCost ? weightedAvgCost(item.qtyMilli, item.avgCostCents, qtyMilli, o.unitCents!) : item.avgCostCents;
+    const balanceAfterMilli = item.qtyMilli + qtyMilli;
+    const alert = qtyMilli < 0 ? stockAlert({ ...item, qtyMilli: balanceAfterMilli }) : null;
     await tx.stockMove.create({
-      data: { tenantId, itemId, kind, qtyMilli, unitCostCents: o.unitCents ?? item.avgCostCents, refKey: o.refKey ?? null, userId: o.userId ?? null, note: o.note ?? null },
+      data: { tenantId, itemId, kind, qtyMilli, unitCostCents: o.unitCents ?? stockUnitCost(item), refKey: o.refKey ?? null, userId: o.userId ?? null, note: o.note ?? null, balanceAfterMilli, alert },
     });
     await tx.stockItem.update({ where: { id: itemId }, data: { qtyMilli: { increment: qtyMilli }, avgCostCents } });
   }

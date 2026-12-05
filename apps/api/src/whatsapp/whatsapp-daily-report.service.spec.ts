@@ -1,5 +1,6 @@
 import type { IndicadoresService } from '../gestao/indicadores.service';
 import type { PrismaService } from '../prisma/prisma.service';
+import type { StockService } from '../estoque/stock.service';
 import { WhatsappDailyReportService } from './whatsapp-daily-report.service';
 import { WhatsappError } from './whatsapp.provider';
 import type { WhatsappService } from './whatsapp.service';
@@ -59,9 +60,9 @@ describe('Informe diário: um envio por loja e dia', () => {
   beforeEach(() => { process.env = { ...saved, WHATSAPP_DAILY_REPORT_RECIPIENTS: '{"lobao-burger":"65 99999-0000"}' }; });
   afterEach(() => { process.env = saved; });
 
-  function make(sendImage: jest.Mock) {
+  function make(sendImage: jest.Mock, alerts: Awaited<ReturnType<StockService['alerts']>> = { items: [], products: [] }) {
     const db = fakeDb();
-    const svc = new WhatsappDailyReportService(db.prisma as unknown as PrismaService, { provider: { sendImage } } as unknown as WhatsappService, indicadores);
+    const svc = new WhatsappDailyReportService(db.prisma as unknown as PrismaService, { provider: { sendImage } } as unknown as WhatsappService, indicadores, { alerts: async () => alerts } as unknown as StockService);
     return { db, svc };
   }
 
@@ -74,6 +75,19 @@ describe('Informe diário: um envio por loja e dia', () => {
     expect(sendImage).toHaveBeenCalledTimes(2);
     expect(sendImage).toHaveBeenNthCalledWith(1, 'd360-lobao', '5565999990000', expect.any(Buffer), expect.stringContaining('04/12/2026'));
     expect(sendImage).toHaveBeenNthCalledWith(2, 'd360-lobao', '5565999990000', expect.any(Buffer), expect.stringContaining('Gráficos'));
+  });
+
+  it('inclui faltas e saldo baixo na legenda enviada ao dono', async () => {
+    const sendImage = jest.fn(async () => undefined);
+    const { svc } = make(sendImage, {
+      items: [{ id: 'leite', name: 'Leite', balance: '-1 L', alert: 'SEM_ESTOQUE' }, { id: 'pao', name: 'Pão', balance: '2 un', alert: 'BAIXO' }],
+      products: [{ productId: 'cafe', name: 'Café com leite', active: true, units: 0, limitedBy: 'Leite' }],
+    });
+    await svc.deliver('t1', '2026-12-04');
+    const caption = (sendImage.mock.calls[0] as unknown[])[3];
+    expect(caption).toEqual(expect.stringContaining('Produto sem saldo: Café com leite'));
+    expect(caption).toEqual(expect.stringContaining('Sem saldo: Leite · -1 L'));
+    expect(caption).toEqual(expect.stringContaining('Baixo: Pão · 2 un'));
   });
 
   it('execuções ao mesmo tempo enviam uma vez só', async () => {

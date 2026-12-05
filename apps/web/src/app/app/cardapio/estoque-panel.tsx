@@ -9,6 +9,8 @@ import {
   STOCK_MOVE_LABELS,
   STOCK_PURCHASE_ACCOUNTS,
   STOCK_UNIT_SHORT,
+  stockAlert,
+  stockUnitCost,
   type Prep,
   type StockItem,
   type StockMoveKind,
@@ -54,6 +56,8 @@ interface Move {
   qtyMilli: number;
   unitCostCents: number;
   note: string | null;
+  balanceAfterMilli: number | null;
+  alert: 'BAIXO' | 'SEM_ESTOQUE' | null;
   createdAt: string;
 }
 
@@ -70,8 +74,7 @@ export function EstoquePanel() {
   const [preps, setPreps] = useState<Prep[]>([]);
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);
-  const [block, setBlock] = useState<boolean | null>(null);
-  const [savingBlock, setSavingBlock] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   const load = async () => {
     try {
@@ -85,7 +88,7 @@ export function EstoquePanel() {
       setMontar(m);
       setPurchases(c);
       setPreps(p);
-      setBlock((await api<{ blockOutOfStock: boolean }>('/cardapio/store', { tenant: true })).blockOutOfStock);
+      setRevision((n) => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro ao carregar o estoque.');
     }
@@ -99,20 +102,8 @@ export function EstoquePanel() {
     setPanel(null);
     await load();
   };
-  const totalValue = items.reduce((s, i) => s + Math.max(0, Math.round((i.qtyMilli * i.avgCostCents) / 1000)), 0);
-  const low = items.filter((i) => i.qtyMilli < 0 || (i.minQtyMilli != null && i.qtyMilli < i.minQtyMilli));
+  const low = items.filter((i) => stockAlert(i));
   const missing = montar.filter((m) => m.active && m.units === 0);
-  const toggleBlock = async (next: boolean) => {
-    setSavingBlock(true);
-    setError(null);
-    try {
-      setBlock((await api<{ blockOutOfStock: boolean }>('/cardapio/store', { method: 'PUT', tenant: true, body: { blockOutOfStock: next } })).blockOutOfStock);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erro ao salvar.');
-    } finally {
-      setSavingBlock(false);
-    }
-  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
@@ -122,8 +113,8 @@ export function EstoquePanel() {
             <div className="mr-auto">
               <h2 className="font-semibold">Estoque</h2>
               <p className="text-sm text-zinc-600">
-                {items.length} itens · valor parado {formatBRL(totalValue)}
-                {low.length > 0 && <span className="text-red-700"> · {low.length} acabando</span>}
+                {items.length} itens
+                {low.length > 0 && <span className="text-red-700"> · {low.length} com alerta</span>}
               </p>
             </div>
             <button className="btn-primary" onClick={() => setPanel({ kind: 'compra' })}>Lançar compra</button>
@@ -138,22 +129,20 @@ export function EstoquePanel() {
         </div>
 
         <div className="card space-y-2">
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={!!block} disabled={block === null || savingBlock} onChange={(e) => void toggleBlock(e.target.checked)} />
-            <span>
-              <b>Parar de vender quando faltar insumo</b>
-              <span className="block text-xs text-zinc-500">
-                Ligado: o produto aparece como esgotado na loja, no totem, no salão e no PDV, e o pedido não passa se a quantidade for maior que o estoque.
-                Desligado: continua vendendo (o saldo pode ficar negativo) e avisamos aqui.
-              </span>
-            </span>
-          </label>
-          {missing.length > 0 && (
-            <p className={`rounded-lg px-3 py-2 text-sm ${block ? 'bg-zinc-50 text-zinc-700' : 'bg-red-50 text-red-800'}`}>
-              {block ? 'Esgotados por falta de insumo: ' : 'Atenção: vendendo sem insumo no estoque: '}
-              {missing.map((m) => m.name).join(', ')}.
-            </p>
-          )}
+          <h3 className="font-semibold">Alertas de estoque</h3>
+          {low.length === 0 && missing.length === 0 && <p className="text-sm text-zinc-600">Nenhum alerta de saldo.</p>}
+          {low.length > 0 && <ul className="divide-y divide-zinc-100 text-sm">
+            {low.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-2 py-1.5">
+                <button className="text-left underline" onClick={() => setPanel({ kind: 'item', item: i })}>{i.name}</button>
+                <span className="text-red-800">{stockAlert(i) === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'} · {fmtQty(i.qtyMilli, i.unit)}</span>
+              </li>
+            ))}
+          </ul>}
+          {missing.length > 0 && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            Produtos sem saldo para montar: {missing.map((m) => `${m.name} (${m.limitedBy})`).join(', ')}.
+          </p>}
+          <p className="text-xs text-zinc-500">A falta de saldo gera alerta e a venda continua.</p>
           <ErrorBox message={error} />
         </div>
 
@@ -166,13 +155,13 @@ export function EstoquePanel() {
                 <tr className="border-b border-zinc-100">
                   <th className="px-4 py-2 text-left font-normal">Item</th>
                   <th className="px-2 text-right font-normal">Saldo</th>
-                  <th className="px-2 text-right font-normal">Custo médio</th>
+                  <th className="px-2 text-right font-normal">Custo por medida</th>
                   <th className="px-4 text-right font-normal">Valor</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((i) => {
-                  const warn = i.qtyMilli < 0 || (i.minQtyMilli != null && i.qtyMilli < i.minQtyMilli);
+                  const warn = stockAlert(i);
                   return (
                     <tr key={i.id} className="cursor-pointer border-b border-zinc-50 hover:bg-zinc-50" onClick={() => setPanel({ kind: 'item', item: i })}>
                       <td className="px-4 py-2">
@@ -181,9 +170,9 @@ export function EstoquePanel() {
                       </td>
                       <td className={`px-2 text-right ${warn ? 'font-semibold text-red-700' : ''}`}>{fmtQty(i.qtyMilli, i.unit)}</td>
                       <td className="px-2 text-right text-zinc-600">
-                        {formatBRL(i.avgCostCents)}/{STOCK_UNIT_SHORT[i.unit]}
+                        {stockUnitCost(i) ? `${formatBRL(stockUnitCost(i))}/${STOCK_UNIT_SHORT[i.unit]}` : 'Pendente'}
                       </td>
-                      <td className="px-4 text-right">{formatBRL(Math.max(0, Math.round((i.qtyMilli * i.avgCostCents) / 1000)))}</td>
+                      <td className="px-4 text-right">{formatBRL(Math.max(0, Math.round((i.qtyMilli * stockUnitCost(i)) / 1000)))}</td>
                     </tr>
                   );
                 })}
@@ -210,6 +199,7 @@ export function EstoquePanel() {
           )}
         </div>
 
+        <StockReport revision={revision} />
         <PurchasesList purchases={purchases} onChanged={load} />
       </div>
 
@@ -430,16 +420,18 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
 }
 
 function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ name: '', unit: 'UN' as StockUnit, min: '' });
+  const [f, setF] = useState({ name: '', unit: 'UN' as StockUnit, min: '', reference: '' });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
+    const referenceCostCents = f.reference.trim() ? parseBRL(f.reference) : null;
+    if (f.reference.trim() && (referenceCostCents === null || referenceCostCents <= 0)) return setError('Informe um custo de referência maior que zero.');
     setSaving(true);
     setError(null);
     try {
-      await api('/estoque/itens', { method: 'POST', body: { name: f.name, unit: f.unit, minQty: f.min.trim() ? parseQty(f.min) : undefined }, tenant: true });
+      await api('/estoque/itens', { method: 'POST', body: { name: f.name, unit: f.unit, referenceCostCents, minQty: f.min.trim() ? parseQty(f.min) : undefined }, tenant: true });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
@@ -468,7 +460,11 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
             <input id="it-min" className="input" inputMode="decimal" placeholder="Opcional" value={f.min} onChange={(e) => setF({ ...f, min: e.target.value })} />
           </div>
         </div>
-        <p className="text-xs text-zinc-500">O saldo e o custo entram quando você lança a compra.</p>
+        <label className="block text-sm">
+          <span className="label">Custo de referência por {STOCK_UNIT_SHORT[f.unit]}</span>
+          <input className="input" inputMode="decimal" placeholder="Opcional" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
+        </label>
+        <p className="text-xs text-zinc-500">Quando houver custo médio de compra, ele passa a alimentar o CMV.</p>
         <ErrorBox message={error} />
         <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
       </form>
@@ -479,6 +475,9 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
 function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () => void; onDone: () => void }) {
   const [moves, setMoves] = useState<Move[] | null>(null);
   const [min, setMin] = useState(item.minQtyMilli != null ? String(fromMilli(item.minQtyMilli)).replace('.', ',') : '');
+  const [reference, setReference] = useState(item.referenceCostCents ? (item.referenceCostCents / 100).toFixed(2).replace('.', ',') : '');
+  const [manual, setManual] = useState({ kind: 'ENTRADA_AVULSA' as 'ENTRADA_AVULSA' | 'SAIDA_AVULSA', qty: '', note: '' });
+  const [requestId, setRequestId] = useState<string | null>(null);
   const [count, setCount] = useState({ qty: '', kind: 'AJUSTE' as 'AJUSTE' | 'PERDA', note: '' });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -503,8 +502,30 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
   return (
     <Aside title={item.name} onClose={onClose}>
       <p className="text-sm">
-        Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> · custo médio {formatBRL(item.avgCostCents)}/{STOCK_UNIT_SHORT[item.unit]}
+        Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> · {item.avgCostCents > 0 ? `custo médio ${formatBRL(item.avgCostCents)}` : item.referenceCostCents ? `referência ${formatBRL(item.referenceCostCents)}` : 'custo pendente'} / {STOCK_UNIT_SHORT[item.unit]}
       </p>
+      <form className="space-y-2 rounded-lg border border-zinc-200 p-3" onSubmit={(e) => {
+        e.preventDefault();
+        const qty = parseQty(manual.qty);
+        if (!(qty > 0) || !manual.note.trim()) return setError('Informe a quantidade positiva e o motivo.');
+        const key = requestId ?? crypto.randomUUID();
+        setRequestId(key);
+        void run(() => api(`/estoque/itens/${item.id}/movimentos`, {
+          method: 'POST', tenant: true, body: { ...manual, qty, requestId: key },
+        }));
+      }}>
+        <h3 className="text-sm font-medium">Movimento avulso</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <select className="input" aria-label="Tipo de movimento" disabled={saving} value={manual.kind} onChange={(e) => { setRequestId(null); setManual({ ...manual, kind: e.target.value as typeof manual.kind }); }}>
+            <option value="ENTRADA_AVULSA">Entrada avulsa</option>
+            <option value="SAIDA_AVULSA">Saída avulsa</option>
+          </select>
+          <input className="input" aria-label="Quantidade da movimentação" required disabled={saving} inputMode="decimal" placeholder={`Quantidade (${STOCK_UNIT_SHORT[item.unit]})`} value={manual.qty} onChange={(e) => { setRequestId(null); setManual({ ...manual, qty: e.target.value }); }} />
+        </div>
+        <input className="input" aria-label="Motivo da movimentação" required disabled={saving} maxLength={200} placeholder="Ex.: consumo interno" value={manual.note} onChange={(e) => { setRequestId(null); setManual({ ...manual, note: e.target.value }); }} />
+        <p className="text-xs text-zinc-500">Movimenta apenas o estoque. Para registrar uma despesa, use Lançar compra.</p>
+        <button className="btn-ghost" disabled={saving}>Registrar movimento</button>
+      </form>
       <form
         className="space-y-2 rounded-lg border border-zinc-200 p-3"
         onSubmit={(e) => {
@@ -529,13 +550,19 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
         className="flex items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void run(() => api(`/estoque/itens/${item.id}`, { method: 'PATCH', body: { minQty: min.trim() ? parseQty(min) : null }, tenant: true }));
+          const referenceCostCents = reference.trim() ? parseBRL(reference) : null;
+          if (reference.trim() && (referenceCostCents === null || referenceCostCents <= 0)) return setError('Informe um custo de referência maior que zero.');
+          void run(() => api(`/estoque/itens/${item.id}`, { method: 'PATCH', body: { minQty: min.trim() ? parseQty(min) : null, referenceCostCents }, tenant: true }));
         }}
       >
         <div className="flex-1">
           <label className="label" htmlFor="it-min-edit">Avisar abaixo de ({STOCK_UNIT_SHORT[item.unit]})</label>
           <input id="it-min-edit" className="input" inputMode="decimal" placeholder="Sem aviso" value={min} onChange={(e) => setMin(e.target.value)} />
         </div>
+        <label className="flex-1 text-sm">
+          <span className="label">Custo de referência</span>
+          <input className="input" inputMode="decimal" value={reference} onChange={(e) => setReference(e.target.value)} />
+        </label>
         <button className="btn-ghost" disabled={saving}>Salvar</button>
       </form>
       <ErrorBox message={error} />
@@ -554,6 +581,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
                   <span className="block text-xs text-zinc-500">
                     {new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                     {m.note ? ` · ${m.note}` : ''}
+                    {m.alert && ` · ${m.alert === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'} (${fmtQty(m.balanceAfterMilli ?? 0, item.unit)})`}
                   </span>
                 </span>
                 <span className={m.qtyMilli < 0 ? 'text-red-700' : 'text-emerald-700'}>
@@ -577,6 +605,70 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
         Apagar item
       </button>
     </Aside>
+  );
+}
+
+function StockReport({ revision }: { revision: number }) {
+  const [from, setFrom] = useState(() => `${today().slice(0, 7)}-01`);
+  const [to, setTo] = useState(today);
+  const [data, setData] = useState<{
+    totals: { kind: StockMoveKind; count: number; inCents: number; outCents: number }[];
+    movements: (Move & { item: { name: string; unit: StockUnit } })[];
+    inventoryCents: number;
+    deficitCents: number;
+    unpricedItems: number;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    setData(null);
+    if (!from || !to || from > to) {
+      setError('Informe um período válido.');
+      return;
+    }
+    setError(null);
+    api<NonNullable<typeof data>>(`/estoque/relatorio?from=${from}&to=${to}`, { tenant: true })
+      .then((report) => { if (current) setData(report); })
+      .catch((e: Error) => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [from, to, revision]);
+
+  return (
+    <section className="card space-y-3">
+      <h3 className="font-semibold">Relatório financeiro do estoque</h3>
+      <div className="flex flex-wrap gap-2">
+        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      </div>
+      <ErrorBox message={error} />
+      {!data && !error && <Spinner />}
+      {data && <>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="rounded-lg bg-zinc-50 p-3 text-sm">Valor estimado do saldo atual<b className="block text-lg">{formatBRL(data.inventoryCents)}</b></div>
+          <div className="rounded-lg bg-red-50 p-3 text-sm">Saldo negativo a custo estimado<b className="block text-lg">{formatBRL(data.deficitCents)}</b></div>
+        </div>
+        {data.unpricedItems > 0 && <p className="text-sm text-amber-800">{data.unpricedItems} item(ns) com saldo e custo pendente.</p>}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left"><th>Movimento</th><th className="text-right">Qtd.</th><th className="text-right">Entradas</th><th className="text-right">Saídas</th></tr></thead>
+            <tbody className="divide-y divide-zinc-100">{data.totals.map((m) => (
+              <tr key={m.kind}><td className="py-1">{STOCK_MOVE_LABELS[m.kind] ?? m.kind}</td><td className="text-right">{m.count}</td><td className="text-right">{formatBRL(m.inCents)}</td><td className="text-right">{formatBRL(m.outCents)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="text-xs text-zinc-500">Entradas e saídas são valores de estoque pelo custo registrado, sem representar recebimentos ou pagamentos.</p>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">Últimas 100 movimentações do período</summary>
+          <ul className="divide-y divide-zinc-100">{data.movements.map((m) => (
+            <li key={m.id} className="flex flex-wrap justify-between gap-2 py-2">
+              <span>{m.item.name} · {STOCK_MOVE_LABELS[m.kind] ?? m.kind}<span className="block text-xs text-zinc-500">{new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}{m.note ? ` · ${m.note}` : ''}</span></span>
+              <span>{fmtQty(m.qtyMilli, m.item.unit)}{m.alert && <span className="block text-xs text-red-800">{m.alert === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'}</span>}</span>
+            </li>
+          ))}</ul>
+        </details>
+      </>}
+    </section>
   );
 }
 
