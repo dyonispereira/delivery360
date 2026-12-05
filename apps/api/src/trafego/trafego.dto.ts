@@ -1,11 +1,21 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_MSG = { message: 'Data inválida (use AAAA-MM-DD).' };
 const MONTH = /^\d{4}-\d{2}$/;
 
+class AdCreativesDto {
+  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(2048) feed?: string;
+  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(2048) story?: string;
+  @IsOptional() @IsUrl({ protocols: ['https'], require_protocol: true }) @MaxLength(2048) reels?: string;
+}
+
 export class AdCampaignDto {
+  @IsOptional() @IsIn(['WHATSAPP', 'MENU']) destination?: 'WHATSAPP' | 'MENU';
+  @IsOptional() @IsIn(['CUSTOM', 'BANNER', 'PRODUCT']) creativeSource?: 'CUSTOM' | 'BANNER' | 'PRODUCT';
+  @IsOptional() @IsUUID() assetId?: string | null;
+  @IsOptional() @ValidateNested() @Type(() => AdCreativesDto) creatives?: AdCreativesDto;
   @IsString() @MinLength(2) @MaxLength(80) name: string;
   @IsIn(['META', 'GOOGLE', 'TIKTOK', 'OTHER']) platform: 'META' | 'GOOGLE' | 'TIKTOK' | 'OTHER';
   /** Código do link (vira minúsculo, sem espaço). */

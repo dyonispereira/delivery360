@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type AdCampaign } from '@prisma/client';
 import { AuditService } from '../core/audit.service';
 import { brtParts, brtRange, daysBetween } from '../gestao/indicators';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../access/access.types';
-import { parseCsv, report, slugUtm, type Platform } from './attribution';
+import { whatsappNumber } from '../whatsapp/order-messages';
+import { parseCsv, report, slugUtm } from './attribution';
 import type { AdCampaignDto, AdMetricRowDto } from './trafego.dto';
 
 /** Pedidos que não contam como venda (igual aos indicadores). */
@@ -34,7 +35,7 @@ export class TrafegoService {
   /** Super admin vê todos; gestor de conta só a carteira dele. */
   async assertCanManage(actor: AuthUser, tenantId: string) {
     const where: Prisma.TenantWhereInput = actor.staffRole === 'SUPER_ADMIN' ? { id: tenantId } : { id: tenantId, accountManagers: { some: { userId: actor.id } } };
-    const t = await this.prisma.tenant.findFirst({ where, select: { id: true, name: true, store: { select: { slug: true } } } });
+    const t = await this.prisma.tenant.findFirst({ where, select: { id: true, name: true, store: { select: { slug: true } }, whatsappAccount: { select: { phone: true, status: true } } } });
     if (!t) throw new NotFoundException('Restaurante não encontrado.');
     return t;
   }
@@ -55,8 +56,18 @@ export class TrafegoService {
       orderBy: [{ active: 'desc' }, { createdAt: 'desc' }],
       include: { metrics: { orderBy: { date: 'desc' } } },
     });
+    const [products, banners] = await Promise.all([
+      this.prisma.product.findMany({ where: { tenantId, active: true }, select: { id: true, name: true, imageUrl: true, priceCents: true, promoPriceCents: true }, orderBy: { name: 'asc' } }),
+      this.prisma.campaign.findMany({
+        where: { active: true, AND: [{ OR: [{ tenantIds: { isEmpty: true } }, { tenantIds: { has: tenantId } }] }, { NOT: { optedOutTenantIds: { has: tenantId } } }] },
+        select: { id: true, title: true, imageUrl: true }, orderBy: { title: 'asc' },
+      }),
+    ]);
     return {
-      tenant: { id: t.id, name: t.name, slug: t.store?.slug ?? null },
+      tenant: { id: t.id, name: t.name, slug: t.store?.slug ?? null,
+        whatsappPhone: t.whatsappAccount?.status === 'CONNECTED' ? whatsappNumber(t.whatsappAccount.phone ?? '') : null },
+      products,
+      banners,
       campaigns: campaigns.map((c) => ({
         ...this.view(c),
         metrics: c.metrics.map((m) => ({ date: day(m.date)!, spendCents: m.spendCents, impressions: m.impressions, reach: m.reach, clicks: m.clicks })),
@@ -68,15 +79,34 @@ export class TrafegoService {
     };
   }
 
-  private view(c: { id: string; name: string; platform: Platform; utmCampaign: string; couponCode: string | null; startsAt: Date | null; endsAt: Date | null; notes: string | null; active: boolean }) {
-    return { id: c.id, name: c.name, platform: c.platform, utmCampaign: c.utmCampaign, couponCode: c.couponCode, startsAt: day(c.startsAt), endsAt: day(c.endsAt), notes: c.notes, active: c.active };
+  private view(c: AdCampaign) {
+    return {
+      id: c.id, name: c.name, platform: c.platform, utmCampaign: c.utmCampaign, couponCode: c.couponCode,
+      startsAt: day(c.startsAt), endsAt: day(c.endsAt), notes: c.notes, active: c.active,
+      destination: c.destination, creativeSource: c.creativeSource, assetId: c.assetId, creatives: c.creatives,
+    };
   }
 
-  private data(dto: AdCampaignDto) {
+  private async data(tenantId: string, dto: AdCampaignDto, before?: AdCampaign) {
+    const destination = dto.destination ?? before?.destination ?? 'WHATSAPP';
+    const creativeSource = dto.creativeSource ?? before?.creativeSource ?? 'CUSTOM';
+    const assetId = creativeSource === 'CUSTOM' ? null : dto.assetId === undefined ? before?.assetId ?? null : dto.assetId;
+    if (creativeSource !== 'CUSTOM' && (!assetId || assetId !== before?.assetId || creativeSource !== before?.creativeSource)) {
+      if (!assetId) throw new BadRequestException('Selecione um banner ou produto.');
+      const asset = creativeSource === 'PRODUCT'
+        ? await this.prisma.product.findFirst({ where: { id: assetId, tenantId, active: true }, select: { id: true } })
+        : await this.prisma.campaign.findFirst({
+          where: { id: assetId, active: true, AND: [{ OR: [{ tenantIds: { isEmpty: true } }, { tenantIds: { has: tenantId } }] }, { NOT: { optedOutTenantIds: { has: tenantId } } }] },
+          select: { id: true },
+        });
+      if (!asset) throw new BadRequestException('Criativo indisponível para esta loja.');
+    }
+    const creatives = dto.creatives ? Object.fromEntries(Object.entries(dto.creatives).filter(([, url]) => typeof url === 'string')) : undefined;
     const utmCampaign = slugUtm(dto.utmCampaign);
     if (utmCampaign.length < 2) throw new BadRequestException('Informe o código do link (letras e números).');
     if (dto.startsAt && dto.endsAt && dto.startsAt > dto.endsAt) throw new BadRequestException('A data de início é depois do fim.');
     return {
+      destination, creativeSource, assetId, creatives,
       name: dto.name.trim(),
       platform: dto.platform,
       utmCampaign,
@@ -95,14 +125,14 @@ export class TrafegoService {
 
   async create(actor: AuthUser, tenantId: string, dto: AdCampaignDto) {
     await this.assertCanManage(actor, tenantId);
-    const c = await this.prisma.adCampaign.create({ data: { tenantId, ...this.data(dto) } }).catch((e) => this.duplicate(e));
+    const c = await this.prisma.adCampaign.create({ data: { tenantId, ...await this.data(tenantId, dto) } }).catch((e) => this.duplicate(e));
     await this.audit.log({ tenantId, userId: actor.id, action: 'adCampaign.create', entity: 'adCampaign', entityId: c.id, after: c });
     return this.view(c);
   }
 
   async update(actor: AuthUser, id: string, dto: AdCampaignDto) {
     const before = await this.campaignFor(actor, id);
-    const c = await this.prisma.adCampaign.update({ where: { id }, data: this.data(dto) }).catch((e) => this.duplicate(e));
+    const c = await this.prisma.adCampaign.update({ where: { id }, data: await this.data(before.tenantId, dto, before) }).catch((e) => this.duplicate(e));
     await this.audit.log({ tenantId: c.tenantId, userId: actor.id, action: 'adCampaign.update', entity: 'adCampaign', entityId: id, before, after: c });
     return this.view(c);
   }
@@ -176,7 +206,7 @@ export class TrafegoService {
     if (daysBetween(from, to) > 366) throw new BadRequestException('Escolha um período de até 1 ano.');
     const { start, end } = brtRange(from, to);
     const campaigns = await this.prisma.adCampaign.findMany({ where: { tenantId }, orderBy: { createdAt: 'asc' } });
-    const [metrics, orders] = await Promise.all([
+    const [metrics, orders, replies] = await Promise.all([
       this.prisma.adMetric.findMany({ where: { campaign: { tenantId }, date: { gte: dbDate(from)!, lte: dbDate(to)! } } }),
       campaigns.length
         ? this.prisma.order.findMany({
@@ -189,6 +219,11 @@ export class TrafegoService {
             select: { id: true, customerId: true, createdAt: true, totalCents: true, utmCampaign: true, couponCode: true },
           })
         : Promise.resolve([]),
+      this.prisma.whatsappPilotReceipt.groupBy({
+        by: ['adCampaignId'],
+        where: { adCampaign: { tenantId }, repliedAt: { gte: start, lt: end } },
+        _count: { _all: true },
+      }),
     ]);
     // Cliente novo: o pedido da campanha é o primeiro pedido dele na loja.
     const customerIds = [...new Set(orders.map((o) => o.customerId))];
@@ -205,6 +240,7 @@ export class TrafegoService {
       metrics: metrics.map((m) => ({ campaignId: m.campaignId, day: day(m.date)!, spendCents: m.spendCents, impressions: m.impressions, reach: m.reach, clicks: m.clicks })),
       orders,
       firstOrderIds,
+      whatsappReplies: new Map(replies.map((row) => [row.adCampaignId, row._count._all])),
     });
     const lastUpdate = metrics.reduce<string | null>((s, m) => (!s || day(m.date)! > s ? day(m.date) : s), null);
     return { ...r, hasCampaigns: campaigns.length > 0, lastMetricDay: lastUpdate, today: brtParts(new Date()).day };
