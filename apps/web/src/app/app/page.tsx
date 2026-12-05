@@ -177,8 +177,8 @@ export default function RestaurantHome() {
         { label: 'Pedidos hoje', value: String(stats.count), icon: 'orders', grad: 'from-orange-500 to-red-600' },
         ...(canMoney
           ? [
-              { label: 'Vendido hoje', value: formatBRL(stats.revenue), icon: 'money' as IconName, grad: 'from-amber-400 to-orange-500' },
-              { label: 'Ticket médio', value: formatBRL(stats.ticket), icon: 'ticket' as IconName, grad: 'from-yellow-400 to-amber-500' },
+              { label: 'Vendido hoje (valor pago)', value: formatBRL(stats.revenue), icon: 'money' as IconName, grad: 'from-amber-400 to-orange-500' },
+              { label: 'Ticket médio (valor pago)', value: formatBRL(stats.ticket), icon: 'ticket' as IconName, grad: 'from-yellow-400 to-amber-500' },
             ]
           : []),
         { label: 'Em andamento', value: String(stats.live.length), icon: 'flame', grad: 'from-red-500 to-rose-700', hint: stats.live.length ? 'ao vivo' : undefined },
