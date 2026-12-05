@@ -35,8 +35,9 @@ interface Point {
 export interface TrafficReport {
   from: string;
   to: string;
+  whatsappReplies: number;
   total: Kpis;
-  campaigns: (Kpis & { id: string; name: string; platformLabel: string; utmCampaign: string; couponCode: string | null })[];
+  campaigns: (Kpis & { id: string; name: string; platformLabel: string; whatsappReplies: number; utmCampaign: string; couponCode: string | null })[];
   byDay: Point[];
   byWeek: Point[];
   byMonth: Point[];
@@ -171,15 +172,18 @@ function Body({ d }: { d: TrafficReport }) {
         <Kpi label="Faturamento das campanhas" value={formatBRL(t.revenueCents)} hint={t.ticketCents ? `Ticket médio ${formatBRL(t.ticketCents)}` : undefined} tone="text-emerald-700" />
         <Kpi label="Retorno (ROAS)" value={roasText(t.roas)} hint={t.roas ? `Cada R$ 1 investido virou ${formatBRL(Math.round(t.roas * 100))} em vendas` : 'Faturamento ÷ investimento'} />
         <Kpi label="Custo por pedido" value={money(t.costPerOrderCents)} />
-        <Kpi label="Pessoas alcançadas" value={n(t.reach)} hint={`${n(t.impressions)} exibições do anúncio`} />
+        <Kpi label="Respostas do bot no WhatsApp" value={n(d.whatsappReplies)} hint="Links do cardápio enviados com identificação da campanha" />
+        <Kpi label="Investimento por resposta do bot" value={money(d.whatsappReplies && t.spendCents ? Math.round(t.spendCents / d.whatsappReplies) : null)} />
+        <Kpi label="Alcance diário somado" value={n(t.reach)} hint={`${n(t.impressions)} exibições do anúncio`} />
         <Kpi label="Cliques no anúncio" value={n(t.clicks)} hint={`Taxa de clique ${pct(t.ctrPct)} · custo por clique ${money(t.costPerClickCents)}`} />
         <Kpi label="Cliques que viraram pedido" value={pct(t.conversionPct)} />
       </section>
       <Chart d={d} />
+      <Ranking campaigns={d.campaigns} />
       <Campaigns d={d} />
       <p className="text-xs text-zinc-500">
-        Os anúncios são feitos pela equipe Restora360. Contam para a campanha os pedidos feitos pelo link do anúncio (até 30 dias depois do clique) ou com o cupom da
-        campanha, sem cancelados. Faturamento = o que o cliente pagou. Cliente novo = primeiro pedido na loja.
+        Os anúncios são feitos pela equipe Restora360. Contam para a campanha os pedidos atribuídos pelo link rastreado do cardápio (até 30 dias depois do clique) ou pelo cupom da
+        campanha, excluindo pedidos cancelados ou aguardando pagamento. Faturamento = o que o cliente pagou. Cliente novo = primeiro pedido na loja.
       </p>
     </>
   );
@@ -245,12 +249,36 @@ function Chart({ d }: { d: TrafficReport }) {
   );
 }
 
+function Ranking({ campaigns }: { campaigns: TrafficReport['campaigns'] }) {
+  const ranked = campaigns.filter((c) => c.spendCents > 0).sort((a, b) =>
+    b.revenueCents / b.spendCents - a.revenueCents / a.spendCents || b.revenueCents - a.revenueCents,
+  );
+  const best = ranked.slice(0, Math.min(3, Math.ceil(ranked.length / 2)));
+  const worst = ranked.slice(best.length).reverse().slice(0, 3);
+  if (!ranked.length) return null;
+  return (
+    <section className="grid gap-3 md:grid-cols-2">
+      {[{ label: 'Maior retorno', rows: best }, { label: 'Menor retorno', rows: worst }].map(({ label, rows }) => (
+        <div key={label} className="card space-y-3">
+          <h3 className="font-semibold">{label} por ROAS</h3>
+          {rows.length ? <ol className="space-y-2">{rows.map((c) => (
+            <li key={c.id} className="flex justify-between gap-4 border-t border-zinc-100 pt-2 text-sm">
+              <span>{c.name}<span className="block text-xs text-zinc-500">{formatBRL(c.spendCents)} investidos · {formatBRL(c.revenueCents)} faturados</span></span>
+              <strong>{roasText(c.roas)}</strong>
+            </li>
+          ))}</ol> : <p className="text-sm text-zinc-500">É preciso mais de uma campanha com investimento para comparar.</p>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Campaigns({ d }: { d: TrafficReport }) {
   return (
     <section className="card space-y-2">
       <h3 className="font-semibold">Campanhas</h3>
       {d.campaigns.length === 0 ? (
-        <p className="text-sm text-zinc-500">Nenhuma campanha com investimento ou pedidos no período.</p>
+        <p className="text-sm text-zinc-500">Nenhuma campanha com investimento, respostas do bot ou pedidos no período.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
@@ -259,6 +287,7 @@ function Campaigns({ d }: { d: TrafficReport }) {
                 <th className="py-1 font-normal">Campanha</th>
                 <th className="py-1 text-right font-normal">Investido</th>
                 <th className="py-1 text-right font-normal">Cliques</th>
+                <th className="py-1 text-right font-normal">Respostas do bot</th>
                 <th className="py-1 text-right font-normal">Pedidos</th>
                 <th className="py-1 text-right font-normal">Faturamento</th>
                 <th className="py-1 text-right font-normal">Custo/pedido</th>
@@ -277,6 +306,7 @@ function Campaigns({ d }: { d: TrafficReport }) {
                   </td>
                   <td className="py-1.5 text-right">{formatBRL(c.spendCents)}</td>
                   <td className="py-1.5 text-right">{n(c.clicks)}</td>
+                  <td className="py-1.5 text-right">{n(c.whatsappReplies)}</td>
                   <td className="py-1.5 text-right">{c.orders}</td>
                   <td className="py-1.5 text-right font-medium">{formatBRL(c.revenueCents)}</td>
                   <td className="py-1.5 text-right">{money(c.costPerOrderCents)}</td>

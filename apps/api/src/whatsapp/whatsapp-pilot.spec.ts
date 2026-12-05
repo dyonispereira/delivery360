@@ -8,8 +8,10 @@ describe('Piloto do WhatsApp', () => {
   const sendText = jest.fn();
   const findUnique = jest.fn();
   const createMany = jest.fn();
+  const findFirst = jest.fn();
+  const update = jest.fn();
   const controller = new WhatsappPilotController(
-    { whatsappAccount: { findUnique }, whatsappPilotReceipt: { createMany } } as unknown as PrismaService,
+    { whatsappAccount: { findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
   );
   const event = {
@@ -25,6 +27,7 @@ describe('Piloto do WhatsApp', () => {
     jest.resetAllMocks();
     process.env = {
       ...savedEnv,
+      WHATSAPP_ADS_ENABLED: 'false',
       WHATSAPP_PILOT_WEBHOOK_TOKEN: 'segredo-piloto',
       WHATSAPP_PILOT_STORE_SLUG: 'fornalha-teste',
       WHATSAPP_PILOT_TESTER_PHONE: '65999991234',
@@ -44,6 +47,22 @@ describe('Piloto do WhatsApp', () => {
     await expect(controller.receive('segredo-piloto', event)).resolves.toEqual({ accepted: false });
     expect(sendText).toHaveBeenCalledTimes(1);
     expect(sendText).toHaveBeenCalledWith('loja-teste', '5565999991234', expect.stringContaining('https://site.example/loja/fornalha-teste'));
+  });
+
+  it('marca o link da campanha com UTM e conta só uma resposta por mensagem', async () => {
+    process.env.WHATSAPP_ADS_ENABLED = 'true';
+    findFirst.mockResolvedValue({ id: 'ad-1', platform: 'META' });
+    const adEvent = { ...event, data: {
+      key: { ...event.data.key, remoteJid: '5565999999999@s.whatsapp.net' },
+      message: { conversation: 'Olá! Quero ver o cardápio. [R360:pizza-sexta]' },
+    } };
+    await expect(controller.receive('segredo-piloto', adEvent)).resolves.toEqual({ accepted: true });
+    await expect(controller.receive('segredo-piloto', adEvent)).resolves.toEqual({ accepted: false });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenant: { whatsappAccount: { id: 'account-id' } }, utmCampaign: 'pizza-sexta' }),
+    }));
+    expect(sendText).toHaveBeenCalledWith('loja-teste', '5565999999999', expect.stringContaining('utm_campaign=pizza-sexta'));
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('rejeita o webhook sem credencial válida', async () => {
