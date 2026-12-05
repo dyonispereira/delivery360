@@ -224,10 +224,13 @@ export class SalaoService {
     return { orderId: order.id, number: order.number, tab: await this.tabDetail(tenantId, order.tabId!) };
   }
 
-  /** Rodadas prontas na cozinha, de todas as mesas abertas: o painel "prontos para servir" do garçom. */
+  /**
+   * Rodadas prontas na cozinha: o painel "prontos para servir" do garçom. Inclui mesa já liberada
+   * com pedido que ficou na cozinha (o garçom entrega e marca como servido).
+   */
   async readyRounds(tenantId: string) {
     const orders = await this.prisma.order.findMany({
-      where: { tenantId, type: 'DINE_IN', status: 'READY', tab: { status: 'OPEN' } },
+      where: { tenantId, type: 'DINE_IN', status: 'READY', tabId: { not: null } },
       orderBy: { updatedAt: 'asc' },
       take: 50,
       include: {
@@ -499,6 +502,16 @@ export class SalaoService {
       if (remainingCents > 0) throw new ConflictException(`Ainda falta receber ${brl(remainingCents)} para liberar a mesa.`);
       if (remainingCents < 0) throw new ConflictException(`Os pagamentos passam do total em ${brl(-remainingCents)}. Estorne o pagamento a mais antes de liberar.`);
 
+      // Pagamento e produção são coisas separadas: com pedido ainda na cozinha, a equipe decide o que fazer.
+      const inKitchen = tab.orders.filter((o) => o.status === 'PAID' || o.status === 'IN_PREPARATION');
+      if (inKitchen.length && !dto.kitchen) {
+        throw new ConflictException(
+          `${inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está` : `Os pedidos ${inKitchen.map((o) => `#${o.number}`).join(', ')} ainda estão`} na cozinha. ` +
+            'Escolha se finaliza junto ou se deixa a cozinha terminar.',
+        );
+      }
+      const keep = dto.kitchen === 'KEEP' ? new Set(inKitchen.map((o) => o.id)) : new Set<string>();
+
       const payments = await tx.tabPayment.findMany({ where: { tabId }, orderBy: { createdAt: 'asc' } });
       // Forma de pagamento "principal" (a de maior valor), para relatórios por pedido.
       const byMethod = new Map<string, number>();
@@ -510,6 +523,13 @@ export class SalaoService {
         data: { status: 'CLOSED', openKey: null, closedAt: now, closedById: userId, paymentMethod: payments.length ? main : null, subtotalCents, serviceFeeCents, totalCents },
       });
       for (const o of tab.orders.filter((x) => x.status !== 'CANCELLED')) {
+        if (keep.has(o.id)) {
+          // Fica na cozinha com a conta paga; o garçom marca como servido/entregue depois.
+          await tx.order.update({ where: { id: o.id }, data: { paymentMethod: main } });
+          await tx.orderStatusHistory.create({ data: { orderId: o.id, status: o.status, userId, note: 'Mesa liberada com o pedido na cozinha' } });
+          await this.orders.publishReceived(tx, o.id, tenantId, o.totalCents, main);
+          continue;
+        }
         await tx.order.update({ where: { id: o.id }, data: { paymentMethod: main, status: 'COMPLETED', deliveredAt: o.deliveredAt ?? now } });
         if (o.status !== 'COMPLETED') {
           await tx.orderStatusHistory.create({ data: { orderId: o.id, status: 'COMPLETED', userId, note: 'Conta da mesa fechada' } });

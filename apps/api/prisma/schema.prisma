@@ -1328,6 +1328,10 @@ model FinancialEntry {
   dueDate        DateTime      @map("due_date") @db.Date
   status         EntryStatus   @default(OPEN)
   paidAt         DateTime?     @map("paid_at") @db.Date
+  /// Baixa: como saiu/entrou o dinheiro (DINHEIRO, PIX, CARTAO, BOLETO, TRANSFERENCIA), de/para qual conta e quem deu a baixa.
+  settleMethod   String?       @map("settle_method")
+  settleAccount  String?       @map("settle_account")
+  paidByName     String?       @map("paid_by_name")
   notes          String?
   /// Forma de pagamento informada pelo cliente (vendas).
   paymentMethod  String?       @map("payment_method")
