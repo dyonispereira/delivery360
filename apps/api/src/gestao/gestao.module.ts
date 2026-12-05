@@ -13,6 +13,6 @@ import { EstoqueModule } from '../estoque/estoque.module';
   imports: [EstoqueModule],
   controllers: [GestaoController, PessoasController],
   providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService],
-  exports: [GestaoSyncService],
+  exports: [GestaoSyncService, IndicadoresService],
 })
 export class GestaoModule {}

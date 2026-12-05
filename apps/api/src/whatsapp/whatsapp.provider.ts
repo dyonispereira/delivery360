@@ -29,6 +29,7 @@ export interface WhatsappProvider {
   state(instance: string): Promise<WaState | null>;
   ownerPhone(instance: string): Promise<string | null>;
   sendText(instance: string, number: string, text: string): Promise<void>;
+  sendImage?(instance: string, number: string, png: Buffer, caption: string): Promise<void>;
   remove(instance: string): Promise<void>;
 }
 
@@ -119,6 +120,18 @@ export class EvolutionProvider implements WhatsappProvider {
   async sendText(instance: string, number: string, text: string) {
     const r = await this.call('POST', `/message/sendText/${this.enc(instance)}`, { number, text });
     if (r.status === 404) throw new WhatsappError('WhatsApp da loja não encontrado no servidor.', 404);
+  }
+
+  async sendImage(instance: string, number: string, png: Buffer, caption: string) {
+    const result = await this.call('POST', `/message/sendMedia/${this.enc(instance)}`, {
+      number,
+      mediatype: 'image',
+      mimetype: 'image/png',
+      media: png.toString('base64'),
+      fileName: 'restora360-informe-diario.png',
+      caption,
+    });
+    if (result.status >= 300) throw new WhatsappError('O servidor de WhatsApp não aceitou o informe diário.', result.status);
   }
 
   async remove(instance: string) {

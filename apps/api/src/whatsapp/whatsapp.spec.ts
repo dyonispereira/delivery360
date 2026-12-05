@@ -53,4 +53,20 @@ describe('WhatsApp', () => {
     await p.sendText('d360-a', '5511988887777', 'oi');
     expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { number: '5511988887777', text: 'oi' } });
   });
+  it('envia o informe em PNG ao destinatário informado e rejeita instância inexistente', async () => {
+    const fetchImpl = jest.fn<ReturnType<FetchLike>, Parameters<FetchLike>>()
+      .mockResolvedValueOnce({ ok: true, status: 201, text: async () => '{}' })
+      .mockResolvedValueOnce({ ok: false, status: 404, text: async () => '{}' });
+    const provider = new EvolutionProvider('https://wa.test', 'chave', fetchImpl);
+    const png = Buffer.from([137, 80, 78, 71]);
+    await provider.sendImage('d360-a', '5565999990000', png, 'Informe diário');
+    const [url, request] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://wa.test/message/sendMedia/d360-a');
+    expect(JSON.parse(request.body!)).toMatchObject({
+      number: '5565999990000', mediatype: 'image', mimetype: 'image/png',
+      media: png.toString('base64'), caption: 'Informe diário',
+    });
+    await expect(provider.sendImage('inexistente', '5565999990000', png, 'Informe diário')).rejects.toMatchObject({ status: 404 });
+  });
+
 });

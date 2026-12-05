@@ -147,6 +147,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     (A4, duas vias para assinar, valor por extenso em `gestao/extenso.ts`; `?funcionario=` para um só). Relatórios
     `relatorio.pdf` e `relatorio.xlsx` com `?tipo=analitico|detalhado` (folha aberta sai como prévia). Geração em
     `gestao/payroll-docs.ts` (pdfkit + exceljs).
+- **Informe diário pelo WhatsApp**: a API envia o PNG com faturamento, quantidade de vendas, resultado líquido da DRE e rankings por unidades do dia anterior. Os menos vendidos incluem itens ativos e disponíveis no catálogo atual com zero venda. Os indicadores seguem as mesmas regras da Gestão, incluindo o agrupamento das comandas de salão.
+  Configure `WHATSAPP_DAILY_REPORT_RECIPIENTS` como um objeto JSON de slug para número autorizado e mantenha o WhatsApp da loja conectado.
+  O processamento começa às 09h de Brasília (08h em Cuiabá) por padrão. Ajuste com `WHATSAPP_DAILY_REPORT_HOUR_BRT`. Uma reserva por conta e data evita duplicidade.
+  Se a imagem não chegar, confira a conexão e o registro em `whatsapp_daily_reports`. Uma reserva com `sent_at` vazio requer conferir a entrega no provedor antes de liberar novo envio.
 - **Tráfego (dono e gerente, módulo `trafego`)** (PR #54, `/app/trafego`): "Resultado das campanhas". A equipe Restora360
   roda os anúncios (Meta/Google); o dono só vê investimento, pedidos e faturamento das campanhas, clientes novos, custo
   por pedido, ROAS, alcance e cliques, com gráfico por dia/semana/mês e **relatório mensal em PDF**
