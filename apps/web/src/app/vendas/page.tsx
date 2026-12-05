@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { annualQuote, bpsLabel, formatBRL, type BillingMode } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
@@ -57,6 +57,9 @@ interface Catalog {
   modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean; pitch?: Pitch }[];
 }
 
+type SalesSettings = { maxDiscountBps: number; annualDefaultBps: number; annualMaxBps: number };
+type PlanSelection = { plan: Catalog['plans'][number]; mode: BillingMode; annualBps: number; requestId: string };
+
 const STATUS: Record<LeadStatus, { label: string; tone: 'zinc' | 'green' | 'amber' | 'red' }> = {
   NEW: { label: 'Novo', tone: 'zinc' },
   CONTACT: { label: 'Em contato', tone: 'amber' },
@@ -85,6 +88,15 @@ export default function VendasPage() {
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [settings, setSettings] = useState<SalesSettings | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [planId, setPlanId] = useState('');
+  const [mode, setMode] = useState<BillingMode>('ANNUAL');
+  const [confirmed, setConfirmed] = useState<PlanSelection | null>(null);
+  const firstLeadField = useRef<HTMLInputElement>(null);
+  const planHeading = useRef<HTMLHeadingElement>(null);
+  const [generatedLead, setGeneratedLead] = useState<string | null>(null);
   const [form, setForm] = useState(emptyLead);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,17 +122,52 @@ export default function VendasPage() {
     if (user?.staffRole === 'SELLER' || user?.staffRole === 'SUPER_ADMIN') void load();
   }, [user, load]);
 
+  const loadCatalog = useCallback(async () => {
+    setCatalogError(null);
+    try {
+      const [plans, rules] = await Promise.all([api<Catalog>('/sales/catalog'), api<SalesSettings>('/sales/settings')]);
+      setCatalog(plans);
+      setSettings(rules);
+    } catch (err) {
+      setCatalogError(err instanceof Error ? err.message : 'Erro ao carregar os planos.');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.staffRole === 'SELLER' || user?.staffRole === 'SUPER_ADMIN') void loadCatalog();
+  }, [user, loadCatalog]);
+
+  useEffect(() => {
+    if (showNew) firstLeadField.current?.focus();
+  }, [showNew, confirmed]);
+
   async function createLead(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
     setError(null);
     try {
-      const lead = await api<Lead>('/sales/leads', { method: 'POST', body: { ...form, email: form.email || undefined } });
+      const body = { ...form, email: form.email || undefined };
+      const lead = confirmed
+        ? await api<{ id: string }>('/sales/leads/with-plan', {
+          method: 'POST',
+          body: {
+            ...body, requestId: confirmed.requestId, planId: confirmed.plan.id, billingMode: confirmed.mode,
+            annualDiscountBps: confirmed.mode === 'ANNUAL' ? confirmed.annualBps : undefined,
+          },
+        })
+        : await api<Lead>('/sales/leads', { method: 'POST', body });
+      if (confirmed) setGeneratedLead(lead.id);
       setForm(emptyLead);
       setShowNew(false);
-      await load();
+      setConfirmed(null);
       setSelected(lead.id);
+      if (filter || q) {
+        setFilter('');
+        setQ('');
+      } else {
+        void load();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
     } finally {
@@ -130,6 +177,8 @@ export default function VendasPage() {
 
   if (loading || !user || (user.staffRole !== 'SELLER' && user.staffRole !== 'SUPER_ADMIN')) return <Spinner />;
 
+  const activePlans = catalog?.plans.filter((plan) => plan.active) ?? [];
+  const plan = activePlans.find((item) => item.id === planId);
   const counts = (leads ?? []).reduce<Record<string, number>>((acc, l) => ({ ...acc, [l.status]: (acc[l.status] ?? 0) + 1 }), {});
 
   return (
@@ -149,6 +198,75 @@ export default function VendasPage() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-4 p-4">
+        <section aria-labelledby="sales-plans" className="space-y-4">
+          <div>
+            <h1 id="sales-plans" ref={planHeading} tabIndex={-1} className="text-2xl font-bold tracking-tight">Planos Restora360</h1>
+            <p className="text-sm text-zinc-600">Escolha um plano e a modalidade de pagamento para iniciar a venda.</p>
+          </div>
+          <ErrorBox message={catalogError} />
+          {catalogError && <button className="btn-ghost" onClick={() => void loadCatalog()}>Recarregar planos</button>}
+          {!catalog && !catalogError && <Spinner />}
+          {catalog && !activePlans.length && <p className="card text-sm text-zinc-600">Nenhum plano ativo no catálogo.</p>}
+          {activePlans.length > 0 && (
+            <fieldset disabled={saving || !!confirmed}>
+              <legend className="sr-only">Escolha um plano</legend>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {activePlans.map((item) => (
+                  <label key={item.id} className={`card flex cursor-pointer items-start gap-3 focus-within:ring-2 focus-within:ring-orange-400 ${planId === item.id ? 'ring-2 ring-orange-500' : ''}`}>
+                    <input className="mt-1 accent-orange-600" type="radio" name="sales-plan" checked={planId === item.id} onChange={() => setPlanId(item.id)} />
+                    <span className="min-w-0 space-y-1">
+                      <span className="flex flex-wrap items-center gap-2 font-semibold">{item.name}{item.highlight && <Badge tone="green">Destaque</Badge>}</span>
+                      <span className="block text-lg font-bold">{formatBRL(item.monthlyCents)}<span className="text-sm font-normal text-zinc-500"> / mês</span></span>
+                      {item.setupCents > 0 && <span className="block text-xs text-zinc-500">Implantação {formatBRL(item.setupCents)}</span>}
+                      {item.description && <span className="block text-sm text-zinc-600">{item.description}</span>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {plan && settings && !confirmed && !showNew && (
+            <div className="card space-y-3">
+              <h2 className="font-semibold">Condições de {plan.name}</h2>
+              <BillingChoice mode={mode} onChange={setMode} monthlyCents={plan.monthlyCents} setupCents={plan.setupCents}
+                annualBps={settings.annualDefaultBps} monthlyDiscountCents={0} />
+              <button className="btn-primary" onClick={() => {
+                setConfirmed({ plan, mode, annualBps: settings.annualDefaultBps, requestId: crypto.randomUUID() });
+                setError(null);
+                setShowNew(true);
+              }}>Confirmar e cadastrar lead</button>
+            </div>
+          )}
+        </section>
+        <ErrorBox message={error} />
+
+        {showNew && (
+          <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-3">
+              <div>
+                <h2 className="font-semibold">Cadastro do lead</h2>
+                {confirmed && <p className="text-sm text-zinc-600">{confirmed.plan.name} · {modeLabel(confirmed.mode)}</p>}
+              </div>
+              <button type="button" className="btn-ghost" disabled={saving} onClick={() => {
+                setShowNew(false);
+                setConfirmed(null);
+                setError(null);
+                if (confirmed) planHeading.current?.focus();
+              }}>{confirmed ? 'Voltar aos planos' : 'Fechar cadastro'}</button>
+            </div>
+            <fieldset disabled={saving} className="contents">
+              <input ref={firstLeadField} className="input" aria-label="Nome do restaurante" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
+              <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
+              <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+              <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
+              <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{confirmed ? (saving ? 'Gerando proposta...' : 'Gerar proposta') : (saving ? 'Salvando...' : 'Salvar lead')}</button>
+            </fieldset>
+          </form>
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           <button className={`btn-ghost ${filter === '' ? 'ring-2 ring-zinc-300' : ''}`} onClick={() => setFilter('')}>Todos</button>
           {(Object.keys(STATUS) as LeadStatus[]).map((s) => (
@@ -157,29 +275,14 @@ export default function VendasPage() {
             </button>
           ))}
           <input className="input ml-auto w-full sm:w-64" placeholder="Buscar restaurante, contato ou WhatsApp" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className="btn-primary" onClick={() => setShowNew((v) => !v)}>{showNew ? 'Fechar' : 'Novo lead'}</button>
+          <button className="btn-ghost" disabled={showNew} onClick={() => { setError(null); setShowNew(true); }}>Novo lead sem plano</button>
         </div>
-        <ErrorBox message={error} />
-
-        {showNew && (
-          <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <input className="input" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
-            <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
-            <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
-            <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-            <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>
-          </form>
-        )}
-
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
           <div className="card divide-y divide-zinc-100 p-0">
             {leads === null ? (
               <Spinner />
             ) : leads.length === 0 ? (
-              <p className="p-4 text-sm text-zinc-500">Nenhum lead por aqui. Clique em &quot;Novo lead&quot; para começar.</p>
+              <p className="p-4 text-sm text-zinc-500">Nenhum lead por aqui. Escolha um plano acima para iniciar uma venda.</p>
             ) : (
               leads.map((l) => (
                 <button key={l.id} onClick={() => setSelected(l.id)} className={`block w-full px-4 py-3 text-left hover:bg-zinc-50 ${selected === l.id ? 'bg-zinc-50' : ''}`}>
@@ -196,14 +299,14 @@ export default function VendasPage() {
               ))
             )}
           </div>
-          {selected ? <LeadPanel key={selected} id={selected} onChanged={load} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver os detalhes e montar a proposta.</div>}
+          {selected ? <LeadPanel key={selected} id={selected} onChanged={load} focusProposal={selected === generatedLead} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver os detalhes e montar a proposta.</div>}
         </div>
       </main>
     </div>
   );
 }
 
-function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
+function LeadPanel({ id, onChanged, focusProposal }: { id: string; onChanged: () => void; focusProposal: boolean }) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [maxDiscountBps, setMaxDiscountBps] = useState(0);
@@ -217,6 +320,12 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [discMonthly, setDiscMonthly] = useState('');
   const [discSetup, setDiscSetup] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
+  const proposalsHeading = useRef<HTMLHeadingElement>(null);
+  const hasProposals = !!lead?.proposals.length;
+
+  useEffect(() => {
+    if (focusProposal && hasProposals) proposalsHeading.current?.focus();
+  }, [focusProposal, hasProposals]);
 
   const load = useCallback(async () => {
     try {
@@ -350,6 +459,41 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
         <ErrorBox message={error} />
       </div>
 
+      {lead.proposals.length > 0 && (
+        <div className="card space-y-3">
+          <h3 ref={proposalsHeading} tabIndex={-1} className="font-semibold">Propostas</h3>
+          {lead.proposals.map((p) => (
+            <div key={p.id} className={`rounded border border-zinc-200 p-3 text-sm ${p.status === 'CANCELLED' ? 'opacity-50' : ''}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b>{p.items.map((i) => i.name).join(' + ')}</b>
+                <Badge tone={p.status === 'PAID' ? 'green' : p.status === 'CANCELLED' ? 'red' : 'amber'}>{PROPOSAL_STATUS[p.status]}</Badge>
+              </div>
+              <p className="text-zinc-600">
+                <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
+                {p.billingMode === 'ANNUAL' && p.annual
+                  ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
+                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
+                {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
+                {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
+              </p>
+              {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
+                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
+                  emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
+                  defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
+              )}
+              {!['CANCELLED', 'PAID'].includes(p.status) && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <a className="btn-primary" href={whats(p)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+                  <button className="btn-ghost" onClick={() => copy(p.link)}>{copied === p.link ? 'Link copiado!' : 'Copiar link'}</button>
+                  <a className="btn-ghost" href={p.link} target="_blank" rel="noreferrer">Abrir</a>
+                  <button className="btn-ghost text-red-600" disabled={saving} onClick={() => cancel(p)}>Cancelar</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {!closed && catalog && (
         <div className="card space-y-3">
           <h3 className="font-semibold">Montar proposta</h3>
@@ -456,40 +600,7 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
         </div>
       )}
 
-      {lead.proposals.length > 0 && (
-        <div className="card space-y-3">
-          <h3 className="font-semibold">Propostas</h3>
-          {lead.proposals.map((p) => (
-            <div key={p.id} className={`rounded border border-zinc-200 p-3 text-sm ${p.status === 'CANCELLED' ? 'opacity-50' : ''}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <b>{p.items.map((i) => i.name).join(' + ')}</b>
-                <Badge tone={p.status === 'PAID' ? 'green' : p.status === 'CANCELLED' ? 'red' : 'amber'}>{PROPOSAL_STATUS[p.status]}</Badge>
-              </div>
-              <p className="text-zinc-600">
-                <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
-                {p.billingMode === 'ANNUAL' && p.annual
-                  ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
-                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
-                {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
-                {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
-              </p>
-              {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
-                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
-                  emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
-                  defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
-              )}
-              {!['CANCELLED', 'PAID'].includes(p.status) && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <a className="btn-primary" href={whats(p)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
-                  <button className="btn-ghost" onClick={() => copy(p.link)}>{copied === p.link ? 'Link copiado!' : 'Copiar link'}</button>
-                  <a className="btn-ghost" href={p.link} target="_blank" rel="noreferrer">Abrir</a>
-                  <button className="btn-ghost text-red-600" disabled={saving} onClick={() => cancel(p)}>Cancelar</button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+
     </div>
   );
 }

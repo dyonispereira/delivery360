@@ -9,6 +9,9 @@ coleta os dados do cliente, apresenta o contrato e coleta a assinatura presencia
 mas em **"aguardando implantação"** até a equipe configurar e liberar.
 
 ## Fluxo
+
+Na entrada de `/vendas`, o vendedor vê os planos ativos do cadastro. Escolhe um plano e a modalidade, confirma e preenche o lead. Ao gerar a proposta, o sistema grava o lead e a proposta juntos e abre as ações de assinatura e pagamento. Repetir o envio do mesmo cadastro reaproveita o resultado. O funil também permite cadastrar um lead sem plano para negociar depois ou montar uma proposta com módulos avulsos.
+
 1. **Lead** (`/vendas`): restaurante, contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
    O vendedor só vê os próprios leads; o super admin vê todos.
 2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.

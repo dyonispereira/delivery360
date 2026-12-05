@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -349,4 +350,34 @@ describe('Portal de vendas (e2e)', () => {
     const list = (await as(adminToken).get('/admin/sales/pitches')).body;
     expect(list.plans.find((p: { key: string }) => p.key === plan.id)).toMatchObject({ custom: false, pitch: plan.pitch.pitch });
   });
+  it('inicia pelo plano e cria lead e proposta juntos, sem duplicar em nova tentativa', async () => {
+    const catalog = (await as(sellerToken).get('/sales/catalog')).body;
+    const plan = catalog.plans.find((p: { active: boolean; monthlyCents: number }) => p.active && p.monthlyCents >= 500);
+    const body = {
+      requestId: randomUUID(), restaurantName: 'Venda pelo catálogo', contactName: 'Ana',
+      phone: '65999991234', planId: plan.id, billingMode: 'ANNUAL',
+    };
+
+    const invalidId = randomUUID();
+    const invalid = await as(sellerToken).post('/sales/leads/with-plan').send({ ...body, requestId: invalidId, planId: randomUUID() });
+    expect(invalid.status).toBe(400);
+    expect(await prisma.lead.findUnique({ where: { id: invalidId } })).toBeNull();
+
+    const [first, retry] = await Promise.all([
+      as(sellerToken).post('/sales/leads/with-plan').send(body),
+      as(sellerToken).post('/sales/leads/with-plan').send(body),
+    ]);
+    expect(first.status).toBe(201);
+    expect(retry.status).toBe(201);
+    expect(first.body.id).toBe(retry.body.id);
+    expect((await as(otherToken).get(`/sales/leads/${first.body.id}`)).status).toBe(404);
+    const detail = await as(sellerToken).get(`/sales/leads/${first.body.id}`);
+    expect(detail.body.status).toBe('PROPOSAL');
+    expect(detail.body.proposals).toHaveLength(1);
+    expect(detail.body.proposals[0]).toMatchObject({
+      planName: plan.name, billingMode: 'ANNUAL', monthlyCents: plan.monthlyCents, status: 'SENT',
+      contract: null, charges: [],
+    });
+  });
+
 });
