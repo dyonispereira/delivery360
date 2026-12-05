@@ -48,7 +48,12 @@ describe('Informe diário: um envio por loja e dia', () => {
     indicators: jest.fn(async () => ({
       sales: { revenueCents: 12345, orders: 3 }, result: { netProfitCents: 2000 },
       abc: { rows: [{ key: 'p1', name: 'X-Lobão', quantity: 3, revenueCents: 12345 }] },
+      byDay: [{ day: '2026-12-04', orders: 3, revenueCents: 12345 }],
+      byWeekday: [{ label: 'Sexta', avgRevenueCents: 12345, orders: 3, days: 1 }],
+      byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, orders: hour === 20 ? 3 : 0, revenueCents: hour === 20 ? 12345 : 0 })),
+      byOrigin: [{ origin: 'Cardápio Digital', orders: 3, revenueCents: 12345 }],
     })),
+    deliveries: jest.fn(async () => ({ byDay: [{ day: '2026-12-04', deliveries: 2 }] })),
   } as unknown as IndicadoresService;
 
   beforeEach(() => { process.env = { ...saved, WHATSAPP_DAILY_REPORT_RECIPIENTS: '{"lobao-burger":"65 99999-0000"}' }; });
@@ -65,15 +70,17 @@ describe('Informe diário: um envio por loja e dia', () => {
     const { svc } = make(sendImage);
     await expect(svc.deliver('t1', '2026-12-04')).resolves.toEqual({ status: 'SENT' });
     await expect(svc.deliver('t1', '2026-12-04')).resolves.toMatchObject({ status: 'SENT', reason: expect.any(String) });
-    expect(sendImage).toHaveBeenCalledTimes(1);
-    expect(sendImage).toHaveBeenCalledWith('d360-lobao', '5565999990000', expect.any(Buffer), expect.stringContaining('04/12/2026'));
+    // Resumo + gráficos, uma vez só.
+    expect(sendImage).toHaveBeenCalledTimes(2);
+    expect(sendImage).toHaveBeenNthCalledWith(1, 'd360-lobao', '5565999990000', expect.any(Buffer), expect.stringContaining('04/12/2026'));
+    expect(sendImage).toHaveBeenNthCalledWith(2, 'd360-lobao', '5565999990000', expect.any(Buffer), expect.stringContaining('Gráficos'));
   });
 
   it('execuções ao mesmo tempo enviam uma vez só', async () => {
     const sendImage = jest.fn(async () => undefined);
     const { svc } = make(sendImage);
     await Promise.all([svc.deliver('t1', '2026-12-04'), svc.deliver('t1', '2026-12-04'), svc.deliver('t1', '2026-12-04')]);
-    expect(sendImage).toHaveBeenCalledTimes(1);
+    expect(sendImage).toHaveBeenCalledTimes(2);
   });
 
   it('falha confirmada pode tentar de novo depois do intervalo; incerta não repete', async () => {
@@ -83,7 +90,7 @@ describe('Informe diário: um envio por loja e dia', () => {
     await expect(svc.deliver('t1', '2026-12-04')).resolves.toMatchObject({ status: 'FAILED' }); // ainda no intervalo
     [...db.rows.values()][0].updatedAt = new Date(Date.now() - 11 * 60_000);
     await expect(svc.deliver('t1', '2026-12-04')).resolves.toEqual({ status: 'SENT' });
-    expect(sendImage).toHaveBeenCalledTimes(2);
+    expect(sendImage).toHaveBeenCalledTimes(3);
 
     const uncertain = jest.fn().mockRejectedValue(new WhatsappError('sem rede', 503, true));
     const other = make(uncertain);
@@ -99,5 +106,17 @@ describe('Informe diário: um envio por loja e dia', () => {
     const { svc } = make(sendImage);
     await expect(svc.deliver('t1', '2026-12-04')).resolves.toMatchObject({ status: 'SKIPPED' });
     expect(sendImage).not.toHaveBeenCalled();
+  });
+
+  it('reenvio de teste só libera o dia pedido e só envios anteriores ao horário-limite', async () => {
+    const { svc, db } = make(jest.fn());
+    const deleteMany = jest.fn(async () => ({ count: 1 }));
+    (db.prisma.whatsappDailyReport as unknown as { deleteMany: jest.Mock }).deleteMany = deleteMany;
+    await expect(svc.allowResend('')).resolves.toBe(0);
+    await expect(svc.allowResend('2026-12-04')).resolves.toBe(0);
+    await expect(svc.allowResend('2026-12-04@2026-12-05T20:00:00Z')).resolves.toBe(1);
+    expect(deleteMany).toHaveBeenCalledWith({ where: expect.objectContaining({
+      date: new Date('2026-12-04T00:00:00Z'), createdAt: { lt: new Date('2026-12-05T20:00:00Z') },
+    }) });
   });
 });
