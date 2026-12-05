@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { formatBRL, parseBRL } from '@delivery360/shared';
+import { formatBRL, parseBRL, whatsappAdLink } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { TrafficReportView } from '@/components/traffic-report';
 import { api } from '@/lib/api';
@@ -125,9 +125,7 @@ function Manage({ tenantId }: { tenantId: string }) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const link = (c: AdCampaign) => {
     if (c.destination === 'WHATSAPP') {
-      const phone = data.tenant.whatsappPhone;
-      const message = `Olá! Quero ver o cardápio. [R360:${c.utmCampaign}]`;
-      return phone && data.tenant.slug ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : '';
+      return data.tenant.slug ? whatsappAdLink(data.tenant.whatsappPhone, c.utmCampaign) : '';
     }
     const source = PLATFORMS.find((p) => p.key === c.platform)!.source;
     return data.tenant.slug ? `${origin}/loja/${data.tenant.slug}?utm_source=${source}&utm_campaign=${c.utmCampaign}` : '';

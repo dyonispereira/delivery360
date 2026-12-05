@@ -1,4 +1,5 @@
 import { Body, Controller, Headers, HttpCode, NotFoundException, Post, UnauthorizedException } from '@nestjs/common';
+import { parseWhatsappAdCode } from '@delivery360/shared';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Public } from '../access/access.decorators';
 import { PrismaService } from '../prisma/prisma.service';
@@ -49,7 +50,7 @@ export class WhatsappPilotController {
     const phoneJid = from.endsWith('@lid') ? key.remoteJidAlt : from;
     const recipient = typeof phoneJid === 'string' ? /^(55\d{10,11})@s\.whatsapp\.net$/.exec(phoneJid)?.[1] : undefined;
     const pilot = !!tester && recipient === tester && !!storeSlug;
-    const code = adsEnabled ? /\[R360:([a-z0-9-]{2,60})\]\s*$/.exec(text)?.[1] : undefined;
+    const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
     if (!recipient || (!pilot && !code)) return { accepted: false };
 
     const account = await this.prisma.whatsappAccount.findUnique({

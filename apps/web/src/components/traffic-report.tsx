@@ -263,7 +263,7 @@ function Ranking({ campaigns }: { campaigns: TrafficReport['campaigns'] }) {
           <h3 className="font-semibold">{label} por ROAS</h3>
           {rows.length ? <ol className="space-y-2">{rows.map((c) => (
             <li key={c.id} className="flex justify-between gap-4 border-t border-zinc-100 pt-2 text-sm">
-              <span>{c.name}<span className="block text-xs text-zinc-500">{formatBRL(c.spendCents)} investidos · {formatBRL(c.revenueCents)} faturados</span></span>
+              <span>{c.name}<span className="block text-xs text-zinc-500">{formatBRL(c.spendCents)} investidos · {n(c.orders)} {c.orders === 1 ? 'pedido' : 'pedidos'} · {formatBRL(c.revenueCents)} faturados</span></span>
               <strong>{roasText(c.roas)}</strong>
             </li>
           ))}</ol> : <p className="text-sm text-zinc-500">É preciso mais de uma campanha com investimento para comparar.</p>}

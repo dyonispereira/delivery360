@@ -19,3 +19,4 @@ export * from './promo-loss';
 export * from './printers';
 export * from './prep';
 export * from './stock';
+export * from './whatsapp-ads';
