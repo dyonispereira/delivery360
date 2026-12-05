@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../access/access.types';
 import { whatsappNumber } from '../whatsapp/order-messages';
 import { parseCsv, report, slugUtm } from './attribution';
+import { MetaAdsClient, META_API_VERSION_DEFAULT, MetaAdsError, normalizeAdAccountId } from './meta-ads';
 import type { AdCampaignDto, AdMetricRowDto } from './trafego.dto';
 
 /** Pedidos que não contam como venda (igual aos indicadores). */
@@ -13,6 +14,12 @@ const NOT_SALE = ['CANCELLED', 'AWAITING_PAYMENT'] as const;
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const dbDate = (s: string | null | undefined) => (s ? new Date(`${s}T00:00:00Z`) : null);
+
+/** Cliente da Meta (null sem META_ADS_ACCESS_TOKEN). */
+export function metaClient() {
+  const token = process.env.META_ADS_ACCESS_TOKEN;
+  return token ? new MetaAdsClient(token, process.env.META_API_VERSION || META_API_VERSION_DEFAULT) : null;
+}
 
 /** Primeiro e último dia do mês (AAAA-MM). */
 export function monthRange(month: string) {
@@ -56,21 +63,23 @@ export class TrafegoService {
       orderBy: [{ active: 'desc' }, { createdAt: 'desc' }],
       include: { metrics: { orderBy: { date: 'desc' } } },
     });
-    const [products, banners] = await Promise.all([
+    const [products, banners, meta] = await Promise.all([
       this.prisma.product.findMany({ where: { tenantId, active: true }, select: { id: true, name: true, imageUrl: true, priceCents: true, promoPriceCents: true }, orderBy: { name: 'asc' } }),
       this.prisma.campaign.findMany({
         where: { active: true, AND: [{ OR: [{ tenantIds: { isEmpty: true } }, { tenantIds: { has: tenantId } }] }, { NOT: { optedOutTenantIds: { has: tenantId } } }] },
         select: { id: true, title: true, imageUrl: true }, orderBy: { title: 'asc' },
       }),
+      this.prisma.metaAdAccount.findUnique({ where: { tenantId } }),
     ]);
     return {
+      meta: { configured: !!process.env.META_ADS_ACCESS_TOKEN, adAccountId: meta?.adAccountId ?? null, syncedAt: meta?.syncedAt ?? null, lastError: meta?.lastError ?? null },
       tenant: { id: t.id, name: t.name, slug: t.store?.slug ?? null,
         whatsappPhone: t.whatsappAccount?.status === 'CONNECTED' ? whatsappNumber(t.whatsappAccount.phone ?? '') : null },
       products,
       banners,
       campaigns: campaigns.map((c) => ({
         ...this.view(c),
-        metrics: c.metrics.map((m) => ({ date: day(m.date)!, spendCents: m.spendCents, impressions: m.impressions, reach: m.reach, clicks: m.clicks })),
+        metrics: c.metrics.map((m) => ({ date: day(m.date)!, spendCents: m.spendCents, impressions: m.impressions, reach: m.reach, clicks: m.clicks, source: m.source })),
         totals: c.metrics.reduce(
           (s, m) => ({ spendCents: s.spendCents + m.spendCents, impressions: s.impressions + m.impressions, reach: s.reach + m.reach, clicks: s.clicks + m.clicks }),
           { spendCents: 0, impressions: 0, reach: 0, clicks: 0 },
@@ -84,6 +93,7 @@ export class TrafegoService {
       id: c.id, name: c.name, platform: c.platform, utmCampaign: c.utmCampaign, couponCode: c.couponCode,
       startsAt: day(c.startsAt), endsAt: day(c.endsAt), notes: c.notes, active: c.active,
       destination: c.destination, creativeSource: c.creativeSource, assetId: c.assetId, creatives: c.creatives,
+      metaCampaignId: c.metaCampaignId,
     };
   }
 
@@ -105,8 +115,10 @@ export class TrafegoService {
     const utmCampaign = slugUtm(dto.utmCampaign);
     if (utmCampaign.length < 2) throw new BadRequestException('Informe o código do link (letras e números).');
     if (dto.startsAt && dto.endsAt && dto.startsAt > dto.endsAt) throw new BadRequestException('A data de início é depois do fim.');
+    const metaRaw = dto.metaCampaignId === undefined ? before?.metaCampaignId ?? null : dto.metaCampaignId?.trim() || null;
+    if (metaRaw && !/^\d{5,25}$/.test(metaRaw)) throw new BadRequestException('Campanha da Meta inválida.');
     return {
-      destination, creativeSource, assetId, creatives,
+      destination, creativeSource, assetId, creatives, metaCampaignId: metaRaw,
       name: dto.name.trim(),
       platform: dto.platform,
       utmCampaign,
@@ -119,7 +131,10 @@ export class TrafegoService {
   }
 
   private duplicate(e: unknown): never {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException('Já existe uma campanha com esse código de link nesta loja.');
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      if (String(e.meta?.target ?? '').includes('meta_campaign_id')) throw new ConflictException('Essa campanha da Meta já está ligada a outra campanha desta loja.');
+      throw new ConflictException('Já existe uma campanha com esse código de link nesta loja.');
+    }
     throw e;
   }
 
@@ -158,10 +173,10 @@ export class TrafegoService {
     return { ok: true };
   }
 
-  private upsert(campaignId: string, rows: { day: string; spendCents: number; impressions: number; reach: number; clicks: number }[]) {
+  private upsert(campaignId: string, rows: { day: string; spendCents: number; impressions: number; reach: number; clicks: number }[], source = 'MANUAL') {
     return this.prisma.$transaction(
       rows.map((r) => {
-        const values = { spendCents: r.spendCents, impressions: r.impressions, reach: r.reach, clicks: r.clicks };
+        const values = { spendCents: r.spendCents, impressions: r.impressions, reach: r.reach, clicks: r.clicks, source };
         return this.prisma.adMetric.upsert({
           where: { campaignId_date: { campaignId, date: dbDate(r.day)! } },
           create: { campaignId, date: dbDate(r.day)!, ...values },
@@ -200,6 +215,92 @@ export class TrafegoService {
   }
 
   // ---------- Resultado (dono e equipe) ----------
+
+  // ---------- Conta de anúncios da Meta ----------
+
+  /** Liga (ou desliga, com vazio) a conta de anúncios da Meta da loja. */
+  async setMetaAccount(actor: AuthUser, tenantId: string, raw: string) {
+    await this.assertCanManage(actor, tenantId);
+    if (!raw.trim()) {
+      await this.prisma.metaAdAccount.deleteMany({ where: { tenantId } });
+      return { adAccountId: null };
+    }
+    const adAccountId = normalizeAdAccountId(raw);
+    if (!adAccountId) throw new BadRequestException('Informe o número da conta de anúncios (ex.: act_1234567890).');
+    await this.prisma.metaAdAccount.upsert({ where: { tenantId }, create: { tenantId, adAccountId }, update: { adAccountId, lastError: null } });
+    await this.audit.log({ tenantId, userId: actor.id, action: 'adCampaign.metaAccount', entity: 'tenant', entityId: tenantId, after: { adAccountId } });
+    return { adAccountId };
+  }
+
+  private async metaAccount(tenantId: string) {
+    const client = metaClient();
+    if (!client) throw new BadRequestException('A conexão com a Meta ainda não foi configurada (META_ADS_ACCESS_TOKEN).');
+    const acc = await this.prisma.metaAdAccount.findUnique({ where: { tenantId } });
+    if (!acc) throw new BadRequestException('Informe a conta de anúncios da Meta desta loja.');
+    return { client, acc };
+  }
+
+  private async metaCall<T>(tenantId: string, fn: () => Promise<T>) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof MetaAdsError) {
+        await this.prisma.metaAdAccount.update({ where: { tenantId }, data: { lastError: e.message } }).catch(() => undefined);
+        throw new BadRequestException(e.message);
+      }
+      throw e;
+    }
+  }
+
+  /** Campanhas da conta na Meta, para escolher qual liga em cada campanha do painel. */
+  async metaCampaigns(actor: AuthUser, tenantId: string) {
+    await this.assertCanManage(actor, tenantId);
+    const { client, acc } = await this.metaAccount(tenantId);
+    return this.metaCall(tenantId, () => client.campaigns(acc.adAccountId));
+  }
+
+  /**
+   * Puxa investimento, impressões, alcance e cliques por dia das campanhas ligadas.
+   * O número da Meta substitui o lançado à mão no mesmo dia. Padrão: últimos 7 dias.
+   */
+  async syncMeta(tenantId: string, from?: string, to?: string) {
+    const { client, acc } = await this.metaAccount(tenantId);
+    const today = brtParts(new Date()).day;
+    const until = to ?? today;
+    const since = from ?? new Date(Date.parse(`${until}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
+    const linked = await this.prisma.adCampaign.findMany({ where: { tenantId, metaCampaignId: { not: null } }, select: { id: true, metaCampaignId: true } });
+    const rows = await this.metaCall(tenantId, () => client.insights(acc.adAccountId, since, until));
+    const byMeta = new Map(linked.map((c) => [c.metaCampaignId!, c.id]));
+    const unmatched = new Set<string>();
+    let days = 0;
+    await this.prisma.$transaction(async (tx) => {
+      // Dias que a Meta não devolve mais (ex.: gasto zerado) somem; o lançamento manual fica.
+      await tx.adMetric.deleteMany({ where: { campaignId: { in: linked.map((c) => c.id) }, source: 'META', date: { gte: dbDate(since)!, lte: dbDate(until)! } } });
+      for (const r of rows) {
+        const campaignId = byMeta.get(r.metaCampaignId);
+        if (!campaignId) {
+          if (r.spendCents > 0) unmatched.add(r.campaignName || r.metaCampaignId);
+          continue;
+        }
+        const values = { spendCents: r.spendCents, impressions: r.impressions, reach: r.reach, clicks: r.clicks, source: 'META' };
+        await tx.adMetric.upsert({
+          where: { campaignId_date: { campaignId, date: dbDate(r.date)! } },
+          create: { campaignId, date: dbDate(r.date)!, ...values },
+          update: values,
+        });
+        days++;
+      }
+      await tx.metaAdAccount.update({ where: { tenantId }, data: { syncedAt: new Date(), lastError: null } });
+    });
+    return { since, until, campaigns: linked.length, days, unmatched: [...unmatched] };
+  }
+
+  async syncMetaFor(actor: AuthUser, tenantId: string, from?: string, to?: string) {
+    await this.assertCanManage(actor, tenantId);
+    const r = await this.syncMeta(tenantId, from, to);
+    await this.audit.log({ tenantId, userId: actor.id, action: 'adCampaign.metaSync', entity: 'tenant', entityId: tenantId, after: { since: r.since, until: r.until, days: r.days } });
+    return r;
+  }
 
   async report(tenantId: string, from: string, to: string) {
     if (from > to) throw new BadRequestException('A data inicial é depois da final.');

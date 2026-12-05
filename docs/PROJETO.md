@@ -165,6 +165,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   O link gerado inclui o marcador da campanha na mensagem preenchida. O webhook Evolution existente usa esse marcador para enviar o cardápio com UTM e contar respostas enviadas.
   Para ativar, configure `WHATSAPP_ADS_ENABLED=true`, o token `WHATSAPP_PILOT_WEBHOOK_TOKEN`, a URL pública e o evento `MESSAGES_UPSERT` para cada instância vinculada.
   Valide com um clique, uma mensagem e um pedido de teste antes da publicação. O painel destaca maior e menor ROAS e mantém os lançamentos manuais e CSV. A veiculação ocorre no gerenciador de anúncios.
+  Números da Meta automáticos: a equipe informa a conta de anúncios (`act_...`) da loja e liga cada campanha do painel à campanha da Meta. O sistema puxa investimento, impressões, alcance e cliques por dia a cada 3 horas (últimos 7 dias) e no botão "Sincronizar agora"; o dia vindo da Meta substitui o lançado à mão. Precisa do token `META_ADS_ACCESS_TOKEN` (usuário do sistema do Business Manager da GestorPec, `ads_read`). Passo a passo: `docs/meta-ads.md`.
 - **Portal de vendas** (PR #64, guia `docs/portal-vendas.md`): vendedor em `/vendas` cadastra leads (funil), monta o pacote
   (plano ou módulos avulsos, preços do cadastro de planos, desconto até o limite) e manda o link `/proposta/<token>` no WhatsApp.
   O vendedor coleta os dados, a senha e a **assinatura presencial** no celular (PDF salvo e enviado por e-mail, PR #67); o cliente paga implantação + 1ª mensalidade (Pix ou cartão, Asaas da GestorPec).

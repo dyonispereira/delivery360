@@ -107,6 +107,7 @@ model Tenant {
   fiscalDocuments     FiscalDocument[]
   totems              Totem[]
   adCampaigns         AdCampaign[]
+  metaAdAccount       MetaAdAccount?
   salesLead           Lead?
 
   @@map("tenants")
@@ -2078,12 +2079,29 @@ model AdCampaign {
   assetId         String?                @map("asset_id") @db.Uuid
   creatives       Json                   @default("{}")
   whatsappReplies WhatsappPilotReceipt[]
+  /// Id da campanha no Gerenciador de Anúncios da Meta (números puxados automaticamente).
+  metaCampaignId  String?                @map("meta_campaign_id")
 
+  @@unique([tenantId, metaCampaignId])
   @@unique([tenantId, utmCampaign])
   @@map("ad_campaigns")
 }
 
 /// Números do anúncio num dia (lançados à mão ou por planilha; depois virão da API do Meta/Google).
+/// Conta de anúncios da Meta de cada loja (a loja dá acesso ao Business Manager da GestorPec).
+model MetaAdAccount {
+  tenantId    String    @id @map("tenant_id") @db.Uuid
+  /// Ex.: act_1234567890
+  adAccountId String    @map("ad_account_id")
+  syncedAt    DateTime? @map("synced_at")
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("meta_ad_accounts")
+}
+
 model AdMetric {
   id          String     @id @default(uuid()) @db.Uuid
   campaignId  String     @map("campaign_id") @db.Uuid
@@ -2092,6 +2110,8 @@ model AdMetric {
   impressions Int        @default(0)
   reach       Int        @default(0)
   clicks      Int        @default(0)
+  /// MANUAL (lançado pela equipe/planilha) ou META (puxado da conta de anúncios).
+  source      String     @default("MANUAL")
   campaign    AdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@unique([campaignId, date])

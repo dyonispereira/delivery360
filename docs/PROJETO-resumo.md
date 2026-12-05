@@ -64,7 +64,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   simulador, impostos e taxas, pessoas (funcionários, escala/folgas, folha gerencial com recibos em PDF/Excel, organograma).
 - **WhatsApp:** status do pedido e marketing (cliente sumido, aniversário, avaliação, campanhas) pelo número da loja,
   fila lenta anti-bloqueio e link de sair da lista.
-- **Tráfego pago:** nossa equipe roda os anúncios e lança os números (`/admin/trafego`, manual ou CSV); o dono vê
+- **Tráfego pago:** nossa equipe roda os anúncios e lança os números (`/admin/trafego`: manual, CSV ou automático da Meta, ver `docs/meta-ads.md`; anúncio pode levar ao WhatsApp com robô); o dono vê
   resultado, ROAS e PDF mensal em `/app/trafego`. Pedido conta pela `utm_campaign` do link ou pelo cupom.
 - **Admin Restora360** (`/admin`): restaurantes, módulos, planos, comissão, financeiro da plataforma, campanhas, tráfego.
 - **Portal de vendas** (`/vendas`): leads, proposta por link, contrato com assinatura presencial (PDF por e-mail),

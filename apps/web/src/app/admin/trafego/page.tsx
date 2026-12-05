@@ -26,7 +26,9 @@ interface Metric {
   impressions: number;
   reach: number;
   clicks: number;
+  source?: 'MANUAL' | 'META';
 }
+interface MetaInfo { configured: boolean; adAccountId: string | null; syncedAt: string | null; lastError: string | null }
 interface AdCampaign {
   id: string;
   name: string;
@@ -41,6 +43,7 @@ interface AdCampaign {
   creativeSource: CreativeSource;
   assetId: string | null;
   creatives: Creatives;
+  metaCampaignId: string | null;
   metrics: Metric[];
   totals: Omit<Metric, 'date'>;
 }
@@ -49,11 +52,12 @@ interface Listing {
   products: { id: string; name: string; imageUrl: string | null; priceCents: number; promoPriceCents: number | null }[];
   banners: { id: string; title: string; imageUrl: string }[];
   campaigns: AdCampaign[];
+  meta: MetaInfo;
 }
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 const br = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—');
-const EMPTY = { name: '', platform: 'META' as Platform, utmCampaign: '', couponCode: '', startsAt: '', endsAt: '', notes: '', active: true, destination: 'WHATSAPP' as Destination, creativeSource: 'CUSTOM' as CreativeSource, assetId: '', creatives: {} as Creatives };
+const EMPTY = { name: '', platform: 'META' as Platform, utmCampaign: '', couponCode: '', startsAt: '', endsAt: '', notes: '', active: true, destination: 'WHATSAPP' as Destination, creativeSource: 'CUSTOM' as CreativeSource, assetId: '', creatives: {} as Creatives, metaCampaignId: '' };
 
 /** Tráfego pago: a equipe cadastra as campanhas de cada loja, lança os números do anúncio e vê o mesmo painel do dono. */
 export default function AdminTrafegoPage() {
@@ -134,6 +138,7 @@ function Manage({ tenantId }: { tenantId: string }) {
   return (
     <div className="space-y-4">
       <ErrorBox message={error} />
+      <MetaAccount tenantId={tenantId} meta={data.meta} onChange={load} />
       <div className="flex flex-wrap gap-2">
         <button className="btn-primary" onClick={() => setEditing('new')}>Nova campanha</button>
       </div>
@@ -158,7 +163,7 @@ function Manage({ tenantId }: { tenantId: string }) {
               <div className="flex flex-wrap items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">
-                    {c.name} {!c.active && <Badge>pausada</Badge>}
+                    {c.name} {!c.active && <Badge>pausada</Badge>} {c.metaCampaignId && <Badge>números da Meta</Badge>}
                   </p>
                   <p className="text-xs text-zinc-500">
                     {PLATFORMS.find((p) => p.key === c.platform)!.label} · código <b>{c.utmCampaign}</b>
@@ -195,6 +200,58 @@ function Manage({ tenantId }: { tenantId: string }) {
   );
 }
 
+/** Conta de anúncios da Meta da loja: liga e puxa os números (investimento, impressões, alcance e cliques). */
+function MetaAccount({ tenantId, meta, onChange }: { tenantId: string; meta: MetaInfo; onChange: () => void }) {
+  const [account, setAccount] = useState(meta.adAccountId ?? '');
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(meta.lastError);
+  const run = async (fn: () => Promise<void>) => {
+    setSaving(true);
+    setError(null);
+    setMsg(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const save = () => run(async () => {
+    await api(`/admin/trafego/${tenantId}/meta`, { method: 'PUT', body: { adAccountId: account } });
+    setMsg(account.trim() ? 'Conta salva. Agora ligue cada campanha à campanha da Meta em "Editar".' : 'Conta desligada.');
+    onChange();
+  });
+  const sync = () => run(async () => {
+    const r = await api<{ days: number; unmatched: string[] }>(`/admin/trafego/${tenantId}/meta/sincronizar`, { method: 'POST', body: {} });
+    setMsg(`${r.days} dia(s) atualizados com os números da Meta.${r.unmatched.length ? ` Sem ligação no painel: ${r.unmatched.join(', ')}.` : ''}`);
+    onChange();
+  });
+  return (
+    <div className="card space-y-2">
+      <h3 className="font-semibold">Conta de anúncios da Meta</h3>
+      {!meta.configured ? (
+        <p className="text-sm text-amber-800">A conexão com a Meta ainda não foi configurada no servidor (token do Business Manager). Enquanto isso, lance os números à mão ou por planilha.</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <input className="input w-64" value={account} onChange={(e) => setAccount(e.target.value)} placeholder="act_1234567890" aria-label="Conta de anúncios" />
+            <button className="btn-ghost text-sm" onClick={save} disabled={saving}>Salvar conta</button>
+            {meta.adAccountId && <button className="btn-primary text-sm" onClick={sync} disabled={saving}>{saving ? 'Buscando…' : 'Sincronizar agora'}</button>}
+          </div>
+          <p className="text-xs text-zinc-500">
+            Os números das campanhas ligadas chegam sozinhos a cada 3 horas (últimos 7 dias) e substituem o lançado à mão no mesmo dia.
+            {meta.syncedAt ? ` Última busca: ${new Date(meta.syncedAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.` : ''}
+          </p>
+        </>
+      )}
+      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+      <ErrorBox message={error} />
+    </div>
+  );
+}
+
 function CopyLink({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -218,12 +275,19 @@ function CopyLink({ url }: { url: string }) {
 function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string; assets: Listing; campaign: AdCampaign | null; onDone: () => void }) {
   const [f, setF] = useState(
     campaign
-      ? { name: campaign.name, platform: campaign.platform, utmCampaign: campaign.utmCampaign, couponCode: campaign.couponCode ?? '', startsAt: campaign.startsAt ?? '', endsAt: campaign.endsAt ?? '', notes: campaign.notes ?? '', active: campaign.active, destination: campaign.destination, creativeSource: campaign.creativeSource, assetId: campaign.assetId ?? '', creatives: campaign.creatives }
+      ? { name: campaign.name, platform: campaign.platform, utmCampaign: campaign.utmCampaign, couponCode: campaign.couponCode ?? '', startsAt: campaign.startsAt ?? '', endsAt: campaign.endsAt ?? '', notes: campaign.notes ?? '', active: campaign.active, destination: campaign.destination, creativeSource: campaign.creativeSource, assetId: campaign.assetId ?? '', creatives: campaign.creatives, metaCampaignId: campaign.metaCampaignId ?? '' }
       : EMPTY,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const metaReady = assets.meta.configured && !!assets.meta.adAccountId && f.platform === 'META';
+  const [metaList, setMetaList] = useState<{ id: string; name: string; status: string }[] | null>(null);
+  const [metaError, setMetaError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!metaReady || metaList) return;
+    api<{ id: string; name: string; status: string }[]>(`/admin/trafego/${tenantId}/meta/campanhas`).then(setMetaList).catch((e) => setMetaError(e.message));
+  }, [metaReady, metaList, tenantId]);
 
   const options = f.creativeSource === 'PRODUCT' ? assets.products.map((p) => ({ ...p, label: p.name })) :
     f.creativeSource === 'BANNER' ? assets.banners.map((b) => ({ ...b, label: b.title })) : [];
@@ -233,7 +297,7 @@ function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string
     setSaving(true);
     setError(null);
     const creatives = Object.fromEntries(Object.entries(f.creatives).flatMap(([placement, url]) => url?.trim() ? [[placement, url.trim()]] : []));
-    const body = { ...f, creatives, assetId: f.assetId || null, couponCode: f.couponCode || null, startsAt: f.startsAt || null, endsAt: f.endsAt || null, notes: f.notes || null, utmCampaign: f.utmCampaign || f.name };
+    const body = { ...f, creatives, assetId: f.assetId || null, metaCampaignId: f.platform === 'META' ? f.metaCampaignId || null : null, couponCode: f.couponCode || null, startsAt: f.startsAt || null, endsAt: f.endsAt || null, notes: f.notes || null, utmCampaign: f.utmCampaign || f.name };
     try {
       if (campaign) await api(`/admin/trafego/campanhas/${campaign.id}`, { method: 'PUT', body });
       else await api(`/admin/trafego/${tenantId}/campanhas`, { method: 'POST', body });
@@ -274,6 +338,17 @@ function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string
             ))}
           </select>
         </label>
+        {metaReady && (
+          <label className="space-y-1 sm:col-span-2">
+            <span className="label">Campanha no Gerenciador de Anúncios (puxa os números sozinho)</span>
+            <select className="input" value={f.metaCampaignId} onChange={(e) => set('metaCampaignId', e.target.value)}>
+              <option value="">Não ligar (lançar à mão)</option>
+              {f.metaCampaignId && !metaList?.some((m) => m.id === f.metaCampaignId) && <option value={f.metaCampaignId}>Campanha {f.metaCampaignId}</option>}
+              {metaList?.map((m) => <option key={m.id} value={m.id}>{m.name}{m.status && m.status !== 'ACTIVE' ? ` (${m.status.toLowerCase()})` : ''}</option>)}
+            </select>
+            {metaError && <span className="text-xs text-red-700">{metaError}</span>}
+          </label>
+        )}
         <label className="space-y-1">
           <span className="label">Código do link</span>
           <input className="input" value={f.utmCampaign} onChange={(e) => set('utmCampaign', e.target.value)} placeholder="pizza-sexta (vazio = usa o nome)" />
@@ -431,7 +506,7 @@ function Metrics({ campaign, onChange }: { campaign: AdCampaign; onChange: () =>
             <tbody>
               {campaign.metrics.map((m) => (
                 <tr key={m.date} className="border-t border-zinc-100">
-                  <td className="py-1">{br(m.date)}</td>
+                  <td className="py-1">{br(m.date)}{m.source === 'META' && <span className="ml-1 text-xs text-zinc-500">(Meta)</span>}</td>
                   <td className="py-1 text-right">{formatBRL(m.spendCents)}</td>
                   <td className="py-1 text-right">{m.impressions.toLocaleString('pt-BR')}</td>
                   <td className="py-1 text-right">{m.reach.toLocaleString('pt-BR')}</td>
