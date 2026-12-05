@@ -1366,6 +1366,20 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (to === 'COMPLETED') {
         await tx.order.update({ where: { id: orderId }, data: { deliveredAt: new Date() } });
         await awardOrderPoints(tx, orderId);
+        // Baixa pelo painel ("Finalizar (entregue)") de um pedido que saiu com motoboy: o custo da entrega
+        // vai para quem está com o lote agora (o último, se foi redistribuído). A chave do financeiro
+        // é por pedido + motoboy, então não duplica se o app do entregador também concluir.
+        if (order.status === 'OUT_FOR_DELIVERY' && order.batchId) {
+          const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true, courier: { select: { feeCents: true } } } });
+          if (batch) {
+            await this.events.publish(
+              tenantId,
+              'entrega.concluida',
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              tx,
+            );
+          }
+        }
       }
       if (to === 'CANCELLED') await refundOrderPoints(tx, orderId);
       await closeBatchIfDone(tx, order.batchId);
