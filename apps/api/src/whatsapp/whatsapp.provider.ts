@@ -3,6 +3,8 @@ export class WhatsappError extends Error {
   constructor(
     message: string,
     readonly status = 502,
+    /** true = nem chegou resposta do servidor (não dá para saber se a mensagem saiu). */
+    readonly network = false,
   ) {
     super(message);
   }
@@ -29,6 +31,7 @@ export interface WhatsappProvider {
   state(instance: string): Promise<WaState | null>;
   ownerPhone(instance: string): Promise<string | null>;
   sendText(instance: string, number: string, text: string): Promise<void>;
+  sendImage?(instance: string, number: string, png: Buffer, caption: string): Promise<void>;
   remove(instance: string): Promise<void>;
 }
 
@@ -63,7 +66,7 @@ export class EvolutionProvider implements WhatsappProvider {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
-      throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503);
+      throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503, true);
     }
     const text = await res.text();
     let json: unknown = {};
@@ -119,6 +122,18 @@ export class EvolutionProvider implements WhatsappProvider {
   async sendText(instance: string, number: string, text: string) {
     const r = await this.call('POST', `/message/sendText/${this.enc(instance)}`, { number, text });
     if (r.status === 404) throw new WhatsappError('WhatsApp da loja não encontrado no servidor.', 404);
+  }
+
+  async sendImage(instance: string, number: string, png: Buffer, caption: string) {
+    const result = await this.call('POST', `/message/sendMedia/${this.enc(instance)}`, {
+      number,
+      mediatype: 'image',
+      mimetype: 'image/png',
+      media: png.toString('base64'),
+      fileName: 'restora360-informe-diario.png',
+      caption,
+    });
+    if (result.status >= 300) throw new WhatsappError('O servidor de WhatsApp não aceitou o informe diário.', result.status);
   }
 
   async remove(instance: string) {
