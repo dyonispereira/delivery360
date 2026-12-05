@@ -225,7 +225,7 @@ export class TotemService {
     const cashier = (await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name.trim().split(/\s+/).slice(0, 2).join(' ') || null;
 
     await this.prisma.$transaction(async (tx) => {
-      const session = await this.pdv.lockOpen(tx, tenantId);
+      const session = await this.pdv.lockOpen(tx, tenantId, { sale: true });
       // Condicional: dois caixas confirmando ao mesmo tempo, só um vence.
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: 'AWAITING_PAYMENT' },

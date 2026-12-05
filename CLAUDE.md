@@ -56,7 +56,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;
    - use `orderOrigin()` de `@delivery360/shared`.
-5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. O pagamento pode ter vários cartões e rateio entre clientes.
+5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. Caixa aberto de um dia anterior (Brasília) trava venda e totem até fechar (`lockOpen(..., { sale: true })`). O pagamento pode ter vários cartões e rateio entre clientes.
    - Emissor de NFC-e: **Focus NFe** (`fiscal/focus-nfe.ts`, conta GestorPec), um token por loja ou o geral `FOCUS_NFE_TOKEN_*`. Guia: `docs/nfce-focus.md`.
 
 ## Fluxo de trabalho

@@ -91,6 +91,16 @@ export default function PdvPage() {
           ))}
         </nav>
       </div>
+      {state.session?.stale && (
+        <button
+          type="button"
+          onClick={() => setTab('caixa')}
+          className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-900 hover:border-red-300"
+        >
+          <b>O caixa aberto é de {new Date(state.session.openedAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.</b> As vendas ficam travadas até fechar esse caixa e abrir o de hoje.{' '}
+          <span className="underline">Ir para o fechamento</span>
+        </button>
+      )}
       <ErrorBox message={error} />
 
       {tab === 'vender' && (state.session ? <SellView state={state} onSold={load} /> : <OpenCash onOpened={load} />)}
