@@ -356,3 +356,5 @@ Outras pendências:
 - Para ideias, estratégia, preço e textos de venda, use um chat comum com este arquivo anexado.
   Deixe o projeto de código só para construir.
 - Ao começar um assunto novo, abra uma conversa nova: ela lê o `CLAUDE.md` e a memória em vez de carregar o histórico inteiro.
+
+O portal em `/vendas` começa pelo catálogo de planos ativos. A confirmação do plano e da modalidade leva ao cadastro do lead e gera a proposta em uma única operação. O pagamento continua após a assinatura presencial. Ver `docs/portal-vendas.md`.

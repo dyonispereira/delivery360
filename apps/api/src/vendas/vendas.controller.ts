@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
-import { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { CustomerDataDto, InPersonSignatureDto, LeadDto, LeadWithPlanDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -39,6 +39,11 @@ export class SalesController {
   @Post('leads')
   createLead(@CurrentUser() actor: AuthUser, @Body() dto: LeadDto) {
     return this.svc.createLead(actor, dto);
+  }
+
+  @Post('leads/with-plan')
+  createLeadWithPlan(@CurrentUser() actor: AuthUser, @Body() dto: LeadWithPlanDto) {
+    return this.svc.createLeadWithPlan(actor, dto);
   }
 
   @Get('leads/:id')

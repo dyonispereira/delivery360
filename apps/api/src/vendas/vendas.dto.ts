@@ -51,6 +51,13 @@ export class ProposalDto {
   @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDiscountBps?: number;
 }
 
+export class LeadWithPlanDto extends LeadDto {
+  @IsUUID() requestId: string;
+  @IsUUID() planId: string;
+  @IsIn(['MONTHLY', 'ANNUAL']) billingMode: 'MONTHLY' | 'ANNUAL';
+  @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDiscountBps?: number;
+}
+
 /** Dados do contratante, preenchidos pelo cliente na página da proposta. */
 export class CustomerDataDto {
   @IsString() @Length(2, 160, { message: 'Informe a razão social.' }) legalName: string;
