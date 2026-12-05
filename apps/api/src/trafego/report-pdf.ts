@@ -40,9 +40,9 @@ export function trafficReportPdf(store: string, month: string, r: TrafficReport)
     ['Faturamento das campanhas', formatBRL(t.revenueCents), t.ticketCents ? `ticket médio ${formatBRL(t.ticketCents)}` : undefined],
     ['Retorno (ROAS)', roas(t.roas), t.roas ? `cada R$ 1 virou ${formatBRL(Math.round(t.roas * 100))}` : undefined],
     ['Custo por pedido', money(t.costPerOrderCents)],
-    ['Pessoas alcançadas', n(t.reach), `${n(t.impressions)} exibições`],
+    ['Alcance diário somado', n(t.reach), `${n(t.impressions)} exibições`],
     ['Cliques no anúncio', n(t.clicks), `taxa de clique ${pct(t.ctrPct)}`],
-    ['Cliques que viraram pedido', pct(t.conversionPct), t.costPerClickCents ? `custo por clique ${formatBRL(t.costPerClickCents)}` : undefined],
+    ['Respostas do bot', n(r.whatsappReplies), 'Links rastreados enviados'],
   ];
   const tileW = (width - 3 * 8) / 4;
   const tileH = 58;
@@ -87,9 +87,10 @@ export function trafficReportPdf(store: string, month: string, r: TrafficReport)
   doc.fillColor(INK).font('Helvetica-Bold').fontSize(12).text('Campanhas', left, y);
   y += 18;
   const cols: [string, number, 'left' | 'right'][] = [
-    ['Campanha', 0.3, 'left'],
+    ['Campanha', 0.24, 'left'],
     ['Investido', 0.12, 'right'],
-    ['Cliques', 0.1, 'right'],
+    ['Cliques', 0.07, 'right'],
+    ['Respostas', 0.09, 'right'],
     ['Pedidos', 0.1, 'right'],
     ['Faturamento', 0.14, 'right'],
     ['Custo/pedido', 0.12, 'right'],
@@ -107,15 +108,15 @@ export function trafficReportPdf(store: string, month: string, r: TrafficReport)
     doc.moveTo(left, y - 4).lineTo(left + width, y - 4).lineWidth(0.5).strokeColor(LINE).stroke();
   };
   row(cols.map((c) => c[0]), true, MUTED);
-  if (!r.campaigns.length) row(['Nenhuma campanha com números neste mês.', '', '', '', '', '', '']);
+  if (!r.campaigns.length) row(['Nenhuma campanha com números neste mês.', '', '', '', '', '', '', '']);
   for (const c of r.campaigns) {
     if (y > doc.page.height - 90) {
       doc.addPage();
       y = 40;
     }
-    row([`${c.name} (${c.platformLabel.split(' ')[0]})`, formatBRL(c.spendCents), n(c.clicks), n(c.orders), formatBRL(c.revenueCents), money(c.costPerOrderCents), roas(c.roas)]);
+    row([`${c.name} (${c.platformLabel.split(' ')[0]})`, formatBRL(c.spendCents), n(c.clicks), n(c.whatsappReplies), n(c.orders), formatBRL(c.revenueCents), money(c.costPerOrderCents), roas(c.roas)]);
   }
-  row(['Total', formatBRL(t.spendCents), n(t.clicks), n(t.orders), formatBRL(t.revenueCents), money(t.costPerOrderCents), roas(t.roas)], true);
+  row(['Total', formatBRL(t.spendCents), n(t.clicks), n(r.whatsappReplies), n(t.orders), formatBRL(t.revenueCents), money(t.costPerOrderCents), roas(t.roas)], true);
 
   // Rodapé com a explicação simples
   y = Math.max(y + 10, doc.page.height - 110);

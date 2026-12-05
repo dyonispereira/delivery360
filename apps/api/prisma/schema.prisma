@@ -1107,6 +1107,11 @@ model WhatsappPilotReceipt {
   messageId String          @map("message_id")
   account   WhatsappAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
+  adCampaignId String? @map("ad_campaign_id") @db.Uuid
+  repliedAt    DateTime? @map("replied_at")
+  adCampaign   AdCampaign? @relation(fields: [adCampaignId], references: [id], onDelete: SetNull)
+
+  @@index([adCampaignId, repliedAt])
   @@id([accountId, messageId])
   @@map("whatsapp_pilot_receipts")
 }
@@ -2049,6 +2054,11 @@ model AdCampaign {
   updatedAt   DateTime   @updatedAt @map("updated_at")
   tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   metrics     AdMetric[]
+  destination String @default("MENU")
+  creativeSource String @default("CUSTOM") @map("creative_source")
+  assetId String? @map("asset_id") @db.Uuid
+  creatives Json @default("{}")
+  whatsappReplies WhatsappPilotReceipt[]
 
   @@unique([tenantId, utmCampaign])
   @@map("ad_campaigns")

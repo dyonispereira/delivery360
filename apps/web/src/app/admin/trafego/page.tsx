@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { formatBRL, parseBRL } from '@delivery360/shared';
+import { formatBRL, parseBRL, whatsappAdLink } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { TrafficReportView } from '@/components/traffic-report';
 import { api } from '@/lib/api';
@@ -13,6 +13,12 @@ const PLATFORMS: { key: Platform; label: string; source: string }[] = [
   { key: 'TIKTOK', label: 'TikTok', source: 'tiktok' },
   { key: 'OTHER', label: 'Outro', source: 'outro' },
 ];
+
+const PLACEMENTS = [['feed', 'Feed'], ['story', 'Stories'], ['reels', 'Reels']] as const;
+type Placement = (typeof PLACEMENTS)[number][0];
+type CreativeSource = 'CUSTOM' | 'BANNER' | 'PRODUCT';
+type Destination = 'MENU' | 'WHATSAPP';
+type Creatives = Partial<Record<Placement, string>>;
 
 interface Metric {
   date: string;
@@ -31,17 +37,23 @@ interface AdCampaign {
   endsAt: string | null;
   notes: string | null;
   active: boolean;
+  destination: Destination;
+  creativeSource: CreativeSource;
+  assetId: string | null;
+  creatives: Creatives;
   metrics: Metric[];
   totals: Omit<Metric, 'date'>;
 }
 interface Listing {
-  tenant: { id: string; name: string; slug: string | null };
+  tenant: { id: string; name: string; slug: string | null; whatsappPhone: string | null };
+  products: { id: string; name: string; imageUrl: string | null; priceCents: number; promoPriceCents: number | null }[];
+  banners: { id: string; title: string; imageUrl: string }[];
   campaigns: AdCampaign[];
 }
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 const br = (d: string | null) => (d ? d.split('-').reverse().join('/') : '—');
-const EMPTY = { name: '', platform: 'META' as Platform, utmCampaign: '', couponCode: '', startsAt: '', endsAt: '', notes: '', active: true };
+const EMPTY = { name: '', platform: 'META' as Platform, utmCampaign: '', couponCode: '', startsAt: '', endsAt: '', notes: '', active: true, destination: 'WHATSAPP' as Destination, creativeSource: 'CUSTOM' as CreativeSource, assetId: '', creatives: {} as Creatives };
 
 /** Tráfego pago: a equipe cadastra as campanhas de cada loja, lança os números do anúncio e vê o mesmo painel do dono. */
 export default function AdminTrafegoPage() {
@@ -111,8 +123,13 @@ function Manage({ tenantId }: { tenantId: string }) {
 
   if (!data) return error ? <ErrorBox message={error} /> : <Spinner />;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  const link = (c: Pick<AdCampaign, 'platform' | 'utmCampaign'>) =>
-    data.tenant.slug ? `${origin}/loja/${data.tenant.slug}?utm_source=${PLATFORMS.find((p) => p.key === c.platform)!.source}&utm_campaign=${c.utmCampaign}` : '';
+  const link = (c: AdCampaign) => {
+    if (c.destination === 'WHATSAPP') {
+      return data.tenant.slug ? whatsappAdLink(data.tenant.whatsappPhone, c.utmCampaign) : '';
+    }
+    const source = PLATFORMS.find((p) => p.key === c.platform)!.source;
+    return data.tenant.slug ? `${origin}/loja/${data.tenant.slug}?utm_source=${source}&utm_campaign=${c.utmCampaign}` : '';
+  };
 
   return (
     <div className="space-y-4">
@@ -122,7 +139,9 @@ function Manage({ tenantId }: { tenantId: string }) {
       </div>
       {editing && (
         <CampaignForm
+          key={editing === 'new' ? 'new' : editing.id}
           tenantId={tenantId}
+          assets={data}
           campaign={editing === 'new' ? null : editing}
           onDone={() => {
             setEditing(null);
@@ -154,7 +173,12 @@ function Manage({ tenantId }: { tenantId: string }) {
                   </p>
                 </div>
               </div>
-              {link(c) && <CopyLink url={link(c)} />}
+              <p className="text-xs font-medium text-zinc-600">
+                {c.destination === 'WHATSAPP' ? 'WhatsApp → bot → cardápio' : 'Cardápio direto'}
+              </p>
+              {link(c) ? <CopyLink url={link(c)} /> : c.destination === 'WHATSAPP' && (
+                <p className="text-sm text-amber-800">Conecte o WhatsApp do restaurante e configure o cardápio para gerar o link do anúncio.</p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <button className="btn-ghost text-sm" onClick={() => setOpenId(openId === c.id ? null : c.id)}>
                   {openId === c.id ? 'Fechar números' : `Lançar números (${c.metrics.length} dia(s))`}
@@ -191,20 +215,25 @@ function CopyLink({ url }: { url: string }) {
   );
 }
 
-function CampaignForm({ tenantId, campaign, onDone }: { tenantId: string; campaign: AdCampaign | null; onDone: () => void }) {
+function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string; assets: Listing; campaign: AdCampaign | null; onDone: () => void }) {
   const [f, setF] = useState(
     campaign
-      ? { name: campaign.name, platform: campaign.platform, utmCampaign: campaign.utmCampaign, couponCode: campaign.couponCode ?? '', startsAt: campaign.startsAt ?? '', endsAt: campaign.endsAt ?? '', notes: campaign.notes ?? '', active: campaign.active }
+      ? { name: campaign.name, platform: campaign.platform, utmCampaign: campaign.utmCampaign, couponCode: campaign.couponCode ?? '', startsAt: campaign.startsAt ?? '', endsAt: campaign.endsAt ?? '', notes: campaign.notes ?? '', active: campaign.active, destination: campaign.destination, creativeSource: campaign.creativeSource, assetId: campaign.assetId ?? '', creatives: campaign.creatives }
       : EMPTY,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
+  const options = f.creativeSource === 'PRODUCT' ? assets.products.map((p) => ({ ...p, label: p.name })) :
+    f.creativeSource === 'BANNER' ? assets.banners.map((b) => ({ ...b, label: b.title })) : [];
+  const selected = options.find((asset) => asset.id === f.assetId);
+
   const save = async () => {
     setSaving(true);
     setError(null);
-    const body = { ...f, couponCode: f.couponCode || null, startsAt: f.startsAt || null, endsAt: f.endsAt || null, notes: f.notes || null, utmCampaign: f.utmCampaign || f.name };
+    const creatives = Object.fromEntries(Object.entries(f.creatives).flatMap(([placement, url]) => url?.trim() ? [[placement, url.trim()]] : []));
+    const body = { ...f, creatives, assetId: f.assetId || null, couponCode: f.couponCode || null, startsAt: f.startsAt || null, endsAt: f.endsAt || null, notes: f.notes || null, utmCampaign: f.utmCampaign || f.name };
     try {
       if (campaign) await api(`/admin/trafego/campanhas/${campaign.id}`, { method: 'PUT', body });
       else await api(`/admin/trafego/${tenantId}/campanhas`, { method: 'POST', body });
@@ -250,6 +279,41 @@ function CampaignForm({ tenantId, campaign, onDone }: { tenantId: string; campai
           <input className="input" value={f.utmCampaign} onChange={(e) => set('utmCampaign', e.target.value)} placeholder="pizza-sexta (vazio = usa o nome)" />
         </label>
         <label className="space-y-1">
+          <span className="label">Destino do anúncio</span>
+          <select className="input" value={f.destination} onChange={(e) => set('destination', e.target.value as Destination)}>
+            <option value="WHATSAPP">WhatsApp → bot → cardápio</option>
+            {campaign?.destination === 'MENU' && <option value="MENU">Cardápio direto</option>}
+          </select>
+        </label>
+        <label className="space-y-1">
+          <span className="label">Origem do criativo</span>
+          <select className="input" value={f.creativeSource} onChange={(e) => setF({ ...f, creativeSource: e.target.value as CreativeSource, assetId: '' })}>
+            <option value="CUSTOM">Campanha avulsa</option>
+            <option value="BANNER">Banner do cardápio</option>
+            <option value="PRODUCT">Produto do cardápio</option>
+          </select>
+        </label>
+        {f.creativeSource !== 'CUSTOM' && (
+          <label className="space-y-1">
+            <span className="label">{f.creativeSource === 'BANNER' ? 'Banner' : 'Produto'}</span>
+            <select className="input" value={f.assetId} onChange={(e) => set('assetId', e.target.value)}>
+              <option value="">Selecione</option>
+              {f.assetId && !selected && <option value={f.assetId}>Criativo indisponível no catálogo</option>}
+              {options.map((asset) => <option key={asset.id} value={asset.id}>{asset.label}{'priceCents' in asset ? ` · ${formatBRL(asset.priceCents)}${asset.promoPriceCents !== null ? ` · preço promocional cadastrado ${formatBRL(asset.promoPriceCents)}` : ''}` : ''}</option>)}
+            </select>
+            {selected?.imageUrl && <a className="text-xs text-[var(--brand)]" href={selected.imageUrl} target="_blank" rel="noreferrer">Abrir mídia do catálogo</a>}
+          </label>
+        )}
+        <fieldset className="grid gap-3 rounded-xl border border-zinc-200 p-3 sm:col-span-2 sm:grid-cols-3">
+          <legend className="px-1 text-sm font-medium">Criativos por posicionamento</legend>
+          {PLACEMENTS.map(([key, label]) => (
+            <label key={key} className="space-y-1">
+              <span className="label">{label}</span>
+              <input className="input" type="url" value={f.creatives[key] ?? ''} onChange={(e) => set('creatives', { ...f.creatives, [key]: e.target.value })} placeholder="https://…" />
+            </label>
+          ))}
+        </fieldset>
+        <label className="space-y-1">
           <span className="label">Cupom do anúncio (opcional)</span>
           <input className="input uppercase" value={f.couponCode} onChange={(e) => set('couponCode', e.target.value)} placeholder="SEXTOU" />
         </label>
@@ -266,13 +330,13 @@ function CampaignForm({ tenantId, campaign, onDone }: { tenantId: string; campai
           <input className="input" value={f.notes} onChange={(e) => set('notes', e.target.value)} />
         </label>
       </div>
-      <p className="text-xs text-zinc-500">O cupom precisa existir nos cupons da loja. Pedido com ele, dentro das datas, conta para esta campanha mesmo sem o link.</p>
+      <p className="text-xs text-zinc-500">Os links dos criativos podem apontar para a imagem ou o vídeo de cada posicionamento. O cupom precisa existir nos cupons da loja. Pedido com ele, dentro das datas, conta para esta campanha mesmo sem o link.</p>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.active} onChange={(e) => set('active', e.target.checked)} /> Campanha ativa
       </label>
       <ErrorBox message={error} />
       <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" onClick={save} disabled={saving || f.name.trim().length < 2}>
+        <button className="btn-primary" onClick={save} disabled={saving || f.name.trim().length < 2 || (f.creativeSource !== 'CUSTOM' && !f.assetId)}>
           {saving ? 'Salvando...' : 'Salvar'}
         </button>
         <button className="btn-ghost" onClick={onDone} disabled={saving}>Cancelar</button>
