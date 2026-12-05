@@ -558,6 +558,11 @@ export class CloseTabDto {
   @IsOptional() @IsIn(TAB_METHODS) paymentMethod?: TabMethod;
   /** Cobrar a taxa de serviço da loja (o cliente pode recusar). */
   @IsOptional() @IsBoolean() serviceFee?: boolean;
+  /**
+   * Pedido ainda na cozinha ao liberar a mesa: FINISH finaliza junto (cliente foi embora);
+   * KEEP deixa a cozinha terminar (sai como viagem ou entrega depois). Sem escolher, a API pergunta.
+   */
+  @IsOptional() @IsIn(['FINISH', 'KEEP']) kitchen?: 'FINISH' | 'KEEP';
 }
 
 /** Um pagamento da conta da mesa (um cartão, um Pix, dinheiro). */

@@ -790,8 +790,8 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
     }
   }
 
-  async function release() {
-    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: {} });
+  async function release(kitchen?: 'FINISH' | 'KEEP') {
+    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: kitchen ? { kitchen } : {} });
     if (next) onClosed(next.totalCents);
   }
 
@@ -930,14 +930,26 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
 
       {inKitchen.length > 0 && remaining <= 0 && (
         <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          {inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está na cozinha e` : `${inKitchen.length} pedidos ainda estão na cozinha e`} será{inKitchen.length > 1 ? 'ão' : ''} finalizado{inKitchen.length > 1 ? 's' : ''} ao liberar a mesa.
+          {inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está na cozinha.` : `${inKitchen.length} pedidos ainda estão na cozinha.`} Escolha abaixo o que fazer com ele
+          {inKitchen.length > 1 ? 's' : ''} ao liberar a mesa.
         </p>
       )}
       <ErrorBox message={error} />
       {remaining < 0 && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">Pagaram {formatBRL(-remaining)} a mais (um item foi cancelado ou a taxa foi tirada). Estorne um pagamento para acertar.</p>}
-      <button className="btn mt-2 w-full bg-emerald-600 py-4 text-base text-white" disabled={busy || remaining !== 0} onClick={() => void release()}>
-        {remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
-      </button>
+      {inKitchen.length > 0 && remaining === 0 ? (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <button className="btn w-full bg-emerald-600 py-4 text-base text-white" disabled={busy} onClick={() => void release('KEEP')}>
+            Liberar mesa · cozinha termina
+          </button>
+          <button className="btn-ghost w-full py-4 text-base" disabled={busy} onClick={() => void release('FINISH')}>
+            Liberar e finalizar tudo
+          </button>
+        </div>
+      ) : (
+        <button className="btn mt-2 w-full bg-emerald-600 py-4 text-base text-white" disabled={busy || remaining !== 0} onClick={() => void release()}>
+          {remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
+        </button>
+      )}
     </>
   );
 }
