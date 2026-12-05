@@ -148,6 +148,11 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
 
   if (!data) return <Spinner />;
   const out = data.batches.filter((b) => b.status === 'OUT');
+  /** Carga de cada motoboy: entregas ainda na rua e em quais lotes (para não sobrepor sem saber). */
+  const onStreet = (id: string) => {
+    const mine = out.filter((b) => b.courier.id === id);
+    return { orders: mine.reduce((t, b) => t + b.orders.filter((o) => o.status === 'OUT_FOR_DELIVERY').length, 0), batches: mine.map((b) => b.number) };
+  };
   const done = data.batches.filter((b) => b.status === 'DONE');
 
   return (
@@ -182,7 +187,7 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                   {o.deliveryIssue ? <Badge tone="red">Não entregue</Badge> : <Badge tone={o.status === 'READY' ? 'green' : 'amber'}>{o.status === 'READY' ? 'Pronto' : 'Em preparo'}</Badge>}
                   {o.readyAt && (
                     <span className="mt-1 block text-xs text-zinc-500">
-                      Pronto às {new Date(o.readyAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
+                      Pronto às {new Date(o.readyAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
                     </span>
                   )}
                 </span>
@@ -208,10 +213,20 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
           <div className="flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
             <select className="input flex-1" value={courierId} onChange={(e) => setCourierId(e.target.value)} aria-label="Motoboy">
               <option value="">{active.length ? 'Escolha o motoboy' : 'Cadastre um motoboy primeiro'}</option>
-              {active.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
+              {active.map((c) => {
+                const load = onStreet(c.id);
+                return (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {load.orders ? `${load.orders} na rua (lote ${load.batches.join(', ')})` : 'livre'}
+                  </option>
+                );
+              })}
             </select>
+            {courierId && onStreet(courierId).orders > 0 && (
+              <p className="w-full text-xs text-amber-700">
+                Este motoboy ainda tem {onStreet(courierId).orders} entrega(s) em aberto. Se despachar agora, o novo lote sai junto com o que ele já leva.
+              </p>
+            )}
             <button
               className="btn-primary"
               disabled={busy || !courierId || selected.size === 0}

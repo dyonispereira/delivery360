@@ -232,7 +232,7 @@ function OrderCard({
       {o.scheduledFor && (
         <div className={`mt-2 rounded-lg px-2 py-1.5 text-xs ${o.held ? 'bg-violet-50 text-violet-900' : 'bg-violet-600 font-semibold text-white'}`}>
           🗓️ Agendado: {o.type === 'PICKUP' ? 'retirada' : 'entrega'} {scheduleText(o.scheduledFor)}
-          {o.held && o.releaseAt && <> · vai para a cozinha às {new Date(o.releaseAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}</>}
+          {o.held && o.releaseAt && <> · vai para a cozinha às {new Date(o.releaseAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}</>}
         </div>
       )}
 

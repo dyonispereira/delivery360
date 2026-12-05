@@ -264,6 +264,6 @@ export async function autoPrint(o: BoardOrder, storeName: string) {
 export function scheduleText(iso: string) {
   const d = new Date(iso);
   const day = d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }).replace('.', '');
-  const hm = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
   return `${day} às ${hm}`;
 }

@@ -67,9 +67,13 @@ export function CostSheetEditor({
   const [extraText, setExtraText] = useState(pctText(extraCostBps));
   const [preps, setPreps] = useState<Prep[]>([]);
   const [stock, setStock] = useState<StockItem[]>([]);
+  // Estoque e preparos chegam depois do editor: enquanto isso, mostra "carregando" no lugar dos botões.
+  const [loadingDeps, setLoadingDeps] = useState(true);
   useEffect(() => {
-    api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch(() => undefined);
-    api<StockItem[]>('/estoque/itens', { tenant: true }).then(setStock).catch(() => undefined);
+    void Promise.all([
+      api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch(() => undefined),
+      api<StockItem[]>('/estoque/itens', { tenant: true }).then(setStock).catch(() => undefined),
+    ]).finally(() => setLoadingDeps(false));
   }, []);
   const stockById = new Map(stock.map((x) => [x.id, x]));
   const stockQtyOf = (x: Row) => Number((x.stockQty ?? '1').replace(',', '.')) || 0;
@@ -220,6 +224,7 @@ export function CostSheetEditor({
           <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'PRODUCT', text: '' }])}>
             + Produto pronto
           </button>
+          {loadingDeps && <span className="text-zinc-400">Carregando estoque e preparos...</span>}
           {stock.length > 0 && (
             <button
               type="button"
