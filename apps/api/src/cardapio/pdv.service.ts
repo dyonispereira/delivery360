@@ -11,6 +11,12 @@ import { OrdersService, trackingCode } from './orders.service';
 import { refundOrderPoints } from './loyalty.service';
 import { attachPdvPix } from './pdv-pix.service';
 
+/** Dia (AAAA-MM-DD) em Brasília. */
+const brDate = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+const brDay = (d: Date) => brDate(d).split('-').reverse().join('/');
+/** Caixa aberto num dia anterior ao de hoje (Brasília). */
+export const isStaleCash = (openedAt: Date, now = new Date()) => brDate(openedAt) < brDate(now);
+
 type Db = Prisma.TransactionClient | PrismaService;
 const BALCAO_CUSTOMER_KEY = 'balcao';
 const brl = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
@@ -63,10 +69,18 @@ export class PdvService {
     }
   }
 
-  async lockOpen(tx: Prisma.TransactionClient, tenantId: string) {
+  /**
+   * Trava o caixa aberto para a operação. Para vender (`sale`), o caixa tem que ser de hoje (Brasília):
+   * caixa que virou o dia aberto bloqueia a venda até alguém fechar e abrir o de hoje.
+   */
+  async lockOpen(tx: Prisma.TransactionClient, tenantId: string, opts: { sale?: boolean } = {}) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
     if (!rows.length) throw new ConflictException('Abra o caixa antes.');
-    return tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
+    const s = await tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
+    if (opts.sale && isStaleCash(s.openedAt)) {
+      throw new ConflictException(`O caixa aberto é de ${brDay(s.openedAt)}. Feche esse caixa (aba Caixa) e abra o de hoje para continuar vendendo.`);
+    }
+    return s;
   }
 
   /** Sangria (tirar dinheiro da gaveta) ou suprimento (colocar troco). */
@@ -136,6 +150,7 @@ export class PdvService {
       id: s.id,
       status: s.status,
       openedAt: s.openedAt.toISOString(),
+      stale: s.status === 'OPEN' && isStaleCash(s.openedAt),
       openedByName: s.openedByName,
       closedAt: s.closedAt?.toISOString() ?? null,
       closedByName: s.closedByName,
@@ -223,7 +238,7 @@ export class PdvService {
     const now = new Date();
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
-      const session = await this.lockOpen(tx, tenantId);
+      const session = await this.lockOpen(tx, tenantId, { sale: true });
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone: BALCAO_CUSTOMER_KEY } },
         update: {},

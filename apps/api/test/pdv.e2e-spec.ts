@@ -260,4 +260,18 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     const hist = await waiter().get('/cardapio/pdv/caixas');
     expect(hist.body[0]).toMatchObject({ id: res.body.id, differenceCents: -50 });
   });
+  it('caixa que virou o dia: vendas travadas até fechar e abrir o de hoje', async () => {
+    const open = await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 });
+    expect(open.status).toBe(201);
+    await prisma.cashSession.update({ where: { id: open.body.id }, data: { openedAt: new Date(Date.now() - 2 * 86_400_000) } });
+    expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(true);
+    const sale = await owner()
+      .post('/cardapio/pdv/vendas')
+      .send({ items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CASH', amountCents: 700 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(sale.status).toBe(409);
+    expect(sale.body.message).toContain('Feche esse caixa');
+    expect((await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 5000 })).status).toBe(201);
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 }).expect(201);
+    expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(false);
+  });
 });
