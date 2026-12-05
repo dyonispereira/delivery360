@@ -552,7 +552,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
                 <span>
                   {STOCK_MOVE_LABELS[m.kind] ?? m.kind}
                   <span className="block text-xs text-zinc-500">
-                    {new Date(m.createdAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                    {new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                     {m.note ? ` · ${m.note}` : ''}
                   </span>
                 </span>

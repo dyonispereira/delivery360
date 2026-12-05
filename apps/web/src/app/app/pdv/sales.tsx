@@ -67,7 +67,7 @@ export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: b
                     {r.customerName !== 'Balcão' && <span className="font-normal text-zinc-500"> · {r.customerName}</span>}
                   </p>
                   <p className="text-xs text-zinc-500">
-                    {new Date(r.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · {r.payments}
+                    {new Date(r.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · {r.payments}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">

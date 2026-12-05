@@ -182,7 +182,7 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                   {o.deliveryIssue ? <Badge tone="red">Não entregue</Badge> : <Badge tone={o.status === 'READY' ? 'green' : 'amber'}>{o.status === 'READY' ? 'Pronto' : 'Em preparo'}</Badge>}
                   {o.readyAt && (
                     <span className="mt-1 block text-xs text-zinc-500">
-                      Pronto às {new Date(o.readyAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
+                      Pronto às {new Date(o.readyAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}
                     </span>
                   )}
                 </span>
@@ -239,7 +239,7 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
               <header className="flex items-center justify-between gap-2">
                 <div>
                   <b>Lote {b.number}</b> · 🛵 {b.courier.name}
-                  <div className="text-xs text-zinc-500">Saiu às {new Date(b.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
+                  <div className="text-xs text-zinc-500">Saiu às {new Date(b.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}</div>
                 </div>
                 <Badge tone={delivered === b.orders.length ? 'green' : 'amber'}>{delivered} de {b.orders.length} entregues</Badge>
               </header>
@@ -282,8 +282,8 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                     Lote {b.number} · {b.courier.name} · {b.orders.length} pedido{b.orders.length > 1 ? 's' : ''}
                   </span>
                   <span className="text-zinc-500">
-                    {new Date(b.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} →{' '}
-                    {b.finishedAt && new Date(b.finishedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    {new Date(b.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} →{' '}
+                    {b.finishedAt && new Date(b.finishedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </li>
               ))}

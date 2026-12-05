@@ -183,7 +183,7 @@ export function setKitchenPrinter(mm: number | undefined, model?: string | null)
 
 /** Comanda para impressora térmica (58 ou 80 mm, como configurado). Abre a janela de impressão do navegador. */
 export function printOrder(o: BoardOrder, storeName: string, markPrinted = true) {
-  const when = new Date(o.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const when = new Date(o.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const items = o.items
     .map(
       (i) => `<div class="row"><b>${i.quantity}x ${esc(i.name)}</b><span>${formatBRL(i.totalCents)}</span></div>
@@ -264,6 +264,6 @@ export async function autoPrint(o: BoardOrder, storeName: string) {
 export function scheduleText(iso: string) {
   const d = new Date(iso);
   const day = d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }).replace('.', '');
-  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+  const hm = d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
   return `${day} às ${hm}`;
 }

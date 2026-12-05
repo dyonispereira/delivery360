@@ -562,7 +562,7 @@ function TableView({ table, me, onBack, onAdd, onClose }: { table: SalaoTable; m
             <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
               <b>#{r.number}</b>
               <span className="text-zinc-500">
-                {new Date(r.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                {new Date(r.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}
                 {r.waiterName ? ` · ${r.waiterName}` : ''}
               </span>
               <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-semibold ${ROUND_TONE[r.status]}`}>{roundLabel(r.status)}</span>

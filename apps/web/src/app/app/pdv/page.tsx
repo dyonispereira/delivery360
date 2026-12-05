@@ -69,7 +69,7 @@ export default function PdvPage() {
           <h1 className="text-xl font-semibold">PDV (balcão)</h1>
           <p className="text-sm text-zinc-500">
             {state.session
-              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
+              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
               : 'Caixa fechado. Abra o caixa para começar a vender.'}
           </p>
         </div>

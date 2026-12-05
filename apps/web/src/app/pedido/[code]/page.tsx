@@ -145,7 +145,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
         {order.scheduledFor && !FINAL.includes(order.status) ? (
           <p className="mt-4 rounded-xl bg-sky-50 px-3 py-2 text-sm font-medium text-sky-900">
             🗓️ {order.type === 'PICKUP' ? 'Retirada' : 'Entrega'} agendada para{' '}
-            {new Date(order.scheduledFor).toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}.
+            {new Date(order.scheduledFor).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}.
             {order.status === 'PAID' && ' A cozinha começa perto do horário.'}
           </p>
         ) : (
@@ -162,7 +162,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
             <>
               <LiveMap courier={order.courierLocation} courierName={order.courierName} />
               <p className="text-xs text-zinc-500">
-                Atualizado às {new Date(order.courierLocation.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                Atualizado às {new Date(order.courierLocation.at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </p>
             </>
           ) : (
@@ -187,7 +187,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
               <p className="text-sm text-zinc-600">
                 {order.payment?.pixQrImage ? 'Aponte a câmera do app do banco para o QR Code ou copie o código e cole em “PIX copia e cola”.' : 'Copie o código abaixo e cole no app do seu banco, em “PIX copia e cola”.'}
                 {order.payment?.expiresAt && (
-                  <> O código vale até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</>
+                  <> O código vale até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}.</>
                 )}
               </p>
               {order.payment?.pixQrImage && <PixQr image={order.payment.pixQrImage} />}
@@ -223,7 +223,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           <p className="text-sm text-zinc-600">
             {cardMsg ? 'O pagamento não foi aprovado. Confira os dados ou use outro cartão.' : 'Digite os dados do cartão para concluir o pedido.'}
             {order.payment?.expiresAt && (
-              <> O pagamento fica aberto até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</>
+              <> O pagamento fica aberto até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}.</>
             )}
           </p>
           {cardMsg && <ErrorBox message={cardMsg} />}
