@@ -1,5 +1,6 @@
+import { VISIT_OUTCOMES, type VisitOutcome } from '@delivery360/shared';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsEmail, IsDefined, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -49,6 +50,18 @@ export class ProposalDto {
 
   /** Anual à vista: desconto em pontos-base (3500 = 35%). Sem valor = oferta padrão do admin. */
   @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDiscountBps?: number;
+}
+
+export class LeadVisitDto {
+  @IsUUID() requestId: string;
+  @IsIn(Object.keys(VISIT_OUTCOMES), { message: 'Escolha o resultado da visita.' }) outcome: VisitOutcome;
+  @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}
+
+export class LeadWithPlanDto extends LeadDto {
+  @IsUUID() requestId: string;
+  @IsDefined() @IsObject() @ValidateNested() @Type(() => ProposalDto) proposal: ProposalDto;
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => LeadVisitDto) visit?: LeadVisitDto;
 }
 
 /** Dados do contratante, preenchidos pelo cliente na página da proposta. */

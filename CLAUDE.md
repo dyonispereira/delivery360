@@ -63,3 +63,5 @@ Nunca use `migrate reset` nem `migrate dev`.
 - Um PR por item, com prints em `/mnt/project-files/<item>/`.
 - Respostas ao dono curtas e em português.
 - O deploy no Render (link de teste) é **manual**: lembre o Dyonis depois de cada merge.
+
+- No portal do vendedor, a proposta abre primeiro. A aba Leads e visitas permite retomar a negociação e registrar o resultado da visita. Veja `docs/portal-vendas.md`.

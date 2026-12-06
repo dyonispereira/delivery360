@@ -15,7 +15,7 @@ import {
 } from './sales-rules';
 import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
-import type { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import type { CustomerDataDto, InPersonSignatureDto, LeadDto, LeadVisitDto, LeadWithPlanDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 /** Trava curta (criar a cobrança no Asaas ou pagar com cartão). */
@@ -198,6 +198,7 @@ export class VendasService implements OnModuleInit {
       include: {
         seller: { select: { id: true, name: true } },
         tenant: { select: { id: true, name: true, status: true } },
+        visits: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { author: { select: { name: true } } } },
         proposals: { orderBy: { createdAt: 'desc' }, include: { contract: { select: { status: true, signedAt: true, provider: true, emailSentAt: true } }, charges: { orderBy: { createdAt: 'desc' } } } },
       },
     });
@@ -208,6 +209,24 @@ export class VendasService implements OnModuleInit {
     const lead = await this.prisma.lead.create({ data: { ...this.leadData(dto), sellerId: actor.id } });
     await this.audit.log({ userId: actor.id, action: 'sales.lead_create', entity: 'lead', entityId: lead.id, after: lead });
     return lead;
+  }
+
+  async recordVisit(actor: AuthUser, id: string, dto: LeadVisitDto) {
+    await this.lead(actor, id);
+    return this.prisma.$transaction((tx) => this.saveVisit(tx, actor, id, dto));
+  }
+
+  private async saveVisit(tx: Prisma.TransactionClient, actor: AuthUser, leadId: string, dto: LeadVisitDto) {
+    const data = { id: dto.requestId, leadId, authorId: actor.id, outcome: dto.outcome, notes: dto.notes?.trim() || null };
+    const created = await tx.leadVisit.createMany({ data, skipDuplicates: true });
+    if (!created.count) {
+      const same = await tx.leadVisit.findFirst({ where: data, select: { id: true } });
+      if (!same) throw new ConflictException('Já existe outro registro para esta visita.');
+      return same;
+    }
+    await tx.lead.update({ where: { id: leadId }, data: { updatedAt: new Date() } });
+    await this.audit.log({ userId: actor.id, action: 'sales.visit_create', entity: 'lead_visit', entityId: data.id, after: { leadId, outcome: dto.outcome } }, tx);
+    return { id: data.id };
   }
 
   async updateLead(actor: AuthUser, id: string, dto: UpdateLeadDto) {
@@ -239,6 +258,42 @@ export class VendasService implements OnModuleInit {
   async createProposal(actor: AuthUser, leadId: string, dto: ProposalDto) {
     const lead = await this.lead(actor, leadId);
     if (lead.status === 'WON') throw new BadRequestException('Este lead já fechou.');
+    const quote = await this.prepareProposal(actor, dto);
+    const proposal = await this.prisma.$transaction(async (tx) => {
+      // Proposta nova substitui as abertas do mesmo lead (só vale a última).
+      await tx.proposal.updateMany({ where: { leadId, status: { in: ['DRAFT', 'SENT'] } }, data: { status: 'CANCELLED' } });
+      return this.saveProposal(tx, actor, lead, quote);
+    });
+    return this.proposalView(proposal);
+  }
+
+  async createLeadWithPlan(actor: AuthUser, dto: LeadWithPlanDto) {
+    const sameRequest = () => this.prisma.lead.findFirst({
+      where: { id: dto.requestId, sellerId: actor.id, proposals: { some: {} } },
+      select: { id: true },
+    });
+    const existing = await sameRequest();
+    if (existing) return existing;
+
+    const quote = await this.prepareProposal(actor, dto.proposal);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const lead = await tx.lead.create({ data: { id: dto.requestId, ...this.leadData(dto), sellerId: actor.id } });
+        await this.audit.log({ userId: actor.id, action: 'sales.lead_create', entity: 'lead', entityId: lead.id, after: lead }, tx);
+        await this.saveProposal(tx, actor, lead, quote);
+        if (dto.visit) await this.saveVisit(tx, actor, lead.id, dto.visit);
+        return { id: lead.id };
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const saved = await sameRequest();
+        if (saved) return saved;
+      }
+      throw err;
+    }
+  }
+
+  private async prepareProposal(actor: AuthUser, dto: ProposalDto) {
     const [catalog, settings] = await Promise.all([this.catalog(), this.settings()]);
     const built = rule(() => buildProposal(catalog, { planId: dto.planId, moduleCodes: dto.moduleCodes }));
     const isSuper = actor.staffRole === 'SUPER_ADMIN';
@@ -264,35 +319,39 @@ export class VendasService implements OnModuleInit {
     const plan = catalog.plans.find((p) => p.id === dto.planId);
     const validUntil = new Date(`${dueDay(settings.proposalValidDays)}T00:00:00Z`);
 
-    const proposal = await this.prisma.$transaction(async (tx) => {
-      // Proposta nova substitui as abertas do mesmo lead (só vale a última).
-      await tx.proposal.updateMany({ where: { leadId, status: { in: ['DRAFT', 'SENT'] } }, data: { status: 'CANCELLED' } });
-      const p = await tx.proposal.create({
-        data: {
-          leadId,
-          sellerId: lead.sellerId,
-          planId: plan?.id ?? null,
-          planName: plan?.name ?? null,
-          items: built.items as unknown as Prisma.InputJsonValue,
-          moduleCodes: built.moduleCodes,
-          monthlyCents: built.monthlyCents,
-          setupCents: built.setupCents,
-          discountMonthlyCents: discount.monthlyCents,
-          discountSetupCents: discount.setupCents,
-          ...frozen,
-          status: 'SENT',
-          publicToken: randomBytes(18).toString('base64url'),
-          validUntil,
-          responsibleName: lead.contactName,
-          responsibleEmail: lead.email,
-          responsiblePhone: lead.phone,
-        },
-      });
-      if (['NEW', 'CONTACT', 'LOST'].includes(lead.status)) await tx.lead.update({ where: { id: leadId }, data: { status: 'PROPOSAL', lostReason: null } });
-      await this.audit.log({ userId: actor.id, action: 'sales.proposal_create', entity: 'proposal', entityId: p.id, after: { ...built, discount, ...frozen } }, tx);
-      return p;
+    return { built, discount, frozen, plan, validUntil };
+  }
+
+  private async saveProposal(
+    tx: Prisma.TransactionClient,
+    actor: AuthUser,
+    lead: Awaited<ReturnType<VendasService['lead']>>,
+    { built, discount, frozen, plan, validUntil }: Awaited<ReturnType<VendasService['prepareProposal']>>,
+  ) {
+    const p = await tx.proposal.create({
+      data: {
+        leadId: lead.id,
+        sellerId: lead.sellerId,
+        planId: plan?.id ?? null,
+        planName: plan?.name ?? null,
+        items: built.items as unknown as Prisma.InputJsonValue,
+        moduleCodes: built.moduleCodes,
+        monthlyCents: built.monthlyCents,
+        setupCents: built.setupCents,
+        discountMonthlyCents: discount.monthlyCents,
+        discountSetupCents: discount.setupCents,
+        ...frozen,
+        status: 'SENT',
+        publicToken: randomBytes(18).toString('base64url'),
+        validUntil,
+        responsibleName: lead.contactName,
+        responsibleEmail: lead.email,
+        responsiblePhone: lead.phone,
+      },
     });
-    return this.proposalView(proposal);
+    if (['NEW', 'CONTACT', 'LOST'].includes(lead.status)) await tx.lead.update({ where: { id: lead.id }, data: { status: 'PROPOSAL', lostReason: null } });
+    await this.audit.log({ userId: actor.id, action: 'sales.proposal_create', entity: 'proposal', entityId: p.id, after: { ...built, discount, ...frozen } }, tx);
+    return p;
   }
 
   async cancelProposal(actor: AuthUser, id: string) {

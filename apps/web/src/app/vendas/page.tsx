@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { annualQuote, bpsLabel, formatBRL, type BillingMode } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
+import { emptyVisit, VisitFields, Visits, type Visit } from './visitas';
 import { ContractActions } from './contrato-presencial';
 import { BillingChoice, modeLabel } from './modalidade';
 import { PitchPanel, type Pitch } from './argumento';
@@ -51,11 +52,21 @@ interface Proposal {
 interface LeadDetail extends Lead {
   tenant: { id: string; name: string; status: string } | null;
   proposals: Proposal[];
+  visits: Visit[];
 }
 interface Catalog {
   plans: { id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean; pitch?: Pitch }[];
   modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean; pitch?: Pitch }[];
 }
+
+type ProposalInput = {
+  planId?: string;
+  moduleCodes: string[];
+  billingMode: BillingMode;
+  discountMonthlyCents: number;
+  discountSetupCents: number;
+  annualDiscountBps?: number;
+};
 
 const STATUS: Record<LeadStatus, { label: string; tone: 'zinc' | 'green' | 'amber' | 'red' }> = {
   NEW: { label: 'Novo', tone: 'zinc' },
@@ -84,7 +95,16 @@ export default function VendasPage() {
   const [filter, setFilter] = useState<LeadStatus | ''>('');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
+  const [view, setView] = useState<'proposal' | 'leads'>('proposal');
   const [showNew, setShowNew] = useState(false);
+  const [pending, setPending] = useState<{ requestId: string; proposal: ProposalInput } | null>(null);
+  const [visit, setVisit] = useState(emptyVisit);
+  const firstField = useRef<HTMLInputElement>(null);
+  const [generated, setGenerated] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (showNew) firstField.current?.focus();
+  }, [showNew, view]);
   const [form, setForm] = useState(emptyLead);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,11 +136,27 @@ export default function VendasPage() {
     setSaving(true);
     setError(null);
     try {
-      const lead = await api<Lead>('/sales/leads', { method: 'POST', body: { ...form, email: form.email || undefined } });
+      const lead = await api<{ id: string }>(pending ? '/sales/leads/with-plan' : '/sales/leads', {
+        method: 'POST',
+        body: {
+          ...form,
+          email: form.email || undefined,
+          ...(pending && { ...pending, visit: visit.outcome ? { ...visit, requestId: pending.requestId } : undefined }),
+        },
+      });
+      setGenerated(pending ? lead.id : null);
+      setPending(null);
+      setVisit(emptyVisit);
+      setView('leads');
       setForm(emptyLead);
       setShowNew(false);
-      await load();
       setSelected(lead.id);
+      if (filter || q) {
+        setFilter('');
+        setQ('');
+      } else {
+        void load();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
     } finally {
@@ -149,6 +185,52 @@ export default function VendasPage() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-4 p-4">
+        <nav className="flex gap-2" aria-label="Portal de vendas">
+          <button className={view === 'proposal' ? 'btn-primary' : 'btn-ghost'} aria-pressed={view === 'proposal'} disabled={saving} onClick={() => {
+            setView('proposal');
+            if (!pending) setShowNew(false);
+          }}>Nova proposta</button>
+          <button className={view === 'leads' ? 'btn-primary' : 'btn-ghost'} aria-pressed={view === 'leads'} disabled={saving} onClick={() => {
+            setView('leads');
+            if (pending) setShowNew(false);
+          }}>Leads e visitas</button>
+        </nav>
+        {view === 'proposal' && (
+          <div hidden={showNew}>
+            <LeadPanel onChanged={load} onContinue={(proposal) => {
+              setPending({ proposal, requestId: crypto.randomUUID() });
+              setError(null);
+              setShowNew(true);
+            }} />
+          </div>
+        )}
+        {showNew && (
+          <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-3">
+              <h2 className="font-semibold">Cadastrar lead</h2>
+              <button type="button" className="btn-ghost" disabled={saving} onClick={() => { setShowNew(false); setPending(null); setError(null); }}>
+                {pending ? 'Voltar à proposta' : 'Fechar cadastro'}
+              </button>
+            </div>
+            <input ref={firstField} className="input" aria-label="Nome do restaurante" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
+            <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
+            <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+            <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
+            <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            {pending && <details className="space-y-2 sm:col-span-2 lg:col-span-3">
+              <summary className="cursor-pointer font-medium">Cadastrar visita</summary>
+              <VisitFields value={visit} onChange={setVisit} optional />
+            </details>}
+            <ErrorBox message={error} />
+            <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>
+              {saving ? 'Salvando…' : pending ? 'Cadastrar lead e gerar proposta' : 'Salvar lead'}
+            </button>
+          </form>
+        )}
+
+        {view === 'leads' && <>
         <div className="flex flex-wrap items-center gap-2">
           <button className={`btn-ghost ${filter === '' ? 'ring-2 ring-zinc-300' : ''}`} onClick={() => setFilter('')}>Todos</button>
           {(Object.keys(STATUS) as LeadStatus[]).map((s) => (
@@ -157,22 +239,9 @@ export default function VendasPage() {
             </button>
           ))}
           <input className="input ml-auto w-full sm:w-64" placeholder="Buscar restaurante, contato ou WhatsApp" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button className="btn-primary" onClick={() => setShowNew((v) => !v)}>{showNew ? 'Fechar' : 'Novo lead'}</button>
+          <button className="btn-primary" disabled={showNew} onClick={() => { setPending(null); setError(null); setShowNew(true); }}>Novo lead</button>
         </div>
-        <ErrorBox message={error} />
-
-        {showNew && (
-          <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <input className="input" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
-            <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
-            <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-            <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-            <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
-            <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-            <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>
-          </form>
-        )}
+        {!showNew && <ErrorBox message={error} />}
 
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
           <div className="card divide-y divide-zinc-100 p-0">
@@ -196,17 +265,24 @@ export default function VendasPage() {
               ))
             )}
           </div>
-          {selected ? <LeadPanel key={selected} id={selected} onChanged={load} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver os detalhes e montar a proposta.</div>}
+          {selected ? <LeadPanel key={selected} id={selected} onChanged={load} focusProposal={generated === selected} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver os detalhes e montar a proposta.</div>}
         </div>
+        </>}
       </main>
     </div>
   );
 }
 
-function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
+function LeadPanel({ id, onChanged, onContinue, focusProposal }: {
+  id?: string;
+  onChanged: () => void;
+  onContinue?: (proposal: ProposalInput) => void;
+  focusProposal?: boolean;
+}) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [maxDiscountBps, setMaxDiscountBps] = useState(0);
+  const [settingsReady, setSettingsReady] = useState(false);
   const [annualLimits, setAnnualLimits] = useState({ defaultBps: 3500, maxBps: 4000 });
   const [mode, setMode] = useState<BillingMode>('ANNUAL');
   const [annualPct, setAnnualPct] = useState('35');
@@ -217,8 +293,15 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   const [discMonthly, setDiscMonthly] = useState('');
   const [discSetup, setDiscSetup] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
+  const proposalHeading = useRef<HTMLHeadingElement>(null);
+  const hasProposal = !!lead?.proposals.length;
+
+  useEffect(() => {
+    if (focusProposal && hasProposal) proposalHeading.current?.focus();
+  }, [focusProposal, hasProposal]);
 
   const load = useCallback(async () => {
+    if (!id) return;
     try {
       setLead(await api<LeadDetail>(`/sales/leads/${id}`));
     } catch (e) {
@@ -228,14 +311,15 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
 
   useEffect(() => {
     void load();
-    void api<Catalog>('/sales/catalog').then(setCatalog).catch(() => undefined);
+    void api<Catalog>('/sales/catalog').then(setCatalog).catch((e: Error) => setError(e.message));
     void api<{ maxDiscountBps: number; annualDefaultBps: number; annualMaxBps: number }>('/sales/settings')
       .then((s) => {
         setMaxDiscountBps(s.maxDiscountBps);
         setAnnualLimits({ defaultBps: s.annualDefaultBps, maxBps: s.annualMaxBps });
         setAnnualPct(String(s.annualDefaultBps / 100).replace('.', ','));
+        setSettingsReady(true);
       })
-      .catch(() => undefined);
+      .catch((e: Error) => setError(e.message));
   }, [load]);
 
   const plan = catalog?.plans.find((p) => p.id === planId) ?? null;
@@ -275,17 +359,19 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
 
   async function createProposal() {
     if (saving) return;
+    const draft: ProposalInput = {
+      planId: planId || undefined, moduleCodes: mods, billingMode: mode,
+      discountMonthlyCents: mode === 'ANNUAL' ? 0 : toCents(discMonthly), discountSetupCents: toCents(discSetup),
+      ...(mode === 'ANNUAL' ? { annualDiscountBps: annualBps } : {}),
+    };
+    if (!id) {
+      onContinue?.(draft);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      await api(`/sales/leads/${id}/proposals`, {
-        method: 'POST',
-        body: {
-          planId: planId || undefined, moduleCodes: mods, billingMode: mode,
-          discountMonthlyCents: mode === 'ANNUAL' ? 0 : toCents(discMonthly), discountSetupCents: toCents(discSetup),
-          ...(mode === 'ANNUAL' ? { annualDiscountBps: annualBps } : {}),
-        },
-      });
+      await api(`/sales/leads/${id}/proposals`, { method: 'POST', body: draft });
       setDiscMonthly('');
       setDiscSetup('');
       await load();
@@ -319,14 +405,14 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
     }
   }
 
-  if (!lead) return <div className="card">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
-  const closed = lead.status === 'WON';
+  if ((id && !lead) || (!id && !catalog)) return <div className="card">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
+  const closed = lead?.status === 'WON';
   const whats = (p: Proposal) =>
-    `https://wa.me/55${lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${lead.contactName}! Segue a proposta da Restora360 para o ${lead.restaurantName}. Por este link você confere os valores e, após a assinatura presencial, faz o pagamento: ${p.link}`)}`;
+    `https://wa.me/55${lead?.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${lead?.contactName}! Segue a proposta da Restora360 para o ${lead?.restaurantName}. Por este link você confere os valores e, após a assinatura presencial, faz o pagamento: ${p.link}`)}`;
 
   return (
     <div className="space-y-4">
-      <div className="card space-y-2">
+      {lead && <div className="card space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{lead.restaurantName}</h2>
           <Badge tone={STATUS[lead.status].tone}>{STATUS[lead.status].label}</Badge>
@@ -348,7 +434,44 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
           </div>
         )}
         <ErrorBox message={error} />
-      </div>
+      </div>}
+      {!lead && <ErrorBox message={error} />}
+      {lead && id && <Visits leadId={id} visits={lead.visits} onSaved={load} />}
+
+      {lead && lead.proposals.length > 0 && (
+        <div className="card space-y-3">
+          <h3 tabIndex={-1} ref={proposalHeading} className="font-semibold">Propostas</h3>
+          {lead.proposals.map((p) => (
+            <div key={p.id} className={`rounded border border-zinc-200 p-3 text-sm ${p.status === 'CANCELLED' ? 'opacity-50' : ''}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b>{p.items.map((i) => i.name).join(' + ')}</b>
+                <Badge tone={p.status === 'PAID' ? 'green' : p.status === 'CANCELLED' ? 'red' : 'amber'}>{PROPOSAL_STATUS[p.status]}</Badge>
+              </div>
+              <p className="text-zinc-600">
+                <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
+                {p.billingMode === 'ANNUAL' && p.annual
+                  ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
+                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
+                {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
+                {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
+              </p>
+              {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
+                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
+                  emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
+                  defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
+              )}
+              {!['CANCELLED', 'PAID'].includes(p.status) && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <a className="btn-primary" href={whats(p)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
+                  <button className="btn-ghost" onClick={() => copy(p.link)}>{copied === p.link ? 'Link copiado!' : 'Copiar link'}</button>
+                  <a className="btn-ghost" href={p.link} target="_blank" rel="noreferrer">Abrir</a>
+                  <button className="btn-ghost text-red-600" disabled={saving} onClick={() => cancel(p)}>Cancelar</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {!closed && catalog && (
         <div className="card space-y-3">
@@ -450,46 +573,13 @@ function LeadPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
               )}
             </div>
           )}
-          <button className="btn-primary" disabled={saving || (!planId && mods.length === 0) || (mode === 'ANNUAL' && annualOver)} onClick={createProposal}>
-            {saving ? 'Gerando...' : mode === 'ANNUAL' ? 'Gerar proposta anual à vista' : 'Gerar proposta mensal'}
+          <button className="btn-primary" disabled={!settingsReady || saving || (!planId && mods.length === 0) || (mode === 'ANNUAL' && annualOver)} onClick={createProposal}>
+            {saving ? 'Gerando...' : !id ? 'Confirmar condições e cadastrar lead' : mode === 'ANNUAL' ? 'Gerar proposta anual à vista' : 'Gerar proposta mensal'}
           </button>
         </div>
       )}
 
-      {lead.proposals.length > 0 && (
-        <div className="card space-y-3">
-          <h3 className="font-semibold">Propostas</h3>
-          {lead.proposals.map((p) => (
-            <div key={p.id} className={`rounded border border-zinc-200 p-3 text-sm ${p.status === 'CANCELLED' ? 'opacity-50' : ''}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <b>{p.items.map((i) => i.name).join(' + ')}</b>
-                <Badge tone={p.status === 'PAID' ? 'green' : p.status === 'CANCELLED' ? 'red' : 'amber'}>{PROPOSAL_STATUS[p.status]}</Badge>
-              </div>
-              <p className="text-zinc-600">
-                <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
-                {p.billingMode === 'ANNUAL' && p.annual
-                  ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
-                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
-                {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
-                {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
-              </p>
-              {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
-                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
-                  emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
-                  defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
-              )}
-              {!['CANCELLED', 'PAID'].includes(p.status) && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <a className="btn-primary" href={whats(p)} target="_blank" rel="noreferrer">Enviar no WhatsApp</a>
-                  <button className="btn-ghost" onClick={() => copy(p.link)}>{copied === p.link ? 'Link copiado!' : 'Copiar link'}</button>
-                  <a className="btn-ghost" href={p.link} target="_blank" rel="noreferrer">Abrir</a>
-                  <button className="btn-ghost text-red-600" disabled={saving} onClick={() => cancel(p)}>Cancelar</button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+
     </div>
   );
 }

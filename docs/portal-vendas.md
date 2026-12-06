@@ -9,6 +9,10 @@ coleta os dados do cliente, apresenta o contrato e coleta a assinatura presencia
 mas em **"aguardando implantação"** até a equipe configurar e liberar.
 
 ## Fluxo
+A tela inicial de `/vendas` abre em **Montar proposta**, com catálogo, módulos avulsos, argumento de venda, modalidade e descontos. Confirme as condições para cadastrar o lead e gerar a proposta na mesma operação. Assinatura e pagamento ficam no detalhe da proposta. **Leads e visitas** reúne o funil e permite cadastrar um contato para voltar a negociar depois.
+
+A visita pode ser registrada no primeiro cadastro da proposta ou no histórico do lead. Ela guarda resultado, observação, autor e data, e não muda automaticamente o status da negociação.
+
 1. **Lead** (`/vendas`): restaurante, contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
    O vendedor só vê os próprios leads; o super admin vê todos.
 2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.

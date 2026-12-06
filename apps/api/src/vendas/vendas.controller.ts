@@ -3,7 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
-import { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { CustomerDataDto, InPersonSignatureDto, LeadDto, LeadVisitDto, LeadWithPlanDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -41,9 +41,19 @@ export class SalesController {
     return this.svc.createLead(actor, dto);
   }
 
+  @Post('leads/with-plan')
+  createLeadWithPlan(@CurrentUser() actor: AuthUser, @Body() dto: LeadWithPlanDto) {
+    return this.svc.createLeadWithPlan(actor, dto);
+  }
+
   @Get('leads/:id')
   lead(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.svc.getLead(actor, id);
+  }
+
+  @Post('leads/:id/visits')
+  recordVisit(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LeadVisitDto) {
+    return this.svc.recordVisit(actor, id, dto);
   }
 
   @Put('leads/:id')

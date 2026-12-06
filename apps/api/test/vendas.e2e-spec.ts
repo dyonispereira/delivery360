@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -349,4 +350,35 @@ describe('Portal de vendas (e2e)', () => {
     const list = (await as(adminToken).get('/admin/sales/pitches')).body;
     expect(list.plans.find((p: { key: string }) => p.key === plan.id)).toMatchObject({ custom: false, pitch: plan.pitch.pitch });
   });
+  it('confirma a proposta antes do lead e registra visitas com histórico por vendedor', async () => {
+    const plan = (await as(sellerToken).get('/sales/catalog')).body.plans.find((p: { active: boolean; monthlyCents: number }) => p.active && p.monthlyCents >= 500);
+    const body = {
+      requestId: randomUUID(), restaurantName: 'Restaurante da visita', contactName: 'Ana', phone: '65999991234',
+      proposal: { planId: plan.id, billingMode: 'ANNUAL', moduleCodes: [], discountMonthlyCents: 0, discountSetupCents: 0 },
+      visit: { requestId: randomUUID(), outcome: 'ORCAMENTO_ENTREGUE', notes: '  Apresentação na loja.  ' },
+    };
+    const invalidId = randomUUID();
+    await as(sellerToken).post('/sales/leads/with-plan').send({ ...body, requestId: invalidId, proposal: { ...body.proposal, planId: randomUUID() } }).expect(400);
+    expect(await prisma.lead.findUnique({ where: { id: invalidId } })).toBeNull();
+
+    await Promise.all([
+      as(sellerToken).post('/sales/leads/with-plan').send(body).expect(201),
+      as(sellerToken).post('/sales/leads/with-plan').send(body).expect(201),
+    ]);
+    const path = `/sales/leads/${body.requestId}`;
+    const next = { requestId: randomUUID(), outcome: 'VAI_ANALISAR', notes: 'Retorno na próxima semana.' };
+    await as(otherToken).post(`${path}/visits`).send(next).expect(404);
+    await as(sellerToken).post(`${path}/visits`).send({ ...next, outcome: 'INVALIDO' }).expect(400);
+    await as(sellerToken).post(`${path}/visits`).send(next).expect(201);
+    await as(sellerToken).post(`${path}/visits`).send(next).expect(201);
+    const detail = (await as(adminToken).get(path).expect(200)).body;
+    expect(detail.status).toBe('PROPOSAL');
+    expect(detail.proposals).toHaveLength(1);
+    expect(detail.proposals[0]).toMatchObject({ planName: plan.name, billingMode: 'ANNUAL', status: 'SENT', charges: [] });
+    expect(detail.visits.map(({ outcome, notes }: { outcome: string; notes: string }) => ({ outcome, notes }))).toEqual([
+      { outcome: 'VAI_ANALISAR', notes: 'Retorno na próxima semana.' },
+      { outcome: 'ORCAMENTO_ENTREGUE', notes: 'Apresentação na loja.' },
+    ]);
+  });
+
 });
