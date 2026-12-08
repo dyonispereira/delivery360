@@ -189,12 +189,14 @@ describe('NFC-e pela Focus NFe (e2e, Focus falsa)', () => {
       expect(seen.slice(before).some((r) => r.method === 'POST')).toBe(false);
 
       // Com o CNPJ do cadastro da loja (só a equipe altera), emite pelo token geral.
-      await prisma.tenant.update({ where: { id: tenantId }, data: { cnpj: '11222333000181' } });
+      // CNPJ próprio deste teste: outros e2e usam 11222333000181 no cadastro (o CNPJ da loja é único).
+      await owner().put('/cardapio/pdv/fiscal').send({ cnpj: '45723174000110' });
+      await prisma.tenant.update({ where: { id: tenantId }, data: { cnpj: '45723174000110' } });
       const ok = await sell();
       expect(ok.body.fiscalError).toBeNull();
       const post = seen.slice(before).find((r) => r.method === 'POST')!;
       expect(Buffer.from(post.auth.replace('Basic ', ''), 'base64').toString()).toBe('token-geral-producao:');
-      expect(post.body!.cnpj_emitente).toBe('11222333000181');
+      expect(post.body!.cnpj_emitente).toBe('45723174000110');
     } finally {
       delete process.env.FOCUS_NFE_TOKEN_PROD;
       delete process.env.FOCUS_NFE_URL_PROD;
