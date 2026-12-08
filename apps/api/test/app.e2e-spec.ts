@@ -195,9 +195,20 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
 
     expect((await http().get('/admin/tenants').set('Authorization', `Bearer ${amToken}`)).body).toEqual([]);
 
+    // Sem a loja na carteira: nada do informe diário dela.
+    const am = (r: request.Test) => r.set('Authorization', `Bearer ${amToken}`);
+    expect((await am(http().get(`/admin/informe-diario/${tenantId}`))).status).toBe(404);
+    expect((await am(http().get(`/admin/informe-diario/${tenantId}/previa.png`))).status).toBe(404);
+    expect((await am(http().post(`/admin/informe-diario/${tenantId}/enviar`)).send({})).status).toBe(404);
+
+    // Campanhas da rede valem para todas as lojas: só o super admin.
+    expect((await am(http().get('/admin/campaigns'))).status).toBe(403);
+    expect((await am(http().post('/admin/campaigns')).send({ title: 'Tudo grátis', imageUrl: 'https://x.test/a.png', couponCode: 'GRATIS', type: 'PERCENT', value: 100 })).status).toBe(403);
+
     await asAdmin(http().put(`/admin/tenants/${tenantId}/account-managers`)).send({ userIds: [staff.body.id] });
     const list = await http().get('/admin/tenants').set('Authorization', `Bearer ${amToken}`);
     expect(list.body.map((t: { id: string }) => t.id)).toEqual([tenantId]);
+    expect((await am(http().get(`/admin/informe-diario/${tenantId}`))).status).toBe(200);
 
     const toggle = await http()
       .put(`/admin/tenants/${tenantId}/modules/gestao`)
