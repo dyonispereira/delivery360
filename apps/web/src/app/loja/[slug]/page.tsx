@@ -1287,7 +1287,10 @@ function Checkout({
       });
       router.push(`/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`);
     } catch (e) {
-      setError((e as ApiError).message);
+      const uncertain = e instanceof ApiError && (e.status === 0 || e.status >= 500 || (e.status >= 200 && e.status < 300));
+      setError(uncertain
+        ? 'Não conseguimos confirmar o pedido. Se você já pagou, fale com a loja antes de fazer outro pedido.'
+        : (e as ApiError).message);
       setSending(false);
     }
   }
