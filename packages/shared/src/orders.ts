@@ -33,11 +33,19 @@ export function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-/** "12,50" ou "12.50" ou "12" -> 1250. Retorna null se inválido. */
+/**
+ * Valor digitado em reais -> centavos. Retorna null se inválido.
+ * "12,50", "12.50" e "12" -> 1250; "1.250,50" -> 125050.
+ * Sem vírgula, ponto seguido de grupos de 3 números é milhar (jeito brasileiro): "1.000" -> 100000, "1.250" -> 125000.
+ */
 export function parseBRL(input: string): number | null {
   const clean = input.replace(/[^\d,.-]/g, '').trim();
   if (!clean) return null;
-  const normalized = clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean;
+  const normalized = clean.includes(',')
+    ? clean.replace(/\./g, '').replace(',', '.')
+    : /^\d{1,3}(\.\d{3})+$/.test(clean)
+      ? clean.replace(/\./g, '')
+      : clean;
   const value = Number(normalized);
   if (!Number.isFinite(value) || value < 0) return null;
   return Math.round(value * 100);
