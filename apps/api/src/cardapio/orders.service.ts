@@ -1127,6 +1127,24 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const gateway = await this.payments.gatewayFor(order.tenantId);
     if (!gateway) throw new ConflictException('Esta loja ainda não recebe Pix pelo site.');
+    // Um Pix novo substitui o anterior. Antes de gerar, confere o antigo no gateway: se já foi pago, dá a baixa
+    // (o registro dele não pode ser trocado); se não, cancela. Sem conseguir cancelar, não gera outro: o cliente
+    // ainda poderia pagar o antigo e o dinheiro cairia sem nenhum registro de gorjeta para conferir.
+    const previous = order.tip;
+    if (previous?.status === 'PENDING' && previous.externalId && previous.provider !== 'fake' && previous.provider === gateway.name) {
+      let paid = false;
+      try {
+        paid = (await gateway.chargeStatus(previous.externalId)).paid;
+        if (!paid) await gateway.cancelCharge(previous.externalId);
+      } catch (e) {
+        this.log.warn(`Não consegui conferir/cancelar o Pix antigo da gorjeta ${previous.externalId}: ${(e as Error).message}`);
+        throw new ConflictException('Não deu para trocar o Pix da gorjeta agora. Tente de novo em instantes.');
+      }
+      if (paid) {
+        await this.markTipPaid(previous.provider, previous.externalId);
+        throw new ConflictException('A gorjeta deste pedido já foi paga. Obrigado!');
+      }
+    }
     const customer = order.customerId ? await this.prisma.customer.findUnique({ where: { id: order.customerId } }) : null;
     const document = normalizeDocument(dto.document) ?? customer?.document ?? null;
     if (gateway.requiresDocument && !document) throw new BadRequestException('Informe um CPF válido para pagar a gorjeta com Pix.');
@@ -1151,16 +1169,6 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       pixQrImage: charge.pixQrImage ?? null,
       expiresAt: charge.expiresAt ?? null,
     };
-    // Um Pix novo substitui o anterior: cancela o antigo no gateway, senão o cliente ainda poderia pagá-lo
-    // e o dinheiro cairia na conta sem nenhum registro de gorjeta para conferir.
-    const previous = order.tip;
-    if (previous?.status === 'PENDING' && previous.externalId && previous.provider !== 'fake' && previous.provider === gateway.name) {
-      try {
-        await gateway.cancelCharge(previous.externalId);
-      } catch (e) {
-        this.log.warn(`Não consegui cancelar o Pix antigo da gorjeta ${previous.externalId}: ${(e as Error).message}`);
-      }
-    }
     // Um registro por pedido: trocar o valor ou gerar de novo depois de vencer reaproveita o mesmo.
     await this.prisma.tip.upsert({
       where: { orderId: order.id },

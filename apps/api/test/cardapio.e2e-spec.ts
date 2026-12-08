@@ -618,6 +618,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
 
     // Asaas de mentira (a API real não é chamada nos testes).
     const calls: { method: string; path: string; body?: Record<string, unknown>; key: string }[] = [];
+    const paidCharges = new Set<string>();
     let n = 0;
     const accounts = app.get(PaymentAccountsService);
     accounts.fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -633,6 +634,10 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       if (init.method === 'POST' && path === '/customers') return reply(200, { id: `cus_${++n}` });
       if (init.method === 'POST' && path === '/payments') return reply(200, { id: `pay_${++n}`, status: 'PENDING', value: body.value, billingType: 'PIX' });
       if (path.endsWith('/pixQrCode')) return reply(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126pix${path}` });
+      if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) {
+        const id = path.split('/')[2];
+        return reply(200, { id, status: paidCharges.has(id) ? 'RECEIVED' : 'PENDING', value: 5, netValue: 5 });
+      }
       return reply(404, { errors: [{ description: 'rota desconhecida' }] });
     };
     const key = '$aact_FALSA_SO_PARA_TESTE_0000000000000000000000ZTk1';
@@ -693,6 +698,12 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect((await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 800 })).status).toBe(200);
     expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: `/payments/${firstTip.externalId}` }));
     expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ amountCents: 800, status: 'PENDING' });
+    // O Pix de R$ 8 já foi pago no Asaas (o aviso ainda não chegou): pedir outro dá a baixa nele em vez de trocar o registro.
+    const secondTip = await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } });
+    paidCharges.add(secondTip.externalId!);
+    const again = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 1000 });
+    expect(again.status).toBe(409);
+    expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ externalId: secondTip.externalId, amountCents: 800, status: 'PAID' });
 
     // Mesmo cliente de novo: não cadastra no Asaas outra vez. Pix vencido: pedido cancelado e cobrança apagada no Asaas.
     const before = calls.filter((c) => c.method === 'POST' && c.path === '/customers').length;
