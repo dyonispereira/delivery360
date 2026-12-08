@@ -563,6 +563,10 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const untouched = await prisma.optionGroup.findUniqueOrThrow({ where: { id: drinkStep.id }, include: { options: true } });
     expect(untouched.name).toBe('Bebida');
     expect(untouched.options).toHaveLength(2);
+    // Opção de uma etapa mandada em outra etapa do mesmo combo: recusada (seria apagada da etapa de origem).
+    const moved = await owner().put(`/cardapio/combos/${created.body.id}`).send({ categoryId: combosCat, name: 'Combo Família', priceCents: 5200, steps: [{ id: dessertStep.id, name: 'Sobremesa', minSelect: 1, maxSelect: 1, options: [{ id: drinkStep.options[0].id, name: 'Movida' }] }] });
+    expect(moved.status).toBe(400);
+    expect((await prisma.option.findUniqueOrThrow({ where: { id: drinkStep.options[0].id } })).groupId).toBe(drinkStep.id);
 
     // Loja: separado sairia pizza 45,00 + guaraná 12,00 (o mais barato) = 57,00 > 52,00.
     let menu = (await http().get(`/public/stores/${slug}`)).body;

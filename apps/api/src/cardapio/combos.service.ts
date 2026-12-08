@@ -86,10 +86,11 @@ export class CombosService {
       ? await this.prisma.optionGroup.findMany({ where: { productId: comboId, tenantId }, select: { id: true, options: { select: { id: true } } } })
       : [];
     const groupIds = new Set(existing.map((g) => g.id));
-    const optionIds = new Set(existing.flatMap((g) => g.options.map((o) => o.id)));
+    // Opção com id fica na própria etapa: mandada em outra etapa, seria apagada da etapa de origem.
+    const groupOf = new Map(existing.flatMap((g) => g.options.map((o) => [o.id, g.id] as const)));
     for (const s of dto.steps) {
       if (s.id && !groupIds.has(s.id)) throw new BadRequestException('Etapa não pertence a este combo.');
-      for (const o of s.options) if (o.id && !optionIds.has(o.id)) throw new BadRequestException('Opção não pertence a este combo.');
+      for (const o of s.options) if (o.id && (!s.id || groupOf.get(o.id) !== s.id)) throw new BadRequestException('Opção não pertence a esta etapa do combo.');
     }
     return dto.steps.map((s, i) => {
       const name = s.name.trim();
