@@ -71,24 +71,37 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     if (this.running && !tenantId) return 0;
     this.running = !tenantId || this.running;
     let done = 0;
+    // Restaurantes com um evento que deu erro nesta rodada: os eventos seguintes deles esperam
+    // (a ordem importa), mas os outros restaurantes continuam. Antes, um único evento com erro
+    // parava o financeiro de todos. O evento com erro é tentado de novo na próxima rodada.
+    const failed = new Set<string>();
     try {
       for (;;) {
         const events = await this.prisma.domainEvent.findMany({
-          where: { processedAt: null, ...(tenantId ? { tenantId } : {}) },
+          where: {
+            processedAt: null,
+            ...(tenantId ? { tenantId } : failed.size ? { tenantId: { notIn: [...failed] } } : {}),
+          },
           orderBy: { createdAt: 'asc' },
           take: 100,
         });
         if (events.length === 0) break;
         for (const ev of events) {
-          await this.prisma.$transaction(async (tx) => {
-            // Marca primeiro: se outra chamada já pegou este evento, não processa de novo.
-            const { count } = await tx.domainEvent.updateMany({ where: { id: ev.id, processedAt: null }, data: { processedAt: new Date() } });
-            if (count === 0) return;
-            await this.handle(tx, ev);
-          });
-          done++;
+          if (failed.has(ev.tenantId)) continue;
+          try {
+            await this.prisma.$transaction(async (tx) => {
+              // Marca primeiro: se outra chamada já pegou este evento, não processa de novo.
+              const { count } = await tx.domainEvent.updateMany({ where: { id: ev.id, processedAt: null }, data: { processedAt: new Date() } });
+              if (count === 0) return;
+              await this.handle(tx, ev);
+            });
+            done++;
+          } catch (e) {
+            failed.add(ev.tenantId);
+            this.log.error(`Evento ${ev.type} (${ev.id}) do restaurante ${ev.tenantId} não entrou no financeiro: ${(e as Error).message}`);
+          }
         }
-        if (events.length < 100) break;
+        if (events.length < 100 || (tenantId && failed.size)) break;
       }
     } finally {
       if (!tenantId) this.running = false;
