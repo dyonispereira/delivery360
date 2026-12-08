@@ -35,6 +35,7 @@ import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
+import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 
 /** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
 const ADDRESS_TOLERANCE_METERS = 1000;
@@ -97,6 +98,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
     private readonly pdvPix: PdvPixService,
+    private readonly fiscal: FiscalService,
   ) {}
 
   onModuleInit() {
@@ -1451,11 +1453,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!canTransition(order.type, order.status, to)) {
       throw new ConflictException(`Não é possível passar o pedido #${order.number} para este status agora.`);
     }
+    // Pedido com NFC-e autorizada: cancela a nota primeiro (como no PDV). Motivo curto ou recusa da SEFAZ:
+    // o pedido continua de pé e o erro explica. Passado o prazo de cancelamento da nota, o pedido cancela
+    // assim mesmo (ex.: entrega devolvida) e o histórico avisa que a nota continua valendo.
+    const nfce = to === 'CANCELLED' ? await this.fiscal.cancelForOrder(tenantId, userId, orderId, note ?? '') : 'NONE';
+    const historyNote = [
+      note?.trim() || null,
+      nfce === 'EXPIRED' ? `A NFC-e continua valendo (passou de ${CANCEL_WINDOW_MIN} min para cancelar): fale com o contador para fazer a devolução` : null,
+    ].filter(Boolean).join(' · ') || null;
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
-      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: note?.trim() || null } });
+      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
       await this.audit.log(
         { tenantId, userId, action: 'order.status', entity: 'order', entityId: orderId, before: { status: order.status }, after: { status: to, note } },
         tx,

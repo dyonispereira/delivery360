@@ -263,6 +263,18 @@ export class FiscalService {
   }
 
   /** Cancela a NFC-e autorizada (até 30 minutos depois, com justificativa de 15 a 255 letras). */
+  /**
+   * Cancelamento do pedido pelo quadro: cancela a NFC-e se ainda der tempo. Passado o prazo da SEFAZ,
+   * não trava o pedido: devolve 'EXPIRED' (a nota continua valendo e a devolução é com o contador).
+   */
+  async cancelForOrder(tenantId: string, userId: string, orderId: string, reason: string): Promise<'NONE' | 'CANCELLED' | 'EXPIRED'> {
+    const doc = await this.prisma.fiscalDocument.findFirst({ where: { tenantId, orderId, status: 'AUTHORIZED' }, select: { authorizedAt: true, createdAt: true } });
+    if (!doc) return 'NONE';
+    if ((Date.now() - (doc.authorizedAt ?? doc.createdAt).getTime()) / 60_000 > CANCEL_WINDOW_MIN) return 'EXPIRED';
+    await this.cancel(tenantId, userId, orderId, reason);
+    return 'CANCELLED';
+  }
+
   async cancel(tenantId: string, userId: string, orderId: string, reason: string, db: Db = this.prisma) {
     const doc = await db.fiscalDocument.findFirst({ where: { tenantId, orderId, status: 'AUTHORIZED' } });
     if (!doc) return null;
