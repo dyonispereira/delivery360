@@ -555,6 +555,19 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const nested = await owner().post('/cardapio/combos').send({ categoryId: combosCat, name: 'Y', priceCents: 100, steps: [{ name: 'Combo', minSelect: 1, maxSelect: 1, options: [{ productId: created.body.id }] }] });
     expect(nested.status).toBe(400);
 
+    // Combo novo não pode "pegar" etapa ou opção de outro combo (nem de outro restaurante) pelo id.
+    const stolenStep = await owner().post('/cardapio/combos').send({ categoryId: combosCat, name: 'Z', priceCents: 100, steps: [{ id: drinkStep.id, name: 'Roubada', minSelect: 1, maxSelect: 1, options: [{ name: 'Nada' }] }] });
+    expect(stolenStep.status).toBe(400);
+    const stolenOption = await owner().post('/cardapio/combos').send({ categoryId: combosCat, name: 'Z', priceCents: 100, steps: [{ name: 'Etapa', minSelect: 1, maxSelect: 1, options: [{ id: drinkStep.options[0].id, name: 'Preço novo', priceCents: 1 }] }] });
+    expect(stolenOption.status).toBe(400);
+    const untouched = await prisma.optionGroup.findUniqueOrThrow({ where: { id: drinkStep.id }, include: { options: true } });
+    expect(untouched.name).toBe('Bebida');
+    expect(untouched.options).toHaveLength(2);
+    // Opção de uma etapa mandada em outra etapa do mesmo combo: recusada (seria apagada da etapa de origem).
+    const moved = await owner().put(`/cardapio/combos/${created.body.id}`).send({ categoryId: combosCat, name: 'Combo Família', priceCents: 5200, steps: [{ id: dessertStep.id, name: 'Sobremesa', minSelect: 1, maxSelect: 1, options: [{ id: drinkStep.options[0].id, name: 'Movida' }] }] });
+    expect(moved.status).toBe(400);
+    expect((await prisma.option.findUniqueOrThrow({ where: { id: drinkStep.options[0].id } })).groupId).toBe(drinkStep.id);
+
     // Loja: separado sairia pizza 45,00 + guaraná 12,00 (o mais barato) = 57,00 > 52,00.
     let menu = (await http().get(`/public/stores/${slug}`)).body;
     const combo = menu.categories.flatMap((c: { products: unknown[] }) => c.products).find((p: { id: string }) => p.id === created.body.id);
