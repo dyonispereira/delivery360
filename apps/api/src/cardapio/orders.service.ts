@@ -712,6 +712,51 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * Os usos do cupom são contados antes da transação do pedido. Sem trava, vários pedidos enviados ao mesmo tempo
+   * passavam todos pelo limite (ex.: cupom de 1 uso aceito em 5 pedidos). Aqui a linha do cupom (ou da campanha)
+   * fica travada até o pedido ser gravado, e os usos são contados de novo: o segundo pedido espera e vê o primeiro.
+   */
+  private async recheckCouponLimits(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    phone: string | null,
+    coupon: { id: string | null; campaignId: string | null } | null,
+    boost: { id: string } | null,
+  ) {
+    type Limits = { max_uses: number | null; max_uses_per_customer: number | null; first_order_only: boolean };
+    const checks: { limits: Limits | undefined; where: Prisma.OrderWhereInput; boost: boolean }[] = [];
+    const notCancelled = { status: { not: 'CANCELLED' as const } };
+    if (coupon?.id) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM coupons WHERE id = ${coupon.id}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { tenantId, couponId: coupon.id, ...notCancelled }, boost: false });
+    }
+    if (coupon?.campaignId) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM campaigns WHERE id = ${coupon.campaignId}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { campaignId: coupon.campaignId, ...notCancelled }, boost: false });
+    }
+    if (boost) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM coupons WHERE id = ${boost.id}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { tenantId, platformCouponId: boost.id, ...notCancelled }, boost: true });
+    }
+    for (const { limits, where, boost: isBoost } of checks) {
+      if (!limits) continue;
+      const tooMany = async () => {
+        if (limits.max_uses != null && (await tx.order.count({ where })) >= limits.max_uses) return true;
+        if (phone && limits.max_uses_per_customer != null && (await tx.order.count({ where: { ...where, customerPhone: phone } })) >= limits.max_uses_per_customer) return true;
+        if (phone && limits.first_order_only && (await tx.order.count({ where: { tenantId, customerPhone: phone, ...notCancelled } })) > 0) return true;
+        return false;
+      };
+      if (await tooMany()) {
+        throw new ConflictException(
+          isBoost
+            ? 'O desconto da Restora360 acabou de esgotar. Confira o pedido e tente de novo.'
+            : 'Este cupom acabou de atingir o limite de uso. Confira o pedido e tente de novo sem ele.',
+        );
+      }
+    }
+  }
+
   /** Usos do cupom (ou do impulso) em pedidos não cancelados: no total, por este telefone e se o cliente já pediu. */
   private async couponUses(tenantId: string, c: { id: string; firstOrderOnly: boolean }, field: 'couponId' | 'platformCouponId', phone: string | null) {
     const used = { tenantId, [field]: c.id, status: { not: 'CANCELLED' as const } };
@@ -804,6 +849,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
 
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
+      await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
       const birthday =
         dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
           ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
