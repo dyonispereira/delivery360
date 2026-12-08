@@ -3,10 +3,12 @@
  * na venda (custo gravado no pedido) e nos relatórios da Gestão.
  */
 
-export type CostItemKind = 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+/** PRODUCT = produto pronto de revenda (ex.: refrigerante lata); entra no CMV como ingrediente. */
+export type CostItemKind = 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
 
 export const COST_KIND_LABELS: Record<CostItemKind, string> = {
   INGREDIENT: 'Ingrediente',
+  PRODUCT: 'Produto pronto',
   PACKAGING: 'Embalagem',
   OTHER: 'Outro custo direto',
 };
@@ -16,6 +18,14 @@ export interface CostItem {
   kind: CostItemKind;
   /** Custo deste item em uma unidade do produto (ex.: pão R$ 3,00). */
   costCents: number;
+  /** Item que vem de um preparo (ex.: hambúrguer da casa): o custo acompanha o preparo. */
+  prepId?: string;
+  /** Quantas unidades do preparo vão no produto (ex.: 2 hambúrgueres). */
+  prepQty?: number;
+  /** Item do estoque (ex.: Pão brioche): o custo acompanha o custo médio e a venda dá baixa. */
+  stockItemId?: string;
+  /** Quanto do item vai em 1 produto, na medida do item (ex.: 1 un, 0,02 kg). */
+  stockQty?: number;
 }
 
 /** Percentuais em pontos-base (100 = 1%). */
@@ -68,7 +78,7 @@ const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / who
 
 export function costSheet(priceCents: number, items: CostItem[], rates: FinanceRates, extraCostBps = 0): CostSheet {
   const sum = (k: CostItemKind) => items.filter((i) => i.kind === k).reduce((s, i) => s + i.costCents, 0);
-  const ingredientsCents = sum('INGREDIENT');
+  const ingredientsCents = sum('INGREDIENT') + sum('PRODUCT');
   const packagingCents = sum('PACKAGING');
   const otherDirectCents = sum('OTHER');
   const cmvCents = ingredientsCents + packagingCents + otherDirectCents;
@@ -98,4 +108,20 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
 /** Custo de uma unidade vendida: ficha do produto + custo dos adicionais escolhidos. */
 export function unitCost(items: CostItem[], optionCosts: number[] = []): number {
   return items.reduce((s, i) => s + i.costCents, 0) + optionCosts.reduce((s, c) => s + c, 0);
+}
+
+/** Custo de uma opção: o custo dela + a ficha do produto do cardápio que ela representa (opção de combo). */
+export function optionCost(o: { costCents: number; linkedCostItems?: CostItem[] | null }): number {
+  return o.costCents + (o.linkedCostItems ? unitCost(o.linkedCostItems) : 0);
+}
+
+/**
+ * Custo mínimo das escolhas de um combo: em cada etapa obrigatória, as opções mais baratas.
+ * Usado quando o app manda o combo sem dizer o que foi escolhido, e no simulador de promoção.
+ */
+export function comboMinCost(groups: { minSelect: number; options: { costCents: number; linkedCostItems?: CostItem[] | null }[] }[]): number {
+  return groups.reduce((s, g) => {
+    const costs = g.options.map(optionCost).sort((a, b) => a - b);
+    return s + costs.slice(0, Math.max(0, g.minSelect)).reduce((t, c) => t + c, 0);
+  }, 0);
 }

@@ -6,6 +6,17 @@ import { ChannelOrdersService } from './channel-orders.service';
 import { IsBoolean, Matches } from 'class-validator';
 import { IfoodCatalogService } from './ifood-catalog.service';
 import { ChannelHubService } from './channel-hub.service';
+import { IfoodPollingService } from './ifood-polling.service';
+import { IFOOD_ORDER_ACTIONS, type IfoodOrderAction } from './ifood-api';
+
+const IFOOD_ACTION = new ParseEnumPipe(Object.fromEntries(IFOOD_ORDER_ACTIONS.map((a) => [a, a])), {
+  exceptionFactory: () => new BadRequestException('Ação inválida.'),
+});
+
+class IfoodImportDto {
+  @Matches(/^[0-9a-f-]{36}$/i, { message: 'ID do pedido inválido (formato xxxxxxxx-xxxx-...).' })
+  orderId!: string;
+}
 
 class IfoodCatalogPreviewDto {
   @IsBoolean()
@@ -33,7 +44,36 @@ export class ChannelsController {
     private readonly channels: ChannelOrdersService,
     private readonly hub: ChannelHubService,
     private readonly catalog: IfoodCatalogService,
+    private readonly ifood: IfoodPollingService,
   ) {}
+
+  /** Testa a ligação real com o iFood: login com as chaves do ambiente e lojas que autorizaram o app. */
+  @Post('ifood/testar-conexao')
+  @HttpCode(200)
+  testIfood(@CurrentTenant() t: TenantContext) {
+    return this.ifood.testConnection(t.tenantId);
+  }
+
+  /** Busca agora os eventos do iFood (o mesmo que o polling automático faz a cada 30 s). */
+  @Post('ifood/buscar-eventos')
+  @HttpCode(200)
+  pollIfood(@CurrentTenant() t: TenantContext) {
+    return this.ifood.pollOnce(t.tenantId);
+  }
+
+  /** Traz um pedido do iFood pelo ID (quando o aviso automático não chegou). */
+  @Post('ifood/pedidos/importar')
+  @HttpCode(200)
+  importIfoodOrder(@CurrentTenant() t: TenantContext, @Body() dto: IfoodImportDto) {
+    return this.ifood.importById(t.tenantId, dto.orderId);
+  }
+
+  /** Avisa o iFood: confirm, startPreparation, readyToPickup ou dispatch. */
+  @Post('ifood/pedidos/:orderId/:action')
+  @HttpCode(200)
+  ifoodOrderAction(@CurrentTenant() t: TenantContext, @Param('orderId', ParseUUIDPipe) orderId: string, @Param('action', IFOOD_ACTION) action: IfoodOrderAction) {
+    return this.ifood.orderAction(t.tenantId, orderId, action);
+  }
 
   @Post('ifood/cardapio/previa')
   @HttpCode(200)

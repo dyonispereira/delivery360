@@ -23,7 +23,7 @@ export class TenantUploadsController {
   }
 }
 
-/** Foto enviada pela equipe Delivery360 (banners de campanha). */
+/** Foto enviada pela equipe Restora360 (banners de campanha). */
 @StaffOnly()
 @Controller('admin/uploads')
 export class AdminUploadsController {

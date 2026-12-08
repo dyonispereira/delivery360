@@ -15,15 +15,21 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
+import { CommissionService } from '../payments/commission.service';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { PdvPixService } from './pdv-pix.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
-import { LoyaltyError, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
+import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
-import { awardOrderPoints, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
-import { activePromoPrice, effectivePrice, unitCost, type CostItem } from '@delivery360/shared';
+import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
+import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, unitCost, type CostItem, type GeoPoint } from '@delivery360/shared';
+import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
+import { validBirthday } from '../whatsapp/marketing-rules';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
+import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { AuditService } from '../core/audit.service';
@@ -85,6 +91,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
     private readonly payments: PaymentAccountsService,
     private readonly campaigns: CampaignsService,
+    private readonly commission: CommissionService,
+    private readonly billing: CommissionBillingService,
+    private readonly pdvPix: PdvPixService,
   ) {}
 
   onModuleInit() {
@@ -123,6 +132,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
     const now = new Date();
+    // Loja com "Parar de vender sem insumo": o que acabou aparece como esgotado.
     const [categories, zones, ratings, top, coupons, banners, gateway] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { tenantId, active: true },
@@ -184,7 +194,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         orderBy: { _sum: { quantity: 'desc' } },
         take: 12,
       }),
-      // Cupons que a loja mostra na faixa (os outros só funcionam para quem tem o código) e os impulsos Delivery360.
+      // Cupons que a loja mostra na faixa (os outros só funcionam para quem tem o código) e os impulsos Restora360.
       this.prisma.coupon.findMany({
         where: {
           tenantId,
@@ -203,7 +213,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           },
         },
       }),
-      // Banners das campanhas da rede (criados pela equipe Delivery360).
+      // Banners das campanhas da rede (criados pela equipe Restora360).
       this.campaigns.banners(tenantId, now),
       this.payments.gatewayFor(tenantId),
     ]);
@@ -228,6 +238,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         estimatedMinutes: store.estimatedMinutes,
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
         schedule: store.schedulingEnabled ? { days: scheduleSlots(store, now) } : null,
+        /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
+        askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
+        /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
+        tracking: { metaPixelId: store.metaPixelId, gaMeasurementId: store.gaMeasurementId },
+        deliveryByDistance: this.publicDistance(store),
         rating: ratings._count.ratingStore >= 3 ? { average: Math.round((ratings._avg.ratingStore ?? 0) * 10) / 10, count: ratings._count.ratingStore } : null,
       },
       categories: categories
@@ -264,6 +279,52 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       banners,
       zones,
     };
+  }
+
+  /** Taxa por distância para a loja online (null = cobra por bairro). */
+  private publicDistance(store: { deliveryFeeMode: string; storeLat: number | null; storeLng: number | null; deliveryDistanceTiers: unknown; city: string | null }) {
+    const tiers = cleanTiers(store.deliveryDistanceTiers);
+    if (store.deliveryFeeMode !== 'DISTANCE' || !isGeoPoint({ lat: store.storeLat ?? NaN, lng: store.storeLng ?? NaN }) || !tiers.length) return null;
+    return { tiers, maxKm: maxDeliveryKm(tiers), addressLookup: !!configuredGeocoder() && !!store.city };
+  }
+
+  /**
+   * Taxa por distância: mede da loja até o cliente (linha reta) e acha a faixa.
+   * null = a loja cobra por bairro (ou o cliente não mandou a localização). Fora da área: erro com a distância.
+   */
+  private distanceFor(
+    store: { deliveryFeeMode: string; storeLat: number | null; storeLng: number | null; deliveryDistanceTiers: unknown; city: string | null },
+    location: Partial<GeoPoint> | null | undefined,
+  ) {
+    const rules = this.publicDistance(store);
+    if (!rules || !isGeoPoint(location)) return null;
+    const meters = distanceMeters({ lat: store.storeLat!, lng: store.storeLng! }, location);
+    const tier = feeForDistance(rules.tiers, meters);
+    if (!tier) {
+      throw new BadRequestException(
+        `Esse endereço fica a ${formatDistance(meters)} da loja, fora da área de entrega (até ${String(rules.maxKm).replace('.', ',')} km). Você pode retirar na loja.`,
+      );
+    }
+    return { meters, feeCents: tier.feeCents, location: { lat: location.lat, lng: location.lng } };
+  }
+
+  /** Cliente pede a taxa por distância: pela localização do celular ou pelo endereço (se o mapa estiver ligado). */
+  async deliveryFee(slug: string, dto: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string }) {
+    const store = await this.findPublicStore(slug);
+    if (!this.publicDistance(store)) throw new BadRequestException('Esta loja cobra a entrega por bairro.');
+    let point: GeoPoint | null = isGeoPoint(dto) ? { lat: dto.lat!, lng: dto.lng! } : null;
+    if (!point) {
+      const endpoint = configuredGeocoder();
+      if (!endpoint || !store.city) throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
+      const found = await geocodeAddress(endpoint, {
+        street: dto.street ?? '', number: dto.number ?? '', neighborhood: dto.neighborhood?.trim() || null,
+        city: store.city, postalCode: dto.postalCode?.replace(/\D/g, '') || null,
+      });
+      if (found.kind !== 'FOUND') throw new BadRequestException('Não achamos esse endereço no mapa. Confira rua e número ou toque em "Usar minha localização".');
+      point = found.point;
+    }
+    const d = this.distanceFor(store, point)!;
+    return { lat: d.location.lat, lng: d.location.lng, distanceMeters: d.meters, feeCents: d.feeCents };
   }
 
   /** Produto como a loja mostra: preço de hoje e, na promoção, o preço normal riscado e o fim. */
@@ -317,8 +378,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Cardápio de hoje (promoções e disponibilidade) dos produtos pedidos, e o custo pela ficha técnica. */
-  private async loadMenu(tenantId: string, ids: string[]) {
-    const productIds = [...new Set(ids)];
+  private async loadMenu(tenantId: string, lines: SaleLine[]) {
+    const productIds = [...new Set(lines.map((l) => l.productId).filter((x): x is string => !!x))];
     const products = await this.prisma.product.findMany({
       where: { tenantId, id: { in: productIds } },
       include: {
@@ -372,7 +433,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * mas sem as regras da loja (aberta, pedido mínimo, forma de pagamento): a conta fecha depois, na mesa.
    */
   async priceStaffItems(tenantId: string, items: { productId: string; quantity: number; optionIds?: string[]; notes?: string }[]) {
-    const { menu, costOf } = await this.loadMenu(tenantId, items.map((i) => i.productId));
+    const { menu, costOf } = await this.loadMenu(tenantId, items);
     try {
       const priced = priceOrder(
         { type: 'PICKUP', paymentMethod: 'CASH_ON_DELIVERY', items },
@@ -396,6 +457,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     input: {
       type: 'DELIVERY' | 'PICKUP';
       zoneId?: string;
+      /** Taxa por distância: onde o cliente está. */
+      location?: Partial<GeoPoint> | null;
       paymentMethod?: PaymentMethod;
       changeForCents?: number;
       items: CreateOrderDto['items'];
@@ -403,6 +466,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       rewardId?: string;
       referralCode?: string;
       scheduledFor?: string;
+      useCashback?: boolean;
     },
     phone: string | null,
     /** Entrega sem bairro escolhido ainda: calcula sem taxa (só na prévia). */
@@ -410,7 +474,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   ) {
     const tenantId = store.tenantId;
     const [{ menu, costOf }, zones] = await Promise.all([
-      this.loadMenu(tenantId, input.items.map((i) => i.productId)),
+      this.loadMenu(tenantId, input.items),
       this.prisma.deliveryZone.findMany({ where: { tenantId } }),
     ]);
     const now = new Date();
@@ -428,6 +492,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('A loja está fechada agora. Escolha um horário para agendar o pedido.');
     }
     const rules = scheduledFor ? { ...store, isOpen: true } : store;
+    const distance = input.type === 'DELIVERY' && !zoneless ? this.distanceFor(store, input.location) : null;
+    if (input.type === 'DELIVERY' && !zoneless && !distance && !input.zoneId && this.publicDistance(store)) {
+      throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
+    }
 
     let priced;
     try {
@@ -435,6 +503,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         {
           type: zoneless ? 'PICKUP' : input.type,
           zoneId: input.zoneId,
+          distanceFeeCents: distance?.feeCents,
           paymentMethod: input.paymentMethod ?? (store.paymentMethods.find((m) => !ONLINE_METHODS.includes(m)) ?? store.paymentMethods[0]),
           // O troco é conferido depois do cupom, contra o total final.
           items: input.items,
@@ -457,7 +526,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       campaignId: string | null;
       code: string;
       discountCents: number;
-      /** Parte do desconto bancada pela Delivery360 (campanha). */
+      /** Parte do desconto bancada pela Restora360 (campanha). */
       platformCents: number;
       fundedBy: 'RESTAURANT' | 'PLATFORM' | 'MIXED';
       label: string;
@@ -506,7 +575,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // Fidelidade (bancada pelo restaurante): clube, indicação e prêmio trocado por pontos.
     const loyalty = await this.loyaltyFor(tenantId, input, phone, priced, coupon?.discountCents ?? 0);
 
-    // Impulso Delivery360: entra sozinho, o maior que se encaixar, e soma com o cupom do restaurante.
+    // Impulso Restora360: entra sozinho, o maior que se encaixar, e soma com o cupom do restaurante.
     let boost: { id: string; label: string; discountCents: number } | null = null;
     const boosts = await this.prisma.coupon.findMany({ where: { tenantId, fundedBy: 'PLATFORM', active: true } });
     for (const b of boosts) {
@@ -523,11 +592,43 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (boost) boost.discountCents = Math.min(boost.discountCents, priced.totalCents - (coupon?.discountCents ?? 0) - loyalty.totalCents);
     if (boost && boost.discountCents <= 0) boost = null;
 
-    const totalCents = priced.totalCents - (coupon?.discountCents ?? 0) - loyalty.totalCents - (boost?.discountCents ?? 0);
+    // Cashback por último: é dinheiro do cliente e cobre o que sobrou depois de todos os descontos.
+    const left = priced.totalCents - (coupon?.discountCents ?? 0) - loyalty.totalCents - (boost?.discountCents ?? 0);
+    const cashback = await this.cashbackQuote(tenantId, input, phone, priced.subtotalCents, left);
+    const fid = { ...loyalty, cashbackCents: cashback.usedCents, cashback, totalCents: loyalty.totalCents + cashback.usedCents };
+
+    const totalCents = left - cashback.usedCents;
     if (input.paymentMethod === 'CASH_ON_DELIVERY' && input.changeForCents != null && input.changeForCents < totalCents) {
       throw new BadRequestException(`O troco precisa ser para um valor maior que o total (R$ ${(totalCents / 100).toFixed(2).replace('.', ',')}).`);
     }
-    return { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor };
+    return { priced, costOf, coupon, boost, loyalty: fid, totalCents, scheduledFor, distance };
+  }
+
+  /**
+   * Saldo de cashback do cliente (pelo telefone) e quanto vai usar neste pedido, se pediu.
+   * No pagamento online sobra pelo menos R$ 5,00 para cobrar (o Asaas não cobra valores muito baixos).
+   */
+  private async cashbackQuote(
+    tenantId: string,
+    input: { useCashback?: boolean; paymentMethod?: PaymentMethod },
+    phone: string | null,
+    subtotalCents: number,
+    leftCents: number,
+  ) {
+    const program = await loyaltyProgram(this.prisma, tenantId);
+    const off = { enabled: false, balanceCents: 0, usedCents: 0, bps: 0, minOrderCents: 0, note: null as string | null };
+    if (!program.cashbackEnabled) return off;
+    const info = { ...off, enabled: true, bps: program.cashbackBps, minOrderCents: program.cashbackMinOrderCents };
+    const customer = phone ? await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } }) : null;
+    if (!customer) return info;
+    const balanceCents = await cashbackBalance(this.prisma, tenantId, customer.id, program.cashbackExpireDays);
+    if (!input.useCashback || balanceCents <= 0) return { ...info, balanceCents };
+    const online = !!input.paymentMethod && ONLINE_METHODS.includes(input.paymentMethod);
+    const usedCents = cashbackToUse(balanceCents, subtotalCents, program.cashbackMinOrderCents, leftCents - (online ? 500 : 0));
+    let note: string | null = null;
+    if (subtotalCents < program.cashbackMinOrderCents) note = `O cashback vale em pedidos a partir de R$ ${(program.cashbackMinOrderCents / 100).toFixed(2).replace('.', ',')}.`;
+    else if (usedCents < balanceCents && online) note = 'No pagamento online fica pelo menos R$ 5,00 para pagar. O resto do saldo fica para o próximo pedido.';
+    return { ...info, balanceCents, usedCents, note };
   }
 
   /**
@@ -634,15 +735,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const store = await this.findPublicStore(slug);
     const phone = dto.phone ? normalizePhone(dto.phone) : null;
     // Antes de escolher o bairro a taxa ainda não existe: calcula sem ela.
-    const zoneless = dto.type === 'DELIVERY' && !dto.zoneId;
-    const { priced, coupon, boost, loyalty, totalCents } = await this.quoteFor(store, dto, phone, zoneless);
+    const location = { lat: dto.lat, lng: dto.lng };
+    const zoneless = dto.type === 'DELIVERY' && !dto.zoneId && !(isGeoPoint(location) && this.publicDistance(store));
+    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location }, phone, zoneless);
     return {
       subtotalCents: priced.subtotalCents,
       promoDiscountCents: priced.promoDiscountCents,
       deliveryFeeCents: priced.deliveryFeeCents,
       discountCents: coupon?.discountCents ?? 0,
       coupon: coupon ? { code: coupon.code, label: coupon.label, discountCents: coupon.discountCents, promoExcluded: coupon.promoExcluded } : null,
-      /** Desconto especial automático (impulso Delivery360). */
+      /** Desconto especial automático (impulso Restora360). */
       platformDiscountCents: boost?.discountCents ?? 0,
       loyalty: {
         points: loyalty.balance,
@@ -652,10 +754,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         reward: loyalty.reward ? { ...loyalty.reward, discountCents: loyalty.rewardDiscountCents, points: loyalty.pointsSpent } : null,
         referralDiscountCents: loyalty.referralDiscountCents,
         referralNote: loyalty.referralNote,
+        cashback: loyalty.cashback,
         totalCents: loyalty.totalCents,
       },
       totalCents,
       zonePending: zoneless,
+      distanceMeters: distance?.meters ?? null,
     };
   }
 
@@ -663,11 +767,17 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
 
+    // Bloqueio por atraso na fatura da Restora360: só se ligado no admin (desligado por padrão).
+    if (await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
 
-    const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor } = await this.quoteFor(store, { ...dto, zoneId: dto.address?.zoneId }, phone);
+    const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor, distance } = await this.quoteFor(
+      store,
+      { ...dto, zoneId: dto.address?.zoneId, location: dto.address ? { lat: dto.address.lat, lng: dto.address.lng } : null },
+      phone,
+    );
 
     const online = ONLINE_METHODS.includes(dto.paymentMethod);
     const gateway = online ? await this.payments.gatewayFor(tenantId) : null;
@@ -680,7 +790,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       ? await this.charge(gateway, {
           amountCents: totalCents,
           method: card ? 'CREDIT_CARD' : 'PIX',
+          allowPixInvoiceFallback: !card,
           description: `Pedido ${store.displayName}`,
+          // Comissão da Restora360: o Asaas separa na hora (split) e o resto cai na conta do restaurante.
+          platformFeeCents: gateway.canSplit ? await this.commission.feeFor(tenantId, totalCents) : 0,
           customer: {
             name: dto.customer.name.trim(),
             phone,
@@ -691,20 +804,31 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
 
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      const birthday =
+        dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
+          ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
+          : {};
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone } },
         update: {
+          ...birthday,
           name: dto.customer.name.trim(),
           ...(document ? { document } : {}),
           ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
         },
-        create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null },
+        create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null, ...birthday },
       });
-      // Prêmio: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam os mesmos pontos).
-      if (loyalty.pointsSpent > 0) {
+      // Prêmio e cashback: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam o mesmo saldo).
+      if (loyalty.pointsSpent > 0 || loyalty.cashbackCents > 0) {
         await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id}::uuid FOR UPDATE`;
+      }
+      if (loyalty.pointsSpent > 0) {
         const balance = await pointsBalance(tx, tenantId, customer.id);
         if (balance < loyalty.pointsSpent) throw new BadRequestException('Seus pontos mudaram. Confira o prêmio e tente de novo.');
+      }
+      if (loyalty.cashbackCents > 0) {
+        const balance = await cashbackBalance(tx, tenantId, customer.id);
+        if (balance < loyalty.cashbackCents) throw new BadRequestException('Seu saldo de cashback mudou. Confira o pedido e tente de novo.');
       }
       if (loyalty.referrerId && !customer.referredById) {
         await tx.customer.update({ where: { id: customer.id }, data: { referredById: loyalty.referrerId } });
@@ -727,7 +851,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           addressPostalCode: dto.type === 'DELIVERY' ? dto.address?.postalCode?.replace(/\D/g, '') : null,
           addressReference: dto.type === 'DELIVERY' ? dto.address!.reference?.trim() || null : null,
           deliveryZoneId: priced.zone?.id ?? null,
-          deliveryZoneName: priced.zone?.name ?? null,
+          // Taxa por distância: o bairro é o que o cliente digitou; o ponto já serve para o mapa do motoboy.
+          deliveryZoneName: priced.zone?.name ?? (distance ? dto.address?.neighborhood?.trim() || null : null),
+          deliveryDistanceMeters: distance?.meters ?? null,
+          ...(distance ? { destinationLat: distance.location.lat, destinationLng: distance.location.lng } : {}),
           notes: dto.notes?.trim() || null,
           subtotalCents: priced.subtotalCents,
           promoDiscountCents: priced.promoDiscountCents,
@@ -737,6 +864,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           couponFundedBy: coupon?.fundedBy ?? null,
           campaignId: coupon?.campaignId ?? null,
           couponPlatformCents: coupon?.platformCents ?? 0,
+          platformFeeCents: charge?.platformFeeCents ?? 0,
           platformDiscountCents: boost?.discountCents ?? 0,
           platformCouponId: boost?.id ?? null,
           loyaltyDiscountCents: loyalty.totalCents,
@@ -747,6 +875,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           clubLevelName: loyalty.levelName,
           clubDiscountCents: loyalty.clubDiscountCents,
           referralDiscountCents: loyalty.referralDiscountCents,
+          cashbackUsedCents: loyalty.cashbackCents,
           deliveryFeeCents: priced.deliveryFeeCents,
           totalCents: totalCents,
           paymentMethod: dto.paymentMethod,
@@ -792,6 +921,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (loyalty.pointsSpent > 0) {
         await tx.loyaltyTransaction.create({
           data: { tenantId, customerId: customer.id, points: -loyalty.pointsSpent, kind: 'REDEEM', orderId: created.id, note: `${loyalty.reward!.name} · pedido #${number}` },
+        });
+      }
+      if (loyalty.cashbackCents > 0) {
+        await tx.cashbackTransaction.create({
+          data: { tenantId, customerId: customer.id, cents: -loyalty.cashbackCents, kind: 'USE', orderId: created.id, note: `Pedido #${number}` },
         });
       }
       if (!online) await this.publishReceived(tx, created.id, tenantId, totalCents, dto.paymentMethod);
@@ -857,6 +991,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       clubLevelName: order.clubLevelName,
       clubDiscountCents: order.clubDiscountCents,
       referralDiscountCents: order.referralDiscountCents,
+      cashbackUsedCents: order.cashbackUsedCents,
       loyalty,
       deliveryFeeCents: order.deliveryFeeCents,
       totalCents: order.totalCents,
@@ -867,6 +1002,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             status: payment.status,
             pixCopyPaste: payment.status === 'PENDING' ? payment.pixCopyPaste : null,
             pixQrImage: payment.status === 'PENDING' ? payment.pixQrImage : null,
+            pixCheckoutUrl: payment.status === 'PENDING' && payment.method === 'PIX' ? payment.checkoutUrl : null,
             // Checkout transparente: o cartão é digitado na própria loja, sem link para a página do gateway.
             cardForm: payment.status === 'PENDING' && payment.method === 'CREDIT_CARD',
             expiresAt: payment.expiresAt,
@@ -916,7 +1052,18 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }) {
     if (order.channel !== 'LOJA' || order.type === 'DINE_IN' || order.type === 'COUNTER') return null;
     const program = await loyaltyProgram(this.prisma, order.tenantId);
-    if (!program.enabled && !program.referralEnabled) return null;
+    if (!program.enabled && !program.referralEnabled && !program.cashbackEnabled) return null;
+    const cbEarned = program.cashbackEnabled
+      ? await this.prisma.cashbackTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { cents: true } })
+      : null;
+    const cashback = program.cashbackEnabled
+      ? {
+          orderCents: order.status === 'CANCELLED' ? 0 : (cbEarned?.cents ?? cashbackFor(order.totalCents, order.deliveryFeeCents, program.cashbackBps)),
+          earned: !!cbEarned,
+          balanceCents: await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays),
+          expireDays: program.cashbackExpireDays,
+        }
+      : null;
     const earned = await this.prisma.loyaltyTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { points: true } });
     const points = program.enabled && order.status !== 'CANCELLED' ? (earned?.points ?? pointsFor(order.totalCents, order.deliveryFeeCents, program.pointsPerReal)) : 0;
     return {
@@ -927,6 +1074,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       referral: program.referralEnabled && order.customer.referralCode
         ? { code: order.customer.referralCode, friendCents: program.referralFriendCents, referrerPoints: program.referralReferrerPoints, minOrderCents: program.referralMinOrderCents }
         : null,
+      cashback,
     };
   }
 
@@ -1220,6 +1368,20 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (to === 'COMPLETED') {
         await tx.order.update({ where: { id: orderId }, data: { deliveredAt: new Date() } });
         await awardOrderPoints(tx, orderId);
+        // Baixa pelo painel ("Finalizar (entregue)") de um pedido que saiu com motoboy: o custo da entrega
+        // vai para quem está com o lote agora (o último, se foi redistribuído). A chave do financeiro
+        // é por pedido + motoboy, então não duplica se o app do entregador também concluir.
+        if (order.status === 'OUT_FOR_DELIVERY' && order.batchId) {
+          const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true, courier: { select: { feeCents: true } } } });
+          if (batch) {
+            await this.events.publish(
+              tenantId,
+              'entrega.concluida',
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              tx,
+            );
+          }
+        }
       }
       if (to === 'CANCELLED') await refundOrderPoints(tx, orderId);
       await closeBatchIfDone(tx, order.batchId);
@@ -1293,7 +1455,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       return { received: true };
     }
     const tip = await this.prisma.tip.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
-    if (tip && tip.tenantId === tenantId) await this.markTipPaid('asaas', id);
+    if (tip && tip.tenantId === tenantId) {
+      await this.markTipPaid('asaas', id);
+      return { received: true };
+    }
+    // Pix gerado no caixa do PDV.
+    const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
+    if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid('asaas', id, PaymentAccountsService.feeCents(body.payment ?? {}));
     return { received: true };
   }
 

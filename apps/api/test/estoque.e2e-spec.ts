@@ -1,0 +1,230 @@
+import { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+
+process.env.DATABASE_URL =
+  process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
+process.env.JWT_SECRET = 'segredo-de-teste';
+process.env.PAYMENTS_FAKE_ENABLED = 'true';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { AppModule } = require('../src/app.module');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { setupApp } = require('../src/setup-app');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { PrismaService } = require('../src/prisma/prisma.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
+
+describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e)', () => {
+  let app: INestApplication;
+  let prisma: InstanceType<typeof PrismaService>;
+  let ownerToken: string;
+  let staffToken: string;
+  let tenantId: string;
+  const ids: Record<string, string> = {};
+
+  const http = () => request(app.getHttpServer());
+  const as = (token: string) => ({
+    get: (url: string) => http().get(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
+    post: (url: string) => http().post(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
+    put: (url: string) => http().put(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
+    patch: (url: string) => http().patch(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
+    delete: (url: string) => http().delete(url).set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId),
+  });
+  const owner = () => as(ownerToken);
+  const sync = () => app.get(GestaoSyncService).processPending(tenantId);
+  const item = async (name: string) => (await owner().get('/estoque/itens')).body.find((i: { name: string }) => i.name === name);
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    setupApp(app);
+    await app.init();
+    prisma = app.get(PrismaService);
+
+    const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
+    const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
+    tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Burger do Estoque' })).body.id;
+    for (const m of ['cardapio', 'pdv', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
+    for (const [name, email, role] of [
+      ['Dono', 'dono@estoque.test', 'OWNER'],
+      ['Caixa', 'caixa@estoque.test', 'STAFF'],
+    ]) {
+      await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name, email, password: 'senha-forte-1', role });
+    }
+    ownerToken = (await http().post('/auth/login').send({ email: 'dono@estoque.test', password: 'senha-forte-1' })).body.accessToken;
+    staffToken = (await http().post('/auth/login').send({ email: 'caixa@estoque.test', password: 'senha-forte-1' })).body.accessToken;
+    await owner().get('/cardapio/store');
+    ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('compra do mercado: itens entram no estoque e viram UMA conta a pagar (sem duplicar)', async () => {
+    expect((await as(staffToken).get('/estoque/itens')).status).toBe(403);
+    const res = await owner()
+      .post('/estoque/compras')
+      .send({
+        supplier: 'Atacadão',
+        date: '2026-12-03',
+        accountCode: '3.1',
+        paid: false,
+        dueDate: '2026-12-10',
+        items: [
+          { name: 'Coxão duro', unit: 'KG', qty: 6, totalCents: 25794 },
+          { name: 'Ponta de peito', unit: 'KG', qty: 4, totalCents: 15196 },
+          { name: 'Pão brioche', unit: 'UN', qty: 100, totalCents: 15000 },
+        ],
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.totalCents).toBe(55990);
+    ids.purchase = res.body.id;
+    expect(await item('Coxão duro')).toMatchObject({ unit: 'KG', qtyMilli: 6000, avgCostCents: 4299 });
+    expect(await item('Pão brioche')).toMatchObject({ qtyMilli: 100000, avgCostCents: 150 });
+
+    await sync();
+    await sync();
+    const entries = await prisma.financialEntry.findMany({ where: { tenantId, source: 'estoque' }, include: { account: true } });
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ type: 'PAYABLE', amountCents: 55990, status: 'OPEN', counterparty: 'Atacadão' });
+    expect(entries[0].account.code).toBe('3.1');
+  });
+
+  it('segunda compra mais cara: custo médio ponderado e a ficha técnica acompanha', async () => {
+    ids.pao = (await item('Pão brioche')).id;
+    const lanche = await owner()
+      .post('/cardapio/products')
+      .send({ categoryId: ids.cat, name: 'Pão na chapa', priceCents: 800, costItems: [{ name: 'Pão', kind: 'INGREDIENT', costCents: 1, stockItemId: ids.pao, stockQty: 1 }] });
+    expect(lanche.body.costItems[0]).toMatchObject({ costCents: 150, stockItemId: ids.pao, stockQty: 1 });
+    ids.chapa = lanche.body.id;
+    await owner().post('/estoque/compras').send({ date: '2026-12-04', accountCode: '3.1', paid: true, items: [{ itemId: ids.pao, qty: 100, totalCents: 17000 }] });
+    expect(await item('Pão brioche')).toMatchObject({ qtyMilli: 200000, avgCostCents: 160 });
+    const p = await prisma.product.findUnique({ where: { id: ids.chapa } });
+    expect((p!.costItems as { costCents: number }[])[0].costCents).toBe(160);
+  });
+
+  it('produção do blend: tira a carne do estoque e entra o hambúrguer pronto com o custo real', async () => {
+    const coxao = (await item('Coxão duro')).id;
+    const ponta = (await item('Ponta de peito')).id;
+    const prep = await owner()
+      .post('/cardapio/preparos')
+      .send({
+        name: 'Hambúrguer da casa',
+        yieldQty: 100,
+        yieldLabel: 'hambúrguer de 100 g',
+        inputs: [
+          { name: 'Coxão duro', qty: 6, unit: 'KG', priceCents: 0, stockItemId: coxao },
+          { name: 'Ponta de peito', qty: 4, unit: 'KG', priceCents: 0, stockItemId: ponta },
+        ],
+      });
+    expect(prep.status).toBe(201);
+    expect(prep.body.unitCostCents).toBe(410); // preço veio do custo médio do estoque
+    ids.prep = prep.body.id;
+
+    // Meia receita: 50 hambúrgueres
+    const prod = await owner().post('/estoque/producao').send({ prepId: ids.prep, qty: 50 });
+    expect(prod.status).toBe(201);
+    expect(prod.body).toMatchObject({ costCents: 20495, unitCostCents: 410, item: { name: 'Hambúrguer da casa', unit: 'UN', qtyMilli: 50000 } });
+    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: 3000 });
+    expect(await item('Ponta de peito')).toMatchObject({ qtyMilli: 2000 });
+    const list = (await owner().get('/cardapio/preparos')).body;
+    expect(list[0].stockItemId).toBe(prod.body.item.id);
+  });
+
+  it('venda no balcão tira pela ficha técnica; quanto dá para montar; cancelamento devolve', async () => {
+    const xb = await owner()
+      .post('/cardapio/products')
+      .send({
+        categoryId: ids.cat,
+        name: 'X-Duplo',
+        priceCents: 3500,
+        costItems: [
+          { name: 'Hambúrguer', kind: 'INGREDIENT', costCents: 0, prepId: ids.prep, prepQty: 2 },
+          { name: 'Pão', kind: 'INGREDIENT', costCents: 0, stockItemId: ids.pao, stockQty: 1 },
+        ],
+      });
+    ids.xb = xb.body.id;
+    let montar = (await owner().get('/estoque/montar')).body;
+    expect(montar.find((m: { name: string }) => m.name === 'X-Duplo')).toMatchObject({ units: 25, limitedBy: 'Hambúrguer da casa' });
+    expect(montar.find((m: { name: string }) => m.name === 'Pão na chapa')).toMatchObject({ units: 200 });
+
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 });
+    const sale = await owner()
+      .post('/cardapio/pdv/vendas')
+      .send({ items: [{ productId: ids.xb, quantity: 3 }], payments: [{ key: 'PIX', amountCents: 10500 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(sale.status).toBe(201);
+    await sync();
+    await sync();
+    expect(await item('Hambúrguer da casa')).toMatchObject({ qtyMilli: 44000 });
+    expect(await item('Pão brioche')).toMatchObject({ qtyMilli: 197000 });
+    montar = (await owner().get('/estoque/montar')).body;
+    expect(montar.find((m: { name: string }) => m.name === 'X-Duplo').units).toBe(22);
+
+    await owner().post(`/cardapio/pdv/vendas/${sale.body.orderId}/cancelar`).send({ reason: 'Cliente desistiu da compra' });
+    await sync();
+    await sync();
+    expect(await item('Hambúrguer da casa')).toMatchObject({ qtyMilli: 50000 });
+    expect(await item('Pão brioche')).toMatchObject({ qtyMilli: 200000 });
+  });
+
+  it('contagem e perda acertam o saldo; compra cancelada sai do estoque e da conta a pagar', async () => {
+    const pao = await owner().post(`/estoque/itens/${ids.pao}/contagem`).send({ countedQty: 190, kind: 'PERDA', note: 'Pão mofado' });
+    expect(pao.body.qtyMilli).toBe(190000);
+    const moves = (await owner().get(`/estoque/itens/${ids.pao}/movimentos`)).body;
+    expect(moves[0]).toMatchObject({ kind: 'PERDA', qtyMilli: -10000, note: 'Pão mofado' });
+
+    // Compra já usada (a carne virou blend): não cancela, para o estoque não ficar negativo.
+    const blocked = await owner().delete(`/estoque/compras/${ids.purchase}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.message).toContain('já foi usada');
+    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: 3000 });
+
+    // Compra lançada errado e ainda não usada: cancela, sai do estoque e da conta a pagar.
+    const wrong = await owner()
+      .post('/estoque/compras')
+      .send({ supplier: 'Atacadão', date: '2026-12-04', accountCode: '3.1', paid: false, items: [{ itemId: (await item('Coxão duro')).id, qty: 2, totalCents: 9000 }] });
+    expect(wrong.status).toBe(201);
+    const c = await owner().delete(`/estoque/compras/${wrong.body.id}`);
+    expect(c.status).toBe(200);
+    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: 3000 });
+    await sync();
+    const entry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:compra:${wrong.body.id}` } });
+    expect(entry!.status).toBe('CANCELLED');
+  });
+  it('vende acima do saldo, registra falta e mantém o produto disponível', async () => {
+    await owner().put('/cardapio/store').send({ blockOutOfStock: true, isOpen: true });
+    const sale = await owner().post('/cardapio/pdv/vendas').send({
+      items: [{ productId: ids.xb, quantity: 26 }],
+      payments: [{ key: 'PIX', amountCents: 3500 * 26 }], kitchen: false, receipt: 'NAO_FISCAL',
+    });
+    expect(sale.status).toBe(201);
+    await sync();
+    expect((await owner().get('/estoque/montar')).body.find((m: { name: string }) => m.name === 'X-Duplo').units).toBe(0);
+    const slug = (await owner().get('/cardapio/store')).body.slug;
+    const menu = (await http().get(`/public/stores/${slug}`)).body;
+    const xb = menu.categories.flatMap((c: { products: { id: string; available: boolean }[] }) => c.products).find((p: { id: string }) => p.id === ids.xb);
+    expect(xb.available).toBe(true);
+    expect(await prisma.stockMove.findFirst({ where: { tenantId, kind: 'VENDA', alert: 'SEM_ESTOQUE', balanceAfterMilli: { lt: 0 } } })).not.toBeNull();
+  });
+
+  it('lança movimentos avulsos idempotentes e mostra o déficit valorizado no relatório', async () => {
+    const created = await owner().post('/estoque/itens').send({ name: 'Leite para teste', unit: 'L', minQty: 1, referenceCostCents: 1000 });
+    expect(created.status).toBe(201);
+    const path = `/estoque/itens/${created.body.id}/movimentos`;
+    const entry = { requestId: 'f922dc80-6871-4ace-8fc3-e8eac7b6982b', kind: 'ENTRADA_AVULSA', qty: 1, note: 'Saldo inicial' };
+    const exit = { requestId: 'e8ae2f39-3f63-4dbf-a95f-c7597b742a01', kind: 'SAIDA_AVULSA', qty: 2, note: 'Consumo interno' };
+    expect((await owner().post(path).send(entry)).body.qtyMilli).toBe(1000);
+    expect((await owner().post(path).send(exit)).body.qtyMilli).toBe(-1000);
+    expect((await owner().post(path).send(exit)).body.qtyMilli).toBe(-1000);
+    const moves = (await owner().get(path)).body;
+    expect(moves).toHaveLength(2);
+    expect(moves.find((m: { kind: string }) => m.kind === 'SAIDA_AVULSA')).toMatchObject({ balanceAfterMilli: -1000, alert: 'SEM_ESTOQUE', unitCostCents: 1000 });
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const report = await owner().get(`/estoque/relatorio?from=${day}&to=${day}`);
+    expect(report.status).toBe(200);
+    expect(report.body.totals).toContainEqual({ kind: 'SAIDA_AVULSA', count: 1, inCents: 0, outCents: 2000 });
+  });
+});

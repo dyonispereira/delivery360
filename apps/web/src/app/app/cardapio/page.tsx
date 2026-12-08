@@ -5,8 +5,13 @@ import Link from 'next/link';
 import { ErrorBox } from '@/components/ui';
 import { useCurrentTenant } from '../tenant-context';
 import { MenuEditor } from './menu-editor';
+import { PrepsEditor } from './preps-editor';
+import { EstoquePanel } from './estoque-panel';
 import { StoreSettings } from './store-settings';
 import { ZonesEditor } from './zones-editor';
+import { MarketingPanel } from './marketing-panel';
+import { TrackingSettings } from './tracking-settings';
+import { DistanceSettings } from './distance-settings';
 import { ChannelsEditor } from './channels';
 import { CampaignsPanel } from './campaigns-panel';
 import { PaymentAccount } from './payment-account';
@@ -16,10 +21,13 @@ import { SchedulingSettings } from './scheduling-settings';
 
 const TABS = [
   { id: 'menu', label: 'Cardápio' },
+  { id: 'preparos', label: 'Preparos' },
+  { id: 'estoque', label: 'Estoque' },
   { id: 'loja', label: 'Loja online' },
   { id: 'cupons', label: 'Cupons' },
-  { id: 'bairros', label: 'Bairros e taxas' },
+  { id: 'bairros', label: 'Taxa de entrega' },
   { id: 'canais', label: 'Canais de venda' },
+  { id: 'marketing', label: 'WhatsApp marketing' },
 ] as const;
 
 export default function CardapioPage() {
@@ -42,7 +50,7 @@ export default function CardapioPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Cardápio e loja</h1>
         <div className="flex gap-1 overflow-x-auto rounded-lg bg-zinc-100 p-1">
-          {TABS.filter((t) => t.id !== 'canais' || canEdit).map((t) => (
+          {TABS.filter((t) => !['canais', 'marketing', 'preparos', 'estoque'].includes(t.id) || canEdit).map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
@@ -54,10 +62,13 @@ export default function CardapioPage() {
         </div>
       </div>
       {tab === 'menu' && <MenuEditor canEdit={canEdit} />}
+      {tab === 'preparos' && canEdit && <PrepsEditor />}
+      {tab === 'estoque' && canEdit && <EstoquePanel />}
       {tab === 'loja' && (
         <div className="space-y-4">
           <StoreSettings canEdit={canEdit} />
           <SchedulingSettings canEdit={canEdit} />
+          <TrackingSettings canEdit={canEdit} />
           {canEdit && <PaymentAccount canConnect={tenant.role === null || tenant.role === 'OWNER'} />}
           {canEdit && <WhatsappAccount canDisconnect={tenant.role === null || tenant.role === 'OWNER'} />}
         </div>
@@ -68,8 +79,14 @@ export default function CardapioPage() {
           <CampaignsPanel canEdit={canEdit} />
         </div>
       )}
-      {tab === 'bairros' && <ZonesEditor canEdit={canEdit} />}
+      {tab === 'bairros' && (
+        <div className="space-y-4">
+          <DistanceSettings canEdit={canEdit} />
+          <ZonesEditor canEdit={canEdit} />
+        </div>
+      )}
       {tab === 'canais' && canEdit && <ChannelsEditor />}
+      {tab === 'marketing' && canEdit && <MarketingPanel />}
     </div>
   );
 }

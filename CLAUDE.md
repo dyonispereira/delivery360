@@ -1,11 +1,12 @@
-# Delivery360: guia rápido para o Claude
+# Restora360 (repo delivery360): guia rápido para o Claude
 
-Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do produto está em `docs/PROJETO.md`.
+Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do produto está em `docs/PROJETO.md` (versão curta para outro chat: `docs/PROJETO-resumo.md`).
 
 ## Stack
 - Monorepo pnpm + Turborepo.
 - `apps/api`: NestJS 11, Prisma 6 e Postgres (centavos em `Int`). Os módulos ficam em `src/<modulo>`.
 - `apps/web`: Next 16 (app router, client components) e Tailwind 4. Utilitários `card`, `btn-primary`, `btn-ghost`, `input` e `label` em `globals.css`.
+- `site/`: site institucional estático (restora360.com.br), sem build; GSAP + ScrollTrigger + Lenis em `site/vendor`. Guia: `docs/site-institucional.md`.
 - `packages/shared`: tipos e regras puras usados pela API e pela web. **Recompile depois de mudar** (`pnpm --filter @delivery360/shared build`).
 
 ## Comandos
@@ -34,18 +35,29 @@ Nunca use `migrate reset` nem `migrate dev`.
   - `events.publish(...)` alimenta o `GestaoSyncService`, que gera `FinancialEntry` idempotente por `externalKey`;
   - `memo: true` = só DRE.
 - Formulários: trave o botão de salvar durante o envio (estado `saving`) para não gravar em dobro. Listas com busca e "inserir novo": `components/combobox.tsx`.
-- Regras puras em módulos próprios com spec (`order-pricing.ts`, `coupon-rules.ts`, `loyalty-rules.ts`, `schedule.ts`, `fiscal/nfce.ts`).
+- Regras puras em módulos próprios com spec (`order-pricing.ts`, `coupon-rules.ts`, `loyalty-rules.ts`, `schedule.ts`, `fiscal/nfce.ts`, `trafego/attribution.ts`, `shared/promo-loss.ts`, `shared/prep.ts`, `shared/stock.ts`).
+- Estoque (`src/estoque/`): quantidade em milésimos da medida (1 kg = 1000) e custo médio; compra gera a conta a pagar pelo evento `estoque.compra` (não lançar de novo); a venda baixa no `pedido.recebido` (GestaoSync) pela ficha técnica. Compra já usada não cancela (corrigir pela contagem). Falta de insumo registra alerta e nunca bloqueia a venda. A opção Gerenciar estoque no produto controla a baixa da ficha. Ver `docs/PROJETO.md`.
+- Planos e módulos com preço em `/admin/planos`; regra `packagePrice` (plano + módulos fora do plano) em `@delivery360/shared`; catálogo `GET /public/catalog`. Módulo novo: código em `MODULE_CODES`, migração e preço no seed.
+- Portal de vendas (`src/vendas/`, `docs/portal-vendas.md`): vendedor = `StaffRole SELLER` (`@StaffOnly()` sem papéis = só escritório, sem vendedor); contrato com assinatura presencial e PDF enviado pelo Resend; pago → tenant `ONBOARDING` até a equipe liberar. Anual à vista: `annualQuote` (shared), `Tenant.prepaidUntil` + `prepaidModuleCodes` tiram o pacote da fatura mensal. Argumento de venda por plano/módulo: padrão em `shared/sales-pitch.ts`, editável no admin, sem prometer número.
+- Impressoras térmicas: perfis prontos em `shared/printers.ts` (modelo do caixa e da cozinha na loja; largura segue o modelo). Impressão pela janela do navegador; `escposDocument` pronto para impressão direta.
+- Informe diário (`whatsapp/whatsapp-daily-report.service.ts`, regra pura `daily-report.ts`): PNG do dia anterior às 9h de Brasília, só para o número em `WHATSAPP_DAILY_REPORT_RECIPIENTS` (`{"slug":"5565..."}`, vazio = desligado). Um envio por loja e dia (`whatsapp_daily_reports`: SENT, FAILED tenta de novo, UNCERTAIN não repete). Duas imagens: resumo/rankings e gráficos (`daily-report-charts.ts`: 7 dias com entregas, dias da semana mais fracos, hora, canal). Prévia e envio manual: `/admin/informe-diario/:tenantId`. Reenvio de teste: `WHATSAPP_DAILY_REPORT_RESEND=AAAA-MM-DD@<horário-limite ISO>`.
+- Tráfego pago: nossa equipe lança os números em `/admin/trafego`; o dono vê o resultado em `/app/trafego`. Novas campanhas apontam para o WhatsApp. O bot usa o marcador da campanha para enviar o cardápio com UTM. Números do anúncio: à mão/planilha ou automáticos da Meta (`trafego/meta-ads.ts`, `META_ADS_ACCESS_TOKEN`, conta `act_` por loja, campanha ligada por `metaCampaignId`, busca a cada 3 h; guia `docs/meta-ads.md`).
+- Marca: nome comercial **Restora360** (empresa GestorPec) em `packages/shared/src/brand.ts`; repo, pacotes `@delivery360/*`, env e Render mantêm o nome antigo. Domínio: `docs/dominio-e-marca.md`.
 - Demonstração: a Fornalha (`prisma/showcase.ts`, `addExtras()` idempotente, roda com `SEED_DEMO=true`). Login `dono@fornalha.local`.
+- Loja fixa de teste: **Lobão Burger** (Várzea Grande - MT, `/loja/lobao-burger`, `prisma/lobao-burger.ts`). Roda em todo deploy sem depender do `SEED_DEMO`, cria uma vez e não mexe mais. Dono `dono@lobaoburger.local`, senha `SEED_LOBAO_PASSWORD` (8+ caracteres, definida no painel do Render e reaplicada a cada deploy); `SEED_LOBAO=false` desliga.
+- Segredos só em variável de ambiente (nunca no código): segredo novo vai no `.env.example` sem valor e, se obrigatório, em `apps/api/src/config/env.ts`. Veja `SEGURANCA.md`.
 - Não comite `apps/web/AGENTS.md` nem `apps/web/tsconfig.tsbuildinfo` (gerados pelo `next dev`).
 
 ## Regras do dono (Dyonis): não quebrar
 1. **Caixa e contas a receber = valor que o cliente pagou de fato.** Descontos, cupons e fidelidade aparecem só como dedução na DRE (2.4).
-2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Delivery360 não guarda dinheiro.
+2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Restora360 não guarda dinheiro.
+   - Comissão da Restora360: split do Asaas (`payments/commission.service.ts`, `/admin/comissao`), DRE 2.6; regra pura em `@delivery360/shared` (`commissionCents`). Vendas sem split (fora do Asaas ou split que não saiu): fatura mensal pelo Asaas da GestorPec (`src/comissao/`). Relatório da plataforma: `/admin/financeiro` (`comissao/platform-report.ts`).
 3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API).
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;
    - use `orderOrigin()` de `@delivery360/shared`.
-5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. O pagamento pode ter vários cartões e rateio entre clientes.
+5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. Caixa aberto de um dia anterior (Brasília) trava venda e totem até fechar (`lockOpen(..., { sale: true })`). O pagamento pode ter vários cartões e rateio entre clientes.
+   - Emissor de NFC-e: **Focus NFe** (`fiscal/focus-nfe.ts`, conta GestorPec), um token por loja ou o geral `FOCUS_NFE_TOKEN_*`. Guia: `docs/nfce-focus.md`.
 
 ## Fluxo de trabalho
 - Um PR por item, com prints em `/mnt/project-files/<item>/`.

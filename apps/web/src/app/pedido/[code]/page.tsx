@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { formatBRL, ORDER_STATUS_LABELS, parseBRL, PAYMENT_METHOD_LABELS, RATING_LABELS, type OrderStatus, type OrderTracking } from '@delivery360/shared';
+import { formatBRL, ORDER_STATUS_LABELS, parseBRL, PAYMENT_METHOD_LABELS, RATING_LABELS, TIP_MAX_CENTS, TIP_MIN_CENTS, type OrderStatus, type OrderTracking } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { LiveMap } from '@/components/live-map';
@@ -162,7 +162,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
             <>
               <LiveMap courier={order.courierLocation} courierName={order.courierName} />
               <p className="text-xs text-zinc-500">
-                Atualizado às {new Date(order.courierLocation.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                Atualizado às {new Date(order.courierLocation.at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
               </p>
             </>
           ) : (
@@ -178,28 +178,36 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
       {pix && order.status === 'AWAITING_PAYMENT' && (
         <section className="card space-y-3">
           <h2 className="font-semibold">Pague com PIX para confirmar</h2>
-          <p className="text-sm text-zinc-600">
-            {order.payment?.pixQrImage ? 'Aponte a câmera do app do banco para o QR Code ou copie o código e cole em “PIX copia e cola”.' : 'Copie o código abaixo e cole no app do seu banco, em “PIX copia e cola”.'}
-            {order.payment?.expiresAt && (
-              <> O código vale até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</>
-            )}
-          </p>
-          {order.payment?.pixQrImage && <PixQr image={order.payment.pixQrImage} />}
-          <textarea readOnly className="input font-mono text-xs" rows={3} value={order.payment?.pixCopyPaste ?? ''} />
-          <button
-            className="btn-primary w-full"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(order.payment?.pixCopyPaste ?? '');
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2500);
-              } catch {
-                /* sem permissão de área de transferência: o cliente copia manualmente */
-              }
-            }}
-          >
-            {copied ? 'Copiado!' : 'Copiar código PIX'}
-          </button>
+          {order.payment?.pixCheckoutUrl && !order.payment.pixCopyPaste ? (
+            <a className="btn-primary block text-center" href={order.payment.pixCheckoutUrl} target="_blank" rel="noopener noreferrer">
+              Abrir Pix no Asaas
+            </a>
+          ) : (
+            <>
+              <p className="text-sm text-zinc-600">
+                {order.payment?.pixQrImage ? 'Aponte a câmera do app do banco para o QR Code ou copie o código e cole em “PIX copia e cola”.' : 'Copie o código abaixo e cole no app do seu banco, em “PIX copia e cola”.'}
+                {order.payment?.expiresAt && (
+                  <> O código vale até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}.</>
+                )}
+              </p>
+              {order.payment?.pixQrImage && <PixQr image={order.payment.pixQrImage} />}
+              <textarea readOnly className="input font-mono text-xs" rows={3} value={order.payment?.pixCopyPaste ?? ''} />
+              <button
+                className="btn-primary w-full"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(order.payment?.pixCopyPaste ?? '');
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2500);
+                  } catch {
+                    /* sem permissão de área de transferência: o cliente copia manualmente */
+                  }
+                }}
+              >
+                {copied ? 'Copiado!' : 'Copiar código PIX'}
+              </button>
+            </>
+          )}
           <p className="text-xs text-zinc-500">Esta página atualiza sozinha quando o pagamento for confirmado.</p>
           {order.payment?.canSimulate && (
             <button className="btn-ghost w-full" disabled={simulating} onClick={simulate}>
@@ -215,7 +223,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           <p className="text-sm text-zinc-600">
             {cardMsg ? 'O pagamento não foi aprovado. Confira os dados ou use outro cartão.' : 'Digite os dados do cartão para concluir o pedido.'}
             {order.payment?.expiresAt && (
-              <> O pagamento fica aberto até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</>
+              <> O pagamento fica aberto até {new Date(order.payment.expiresAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}.</>
             )}
           </p>
           {cardMsg && <ErrorBox message={cardMsg} />}
@@ -259,6 +267,9 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           )}
           {!!order.referralDiscountCents && (
             <div className="flex justify-between text-emerald-700"><dt>Indicação de amigo</dt><dd>−{formatBRL(order.referralDiscountCents)}</dd></div>
+          )}
+          {!!order.cashbackUsedCents && (
+            <div className="flex justify-between text-emerald-700"><dt>Cashback usado</dt><dd>−{formatBRL(order.cashbackUsedCents)}</dd></div>
           )}
           {!!order.rewardDiscountCents && (
             <div className="flex justify-between text-emerald-700"><dt>Prêmio: {order.rewardName} ({order.pointsSpent} pts)</dt><dd>−{formatBRL(order.rewardDiscountCents)}</dd></div>
@@ -402,7 +413,7 @@ function RatingCard({ order, code, onSaved }: { order: OrderTracking; code: stri
   );
 }
 
-const TIP_PRESETS = [300, 500, 1000];
+const TIP_PRESETS = [TIP_MIN_CENTS, 1000, 1500];
 
 /** Gorjeta para o motoboy por PIX. O restaurante recebe e repassa ao entregador. */
 function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string; onSaved: (o: OrderTracking) => void }) {
@@ -469,6 +480,10 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
 
   const customCents = custom ? parseBRL(custom) : null;
   const chosen = amount ?? customCents;
+  const validAmount = chosen !== null && chosen >= TIP_MIN_CENTS && chosen <= TIP_MAX_CENTS;
+  const amountError = custom.trim() && !validAmount
+    ? `Informe um valor de ${formatBRL(TIP_MIN_CENTS)} a ${formatBRL(TIP_MAX_CENTS)}.`
+    : null;
   const askCpf = !!error?.includes('CPF') || cpf !== '';
   return (
     <section className="card space-y-3">
@@ -485,6 +500,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
             onClick={() => {
               setAmount(c);
               setCustom('');
+              setError((current) => current?.includes('CPF') ? current : null);
             }}
           >
             {formatBRL(c)}
@@ -499,6 +515,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
           onChange={(e) => {
             setCustom(e.target.value);
             setAmount(null);
+            setError((current) => current?.includes('CPF') ? current : null);
           }}
         />
       </div>
@@ -508,10 +525,10 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
           <input className="input mt-1" inputMode="numeric" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(e.target.value)} />
         </label>
       )}
-      <ErrorBox message={error} />
+      <ErrorBox message={amountError ?? error} />
       <button
         className="btn-primary w-full"
-        disabled={busy || !chosen}
+        disabled={busy || !validAmount}
         onClick={() => void call('/tip', { amountCents: chosen, ...(cpf.trim() ? { document: cpf.trim() } : {}) })}
       >
         {busy ? 'Gerando PIX...' : chosen ? `Dar ${formatBRL(chosen)} de gorjeta` : 'Escolha um valor'}

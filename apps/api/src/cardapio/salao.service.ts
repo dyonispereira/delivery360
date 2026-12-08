@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { serviceFee, type SalaoTable, type TabDetail } from '@delivery360/shared';
@@ -6,12 +7,15 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { BulkTablesDto, CloseTabDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto } from './cardapio.dto';
 import { OrdersService, trackingCode } from './orders.service';
+import { activeModuleCodes } from '../access/access.rules';
 
 /** Cliente único do salão: o pedido de mesa não tem telefone (o "cliente" é a mesa). */
 const SALAO_CUSTOMER_KEY = 'salao';
 const KITCHEN: OrderStatus[] = ['PAID', 'IN_PREPARATION'];
 /** "Ana Beatriz Souza" → "Ana Beatriz": cabe no cartão da mesa e no comprovante. */
 const shortName = (name?: string | null) => name?.trim().split(/\s+/).slice(0, 2).join(' ') || null;
+/** Código do QR da mesa: aleatório e difícil de adivinhar. */
+const newQrToken = () => randomBytes(12).toString('base64url');
 const brl = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
 
 /**
@@ -146,9 +150,23 @@ export class SalaoService {
     const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { tenantId: true } });
     if (!store) throw new BadRequestException('Configure a loja em Cardápio e pedidos antes de usar o salão.');
 
-    const { priced, costOf } = await this.orders.priceStaffItems(tenantId, dto.items);
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const waiterName = shortName(user?.name);
+    return this.createRound(tenantId, table, dto, { userId, waiterName, roundBy: waiterName });
+  }
+
+  /**
+   * Cria a rodada na conta da mesa (abre a conta se precisar). Pelo garçom (userId) ou pelo cliente no QR Code
+   * (sem userId: a conta fica sem garçom até alguém assumir e a comanda sai como "Cliente (QR)").
+   */
+  private async createRound(
+    tenantId: string,
+    table: { id: string; name: string },
+    dto: TableOrderDto,
+    actor: { userId: string | null; waiterName: string | null; roundBy: string | null },
+  ) {
+    const { userId, waiterName } = actor;
+    const { priced, costOf } = await this.orders.priceStaffItems(tenantId, dto.items);
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
       // Uma conta aberta por mesa (open_key único): dois garçons ao mesmo tempo caem na mesma conta.
@@ -178,7 +196,7 @@ export class SalaoService {
           customerPhone: '',
           tabId: tab.id,
           tableName: tab.tableName,
-          waiterName,
+          waiterName: actor.roundBy,
           notes: dto.notes?.trim() || null,
           subtotalCents: priced.subtotalCents,
           promoDiscountCents: priced.promoDiscountCents,
@@ -199,17 +217,20 @@ export class SalaoService {
               options: { create: i.options.map((o) => ({ optionId: o.optionId, groupName: o.groupName, name: o.name, priceCents: o.priceCents })) },
             })),
           },
-          statusHistory: { create: { status: 'PAID', userId, note: `${tab.tableName}${waiterName ? ` · ${waiterName}` : ''}` } },
+          statusHistory: { create: { status: 'PAID', userId, note: `${tab.tableName}${actor.roundBy ? ` · ${actor.roundBy}` : ''}` } },
         },
       });
     });
     return { orderId: order.id, number: order.number, tab: await this.tabDetail(tenantId, order.tabId!) };
   }
 
-  /** Rodadas prontas na cozinha, de todas as mesas abertas: o painel "prontos para servir" do garçom. */
+  /**
+   * Rodadas prontas na cozinha: o painel "prontos para servir" do garçom. Inclui mesa já liberada
+   * com pedido que ficou na cozinha (o garçom entrega e marca como servido).
+   */
   async readyRounds(tenantId: string) {
     const orders = await this.prisma.order.findMany({
-      where: { tenantId, type: 'DINE_IN', status: 'READY', tab: { status: 'OPEN' } },
+      where: { tenantId, type: 'DINE_IN', status: 'READY', tabId: { not: null } },
       orderBy: { updatedAt: 'asc' },
       take: 50,
       include: {
@@ -249,6 +270,106 @@ export class SalaoService {
     await this.prisma.tableTab.update({ where: { id: tab.id }, data: { waiterId: userId, waiterName } });
     await this.audit.log({ tenantId, userId, action: 'tab.assumed', entity: 'table_tab', entityId: tab.id, before: { waiterName: tab.waiterName }, after: { waiterName } });
     return this.tabDetail(tenantId, tab.id);
+  }
+
+  // ---------- QR Code da mesa ----------
+
+  /** Liga ou desliga o pedido pelo QR Code (e garante o código de cada mesa). */
+  async setTableQr(tenantId: string, enabled: boolean) {
+    await this.prisma.store.update({ where: { tenantId }, data: { tableQrEnabled: enabled } });
+    return this.tableQrCodes(tenantId);
+  }
+
+  /** Mesas com o link do QR Code, para imprimir. Cria o código de quem ainda não tem. */
+  async tableQrCodes(tenantId: string) {
+    const missing = await this.prisma.diningTable.findMany({ where: { tenantId, qrToken: null }, select: { id: true } });
+    for (const t of missing) await this.prisma.diningTable.update({ where: { id: t.id }, data: { qrToken: newQrToken() } });
+    const [tables, store] = await Promise.all([
+      this.prisma.diningTable.findMany({ where: { tenantId, active: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, qrToken: true } }),
+      this.prisma.store.findUnique({ where: { tenantId }, select: { tableQrEnabled: true, displayName: true } }),
+    ]);
+    return { enabled: !!store?.tableQrEnabled, storeName: store?.displayName ?? '', tables: tables.map((t) => ({ id: t.id, name: t.name, token: t.qrToken! })) };
+  }
+
+  /** Troca o código de uma mesa (ex.: o adesivo foi copiado): o QR antigo para de funcionar. */
+  async resetTableQr(tenantId: string, tableId: string) {
+    const t = await this.prisma.diningTable.findFirst({ where: { id: tableId, tenantId } });
+    if (!t) throw new NotFoundException('Mesa não encontrada.');
+    await this.prisma.diningTable.update({ where: { id: t.id }, data: { qrToken: newQrToken() } });
+    return this.tableQrCodes(tenantId);
+  }
+
+  private async tableByToken(token: string) {
+    const t = await this.prisma.diningTable.findUnique({
+      where: { qrToken: token },
+      include: {
+        tenant: {
+          select: {
+            status: true,
+            modules: { select: { moduleCode: true, active: true, startsAt: true, endsAt: true } },
+            store: { select: { slug: true, displayName: true, logoUrl: true, tableQrEnabled: true } },
+          },
+        },
+      },
+    });
+    const modules = t ? activeModuleCodes(t.tenant.modules) : [];
+    if (!t || !t.active || t.tenant.status !== 'ACTIVE' || !t.tenant.store || !modules.includes('salao') || !modules.includes('cardapio')) throw new NotFoundException('Mesa não encontrada. Chame o garçom.');
+    return t;
+  }
+
+  /** O que o cliente vê ao ler o QR: a loja, a mesa e a conta até agora. */
+  async publicTable(token: string) {
+    const t = await this.tableByToken(token);
+    const store = t.tenant.store!;
+    const tab = await this.prisma.tableTab.findUnique({ where: { openKey: t.id }, select: { id: true } });
+    const detail = tab ? await this.tabDetail(t.tenantId, tab.id) : null;
+    const calls = await this.prisma.tableCall.findMany({ where: { tableId: t.id, resolvedAt: null }, select: { reason: true } });
+    return {
+      slug: store.slug,
+      storeName: store.displayName,
+      tableName: t.name,
+      enabled: store.tableQrEnabled,
+      pendingCalls: calls.map((c) => c.reason),
+      tab: detail
+        ? {
+            items: detail.rounds.filter((r) => r.status !== 'CANCELLED').flatMap((r) => r.items.map((i) => ({ name: i.name, quantity: i.quantity, totalCents: i.totalCents }))),
+            subtotalCents: detail.subtotalCents,
+            serviceFeeCents: detail.serviceFeeCents,
+            totalCents: detail.totalCents,
+            paidCents: detail.paidCents,
+          }
+        : null,
+    };
+  }
+
+  /** Pedido do cliente pelo QR: vira uma rodada da mesa e vai direto para a cozinha. */
+  async publicOrder(token: string, dto: TableOrderDto) {
+    if (!dto.items.length) throw new BadRequestException('Escolha pelo menos um item.');
+    const t = await this.tableByToken(token);
+    if (!t.tenant.store!.tableQrEnabled) throw new BadRequestException('Esta loja não recebe pedido pelo QR Code. Chame o garçom.');
+    const r = await this.createRound(t.tenantId, t, dto, { userId: null, waiterName: null, roundBy: 'Cliente (QR)' });
+    return { number: r.number, table: await this.publicTable(token) };
+  }
+
+  /** Cliente chama o garçom ou pede a conta. Um chamado aberto por motivo (apertar de novo não repete). */
+  async callWaiter(token: string, reason: 'WAITER' | 'BILL') {
+    const t = await this.tableByToken(token);
+    if (!t.tenant.store!.tableQrEnabled) throw new BadRequestException('Chame o garçom pessoalmente.');
+    const open = await this.prisma.tableCall.findFirst({ where: { tableId: t.id, reason, resolvedAt: null } });
+    if (!open) await this.prisma.tableCall.create({ data: { tenantId: t.tenantId, tableId: t.id, tableName: t.name, reason } });
+    return this.publicTable(token);
+  }
+
+  /** Chamados abertos, do mais antigo para o mais novo (tela do garçom). */
+  async openCalls(tenantId: string) {
+    const calls = await this.prisma.tableCall.findMany({ where: { tenantId, resolvedAt: null }, orderBy: { createdAt: 'asc' }, take: 50 });
+    return calls.map((c) => ({ id: c.id, tableId: c.tableId, tableName: c.tableName, reason: c.reason, createdAt: c.createdAt.toISOString() }));
+  }
+
+  async resolveCall(tenantId: string, userId: string, id: string) {
+    const r = await this.prisma.tableCall.updateMany({ where: { id, tenantId, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedById: userId } });
+    if (!r.count) throw new NotFoundException('Chamado não encontrado.');
+    return this.openCalls(tenantId);
   }
 
   // ---------- Conta ----------
@@ -381,6 +502,16 @@ export class SalaoService {
       if (remainingCents > 0) throw new ConflictException(`Ainda falta receber ${brl(remainingCents)} para liberar a mesa.`);
       if (remainingCents < 0) throw new ConflictException(`Os pagamentos passam do total em ${brl(-remainingCents)}. Estorne o pagamento a mais antes de liberar.`);
 
+      // Pagamento e produção são coisas separadas: com pedido ainda na cozinha, a equipe decide o que fazer.
+      const inKitchen = tab.orders.filter((o) => o.status === 'PAID' || o.status === 'IN_PREPARATION');
+      if (inKitchen.length && !dto.kitchen) {
+        throw new ConflictException(
+          `${inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está` : `Os pedidos ${inKitchen.map((o) => `#${o.number}`).join(', ')} ainda estão`} na cozinha. ` +
+            'Escolha se finaliza junto ou se deixa a cozinha terminar.',
+        );
+      }
+      const keep = dto.kitchen === 'KEEP' ? new Set(inKitchen.map((o) => o.id)) : new Set<string>();
+
       const payments = await tx.tabPayment.findMany({ where: { tabId }, orderBy: { createdAt: 'asc' } });
       // Forma de pagamento "principal" (a de maior valor), para relatórios por pedido.
       const byMethod = new Map<string, number>();
@@ -392,6 +523,13 @@ export class SalaoService {
         data: { status: 'CLOSED', openKey: null, closedAt: now, closedById: userId, paymentMethod: payments.length ? main : null, subtotalCents, serviceFeeCents, totalCents },
       });
       for (const o of tab.orders.filter((x) => x.status !== 'CANCELLED')) {
+        if (keep.has(o.id)) {
+          // Fica na cozinha com a conta paga; o garçom marca como servido/entregue depois.
+          await tx.order.update({ where: { id: o.id }, data: { paymentMethod: main } });
+          await tx.orderStatusHistory.create({ data: { orderId: o.id, status: o.status, userId, note: 'Mesa liberada com o pedido na cozinha' } });
+          await this.orders.publishReceived(tx, o.id, tenantId, o.totalCents, main);
+          continue;
+        }
         await tx.order.update({ where: { id: o.id }, data: { paymentMethod: main, status: 'COMPLETED', deliveredAt: o.deliveredAt ?? now } });
         if (o.status !== 'COMPLETED') {
           await tx.orderStatusHistory.create({ data: { orderId: o.id, status: 'COMPLETED', userId, note: 'Conta da mesa fechada' } });

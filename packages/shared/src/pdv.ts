@@ -100,6 +100,8 @@ export interface CashSessionView {
   id: string;
   status: 'OPEN' | 'CLOSED';
   openedAt: string;
+  /** Aberto num dia anterior (Brasília): vendas travadas até fechar. */
+  stale?: boolean;
   openedByName: string | null;
   closedAt: string | null;
   closedByName: string | null;
@@ -158,6 +160,8 @@ export interface Receipt {
   footer: string | null;
   widthMm: number;
   copies: number;
+  /** Modelo da impressora do caixa (PRINTER_PROFILES); null = só a largura. */
+  printerModel: string | null;
 }
 
 /** Chave de acesso em blocos de 4 (como sai no cupom). */

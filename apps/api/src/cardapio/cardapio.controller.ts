@@ -11,6 +11,7 @@ import {
   UpdateCouponDto,
   OptionDto,
   OptionGroupDto,
+  PrepDto,
   ProductDto,
   UpdateCategoryDto,
   UpdateOptionDto,
@@ -24,6 +25,7 @@ import {
 import { OrdersService } from './orders.service';
 import { CouponsService } from './coupons.service';
 import { CombosService } from './combos.service';
+import { PrepsService } from './preps.service';
 import { CampaignsService } from './campaigns.service';
 
 const UUID = new ParseUUIDPipe();
@@ -40,6 +42,7 @@ export class CardapioManageController {
     private readonly orders: OrdersService,
     private readonly coupons: CouponsService,
     private readonly combos: CombosService,
+    private readonly preps: PrepsService,
     private readonly campaigns: CampaignsService,
   ) {}
 
@@ -264,5 +267,32 @@ export class CardapioManageController {
   @Put('combos/:id')
   updateCombo(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: ComboDto) {
     return this.combos.update(t.tenantId, u.id, id, dto);
+  }
+
+  // ---------- Preparos (hambúrguer, molho...) ----------
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Get('preparos')
+  listPreps(@CurrentTenant() t: TenantContext) {
+    return this.preps.list(t.tenantId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('preparos')
+  createPrep(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PrepDto) {
+    return this.preps.create(t.tenantId, u.id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('preparos/:id')
+  updatePrep(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: PrepDto) {
+    return this.preps.update(t.tenantId, u.id, id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Delete('preparos/:id')
+  @HttpCode(204)
+  async removePrep(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    await this.preps.remove(t.tenantId, u.id, id);
   }
 }

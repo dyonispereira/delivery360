@@ -39,13 +39,18 @@ export class UpdateEntryDto {
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
 }
 
+/** Formas da baixa (como o dinheiro saiu ou entrou). */
+export const SETTLE_METHODS = ['DINHEIRO', 'PIX', 'CARTAO', 'BOLETO', 'TRANSFERENCIA'] as const;
+
 export class PayDto {
   @IsOptional() @Matches(DATE, DATE_MSG) paidAt?: string;
+  @IsOptional() @IsIn(SETTLE_METHODS) method?: (typeof SETTLE_METHODS)[number];
+  /** De/para qual conta: "Caixa da loja", "Banco do Brasil"... */
+  @IsOptional() @IsString() @MaxLength(60) account?: string;
 }
 
-export class PayManyDto {
+export class PayManyDto extends PayDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(200) @IsUUID('all', { each: true }) ids: string[];
-  @IsOptional() @Matches(DATE, DATE_MSG) paidAt?: string;
 }
 
 export class PeriodQuery {

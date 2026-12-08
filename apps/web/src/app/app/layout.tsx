@@ -9,6 +9,7 @@ import { Icon, Wordmark, type IconName } from '@/components/icons';
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { CurrentTenant, TenantCtx } from './tenant-context';
+import { OverdueBanner } from './faturas/overdue-banner';
 
 /** Sistema do restaurante: o menu é montado só com os módulos ativos do restaurante. */
 export default function RestaurantLayout({ children }: { children: React.ReactNode }) {
@@ -17,6 +18,8 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
   const pathname = usePathname();
   const [tenant, setTenant] = useState<CurrentTenant | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Venda fechada pelo portal de vendas, ainda em implantação: mostra o aviso em vez do sistema. */
+  const [onboarding, setOnboarding] = useState<string | null>(null);
 
   const loadTenant = useCallback(async (tenantId: string) => {
     setError(null);
@@ -42,6 +45,10 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       return;
     }
     session.setTenantId(tenantId);
+    if (!user.staffRole && user.tenants.find((t) => t.id === tenantId)?.status === 'ONBOARDING') {
+      setOnboarding(user.tenants.find((t) => t.id === tenantId)?.name ?? '');
+      return;
+    }
     void loadTenant(tenantId);
   }, [user, loading, router, loadTenant]);
 
@@ -57,6 +64,18 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
   }
 
   if (loading) return <Spinner />;
+  if (onboarding !== null)
+    return (
+      <div className="mx-auto max-w-md space-y-4 p-6 pt-16 text-center">
+        <div className="flex justify-center"><Wordmark /></div>
+        <div className="card space-y-2">
+          <h1 className="text-xl font-semibold">Bem-vindo{onboarding ? `, ${onboarding}` : ''}!</h1>
+          <p className="text-sm text-zinc-600">Contrato fechado. Nossa equipe está configurando o seu sistema (aguardando implantação).</p>
+          <p className="text-sm text-zinc-600">Avisamos pelo WhatsApp assim que estiver liberado. Aí é só entrar de novo com este e-mail e senha.</p>
+        </div>
+        <button className="btn-ghost" onClick={logout}>Sair</button>
+      </div>
+    );
   if (error)
     return (
       <div className="mx-auto max-w-md space-y-3 p-6">
@@ -80,7 +99,9 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/cardapio': 'menu',
     '/app/entregas': 'bike',
     '/app/trafego': 'megaphone',
+    '/app/faturas': 'shield',
   };
+  const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
   // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
   const waiter = tenant.role === 'WAITER';
   const nav = waiter ? [{ href: '/app/salao', label: 'Salão' }] : [
@@ -90,15 +111,18 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       ? [
           { href: '/app/pedidos', label: 'Painel de pedidos' },
           { href: '/app/cozinha', label: 'Cozinha' },
-          { href: '/app/pdv', label: 'PDV (balcão)' },
-          { href: '/app/salao', label: 'Salão (garçom)' },
-          { href: '/app/fidelidade', label: 'Fidelidade' },
         ]
       : []),
-    // Financeiro (Gestão) é só do dono e do gerente.
+    ...(tenant.activeModules.includes('pdv') ? [{ href: '/app/pdv', label: 'PDV (balcão)' }] : []),
+    ...(tenant.activeModules.includes('salao') ? [{ href: '/app/salao', label: 'Salão (garçom)' }] : []),
+    ...(tenant.activeModules.includes('cardapio') ? [{ href: '/app/fidelidade', label: 'Fidelidade' }] : []),
+    // Financeiro (Gestão) é só do dono e do gerente. PDV e Salão já entraram acima; serviços não têm tela.
     ...tenant.activeModules
+      .filter((m) => !MODULES[m].service && m !== 'pdv' && m !== 'salao')
       .filter((m) => m !== 'gestao' || tenant.role !== 'STAFF')
       .map((m) => ({ href: MODULES[m].path, label: MODULES[m].name })),
+    // Faturas da comissão da Restora360 (vendas fora do Asaas): só dono e gerente.
+    ...(ownerOrManager ? [{ href: '/app/faturas', label: 'Faturas Restora360' }] : []),
   ];
   const initials = user.name
     .split(/\s+/)
@@ -149,6 +173,9 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                   </Link>
                 );
               })}
+              <a href="mailto:contato@restora360.com.br" className="whitespace-nowrap rounded-lg px-3 py-2 text-sm text-zinc-300 hover:bg-white/10 hover:text-white">
+                Suporte por e-mail
+              </a>
             </nav>
             <div className="hidden p-4 md:block">
               <div className="rounded-2xl border border-white/10 bg-white/5 p-3">
@@ -156,7 +183,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                   <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-sm font-bold text-zinc-900">{initials}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold text-white">{user.name}</div>
-                    <div className="text-xs text-zinc-400">{tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Delivery360'}</div>
+                    <div className="text-xs text-zinc-400">{tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Restora360'}</div>
                   </div>
                   <button className="rounded-lg p-2 text-zinc-400 transition hover:bg-white/10 hover:text-white" onClick={logout} title="Sair" aria-label="Sair">
                     <Icon name="logout" />
@@ -180,7 +207,10 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
             </span>
             <button className="btn-ghost ml-auto py-1" onClick={logout}>Sair</button>
           </header>
-          <main className="p-4 md:p-8">{children}</main>
+          <main className="p-4 md:p-8">
+            {ownerOrManager && <OverdueBanner tenantId={tenant.id} />}
+            {children}
+          </main>
         </div>
       </div>
     </TenantCtx.Provider>

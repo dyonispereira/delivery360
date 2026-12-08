@@ -68,6 +68,8 @@ export default function SalaoPage() {
   const isMine = useCallback((waiterId: string | null | undefined) => !waiterId || waiterId === me, [me]);
   const [ready, setReady] = useState<ReadyRound[]>([]);
   const seenReady = useRef<Set<string> | null>(null);
+  const [calls, setCalls] = useState<TableCall[]>([]);
+  const seenCalls = useRef<Set<string> | null>(null);
   const [, force] = useState(0);
   const [view, setView] = useState<View>({ kind: 'tables' });
   const [tables, setTables] = useState<SalaoTable[] | null>(null);
@@ -77,10 +79,14 @@ export default function SalaoPage() {
 
   const loadTables = useCallback(async () => {
     try {
-      const [res, readyNow] = await Promise.all([
+      const [res, readyNow, callsNow] = await Promise.all([
         api<{ tables: SalaoTable[]; serviceFeeBps: number }>('/cardapio/salao/tables', { tenant: true }),
         api<ReadyRound[]>('/cardapio/salao/ready', { tenant: true }),
+        api<TableCall[]>('/cardapio/salao/calls', { tenant: true }).catch(() => [] as TableCall[]),
       ]);
+      // Cliente chamou pelo QR da mesa (garçom ou conta): avisa todo mundo do salão.
+      const newCalls = seenCalls.current ? callsNow.filter((c) => !seenCalls.current!.has(c.id)) : [];
+      seenCalls.current = new Set(callsNow.map((c) => c.id));
       // Alerta: prato novo pronto na cozinha (som + vibração). Na primeira leitura não avisa.
       // Em "Minhas mesas" só avisa dos pratos das mesas do garçom.
       const fresh = seenReady.current ? readyNow.filter((r) => !seenReady.current!.has(r.id) && (scopeRef.current === 'all' || isMine(r.tabWaiterId))) : [];
@@ -94,6 +100,16 @@ export default function SalaoPage() {
         }
         setToast(fresh.length === 1 ? `🔔 Pronto para servir: ${fresh[0].tableName ?? 'mesa'} (#${fresh[0].number})` : `🔔 ${fresh.length} pedidos prontos para servir`);
       }
+      if (newCalls.length) {
+        playAlert();
+        try {
+          navigator.vibrate?.([300, 100, 300]);
+        } catch {
+          /* sem vibração */
+        }
+        setToast(newCalls.length === 1 ? callLabel(newCalls[0]) : `🙋 ${newCalls.length} mesas chamando`);
+      }
+      setCalls(callsNow);
       setReady(readyNow);
       setTables(res.tables);
       setFeeBps(res.serviceFeeBps);
@@ -115,8 +131,8 @@ export default function SalaoPage() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  if (!tenant.activeModules.includes('cardapio')) {
-    return <ErrorBox message={`O módulo Cardápio e pedidos não está contratado para ${tenant.name}.`} />;
+  if (!tenant.activeModules.includes('salao')) {
+    return <ErrorBox message={`O módulo Salão e garçom não está contratado para ${tenant.name}.`} />;
   }
 
   const back = () => {
@@ -137,6 +153,14 @@ export default function SalaoPage() {
           onScope={setScope}
           isMine={isMine}
           ready={ready}
+          calls={calls}
+          onCallDone={async (id) => {
+            try {
+              setCalls(await api<TableCall[]>(`/cardapio/salao/calls/${id}/done`, { method: 'POST', tenant: true }));
+            } catch (e) {
+              setError((e as Error).message);
+            }
+          }}
           soundOn={soundUnlocked()}
           onSound={() => void unlockSound().then(() => { playAlert(); force((n) => n + 1); })}
           onServed={async (id) => {
@@ -197,6 +221,8 @@ function TablesGrid({
   onScope,
   isMine,
   ready,
+  calls,
+  onCallDone,
   soundOn,
   onSound,
   onServed,
@@ -213,6 +239,8 @@ function TablesGrid({
   error: string | null;
   canManage: boolean;
   ready: ReadyRound[];
+  calls: TableCall[];
+  onCallDone: (id: string) => Promise<void>;
   soundOn: boolean;
   onSound: () => void;
   onServed: (orderId: string) => Promise<void>;
@@ -261,6 +289,7 @@ function TablesGrid({
           </button>
         ))}
       </div>
+      <CallsPanel calls={calls} onDone={onCallDone} />
       <ReadyPanel ready={shownReady} showWaiter={scope === 'all'} onServed={onServed} />
       <ErrorBox message={error} />
       {!tables ? (
@@ -316,6 +345,50 @@ function TablesGrid({
  * Painel "prontos para servir", compacto: uma linha por pedido, o mais antigo no topo, vermelho
  * depois de alguns minutos. Toque na linha para ver os itens. Com muitos pedidos mostra só os primeiros.
  */
+type TableCall = { id: string; tableId: string; tableName: string; reason: 'WAITER' | 'BILL'; createdAt: string };
+
+function callLabel(c: TableCall) {
+  return c.reason === 'BILL' ? `🧾 ${c.tableName} pediu a conta` : `🙋 ${c.tableName} chamou o garçom`;
+}
+
+/** Chamados feitos pelo cliente no QR Code da mesa. Some quando alguém marca "Atendido". */
+function CallsPanel({ calls, onDone }: { calls: TableCall[]; onDone: (id: string) => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  if (calls.length === 0) return null;
+  return (
+    <section className="mb-4 overflow-hidden rounded-2xl border border-amber-300 bg-white">
+      <h2 className="flex items-center gap-2 bg-amber-50 px-3 py-2 text-sm font-bold">
+        Mesas chamando
+        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs text-white">{calls.length}</span>
+      </h2>
+      <ul className="divide-y divide-zinc-100">
+        {calls.map((c) => (
+          <li key={c.id} className="flex items-center gap-3 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{callLabel(c)}</p>
+              <p className="text-xs text-zinc-500">{sinceLabel(c.createdAt)}</p>
+            </div>
+            <button
+              className="btn-primary px-3 py-1.5 text-sm"
+              disabled={busy === c.id}
+              onClick={async () => {
+                setBusy(c.id);
+                try {
+                  await onDone(c.id);
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              {busy === c.id ? 'Salvando...' : 'Atendido'}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; showWaiter: boolean; onServed: (orderId: string) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -489,7 +562,7 @@ function TableView({ table, me, onBack, onAdd, onClose }: { table: SalaoTable; m
             <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
               <b>#{r.number}</b>
               <span className="text-zinc-500">
-                {new Date(r.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                {new Date(r.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}
                 {r.waiterName ? ` · ${r.waiterName}` : ''}
               </span>
               <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-semibold ${ROUND_TONE[r.status]}`}>{roundLabel(r.status)}</span>
@@ -717,8 +790,8 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
     }
   }
 
-  async function release() {
-    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: {} });
+  async function release(kitchen?: 'FINISH' | 'KEEP') {
+    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: kitchen ? { kitchen } : {} });
     if (next) onClosed(next.totalCents);
   }
 
@@ -857,14 +930,26 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
 
       {inKitchen.length > 0 && remaining <= 0 && (
         <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          {inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está na cozinha e` : `${inKitchen.length} pedidos ainda estão na cozinha e`} será{inKitchen.length > 1 ? 'ão' : ''} finalizado{inKitchen.length > 1 ? 's' : ''} ao liberar a mesa.
+          {inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está na cozinha.` : `${inKitchen.length} pedidos ainda estão na cozinha.`} Escolha abaixo o que fazer com ele
+          {inKitchen.length > 1 ? 's' : ''} ao liberar a mesa.
         </p>
       )}
       <ErrorBox message={error} />
       {remaining < 0 && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">Pagaram {formatBRL(-remaining)} a mais (um item foi cancelado ou a taxa foi tirada). Estorne um pagamento para acertar.</p>}
-      <button className="btn mt-2 w-full bg-emerald-600 py-4 text-base text-white" disabled={busy || remaining !== 0} onClick={() => void release()}>
-        {remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
-      </button>
+      {inKitchen.length > 0 && remaining === 0 ? (
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <button className="btn w-full bg-emerald-600 py-4 text-base text-white" disabled={busy} onClick={() => void release('KEEP')}>
+            Liberar mesa · cozinha termina
+          </button>
+          <button className="btn-ghost w-full py-4 text-base" disabled={busy} onClick={() => void release('FINISH')}>
+            Liberar e finalizar tudo
+          </button>
+        </div>
+      ) : (
+        <button className="btn mt-2 w-full bg-emerald-600 py-4 text-base text-white" disabled={busy || remaining !== 0} onClick={() => void release()}>
+          {remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
+        </button>
+      )}
     </>
   );
 }

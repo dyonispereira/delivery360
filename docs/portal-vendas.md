@@ -1,0 +1,68 @@
+# Portal de vendas (time comercial da GestorPec)
+
+PR #64 (anual à vista: PR #69). Depende do PR #65 (planos e módulos com preço, `Tenant.billingStartsAt`).
+
+## Para que serve
+O vendedor capta o restaurante, monta o pacote na hora (um plano pronto ou módulos avulsos),
+coleta os dados do cliente, apresenta o contrato e coleta a assinatura presencial no celular. O cliente paga pelo link da proposta
+(Pix ou cartão) no **Asaas da GestorPec**. Pago, o sistema cria o acesso do restaurante com os módulos contratados,
+mas em **"aguardando implantação"** até a equipe configurar e liberar.
+
+## Fluxo
+1. **Lead** (`/vendas`): restaurante, contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
+   O vendedor só vê os próprios leads; o super admin vê todos.
+2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.
+   Módulo que já vem no plano não cobra de novo. Desconto até o limite do admin (o super admin não tem limite).
+   Proposta nova cancela a anterior do mesmo lead. Validade em dias (padrão 7).
+3. **Contrato presencial**: no lead, abra a proposta e escolha **Coletar assinatura presencial**. Preencha os dados cadastrais e deixe o cliente escolher a senha. Mostre o texto gerado para leitura e aceite, depois entregue o celular para o responsável desenhar sua assinatura.
+4. **Confirmação**: o servidor guarda o PDF com a assinatura e o registro do vendedor e horário. A cópia é enviada por e-mail. Se o envio falhar, o vendedor pode baixar o PDF e tentar enviar de novo. Propostas antigas ainda pendentes podem ser assinadas nesse fluxo se estiverem dentro da validade.
+5. **Pagamento**: assinado, gera a cobrança no Asaas da GestorPec = **implantação + 1ª mensalidade** (com desconto).
+   Pix (QR na própria página) ou cartão (checkout transparente). Baixa pelo webhook do Asaas da GestorPec
+   (o mesmo da fatura mensal) ou pela conferência.
+6. **Acesso**: pago → cria o restaurante com status `ONBOARDING`, plano, módulos contratados, `billingStartsAt` = 1 mês
+   depois do pagamento (da 2ª mensalidade em diante vai na fatura mensal) e o dono com a senha que ele escolheu.
+   O dono entra e vê "estamos configurando". A equipe libera em `/admin/vendas` (Fila de implantação → Liberar acesso).
+
+## Anual à vista (PR #69)
+- Na montagem da proposta aparecem dois cards: **Anual à vista** (destaque, vem primeiro no celular) e **Mensal**.
+- Conta: 12 × mensalidade do pacote (plano + avulsos fora do plano), menos o % anual, arredondado uma vez no total.
+  A implantação fica fora da base e soma no "Total a pagar hoje". No anual não tem desconto em R$ na mensalidade.
+- Limites em Admin → Vendas → "Desconto anual à vista": oferta padrão 35%, vendedor até 40%, super admin até 45%.
+  O servidor confere a ordem (padrão ≤ vendedor ≤ admin, máx. 90%) e quem aplica.
+- A proposta congela modalidade, %, valor de tabela e total. Proposta antiga continua mensal.
+- Contrato: a cláusula 2 usa `{{condicao}}` (modalidade, referência, desconto, economia, 12 meses e total). Modelo próprio sem `{{condicao}}` recebe a condição no fim.
+- Pagamento só depois de assinar, numa cobrança única no Asaas (`venda:<id>`): um Pix, cartão em uma vez.
+  Cliques repetidos, pedidos simultâneos e webhooks repetidos não criam outra cobrança nem outro restaurante.
+- Pago: `prepaidUntil` = `billingStartsAt` = 12 meses depois (fuso de Brasília, fim de mês sem pular).
+  A fatura mensal não cobra o pacote pago até lá; módulo ligado depois e comissão sobre vendas seguem normais.
+- Recorrência automática no cartão/Pix do mensal: fica para depois (não prometer na tela).
+
+## Argumento de venda (PR #70)
+- Ao escolher o plano (ou módulos), aparece ao lado o painel **Como apresentar**: do que se trata, o que o restaurante ganha
+  e uma pergunta para puxar a conversa. Avulsos fora do plano entram no fim do painel.
+- Texto padrão em `packages/shared/src/sales-pitch.ts`, focado em resultado e **sem prometer número** (o spec barra %, "dobra", "garante").
+- Admin → Vendas → **Argumentos de venda**: edita cada plano e módulo (colunas `sales_pitch`, `sales_results`, `sales_hook`).
+  Campo vazio usa o padrão; "Voltar ao padrão" limpa tudo.
+
+## Admin (`/admin/vendas`, super admin)
+- Números do período: vendas, recebido no fechamento, mensalidade nova, aguardando implantação.
+- Vendedores: funil, vendas fechadas e comissão (% do fechamento, configurável).
+- Propostas em andamento e vendas fechadas.
+- Regras: desconto máximo, comissão do vendedor, validade e **modelo do contrato** (editável).
+- Vendedores são cadastrados em `/admin/equipe` com o papel "Vendedor".
+
+## Configuração (variáveis de ambiente)
+- `RESEND_API_KEY`: chave de envio no Render. Verifique `restora360.com.br` no Resend seguindo os registros DNS indicados no painel. O remetente é `contato@restora360.com.br`.
+- Asaas da GestorPec: `ASAAS_PLATFORM_API_KEY` e `ASAAS_PLATFORM_WEBHOOK_TOKEN` (já usados na fatura mensal).
+- Teste: `SALES_FAKE_SIGNATURE=true` simula pagamento (ignorado em produção).
+
+## Código
+- API: `apps/api/src/vendas/` (`sales-rules.ts` regras puras, `contract-email.ts` envio do PDF, `contract-pdf.ts`, `vendas.service.ts`).
+- Web: `apps/web/src/app/vendas`, `apps/web/src/app/proposta/[token]`, `apps/web/src/app/admin/vendas`.
+- Testes: `sales-rules.spec.ts`, `test/vendas.e2e-spec.ts`.
+
+## Pendente do Dyonis
+1. Comissão do vendedor: valor e base (hoje: % sobre o fechamento, padrão 0).
+2. Desconto máximo sem aprovação (hoje 0: só o admin dá desconto).
+3. Texto do contrato: o modelo padrão é RASCUNHO, precisa de revisão do jurídico (fidelidade, multa, foro marcados "A CONFIRMAR").
+4. Verificar o domínio no Resend e configurar `RESEND_API_KEY` no Render.

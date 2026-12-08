@@ -1,3 +1,4 @@
+import { formatBRL, PRINTER_MODEL_IDS, TIP_MAX_CENTS, TIP_MIN_CENTS } from '@delivery360/shared';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -7,6 +8,7 @@ import {
   IsIn,
   IsInt,
   IsISO8601,
+  IsNumber,
   IsOptional,
   IsString,
   type ValidationOptions,
@@ -40,6 +42,8 @@ export class UpdateStoreDto {
   @IsOptional() @Matches(/^\d{10,13}$/, { message: 'WhatsApp: só números, com DDD.' }) whatsapp?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsBoolean() isOpen?: boolean;
+  /** Estoque: parar de vender o que não tem insumo (desligado = vende e avisa). */
+  @IsOptional() @IsBoolean() blockOutOfStock?: boolean;
   @IsOptional() @IsBoolean() acceptsDelivery?: boolean;
   @IsOptional() @IsBoolean() acceptsPickup?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) minOrderCents?: number;
@@ -56,9 +60,37 @@ export class UpdateStoreDto {
   /** Impressoras térmicas: papel de 58 ou 80 mm. */
   @IsOptional() @IsIn([58, 80], { message: 'Papel: 58 ou 80 mm.' }) receiptWidthMm?: number;
   @IsOptional() @IsIn([58, 80], { message: 'Papel: 58 ou 80 mm.' }) kitchenWidthMm?: number;
+  /** Modelo da lista pronta de impressoras (vazio = nenhum). A largura do papel segue o modelo. */
+  @IsOptional() @IsIn(['', ...PRINTER_MODEL_IDS], { message: 'Modelo de impressora desconhecido.' }) receiptPrinterModel?: string;
+  @IsOptional() @IsIn(['', ...PRINTER_MODEL_IDS], { message: 'Modelo de impressora desconhecido.' }) kitchenPrinterModel?: string;
   @IsOptional() @IsBoolean() receiptAutoPrint?: boolean;
   @IsOptional() @IsInt() @Min(1, { message: 'Vias: de 1 a 3.' }) @Max(3, { message: 'Vias: de 1 a 3.' }) receiptCopies?: number;
   @IsOptional() @IsString() @MaxLength(200) receiptFooter?: string;
+  /** Meta Pixel da loja online: só números (vazio desliga). */
+  @IsOptional() @Matches(/^(\d{10,20})?$/, { message: 'Meta Pixel: cole só o número do pixel (10 a 20 dígitos).' }) metaPixelId?: string;
+  /** Google Analytics 4: G-XXXXXXX (vazio desliga). */
+  @IsOptional() @Matches(/^(G-[A-Z0-9]{4,15})?$/, { message: 'Google Analytics: use o ID que começa com G- (ex.: G-AB12CD34EF).' }) gaMeasurementId?: string;
+  /** Taxa de entrega: por bairro (ZONE) ou por distância (DISTANCE). */
+  @IsOptional() @IsIn(['ZONE', 'DISTANCE'], { message: 'Escolha cobrar por bairro ou por distância.' }) deliveryFeeMode?: 'ZONE' | 'DISTANCE';
+  @IsOptional() @IsNumber({}, { message: 'Latitude inválida.' }) @Min(-90) @Max(90) storeLat?: number;
+  @IsOptional() @IsNumber({}, { message: 'Longitude inválida.' }) @Min(-180) @Max(180) storeLng?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(20, { message: 'Use no máximo 20 faixas.' }) @ValidateNested({ each: true }) @Type(() => DistanceTierDto)
+  deliveryDistanceTiers?: DistanceTierDto[];
+}
+
+export class DistanceTierDto {
+  @IsNumber({}, { message: 'Distância inválida.' }) @Min(0.1, { message: 'A distância começa em 0,1 km.' }) @Max(100, { message: 'Distância até 100 km.' }) upToKm: number;
+  @IsInt() @Min(0) @Max(MAX_CENTS) feeCents: number;
+}
+
+/** Localização do cliente: pelo celular (lat/lng) ou pelo endereço digitado. */
+export class DeliveryFeeDto {
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
+  @IsOptional() @IsString() @MaxLength(120) street?: string;
+  @IsOptional() @IsString() @MaxLength(20) number?: string;
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
 }
 
 export class ZoneDto {
@@ -85,8 +117,31 @@ export class UpdateCategoryDto {
 
 export class CostItemDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada item da ficha técnica.' }) @MaxLength(80) name: string;
-  @IsIn(['INGREDIENT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+  @IsIn(['INGREDIENT', 'PRODUCT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
   @IsInt() @Min(0) @Max(MAX_CENTS) costCents: number;
+  /** Item que vem de um preparo: o custo é recalculado pelo preparo. */
+  @IsOptional() @IsUUID() prepId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(1000) prepQty?: number;
+  /** Item do estoque: o custo é o custo médio × quantidade, e a venda dá baixa. */
+  @IsOptional() @IsUUID() stockItemId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(100_000) stockQty?: number;
+}
+
+export class PrepInputDto {
+  @IsString() @MinLength(1, { message: 'Dê um nome a cada matéria-prima.' }) @MaxLength(80) name: string;
+  @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
+  @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
+  @IsInt() @Min(0) @Max(MAX_CENTS) priceCents: number;
+  /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
+  @IsOptional() @IsUUID() stockItemId?: string;
+}
+
+/** Preparo (hambúrguer, molho...): matéria-prima de uma receita e quantas unidades ela rende. */
+export class PrepDto {
+  @IsString() @MinLength(1, { message: 'Dê um nome ao preparo.' }) @MaxLength(80) name: string;
+  @IsInt({ message: 'O rendimento é um número inteiro (ex.: 100).' }) @Min(1, { message: 'O rendimento precisa ser pelo menos 1.' }) @Max(1_000_000) yieldQty: number;
+  @IsOptional() @IsString() @MaxLength(60) yieldLabel?: string;
+  @IsArray() @ArrayMinSize(1, { message: 'Cadastre pelo menos uma matéria-prima.' }) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => PrepInputDto) inputs: PrepInputDto[];
 }
 
 /** Preço em cada app, em centavos. Sem valor = mesmo preço da loja. */
@@ -105,6 +160,7 @@ export class ProductDto {
   @IsOptional() @IsInt() position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsBoolean() available?: boolean;
+  @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
   /** Outras despesas variáveis do produto, em pontos-base (100 = 1%). */
   @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
@@ -127,6 +183,7 @@ export class UpdateProductDto {
   @IsOptional() @IsInt() position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsBoolean() available?: boolean;
+  @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
   @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
@@ -184,10 +241,18 @@ export class CustomerInputDto {
   @IsString() @MaxLength(20) phone: string;
   /** CPF ou CNPJ: exigido pelo Asaas para o Pix. */
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Aniversário sem o ano (para a mensagem de parabéns no WhatsApp). */
+  @IsOptional() @IsInt() @Min(1) @Max(31) birthDay?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(12) birthMonth?: number;
 }
 
 export class AddressInputDto {
-  @IsUUID() zoneId: string;
+  /** Bairro da lista (taxa por bairro). Na taxa por distância pode vir vazio, com lat/lng. */
+  @IsOptional() @IsUUID() zoneId?: string;
+  /** Bairro digitado (taxa por distância). */
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
   @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
   @IsString() @MinLength(2) @MaxLength(120) street: string;
   @IsString() @MinLength(1) @MaxLength(20) number: string;
@@ -210,6 +275,8 @@ export class CreateOrderDto {
   @IsOptional() @IsISO8601() scheduledFor?: string;
   /** Prêmio da fidelidade trocado por pontos. */
   @IsOptional() @IsUUID() rewardId?: string;
+  /** O cliente quer usar o saldo de cashback neste pedido. */
+  @IsOptional() @IsBoolean() useCashback?: boolean;
   /** Indique e Ganhe: código de quem indicou (vem do link ?indicacao=). */
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
 }
@@ -218,11 +285,16 @@ export class CreateOrderDto {
 export class QuoteOrderDto {
   @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
   @IsOptional() @IsUUID() zoneId?: string;
+  /** Taxa por distância: localização do cliente. */
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
   @IsOptional() @IsIn(PAYMENT_METHODS) paymentMethod?: (typeof PAYMENT_METHODS)[number];
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
   @IsOptional() @IsUUID() rewardId?: string;
+  /** O cliente quer usar o saldo de cashback neste pedido. */
+  @IsOptional() @IsBoolean() useCashback?: boolean;
   @IsOptional() @IsString() @MaxLength(20) referralCode?: string;
   @IsOptional() @IsISO8601() scheduledFor?: string;
 }
@@ -240,8 +312,10 @@ export class RateOrderDto {
 }
 
 export class TipDto {
-  /** De R$ 1 a R$ 200. */
-  @IsInt() @Min(100, { message: 'A gorjeta mínima é R$ 1,00.' }) @Max(20_000, { message: 'A gorjeta máxima é R$ 200,00.' }) amountCents: number;
+  @IsInt()
+  @Min(TIP_MIN_CENTS, { message: `A gorjeta mínima é ${formatBRL(TIP_MIN_CENTS)}.` })
+  @Max(TIP_MAX_CENTS, { message: `A gorjeta máxima é ${formatBRL(TIP_MAX_CENTS)}.` })
+  amountCents: number;
   /** CPF de quem paga (quando a loja usa Asaas e o pedido ainda não tem). */
   @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
@@ -332,7 +406,7 @@ export class ChannelOrderDto {
 const COUPON_CODE = /^[A-Za-z0-9_-]{3,20}$/;
 
 export class CouponDto {
-  /** Obrigatório no cupom do restaurante; no impulso Delivery360 é gerado. */
+  /** Obrigatório no cupom do restaurante; no impulso Restora360 é gerado. */
   @IsOptional() @IsString() @Matches(COUPON_CODE, { message: 'Código: de 3 a 20 letras ou números, sem espaços.' }) code?: string;
   @IsOptional() @IsString() @MaxLength(120) description?: string;
   @IsIn(['PERCENT', 'FIXED', 'FREE_DELIVERY']) type: 'PERCENT' | 'FIXED' | 'FREE_DELIVERY';
@@ -404,7 +478,7 @@ export class ComboDto {
   @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ComboStepDto) steps: ComboStepDto[];
 }
 
-// ---------- Campanhas da rede (equipe Delivery360) ----------
+// ---------- Campanhas da rede (equipe Restora360) ----------
 
 export class CampaignDto {
   @IsString() @MaxLength(60) title: string;
@@ -429,7 +503,7 @@ export class CampaignDto {
   @IsOptional() @IsInt() @Min(1) @Max(1000) maxUsesPerCustomer?: number | null;
   @IsOptional() @IsBoolean() firstOrderOnly?: boolean;
   @IsOptional() @IsBoolean() combinesWithPromo?: boolean;
-  /** Parte do desconto bancada pela Delivery360 (10000 = 100%; 0 = tudo do restaurante). */
+  /** Parte do desconto bancada pela Restora360 (10000 = 100%; 0 = tudo do restaurante). */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) platformShareBps?: number;
 }
 
@@ -470,6 +544,14 @@ export class TableOrderDto {
   @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
 
+export class TableQrDto {
+  @IsBoolean() enabled: boolean;
+}
+/** Cliente na mesa: chamar o garçom (WAITER) ou pedir a conta (BILL). */
+export class TableCallDto {
+  @IsIn(['WAITER', 'BILL']) reason: 'WAITER' | 'BILL';
+}
+
 const TAB_METHODS = ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as const;
 type TabMethod = (typeof TAB_METHODS)[number];
 
@@ -478,6 +560,11 @@ export class CloseTabDto {
   @IsOptional() @IsIn(TAB_METHODS) paymentMethod?: TabMethod;
   /** Cobrar a taxa de serviço da loja (o cliente pode recusar). */
   @IsOptional() @IsBoolean() serviceFee?: boolean;
+  /**
+   * Pedido ainda na cozinha ao liberar a mesa: FINISH finaliza junto (cliente foi embora);
+   * KEEP deixa a cozinha terminar (sai como viagem ou entrega depois). Sem escolher, a API pergunta.
+   */
+  @IsOptional() @IsIn(['FINISH', 'KEEP']) kitchen?: 'FINISH' | 'KEEP';
 }
 
 /** Um pagamento da conta da mesa (um cartão, um Pix, dinheiro). */
@@ -506,6 +593,11 @@ export class LoyaltyProgramDto {
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) referralFriendCents?: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) referralMinOrderCents?: number;
   @IsOptional() @IsInt() @Min(0) @Max(1_000_000) referralReferrerPoints?: number;
+  @IsOptional() @IsBoolean() cashbackEnabled?: boolean;
+  /** Pontos-base: 500 = 5%. De 0,5% a 30%. */
+  @IsOptional() @IsInt() @Min(50, { message: 'O cashback precisa ser de pelo menos 0,5%.' }) @Max(3000, { message: 'O cashback vai até 30%.' }) cashbackBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(3650) cashbackExpireDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) cashbackMinOrderCents?: number;
 }
 
 export class LoyaltyRewardDto {
@@ -569,6 +661,14 @@ export class PdvSaleDto {
   @IsBoolean() kitchen: boolean;
   /** Cupom não fiscal ou NFC-e. */
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
+  /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+}
+
+/** Pix do balcão: valor a cobrar e, se o cliente quiser, o CPF/CNPJ dele. */
+export class PdvPixDto {
+  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
 export class CancelSaleDto {
@@ -582,6 +682,11 @@ export class EmitNfceDto {
 export class FiscalSettingsDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsIn(['HOMOLOGACAO', 'PRODUCAO']) environment?: 'HOMOLOGACAO' | 'PRODUCAO';
+  /** Emissor: simulado (teste) ou Focus NFe (real). */
+  @IsOptional() @IsIn(['simulado', 'focus'], { message: 'Emissor inválido.' }) provider?: 'simulado' | 'focus';
+  /** Tokens da empresa na Focus NFe (só se for trocar; guardados cifrados). */
+  @IsOptional() @IsString() @MinLength(10, { message: 'Token da Focus muito curto.' }) @MaxLength(120) focusTokenHomolog?: string;
+  @IsOptional() @IsString() @MinLength(10, { message: 'Token da Focus muito curto.' }) @MaxLength(120) focusTokenProd?: string;
   @IsOptional() @Matches(/^\d{14}$/, { message: 'CNPJ: 14 números.' }) cnpj?: string;
   @IsOptional() @Matches(/^(\d{2,14}|ISENTO)$/, { message: 'Inscrição estadual: só números (ou ISENTO).' }) stateRegistration?: string;
   @IsOptional() @IsString() @MaxLength(120) legalName?: string;
@@ -629,4 +734,6 @@ export class TotemPayDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
 }

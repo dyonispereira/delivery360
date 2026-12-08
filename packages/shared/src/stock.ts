@@ -1,0 +1,117 @@
+/**
+ * Estoque: itens comprados (carne, pão, queijo, refrigerante...) com saldo e custo médio.
+ * Quantidades em milésimos da medida do item (1 kg = 1000; 1 unidade = 1000), para não errar conta com vírgula.
+ * O custo médio é por 1 medida do item (ex.: R$ 42,99 o kg).
+ */
+import type { CostItem } from './costing';
+import type { PrepUnit } from './prep';
+
+export type StockUnit = PrepUnit;
+
+export const STOCK_UNIT_SHORT: Record<StockUnit, string> = { KG: 'kg', G: 'g', L: 'L', ML: 'ml', UN: 'un' };
+
+/** Tipos de movimento do estoque. */
+export type StockMoveKind = 'COMPRA' | 'PRODUCAO_ENTRADA' | 'PRODUCAO_SAIDA' | 'VENDA' | 'ESTORNO_VENDA' | 'AJUSTE' | 'PERDA' | 'COMPRA_CANCELADA' | 'ENTRADA_AVULSA' | 'SAIDA_AVULSA';
+
+export const STOCK_MOVE_LABELS: Record<StockMoveKind, string> = {
+  COMPRA: 'Compra',
+  ENTRADA_AVULSA: 'Entrada avulsa',
+  SAIDA_AVULSA: 'Saída avulsa',
+  PRODUCAO_ENTRADA: 'Produção (entrou)',
+  PRODUCAO_SAIDA: 'Produção (usado)',
+  VENDA: 'Venda',
+  ESTORNO_VENDA: 'Pedido cancelado (voltou)',
+  AJUSTE: 'Ajuste de contagem',
+  PERDA: 'Perda',
+  COMPRA_CANCELADA: 'Compra cancelada',
+};
+
+/** Contas do DRE para a compra de estoque (vira conta a pagar). */
+export const STOCK_PURCHASE_ACCOUNTS = [
+  { code: '3.1', label: 'Alimentos' },
+  { code: '3.2', label: 'Bebidas' },
+  { code: '3.3', label: 'Embalagens' },
+] as const;
+
+export const toMilli = (qty: number) => Math.round(qty * 1000);
+export const fromMilli = (milli: number) => milli / 1000;
+
+/** Custo médio ponderado depois de uma entrada. Saldo zerado ou negativo: vale o custo da entrada. */
+export function weightedAvgCost(balanceMilli: number, avgCents: number, inMilli: number, inUnitCents: number): number {
+  if (inMilli <= 0) return avgCents;
+  if (balanceMilli <= 0) return inUnitCents;
+  return Math.round((balanceMilli * avgCents + inMilli * inUnitCents) / (balanceMilli + inMilli));
+}
+
+/** Custo de uma quantidade (em milésimos) pelo custo de 1 medida. */
+export const costOfMilli = (milli: number, unitCents: number) => Math.round((milli * unitCents) / 1000);
+
+/**
+ * Quanto 1 unidade do produto tira do estoque, pela ficha técnica.
+ * Item ligado ao estoque: a quantidade dele. Preparo: as unidades do preparo pronto (se o preparo tem item no estoque).
+ */
+export function productConsumption(items: CostItem[], prepStockItem: Map<string, string>): Map<string, number> {
+  const out = new Map<string, number>();
+  const add = (id: string, milli: number) => out.set(id, (out.get(id) ?? 0) + milli);
+  for (const i of items) {
+    if (i.stockItemId && i.stockQty) add(i.stockItemId, toMilli(i.stockQty));
+    else if (i.prepId) {
+      const stockId = prepStockItem.get(i.prepId);
+      if (stockId) add(stockId, toMilli(i.prepQty ?? 1));
+    }
+  }
+  return out;
+}
+
+/**
+ * Quantas unidades do produto dá para montar com o saldo atual (o item que acaba primeiro manda).
+ * null quando a ficha técnica não usa nenhum item do estoque.
+ */
+export function buildableUnits(consumption: Map<string, number>, balances: Map<string, number>): { units: number; limitingItemId: string } | null {
+  let best: { units: number; limitingItemId: string } | null = null;
+  for (const [id, need] of consumption) {
+    if (need <= 0) continue;
+    const units = Math.max(0, Math.floor((balances.get(id) ?? 0) / need));
+    if (!best || units < best.units) best = { units, limitingItemId: id };
+  }
+  return best;
+}
+
+/** Item do estoque como a API devolve. */
+export interface StockItem {
+  id: string;
+  name: string;
+  unit: StockUnit;
+  /** Saldo em milésimos (1 kg = 1000). */
+  qtyMilli: number;
+  /** Custo médio de 1 medida (ex.: 1 kg). */
+  avgCostCents: number;
+  referenceCostCents?: number | null;
+  /** Saldo mínimo para avisar (milésimos). */
+  minQtyMilli: number | null;
+  /** Preparo que produz este item (ex.: Hambúrguer da casa). */
+  prepId: string | null;
+}
+
+
+export const stockUnitCost = (item: Pick<StockItem, 'avgCostCents' | 'referenceCostCents'>) =>
+  item.avgCostCents > 0 ? item.avgCostCents : item.referenceCostCents ?? 0;
+
+export function stockAlert(item: { qtyMilli: number; minQtyMilli: number | null }): 'SEM_ESTOQUE' | 'BAIXO' | null {
+  if (item.qtyMilli <= 0) return 'SEM_ESTOQUE';
+  return item.minQtyMilli !== null && item.qtyMilli < item.minQtyMilli ? 'BAIXO' : null;
+}
+
+
+/** Medidas intercambiáveis na ficha, mantendo a quantidade armazenada na medida do estoque. */
+export function stockMeasureOptions(unit: StockUnit): StockUnit[] {
+  if (unit === 'L' || unit === 'ML') return ['L', 'ML'];
+  if (unit === 'KG' || unit === 'G') return ['KG', 'G'];
+  return ['UN'];
+}
+
+export function convertStockQty(qty: number, from: StockUnit, to: StockUnit): number {
+  if (from === to) return qty;
+  if (!stockMeasureOptions(to).includes(from)) return NaN;
+  return to === 'L' || to === 'KG' ? qty / 1000 : qty * 1000;
+}

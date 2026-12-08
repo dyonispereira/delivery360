@@ -27,10 +27,17 @@ PORT=3333 node apps/api/dist/main.js &
 API_PID=$!
 trap 'kill $API_PID 2>/dev/null || true' EXIT
 
-for _ in $(seq 1 30); do
-  curl -sf http://127.0.0.1:3333/health >/dev/null && break
+api_ok=false
+for _ in $(seq 1 60); do
+  if curl -sf http://127.0.0.1:3333/health >/dev/null; then api_ok=true; break; fi
+  # A API caiu ao ligar (variável de ambiente errada, banco fora do ar...): para aqui, com o motivo logo acima no log.
+  if ! kill -0 "$API_PID" 2>/dev/null; then
+    echo "[início] A API NÃO LIGOU. O motivo está nas linhas acima (procure por [configuração] Erro ou Error)."
+    exit 1
+  fi
   sleep 1
 done
+$api_ok || echo "[início] A API ainda não respondeu em 60 s; o site sobe mesmo assim."
 
 cd apps/web
 exec ./node_modules/.bin/next start -p "${PORT:-10000}"

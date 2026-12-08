@@ -36,12 +36,25 @@ const STATUS_TONE: Partial<Record<OrderStatus, string>> = {
   COMPLETED: 'bg-emerald-100 text-emerald-800',
   CANCELLED: 'bg-zinc-100 text-zinc-500',
 };
-const MODULE_ICON: Record<ModuleCode, IconName> = { gestao: 'wallet', cardapio: 'menu', entregas: 'bike', trafego: 'megaphone' };
+const MODULE_ICON: Record<ModuleCode, IconName> = {
+  gestao: 'wallet',
+  cardapio: 'menu',
+  pdv: 'register',
+  salao: 'table',
+  entregas: 'bike',
+  trafego: 'megaphone',
+  redes: 'spark',
+  consultoria: 'chart',
+};
 const MODULE_GRAD: Record<ModuleCode, string> = {
   gestao: 'from-amber-400 to-orange-500',
   cardapio: 'from-orange-500 to-red-600',
   entregas: 'from-red-500 to-rose-700',
+  pdv: 'from-orange-400 to-red-500',
+  salao: 'from-rose-400 to-red-600',
   trafego: 'from-yellow-400 to-amber-600',
+  redes: 'from-pink-500 to-rose-600',
+  consultoria: 'from-zinc-600 to-zinc-800',
 };
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -55,6 +68,8 @@ export default function RestaurantHome() {
   const hasMenu = tenant.activeModules.includes('cardapio');
   const canMoney = tenant.role !== 'STAFF';
   const inactive = MODULE_CODES.filter((m) => !tenant.activeModules.includes(m));
+  const systemModules = tenant.activeModules.filter((m) => !MODULES[m].service);
+  const services = tenant.activeModules.filter((m) => MODULES[m].service);
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
 
@@ -147,7 +162,7 @@ export default function RestaurantHome() {
       : []),
     ...campaigns.map((c) => ({
       id: `c-${c.id}`,
-      eyebrow: c.label || 'Campanha Delivery360',
+      eyebrow: c.label || 'Campanha Restora360',
       title: c.title,
       text: c.subtitle ?? 'Campanha ativa na sua loja.',
       cta: { label: 'Ver campanhas', href: '/app/cardapio' },
@@ -162,8 +177,8 @@ export default function RestaurantHome() {
         { label: 'Pedidos hoje', value: String(stats.count), icon: 'orders', grad: 'from-orange-500 to-red-600' },
         ...(canMoney
           ? [
-              { label: 'Vendido hoje', value: formatBRL(stats.revenue), icon: 'money' as IconName, grad: 'from-amber-400 to-orange-500' },
-              { label: 'Ticket médio', value: formatBRL(stats.ticket), icon: 'ticket' as IconName, grad: 'from-yellow-400 to-amber-500' },
+              { label: 'Vendido hoje (valor pago)', value: formatBRL(stats.revenue), icon: 'money' as IconName, grad: 'from-amber-400 to-orange-500' },
+              { label: 'Ticket médio (valor pago)', value: formatBRL(stats.ticket), icon: 'ticket' as IconName, grad: 'from-yellow-400 to-amber-500' },
             ]
           : []),
         { label: 'Em andamento', value: String(stats.live.length), icon: 'flame', grad: 'from-red-500 to-rose-700', hint: stats.live.length ? 'ao vivo' : undefined },
@@ -259,7 +274,7 @@ export default function RestaurantHome() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold">{o.customerName}</div>
                       <div className="text-xs text-zinc-500">
-                        {new Date(o.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                        {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}
                         {o.channel && o.channel !== 'LOJA' ? ` · ${CHANNEL_LABELS[o.channel]}` : ''}
                       </div>
                     </div>
@@ -278,7 +293,7 @@ export default function RestaurantHome() {
       <div>
         <h2 className="mb-3 font-bold">Seus módulos</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {tenant.activeModules.map((m) => (
+          {systemModules.map((m) => (
             <Link key={m} href={MODULES[m].path} className="card group relative overflow-hidden p-4 transition hover:-translate-y-0.5 hover:shadow-lg">
               <span className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br text-white shadow-md ${MODULE_GRAD[m]}`}>
                 <Icon name={MODULE_ICON[m]} />
@@ -291,6 +306,11 @@ export default function RestaurantHome() {
             </Link>
           ))}
         </div>
+        {services.length > 0 && (
+          <p className="mt-3 text-sm text-zinc-600">
+            Serviços da nossa equipe: {services.map((m) => MODULES[m].name).join(', ')}.
+          </p>
+        )}
         {inactive.length > 0 && (
           <p className="mt-3 text-xs text-zinc-500">
             Não contratados: {inactive.map((m) => MODULES[m].name).join(', ')}. Fale com seu gestor de conta para ativar.

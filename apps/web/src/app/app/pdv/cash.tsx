@@ -5,8 +5,10 @@ import { formatBRL, parseBRL, type CashSessionView } from '@delivery360/shared';
 import { Badge, ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+/** Dia no fuso da loja, para saber se o caixa fechou em outro dia. */
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** Caixa aberto: resumo por forma de pagamento, sangria/suprimento e fechamento com a contagem. Embaixo, os caixas anteriores. */
 export function CashPanel({ session, onChange }: { session: CashSessionView | null; onChange: () => void }) {
@@ -54,7 +56,7 @@ export function CashPanel({ session, onChange }: { session: CashSessionView | nu
                 {history.map((h) => (
                   <tr key={h.id}>
                     <td className="py-1.5 pr-3">
-                      {dateTime(h.openedAt)} até {h.closedAt ? time(h.closedAt) : '...'}
+                      {dateTime(h.openedAt)} até {h.closedAt ? (dayOf(h.closedAt) === dayOf(h.openedAt) ? time(h.closedAt) : dateTime(h.closedAt)) : '...'}
                     </td>
                     <td className="py-1.5 pr-3">{h.closedByName ?? '-'}</td>
                     <td className="py-1.5 pr-3 text-right">{formatBRL(h.summary.salesCents)}</td>

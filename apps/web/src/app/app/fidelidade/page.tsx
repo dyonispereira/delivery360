@@ -18,6 +18,10 @@ interface Program {
   referralFriendCents: number;
   referralMinOrderCents: number;
   referralReferrerPoints: number;
+  cashbackEnabled: boolean;
+  cashbackBps: number;
+  cashbackExpireDays: number;
+  cashbackMinOrderCents: number;
 }
 interface Reward {
   id: string;
@@ -51,6 +55,8 @@ interface Overview {
     clubCents: number;
     referralCents: number;
     newReferred: number;
+    cashbackIssuedCents?: number;
+    cashbackUsedCents?: number;
   };
 }
 interface Customer {
@@ -62,6 +68,7 @@ interface Customer {
   orders: number;
   referrals: number;
   points: number;
+  cashbackCents?: number;
   earned12m: number;
   level: string | null;
 }
@@ -133,7 +140,7 @@ export default function FidelidadePage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-semibold">Fidelidade</h1>
-        <p className="text-sm text-zinc-500">Pontos por pedido, prêmios, clube de benefícios e Indique e Ganhe. O cliente é reconhecido pelo telefone.</p>
+        <p className="text-sm text-zinc-500">Pontos por pedido, prêmios, cashback, clube de benefícios e Indique e Ganhe. O cliente é reconhecido pelo telefone.</p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -142,9 +149,13 @@ export default function FidelidadePage() {
         <Stat
           label="Custo da fidelidade"
           value={formatBRL(m.discountCents)}
-          hint={`Prêmios ${formatBRL(m.rewardCents)} · clube ${formatBRL(m.clubCents)} · indicação ${formatBRL(m.referralCents)}`}
+          hint={`Prêmios ${formatBRL(m.rewardCents)} · clube ${formatBRL(m.clubCents)} · indicação ${formatBRL(m.referralCents)}${m.cashbackUsedCents ? ` · cashback ${formatBRL(m.cashbackUsedCents)}` : ''}`}
         />
-        <Stat label="Clientes novos por indicação" value={String(m.newReferred)} hint="Neste mês" />
+        {data.program.cashbackEnabled ? (
+          <Stat label="Cashback dado no mês" value={formatBRL(m.cashbackIssuedCents ?? 0)} hint={`${formatBRL(m.cashbackUsedCents ?? 0)} já usados em pedidos`} />
+        ) : (
+          <Stat label="Clientes novos por indicação" value={String(m.newReferred)} hint="Neste mês" />
+        )}
       </div>
       <p className="text-xs text-zinc-500">
         No financeiro, o caixa recebe o que o cliente pagou. O valor dos benefícios aparece só no DRE, em &quot;Descontos e cupons&quot;.
@@ -172,8 +183,11 @@ function ProgramForm({ program, canEdit, onSaved }: { program: Program; canEdit:
   const [p, setP] = useState(program);
   const [friend, setFriend] = useState(money(program.referralFriendCents));
   const [min, setMin] = useState(money(program.referralMinOrderCents));
+  const [cbPct, setCbPct] = useState(String(program.cashbackBps / 100).replace('.', ','));
+  const [cbMin, setCbMin] = useState(money(program.cashbackMinOrderCents));
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const set = <K extends keyof Program>(k: K, v: Program[K]) => {
     setP({ ...p, [k]: v });
     setSaved(false);
@@ -184,19 +198,40 @@ function ProgramForm({ program, canEdit, onSaved }: { program: Program; canEdit:
     const referralFriendCents = parseBRL(friend || '0');
     const referralMinOrderCents = parseBRL(min || '0');
     if (referralFriendCents === null || referralMinOrderCents === null) return setError('Confira os valores da indicação.');
+    const pct = Number(cbPct.replace(',', '.'));
+    const cashbackMinOrderCents = parseBRL(cbMin || '0');
+    if (!Number.isFinite(pct) || pct < 0.5 || pct > 30) return setError('O cashback vai de 0,5% a 30%.');
+    if (cashbackMinOrderCents === null) return setError('Confira o pedido mínimo do cashback.');
+    setSaving(true);
     try {
-      await api('/cardapio/fidelidade', { method: 'PUT', tenant: true, body: { ...p, referralFriendCents, referralMinOrderCents } });
+      const body = {
+        enabled: p.enabled,
+        pointsPerReal: p.pointsPerReal,
+        expireDays: p.expireDays,
+        clubEnabled: p.clubEnabled,
+        referralEnabled: p.referralEnabled,
+        referralReferrerPoints: p.referralReferrerPoints,
+        referralFriendCents,
+        referralMinOrderCents,
+        cashbackEnabled: p.cashbackEnabled,
+        cashbackBps: Math.round(pct * 100),
+        cashbackExpireDays: p.cashbackExpireDays,
+        cashbackMinOrderCents,
+      };
+      await api('/cardapio/fidelidade', { method: 'PUT', tenant: true, body });
       setSaved(true);
       onSaved();
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
     <section className="card space-y-4">
       <h2 className="font-semibold">Regras</h2>
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <div className="space-y-3 rounded-xl border border-zinc-200 p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -253,11 +288,38 @@ function ProgramForm({ program, canEdit, onSaved }: { program: Program; canEdit:
           </div>
           <p className="text-xs text-zinc-500">O desconto vale só no primeiro pedido do amigo. Quem indicou ganha os pontos quando esse pedido é entregue.</p>
         </div>
+
+        <div className="space-y-3 rounded-xl border border-zinc-200 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-medium">Cashback</p>
+              <p className="text-xs text-zinc-500">O cliente ganha de volta uma parte do que pagou, em reais, para usar no próximo pedido.</p>
+            </div>
+            <Toggle checked={p.cashbackEnabled} disabled={!canEdit} onChange={(v) => set('cashbackEnabled', v)} />
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label className="label" htmlFor="cbp">Devolve (%)</label>
+              <input id="cbp" className="input" inputMode="decimal" disabled={!canEdit} value={cbPct} onChange={(e) => { setCbPct(e.target.value); setSaved(false); }} />
+            </div>
+            <div>
+              <label className="label" htmlFor="cbe">Vence após (dias)</label>
+              <input id="cbe" className="input" type="number" min={0} disabled={!canEdit} value={p.cashbackExpireDays} onChange={(e) => set('cashbackExpireDays', Number(e.target.value))} />
+            </div>
+            <div>
+              <label className="label" htmlFor="cbm">Pedido mín. (R$)</label>
+              <input id="cbm" className="input" inputMode="decimal" disabled={!canEdit} value={cbMin} onChange={(e) => { setCbMin(e.target.value); setSaved(false); }} />
+            </div>
+          </div>
+          <p className="text-xs text-zinc-500">
+            Entra quando o pedido é entregue ou retirado, sobre os produtos (sem a taxa de entrega). O cliente usa o saldo no checkout e soma com cupom e prêmio. Vencimento 0 = não vence. Com 60, vence se o cliente ficar 60 dias sem pedir.
+          </p>
+        </div>
       </div>
       <ErrorBox message={error} />
       {canEdit && (
         <div className="flex items-center gap-3">
-          <button className="btn-primary" onClick={save}>Salvar regras</button>
+          <button className="btn-primary" disabled={saving} onClick={save}>{saving ? 'Salvando...' : 'Salvar regras'}</button>
           {saved && <span className="text-sm text-emerald-700">Salvo.</span>}
         </div>
       )}
@@ -548,6 +610,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
               <tr className="border-b border-zinc-200 text-left text-xs uppercase tracking-wide text-zinc-500">
                 <th className="py-2">Cliente</th>
                 <th>Pontos</th>
+                <th>Cashback</th>
                 <th>Nível</th>
                 <th>Pedidos</th>
                 <th>Indicou</th>
@@ -563,6 +626,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
                       <p className="text-xs text-zinc-500">{phoneLabel(c.phone)}</p>
                     </td>
                     <td className="font-bold text-amber-700">{c.points.toLocaleString('pt-BR')}</td>
+                    <td className={c.cashbackCents ? 'font-semibold text-emerald-700' : 'text-zinc-400'}>{c.cashbackCents ? formatBRL(c.cashbackCents) : '—'}</td>
                     <td>{c.level ? <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-xs font-semibold text-amber-300">{c.level}</span> : <span className="text-zinc-400">—</span>}</td>
                     <td>{c.orders}</td>
                     <td>{c.referrals > 0 ? `${c.referrals} ${c.referrals === 1 ? 'amigo' : 'amigos'}` : '—'}</td>
@@ -570,7 +634,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
                   </tr>
                   {open === c.id && (
                     <tr className="border-b border-zinc-100 bg-zinc-50">
-                      <td colSpan={6} className="p-3">
+                      <td colSpan={7} className="p-3">
                         {!moves ? (
                           <Spinner />
                         ) : moves.length === 0 ? (

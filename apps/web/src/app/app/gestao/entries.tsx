@@ -24,6 +24,7 @@ export function Entries({ type }: { type: EntryType }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState(false);
+  const [paying, setPaying] = useState<Entry[] | null>(null);
   const today = todayStr();
 
   const load = useCallback(async () => {
@@ -103,7 +104,7 @@ export function Entries({ type }: { type: EntryType }) {
             {selectedOpen.length > 0 && (
               <button
                 className="btn-primary ml-auto py-1"
-                onClick={() => act(() => api('/gestao/entries/pay-many', { method: 'POST', tenant: true, body: { ids: selectedOpen.map((e) => e.id) } }))}
+                onClick={() => setPaying(selectedOpen)}
               >
                 {verb} {selectedOpen.length} selecionada{selectedOpen.length > 1 ? 's' : ''} ({formatBRL(selectedOpen.reduce((s, e) => s + e.amountCents, 0))})
               </button>
@@ -156,6 +157,14 @@ export function Entries({ type }: { type: EntryType }) {
                             {e.paymentMethod && <> · {PAYMENT_METHOD_LABELS[e.paymentMethod as PaymentMethod] ?? e.paymentMethod}</>}
                             {e.notes && <> · {e.notes}</>}
                           </div>
+                          {e.status === 'PAID' && (e.settleMethod || e.settleAccount || e.paidByName) && (
+                            <div className="text-xs text-emerald-800">
+                              {payable ? 'Pago' : 'Recebido'}
+                              {e.settleMethod && <> no {SETTLE_LABEL[e.settleMethod] ?? e.settleMethod}</>}
+                              {e.settleAccount && <> · {e.settleAccount}</>}
+                              {e.paidByName && <> · baixa por {e.paidByName}</>}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2 text-xs text-zinc-600">
                           {e.account.code} {e.account.name}
@@ -174,7 +183,7 @@ export function Entries({ type }: { type: EntryType }) {
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right">
                           {e.status === 'OPEN' && (
-                            <button className="btn-ghost py-1" onClick={() => act(() => api(`/gestao/entries/${e.id}/pay`, { method: 'POST', tenant: true, body: {} }))}>
+                            <button className="btn-ghost py-1" onClick={() => setPaying([e])}>
                               {verb}
                             </button>
                           )}
@@ -204,6 +213,19 @@ export function Entries({ type }: { type: EntryType }) {
         </>
       )}
 
+      {paying && (
+        <PayDialog
+          entries={paying}
+          payable={payable}
+          accounts={[...new Set(data?.items.map((e) => e.settleAccount).filter((x): x is string => !!x) ?? [])]}
+          onClose={() => setPaying(null)}
+          onDone={() => {
+            setPaying(null);
+            setSelected(new Set());
+            void load();
+          }}
+        />
+      )}
       {form && (
         <EntryForm
           type={type}
@@ -331,6 +353,68 @@ function EntryForm({ type, groups, onClose, onSaved }: { type: EntryType; groups
         <div className="grid grid-cols-2 gap-2 pt-1">
           <button type="button" className="btn-ghost" onClick={onClose}>Voltar</button>
           <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const SETTLE_LABEL: Record<string, string> = { DINHEIRO: 'dinheiro', PIX: 'Pix', CARTAO: 'cartão', BOLETO: 'boleto', TRANSFERENCIA: 'transferência' };
+
+/** Baixa com data, forma e conta: fica registrado quem deu a baixa, e "desfazer baixa" limpa tudo. */
+function PayDialog({ entries, payable, accounts, onClose, onDone }: { entries: Entry[]; payable: boolean; accounts: string[]; onClose: () => void; onDone: () => void }) {
+  const [paidAt, setPaidAt] = useState(todayStr());
+  const [method, setMethod] = useState('PIX');
+  const [account, setAccount] = useState(accounts[0] ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const total = entries.reduce((s, e) => s + e.amountCents, 0);
+  async function save(ev: React.FormEvent) {
+    ev.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const body = { paidAt, method, account: account.trim() || undefined };
+      if (entries.length === 1) await api(`/gestao/entries/${entries[0].id}/pay`, { method: 'POST', tenant: true, body });
+      else await api('/gestao/entries/pay-many', { method: 'POST', tenant: true, body: { ...body, ids: entries.map((e) => e.id) } });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Dar baixa">
+      <form onSubmit={save} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl">
+        <h3 className="font-semibold">
+          {payable ? 'Pagar' : 'Receber'} {entries.length === 1 ? `"${entries[0].description}"` : `${entries.length} contas`} · {formatBRL(total)}
+        </h3>
+        <label className="block">
+          <span className="label">Data do {payable ? 'pagamento' : 'recebimento'}</span>
+          <input type="date" className="input" value={paidAt} max={todayStr()} onChange={(e) => setPaidAt(e.target.value)} required />
+        </label>
+        <label className="block">
+          <span className="label">Forma</span>
+          <select className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
+            {Object.entries(SETTLE_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>{v[0].toUpperCase() + v.slice(1)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          <span className="label">{payable ? 'Saiu de qual conta' : 'Entrou em qual conta'} (opcional)</span>
+          <input className="input" list="settle-accounts" maxLength={60} value={account} onChange={(e) => setAccount(e.target.value)} placeholder="Ex.: Caixa da loja, Banco do Brasil" />
+          <datalist id="settle-accounts">
+            {[...new Set([...accounts, 'Caixa da loja'])].map((a) => (
+              <option key={a} value={a} />
+            ))}
+          </datalist>
+        </label>
+        <ErrorBox message={error} />
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Voltar</button>
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : `Confirmar ${payable ? 'pagamento' : 'recebimento'}`}</button>
         </div>
       </form>
     </div>

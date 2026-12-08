@@ -5,6 +5,8 @@ import { AuditService } from '../core/audit.service';
 import { AsaasClient, AsaasError, type FetchLike } from './asaas.client';
 import { AsaasGateway, FakePaymentGateway, type PaymentGateway } from './payment-gateway';
 import { open, seal } from './secret-box';
+import { CommissionService, platformWalletId } from './commission.service';
+import { commissionLabel } from '@delivery360/shared';
 
 /** Endereço que o Asaas chama a cada pagamento (precisa ser público). */
 export const asaasWebhookUrl = (tenantId: string) => {
@@ -14,7 +16,7 @@ export const asaasWebhookUrl = (tenantId: string) => {
 
 /**
  * Conta de pagamento de cada restaurante. Hoje: Asaas, com o dinheiro caindo direto na conta do restaurante
- * (a Delivery360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
+ * (a Restora360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
  */
 @Injectable()
 export class PaymentAccountsService {
@@ -25,6 +27,7 @@ export class PaymentAccountsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly commission: CommissionService,
   ) {}
 
   private client(apiKey: string, sandbox: boolean) {
@@ -38,7 +41,11 @@ export class PaymentAccountsService {
   /** Gateway que recebe o Pix desta loja, ou null se a loja ainda não pode receber online. */
   async gatewayFor(tenantId: string): Promise<PaymentGateway | null> {
     const account = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
-    if (account) return new AsaasGateway(this.client(open(account.apiKeyEncrypted), account.sandbox));
+    if (account) {
+      return new AsaasGateway(this.client(open(account.apiKeyEncrypted), account.sandbox), platformWalletId(account.sandbox), (msg) =>
+        this.logger.error(`Asaas recusou o split da comissão (loja ${tenantId}); cobrança criada sem comissão: ${msg}`),
+      );
+    }
     return this.fakeEnabled() ? new FakePaymentGateway() : null;
   }
 
@@ -55,14 +62,22 @@ export class PaymentAccountsService {
       /** Sem conta, a loja usa o Pix de teste (só em ambiente de teste). */
       testPixAvailable: this.fakeEnabled(),
       webhookUrlConfigured: !!asaasWebhookUrl(tenantId),
+      /** Comissão da Restora360 por venda online (o Asaas separa na hora). Mostrada ao dono com transparência. */
+      commission: await this.commissionInfo(tenantId, a?.sandbox ?? false),
     };
+  }
+
+  private async commissionInfo(tenantId: string, sandbox: boolean) {
+    const rate = await this.commission.rateFor(tenantId);
+    const active = (rate.bps > 0 || rate.fixedCents > 0) && !!platformWalletId(sandbox);
+    return { active, label: commissionLabel(rate) };
   }
 
   /** Confere a chave no Asaas, cadastra o webhook de pagamentos e guarda tudo (a chave cifrada). */
   async connect(tenantId: string, userId: string, dto: { apiKey: string; sandbox: boolean }) {
     const apiKey = dto.apiKey.trim();
     const url = asaasWebhookUrl(tenantId);
-    if (!url) throw new BadRequestException('O endereço público da API não está configurado (PUBLIC_API_URL). Fale com a Delivery360.');
+    if (!url) throw new BadRequestException('O endereço público da API não está configurado (PUBLIC_API_URL). Fale com a Restora360.');
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
     const client = this.client(apiKey, dto.sandbox);
     const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });

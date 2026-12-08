@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
+import { formatBRL, MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
 import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
@@ -43,7 +43,7 @@ export default function TenantsPage() {
         <div aria-hidden className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-black/20 blur-3xl" />
         <div className="relative flex flex-wrap items-end justify-between gap-6">
           <div className="animate-slide-in">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/80">Carteira Delivery360</p>
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/80">Carteira Restora360</p>
             <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Restaurantes</h1>
             <p className="mt-1 max-w-md text-sm text-white/85">Ative módulos, acompanhe o plano e entre no sistema de cada cliente.</p>
           </div>
@@ -181,9 +181,9 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
         <label className="label">Plano</label>
         <select className="input" value={form.planId} onChange={set('planId')}>
           <option value="">Sem plano (ligar módulos depois)</option>
-          {plans.map((p) => (
+          {plans.filter((p) => p.active).map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name} ({p.modules.map((m) => MODULES[m].name).join(', ')})
+              {p.name} · {p.monthlyCents ? `${formatBRL(p.monthlyCents)}/mês` : 'sem mensalidade'} ({p.modules.map((m) => MODULES[m].name).join(', ')})
             </option>
           ))}
         </select>

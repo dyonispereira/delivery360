@@ -2,7 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod } from '@delivery360/shared';
-import { DEFAULT_ACCOUNTS, GROUPS, localDate, toDbDate } from './chart';
+import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
+import { StockService } from '../estoque/stock.service';
 
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, unknown>;
@@ -17,7 +18,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  *
  * - pedido.recebido   → a receber na conta do canal (1.2 loja, 1.3 iFood, 1.6 99Food, 1.7 Keeta) com a forma de pagamento
  *                       (PIX/cartão online já entra baixado; pago no app vence no dia do repasse do app),
- *                       taxa da forma de pagamento 2.3, comissão do app 2.2 e imposto sobre a venda 2.1
+ *                       taxa da forma de pagamento 2.3, comissão do app 2.2, imposto sobre a venda 2.1
+ *                       e comissão da Restora360 2.6 (split do Asaas, já descontada)
  * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega)
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
@@ -25,6 +27,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
  * - gorjeta.recebida  → entrada 11.1 + a pagar 11.2 ao motoboy (fora da DRE)
  * - gorjeta.repassada → baixa do 11.2
+ * - estoque.compra    → conta a pagar 3.1/3.2/3.3 da compra; estoque.compra_cancelada cancela
+ * - pedido.recebido/pedido.cancelado também baixam/devolvem o estoque pela ficha técnica
  */
 @Injectable()
 export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
@@ -32,7 +36,10 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: StockService,
+  ) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
@@ -93,7 +100,36 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     const p = ev.payload as Payload;
     const day = localDate(ev.createdAt);
     const t = ev.tenantId;
+    // Estoque: a venda tira pela ficha técnica; o cancelamento devolve.
+    if (ev.type === 'pedido.recebido') await this.stock.consumeOrder(tx, t, String(p.orderId));
+    if (ev.type === 'pedido.cancelado') await this.stock.returnOrder(tx, t, String(p.orderId));
     switch (ev.type) {
+      case 'estoque.compra': {
+        // A compra do estoque vira UMA conta a pagar (3.1/3.2/3.3): é o dinheiro que sai, sem lançar de novo.
+        const c = await tx.stockPurchase.findUnique({ where: { id: String(p.purchaseId) } });
+        if (!c) return;
+        const items = (c.items as unknown as { name: string }[]) ?? [];
+        const names = items.map((i) => i.name);
+        await this.upsert(tx, t, `estoque:compra:${c.id}`, {
+          type: 'PAYABLE',
+          code: c.accountCode,
+          description: `Compra de estoque: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` e mais ${names.length - 3}` : ''}`,
+          counterparty: c.supplier,
+          amountCents: c.totalCents,
+          day: fromDbDate(c.date),
+          dueDay: fromDbDate(c.dueDate),
+          status: c.paid ? 'PAID' : 'OPEN',
+          source: 'estoque',
+        });
+        return;
+      }
+      case 'estoque.compra_cancelada': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `estoque:compra:${String(p.purchaseId)}`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Compra de estoque cancelada' },
+        });
+        return;
+      }
       case 'pedido.recebido': {
         const order = await this.order(tx, String(p.orderId));
         if (!order) return;
@@ -160,6 +196,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
               order.rewardDiscountCents > 0 ? `prêmio ${order.rewardName ?? ''}`.trim() : null,
               order.clubDiscountCents > 0 ? `clube ${order.clubLevelName ?? ''}`.trim() : null,
               order.referralDiscountCents > 0 ? 'indicação' : null,
+              order.cashbackUsedCents > 0 ? 'cashback' : null,
             ].filter(Boolean);
             await this.upsert(tx, t, `order:${order.id}:loyalty`, {
               ...memo,
@@ -176,11 +213,11 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           await this.upsert(tx, t, `order:${order.id}:coupon360`, {
             type: 'RECEIVABLE',
             code: '1.2',
-            description: `Desconto bancado pela Delivery360 · pedido #${order.number}`,
-            counterparty: 'Delivery360',
+            description: `Desconto bancado pela Restora360 · pedido #${order.number}`,
+            counterparty: 'Restora360',
             amountCents: from360,
             day,
-            // A Delivery360 repassa depois: fica em aberto até o repasse.
+            // A Restora360 repassa depois: fica em aberto até o repasse.
             status: 'OPEN',
             source: 'cardapio',
             channel: 'LOJA',
@@ -199,6 +236,22 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             day,
             // Descontada no repasse: já sai "paga" junto com o recebimento.
             status: online ? 'PAID' : 'OPEN',
+            source: 'cardapio',
+            paymentMethod: method,
+            channel: 'LOJA',
+          });
+        }
+        // Comissão da Restora360 (split do Asaas): sai da conta do restaurante junto com o recebimento.
+        // A venda continua pelo valor que o cliente pagou (contas a receber e caixa batem com o pedido).
+        if (order.platformFeeCents > 0 && !dineIn) {
+          await this.upsert(tx, t, `order:${order.id}:platform`, {
+            type: 'PAYABLE',
+            code: '2.6',
+            description: `Taxa da plataforma Restora360 · pedido #${order.number}`,
+            counterparty: 'Restora360',
+            amountCents: order.platformFeeCents,
+            day,
+            status: 'PAID',
             source: 'cardapio',
             paymentMethod: method,
             channel: 'LOJA',
@@ -266,6 +319,11 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           },
           data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
         });
+        // Estorno no Asaas devolve também o split: a comissão da Restora360 sai junto.
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${String(p.orderId)}:platform`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Pedido cancelado: comissão estornada' },
+        });
         if (sale.status === 'OPEN') {
           await tx.financialEntry.update({ where: { id: sale.id }, data: { status: 'CANCELLED', notes: 'Pedido cancelado' } });
           return;
@@ -282,6 +340,38 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           status: 'OPEN',
           source: 'cardapio',
           channel: sale.channel ?? undefined,
+        });
+        return;
+      }
+      case 'comissao.fatura_gerada': {
+        // Fatura da Restora360: comissão das vendas fora do Asaas (dedução 2.6) e mensalidade do plano (8.2 Sistemas e softwares).
+        const inv = await tx.commissionInvoice.findUnique({ where: { id: String(p.invoiceId) } });
+        if (!inv) return;
+        const month = `${inv.month.slice(5)}/${inv.month.slice(0, 4)}`;
+        const common = { type: 'PAYABLE' as const, counterparty: 'Restora360', day: `${inv.month}-01`, dueDay: inv.dueDate.toISOString().slice(0, 10), status: 'OPEN' as const, source: 'plataforma' };
+        const commission = inv.amountCents - inv.planFeeCents;
+        const parts = [
+          { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${month}` },
+          { key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents, description: `Mensalidade Restora360 · ${inv.planName ? `plano ${inv.planName} ` : ''}em ${month}` },
+        ];
+        for (const part of parts) {
+          if (part.amountCents <= 0) continue;
+          await tx.financialEntry.deleteMany({ where: { tenantId: t, externalKey: part.key, status: 'CANCELLED' } });
+          await this.upsert(tx, t, part.key, { ...common, code: part.code, description: part.description, amountCents: part.amountCents });
+        }
+        return;
+      }
+      case 'comissao.fatura_paga': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: { in: [`cominv:${String(p.invoiceId)}:platform`, `cominv:${String(p.invoiceId)}:plan`] }, status: 'OPEN' },
+          data: { status: 'PAID', paidAt: toDbDate(String(p.day ?? day)) },
+        });
+        return;
+      }
+      case 'comissao.fatura_cancelada': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: { in: [`cominv:${String(p.invoiceId)}:platform`, `cominv:${String(p.invoiceId)}:plan`] }, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Fatura da Restora360 cancelada' },
         });
         return;
       }
@@ -425,6 +515,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         customerName: true,
         tableName: true,
         totalCents: true,
+        platformFeeCents: true,
         channelLink: { select: { externalAmounts: true } },
         promoDiscountCents: true,
         discountCents: true,
@@ -437,6 +528,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         clubLevelName: true,
         clubDiscountCents: true,
         referralDiscountCents: true,
+        cashbackUsedCents: true,
         paymentMethod: true,
         channel: true,
         externalCode: true,

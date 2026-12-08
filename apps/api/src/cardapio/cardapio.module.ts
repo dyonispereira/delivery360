@@ -8,8 +8,11 @@ import { ChannelOrdersService } from './channel-orders.service';
 import { ChannelHubService } from './channel-hub.service';
 import { IfoodCatalogService } from './ifood-catalog.service';
 import { IfoodWebhookController } from './ifood-webhook.controller';
+import { IfoodPollingService } from './ifood-polling.service';
 import { CouponsService } from './coupons.service';
 import { CombosService } from './combos.service';
+import { PrepsService } from './preps.service';
+import { EstoqueModule } from '../estoque/estoque.module';
 import { CampaignsService } from './campaigns.service';
 import { CampaignsController } from './campaigns.controller';
 import { SalaoController } from './salao.controller';
@@ -19,11 +22,13 @@ import { LoyaltyService } from './loyalty.service';
 import { PdvController } from './pdv.controller';
 import { TotemService } from './totem.service';
 import { PdvService } from './pdv.service';
+import { PdvPixService } from './pdv-pix.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 
 @Module({
+  imports: [EstoqueModule],
   controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodCatalogService, CouponsService, CombosService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiscalService, TotemService],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, PdvPixService, FiscalService, TotemService],
   exports: [OrdersService],
 })
 export class CardapioModule {}

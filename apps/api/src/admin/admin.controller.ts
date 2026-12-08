@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Put, Query, DefaultValuePipe } from '@nestjs/common';
-import { CurrentUser, StaffOnly } from '../access/access.decorators';
+import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import {
   AddTenantUserDto,
@@ -7,8 +7,11 @@ import {
   CreateTenantDto,
   SetAccountManagersDto,
   SetModuleDto,
+  ModulePriceDto,
+  PlanDto,
   SetPlanDto,
   UpdateTenantDto,
+  UpdateTenantUserDto,
 } from './admin.dto';
 import { AdminService } from './admin.service';
 
@@ -27,9 +30,27 @@ export class AdminController {
     return this.admin.listModules();
   }
 
+  @StaffOnly('SUPER_ADMIN')
+  @Put('modules/:code')
+  updateModule(@CurrentUser() actor: AuthUser, @Param('code') code: string, @Body() dto: ModulePriceDto) {
+    return this.admin.updateModule(actor, code, dto);
+  }
+
   @Get('plans')
   listPlans() {
     return this.admin.listPlans();
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Post('plans')
+  createPlan(@CurrentUser() actor: AuthUser, @Body() dto: PlanDto) {
+    return this.admin.createPlan(actor, dto);
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Put('plans/:id')
+  updatePlan(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PlanDto) {
+    return this.admin.updatePlan(actor, id, dto);
   }
 
   @Get('tenants')
@@ -75,6 +96,17 @@ export class AdminController {
     return this.admin.addTenantUser(actor, id, dto);
   }
 
+  @StaffOnly('SUPER_ADMIN')
+  @Patch('tenants/:id/users/:userId')
+  updateTenantUser(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: UpdateTenantUserDto,
+  ) {
+    return this.admin.updateTenantUser(actor, id, userId, dto);
+  }
+
   @Delete('tenants/:id/users/:userId')
   removeTenantUser(
     @CurrentUser() actor: AuthUser,
@@ -109,5 +141,17 @@ export class AdminController {
     @Query('take', new DefaultValuePipe(100), ParseIntPipe) take?: number,
   ) {
     return this.admin.listAuditLogs(tenantId, take);
+  }
+}
+
+/** Catálogo público de planos e módulos com preço (site e página de vendas). */
+@Public()
+@Controller('public/catalog')
+export class CatalogController {
+  constructor(private readonly admin: AdminService) {}
+
+  @Get()
+  catalog() {
+    return this.admin.catalog();
   }
 }

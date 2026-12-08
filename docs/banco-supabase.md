@@ -1,0 +1,15 @@
+# Banco de produção no Supabase
+
+Desde 12/2026 a produção (serviço `delivery360` no Render) usa o Postgres do Supabase, projeto **restora360**
+(us-east-2, plano grátis). O banco grátis do Render (`delivery360-db`) expira em 25/12/2026.
+
+- Conexão: **Session pooler** (porta 5432, IPv4), usuário `postgres.<ref>`. A conexão direta `db.<ref>.supabase.co` é só IPv6 e o Render não alcança.
+- `DATABASE_URL` fica só no painel do Render (`sync: false` no `render.yaml`). Nunca no código.
+- As migrações continuam iguais: `prisma migrate deploy` roda a cada início (`scripts/render-start.sh`).
+- Plano grátis do Supabase: 500 MB e **pausa depois de 7 dias sem uso**. Com o sistema em uso diário não pausa; para piloto real, considere o Pro (US$ 25/mês, sem pausa e com backup diário).
+
+## Como a cópia foi feita
+1. `pg_dump --no-owner --no-privileges` do banco do Render (URL externa).
+2. Restauração no Supabase pelo Session pooler.
+3. Conferência das contagens das tabelas nos dois lados.
+4. Troca da `DATABASE_URL` no Render e novo deploy; login da Lobão Burger para conferir.

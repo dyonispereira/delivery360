@@ -1,0 +1,713 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+  formatBRL,
+  fromMilli,
+  parseBRL,
+  PREP_UNIT_LABELS,
+  STOCK_MOVE_LABELS,
+  STOCK_PURCHASE_ACCOUNTS,
+  STOCK_UNIT_SHORT,
+  stockAlert,
+  stockUnitCost,
+  type Prep,
+  type StockItem,
+  type StockMoveKind,
+  type StockUnit,
+} from '@delivery360/shared';
+import { ErrorBox, Spinner } from '@/components/ui';
+import { Combobox } from '@/components/combobox';
+import { api } from '@/lib/api';
+
+const plain = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+/** Aceita 1,5 ou 1.5. */
+export const parseQty = (t: string) => {
+  const v = t.trim();
+  const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v);
+  return Number.isFinite(n) ? n : NaN;
+};
+export const fmtQty = (milli: number, unit: string) =>
+  `${fromMilli(milli).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${STOCK_UNIT_SHORT[unit as StockUnit] ?? unit}`;
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+const brDate = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
+
+interface Buildable {
+  productId: string;
+  name: string;
+  active: boolean;
+  units: number;
+  limitedBy: string;
+}
+interface Purchase {
+  id: string;
+  supplier: string | null;
+  date: string;
+  dueDate: string;
+  accountCode: string;
+  paid: boolean;
+  totalCents: number;
+  items: { name: string; unit: string; qtyMilli: number; totalCents: number }[];
+  cancelledAt: string | null;
+}
+interface Move {
+  id: string;
+  kind: StockMoveKind;
+  qtyMilli: number;
+  unitCostCents: number;
+  note: string | null;
+  balanceAfterMilli: number | null;
+  alert: 'BAIXO' | 'SEM_ESTOQUE' | null;
+  createdAt: string;
+}
+
+type Panel = { kind: 'compra' } | { kind: 'producao' } | { kind: 'item'; item: StockItem } | { kind: 'novo' } | null;
+
+/**
+ * Estoque: o dono lança a compra (vira conta a pagar na Gestão), produz os preparos e vê o saldo.
+ * A venda tira sozinha do estoque pela ficha técnica de cada produto.
+ */
+export function EstoquePanel() {
+  const [items, setItems] = useState<StockItem[] | null>(null);
+  const [montar, setMontar] = useState<Buildable[]>([]);
+  const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [preps, setPreps] = useState<Prep[]>([]);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+
+  const load = async () => {
+    try {
+      const [i, m, c, p] = await Promise.all([
+        api<StockItem[]>('/estoque/itens', { tenant: true }),
+        api<Buildable[]>('/estoque/montar', { tenant: true }),
+        api<Purchase[]>('/estoque/compras', { tenant: true }),
+        api<Prep[]>('/cardapio/preparos', { tenant: true }),
+      ]);
+      setItems(i);
+      setMontar(m);
+      setPurchases(c);
+      setPreps(p);
+      setRevision((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao carregar o estoque.');
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+
+  if (!items) return error ? <ErrorBox message={error} /> : <Spinner />;
+  const done = async () => {
+    setPanel(null);
+    await load();
+  };
+  const low = items.filter((i) => stockAlert(i));
+  const missing = montar.filter((m) => m.active && m.units === 0);
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+      <div className="space-y-4">
+        <div className="card space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="mr-auto">
+              <h2 className="font-semibold">Estoque</h2>
+              <p className="text-sm text-zinc-600">
+                {items.length} itens
+                {low.length > 0 && <span className="text-red-700"> · {low.length} com alerta</span>}
+              </p>
+            </div>
+            <button className="btn-primary" onClick={() => setPanel({ kind: 'compra' })}>Lançar compra</button>
+            <button className="btn-ghost" onClick={() => setPanel({ kind: 'producao' })} disabled={!preps.length} title={preps.length ? '' : 'Cadastre um preparo na aba Preparos'}>
+              Registrar produção
+            </button>
+            <button className="btn-ghost" onClick={() => setPanel({ kind: 'novo' })}>+ Item</button>
+          </div>
+          <p className="text-xs text-zinc-500">
+            A compra entra no estoque e vira uma conta a pagar na Gestão (não lance de novo lá). A venda tira do estoque pela ficha técnica de cada produto.
+          </p>
+        </div>
+
+        <div className="card space-y-2">
+          <h3 className="font-semibold">Alertas de estoque</h3>
+          {low.length === 0 && missing.length === 0 && <p className="text-sm text-zinc-600">Nenhum alerta de saldo.</p>}
+          {low.length > 0 && <ul className="divide-y divide-zinc-100 text-sm">
+            {low.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-2 py-1.5">
+                <button className="text-left underline" onClick={() => setPanel({ kind: 'item', item: i })}>{i.name}</button>
+                <span className="text-red-800">{stockAlert(i) === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'} · {fmtQty(i.qtyMilli, i.unit)}</span>
+              </li>
+            ))}
+          </ul>}
+          {missing.length > 0 && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+            Produtos sem saldo para montar: {missing.map((m) => `${m.name} (${m.limitedBy})`).join(', ')}.
+          </p>}
+          <p className="text-xs text-zinc-500">A falta de saldo gera alerta e a venda continua.</p>
+          <ErrorBox message={error} />
+        </div>
+
+        <div className="card overflow-x-auto p-0">
+          {items.length === 0 ? (
+            <p className="p-4 text-sm text-zinc-500">Nenhum item ainda. Comece lançando a compra do mercado.</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead className="text-xs text-zinc-500">
+                <tr className="border-b border-zinc-100">
+                  <th className="px-4 py-2 text-left font-normal">Item</th>
+                  <th className="px-2 text-right font-normal">Saldo</th>
+                  <th className="px-2 text-right font-normal">Custo por medida</th>
+                  <th className="px-4 text-right font-normal">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((i) => {
+                  const warn = stockAlert(i);
+                  return (
+                    <tr key={i.id} className="cursor-pointer border-b border-zinc-50 hover:bg-zinc-50" onClick={() => setPanel({ kind: 'item', item: i })}>
+                      <td className="px-4 py-2">
+                        {i.name}
+                        {i.prepId && <span className="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-800">preparo</span>}
+                      </td>
+                      <td className={`px-2 text-right ${warn ? 'font-semibold text-red-700' : ''}`}>{fmtQty(i.qtyMilli, i.unit)}</td>
+                      <td className="px-2 text-right text-zinc-600">
+                        {stockUnitCost(i) ? `${formatBRL(stockUnitCost(i))}/${STOCK_UNIT_SHORT[i.unit]}` : 'Pendente'}
+                      </td>
+                      <td className="px-4 text-right">{formatBRL(Math.max(0, Math.round((i.qtyMilli * stockUnitCost(i)) / 1000)))}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <div className="card space-y-2">
+          <h3 className="font-semibold">Quanto dá para montar</h3>
+          {montar.length === 0 ? (
+            <p className="text-sm text-zinc-500">Ligue a ficha técnica dos produtos ao estoque (botões "+ Do estoque" e "+ Preparo") para ver aqui.</p>
+          ) : (
+            <ul className="divide-y divide-zinc-100 text-sm">
+              {montar.map((m) => (
+                <li key={m.productId} className="flex items-center justify-between gap-2 py-1.5">
+                  <span>{m.name}</span>
+                  <span className={m.units === 0 ? 'font-semibold text-red-700' : m.units < 10 ? 'text-amber-800' : ''}>
+                    {m.units} un. <span className="text-xs text-zinc-500">(acaba primeiro: {m.limitedBy})</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <StockReport revision={revision} />
+        <PurchasesList purchases={purchases} onChanged={load} />
+      </div>
+
+      {panel?.kind === 'compra' && <PurchaseForm items={items} onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'producao' && <ProductionForm preps={preps} items={items} onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'novo' && <ItemForm onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'item' && <ItemDetail key={panel.item.id} item={panel.item} onClose={() => setPanel(null)} onDone={done} />}
+    </div>
+  );
+}
+
+function Aside({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
+      <div className="flex items-center">
+        <h2 className="font-semibold">{title}</h2>
+        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
+      </div>
+      {children}
+    </aside>
+  );
+}
+
+interface Line {
+  name: string;
+  unit: StockUnit;
+  qty: string;
+  total: string;
+}
+
+function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ supplier: '', date: today(), accountCode: '3.1', paid: true, dueDate: today() });
+  const [lines, setLines] = useState<Line[]>([{ name: '', unit: 'KG', qty: '', total: '' }]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const byName = new Map(items.map((i) => [plain(i.name), i]));
+  const setLine = (n: number, patch: Partial<Line>) => setLines(lines.map((l, j) => (j === n ? { ...l, ...patch } : l)));
+  const filled = lines.filter((l) => l.name.trim());
+  const total = filled.reduce((s, l) => s + (parseBRL(l.total || '0') ?? 0), 0);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    if (!filled.length) return setError('Lance pelo menos um item.');
+    const body = {
+      supplier: f.supplier.trim() || undefined,
+      date: f.date,
+      accountCode: f.accountCode,
+      paid: f.paid,
+      dueDate: f.paid ? undefined : f.dueDate,
+      items: filled.map((l) => {
+        const existing = byName.get(plain(l.name));
+        return { ...(existing ? { itemId: existing.id } : { name: l.name.trim(), unit: l.unit }), qty: parseQty(l.qty), totalCents: parseBRL(l.total || '0') ?? 0 };
+      }),
+    };
+    if (body.items.some((i) => !(i.qty > 0))) return setError('Confira a quantidade de cada item.');
+    setSaving(true);
+    setError(null);
+    try {
+      await api('/estoque/compras', { method: 'POST', body, tenant: true });
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Aside title="Lançar compra" onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="label" htmlFor="pc-supplier">Onde comprou</label>
+            <input id="pc-supplier" className="input" placeholder="Ex.: Atacadão" value={f.supplier} onChange={(e) => setF({ ...f, supplier: e.target.value })} />
+          </div>
+          <div>
+            <label className="label" htmlFor="pc-date">Data</label>
+            <input id="pc-date" type="date" className="input" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+          </div>
+        </div>
+        <div>
+          <span className="label">Itens (como estão na nota)</span>
+          <div className="space-y-2">
+            <div className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-[11px] text-zinc-500">
+              <span>Item</span>
+              <span>Qtd.</span>
+              <span>Medida</span>
+              <span>Total (R$)</span>
+              <span className="w-4" />
+            </div>
+            {lines.map((l, n) => {
+              const existing = byName.get(plain(l.name));
+              return (
+                <div key={n} className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] items-center gap-1.5">
+                  <Combobox id={`pc-item-${n}`} placeholder="Ex.: Coxão duro" value={l.name} onChange={(v) => setLine(n, { name: v })} options={items.map((i) => i.name)} />
+                  <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" placeholder="6" value={l.qty} onChange={(e) => setLine(n, { qty: e.target.value })} />
+                  {existing ? (
+                    <span className="px-1 text-sm text-zinc-600">{STOCK_UNIT_SHORT[existing.unit]}</span>
+                  ) : (
+                    <select className="input px-1 py-1.5 text-xs" aria-label={`Medida ${n + 1}`} value={l.unit} onChange={(e) => setLine(n, { unit: e.target.value as StockUnit })}>
+                      {(Object.keys(PREP_UNIT_LABELS) as StockUnit[]).map((u) => (
+                        <option key={u} value={u}>{STOCK_UNIT_SHORT[u]}</option>
+                      ))}
+                    </select>
+                  )}
+                  <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Total ${n + 1}`} inputMode="decimal" placeholder="0,00" value={l.total} onChange={(e) => setLine(n, { total: e.target.value })} />
+                  <button type="button" className="w-4 text-zinc-400 hover:text-red-600" aria-label={`Remover item ${n + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== n))}>
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+            <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setLines([...lines, { name: '', unit: 'KG', qty: '', total: '' }])}>
+              + Item
+            </button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="label" htmlFor="pc-account">Conta no financeiro</label>
+            <select id="pc-account" className="input" value={f.accountCode} onChange={(e) => setF({ ...f, accountCode: e.target.value })}>
+              {STOCK_PURCHASE_ACCOUNTS.map((a) => (
+                <option key={a.code} value={a.code}>{a.code} {a.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <span className="label">Pagamento</span>
+            <select className="input" aria-label="Pagamento" value={f.paid ? 'pago' : 'prazo'} onChange={(e) => setF({ ...f, paid: e.target.value === 'pago' })}>
+              <option value="pago">Já paguei</option>
+              <option value="prazo">A prazo (contas a pagar)</option>
+            </select>
+          </div>
+          {!f.paid && (
+            <div className="col-span-2">
+              <label className="label" htmlFor="pc-due">Vencimento</label>
+              <input id="pc-due" type="date" className="input" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
+            </div>
+          )}
+        </div>
+        <p className="rounded-lg bg-zinc-50 p-3 text-sm">
+          Total da compra: <b>{formatBRL(total)}</b>. Vai para {f.paid ? 'o caixa como pago' : 'contas a pagar'} em {STOCK_PURCHASE_ACCOUNTS.find((a) => a.code === f.accountCode)?.label}.
+        </p>
+        <ErrorBox message={error} />
+        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Lançar compra'}</button>
+      </form>
+    </Aside>
+  );
+}
+
+function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; items: StockItem[]; onClose: () => void; onDone: () => void }) {
+  const [prepId, setPrepId] = useState(preps[0]?.id ?? '');
+  const [qty, setQty] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const prep = preps.find((p) => p.id === prepId);
+  const n = Math.round(parseQty(qty)) || 0;
+  const factor = prep && n ? n / prep.yieldQty : 0;
+  const byId = new Map(items.map((i) => [i.id, i]));
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving || !prep) return;
+    if (n < 1) return setError('Informe quantas unidades ficaram prontas.');
+    setSaving(true);
+    setError(null);
+    try {
+      await api('/estoque/producao', { method: 'POST', body: { prepId, qty: n }, tenant: true });
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Aside title="Registrar produção" onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div>
+          <label className="label" htmlFor="pr-prep">Preparo</label>
+          <select id="pr-prep" className="input" value={prepId} onChange={(e) => setPrepId(e.target.value)}>
+            {preps.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="pr-qty">Quantos ficaram prontos{prep ? ` (${prep.yieldLabel})` : ''}</label>
+          <input id="pr-qty" className="input" inputMode="numeric" placeholder={prep ? String(prep.yieldQty) : '100'} value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} />
+        </div>
+        {prep && factor > 0 && (
+          <div className="rounded-lg bg-zinc-50 p-3 text-sm">
+            <p className="mb-1 font-medium">Sai do estoque</p>
+            <ul className="space-y-0.5 text-zinc-700">
+              {prep.inputs.map((i, k) => {
+                const s = i.stockItemId ? byId.get(i.stockItemId) : undefined;
+                const milli = Math.round(i.qty * factor * 1000);
+                return (
+                  <li key={k} className="flex justify-between gap-2">
+                    <span>{i.name}</span>
+                    <span>{s ? fmtQty(milli, s.unit) : <span className="text-xs text-zinc-500">fora do estoque</span>}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2">
+              Entra: <b>{n} {prep.yieldLabel}</b>
+            </p>
+          </div>
+        )}
+        <ErrorBox message={error} />
+        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Registrar'}</button>
+      </form>
+    </Aside>
+  );
+}
+
+function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ name: '', unit: 'UN' as StockUnit, min: '', reference: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    const referenceCostCents = f.reference.trim() ? parseBRL(f.reference) : null;
+    if (f.reference.trim() && (referenceCostCents === null || referenceCostCents <= 0)) return setError('Informe um custo de referência maior que zero.');
+    setSaving(true);
+    setError(null);
+    try {
+      await api('/estoque/itens', { method: 'POST', body: { name: f.name, unit: f.unit, referenceCostCents, minQty: f.min.trim() ? parseQty(f.min) : undefined }, tenant: true });
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Aside title="Novo item do estoque" onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div>
+          <label className="label" htmlFor="it-name">Nome</label>
+          <input id="it-name" className="input" required placeholder="Ex.: Queijo prato" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="label" htmlFor="it-unit">Medida</label>
+            <select id="it-unit" className="input" value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value as StockUnit })}>
+              {(Object.keys(PREP_UNIT_LABELS) as StockUnit[]).map((u) => (
+                <option key={u} value={u}>{PREP_UNIT_LABELS[u]}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="it-min">Avisar abaixo de</label>
+            <input id="it-min" className="input" inputMode="decimal" placeholder="Opcional" value={f.min} onChange={(e) => setF({ ...f, min: e.target.value })} />
+          </div>
+        </div>
+        <label className="block text-sm">
+          <span className="label">Custo de referência por {STOCK_UNIT_SHORT[f.unit]}</span>
+          <input className="input" inputMode="decimal" placeholder="Opcional" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
+        </label>
+        <p className="text-xs text-zinc-500">Quando houver custo médio de compra, ele passa a alimentar o CMV.</p>
+        <ErrorBox message={error} />
+        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+      </form>
+    </Aside>
+  );
+}
+
+function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () => void; onDone: () => void }) {
+  const [moves, setMoves] = useState<Move[] | null>(null);
+  const [min, setMin] = useState(item.minQtyMilli != null ? String(fromMilli(item.minQtyMilli)).replace('.', ',') : '');
+  const [reference, setReference] = useState(item.referenceCostCents ? (item.referenceCostCents / 100).toFixed(2).replace('.', ',') : '');
+  const [manual, setManual] = useState({ kind: 'ENTRADA_AVULSA' as 'ENTRADA_AVULSA' | 'SAIDA_AVULSA', qty: '', note: '' });
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [count, setCount] = useState({ qty: '', kind: 'AJUSTE' as 'AJUSTE' | 'PERDA', note: '' });
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    api<Move[]>(`/estoque/itens/${item.id}/movimentos`, { tenant: true }).then(setMoves).catch(() => setMoves([]));
+  }, [item.id]);
+
+  async function run(fn: () => Promise<unknown>) {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await fn();
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Aside title={item.name} onClose={onClose}>
+      <p className="text-sm">
+        Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> · {item.avgCostCents > 0 ? `custo médio ${formatBRL(item.avgCostCents)}` : item.referenceCostCents ? `referência ${formatBRL(item.referenceCostCents)}` : 'custo pendente'} / {STOCK_UNIT_SHORT[item.unit]}
+      </p>
+      <form className="space-y-2 rounded-lg border border-zinc-200 p-3" onSubmit={(e) => {
+        e.preventDefault();
+        const qty = parseQty(manual.qty);
+        if (!(qty > 0) || !manual.note.trim()) return setError('Informe a quantidade positiva e o motivo.');
+        const key = requestId ?? crypto.randomUUID();
+        setRequestId(key);
+        void run(() => api(`/estoque/itens/${item.id}/movimentos`, {
+          method: 'POST', tenant: true, body: { ...manual, qty, requestId: key },
+        }));
+      }}>
+        <h3 className="text-sm font-medium">Movimento avulso</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <select className="input" aria-label="Tipo de movimento" disabled={saving} value={manual.kind} onChange={(e) => { setRequestId(null); setManual({ ...manual, kind: e.target.value as typeof manual.kind }); }}>
+            <option value="ENTRADA_AVULSA">Entrada avulsa</option>
+            <option value="SAIDA_AVULSA">Saída avulsa</option>
+          </select>
+          <input className="input" aria-label="Quantidade da movimentação" required disabled={saving} inputMode="decimal" placeholder={`Quantidade (${STOCK_UNIT_SHORT[item.unit]})`} value={manual.qty} onChange={(e) => { setRequestId(null); setManual({ ...manual, qty: e.target.value }); }} />
+        </div>
+        <input className="input" aria-label="Motivo da movimentação" required disabled={saving} maxLength={200} placeholder="Ex.: consumo interno" value={manual.note} onChange={(e) => { setRequestId(null); setManual({ ...manual, note: e.target.value }); }} />
+        <p className="text-xs text-zinc-500">Movimenta apenas o estoque. Para registrar uma despesa, use Lançar compra.</p>
+        <button className="btn-ghost" disabled={saving}>Registrar movimento</button>
+      </form>
+      <form
+        className="space-y-2 rounded-lg border border-zinc-200 p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const qty = parseQty(count.qty);
+          if (!(qty >= 0) || !count.qty.trim()) return setError('Informe quanto tem de fato.');
+          void run(() => api(`/estoque/itens/${item.id}/contagem`, { method: 'POST', body: { countedQty: qty, kind: count.kind, note: count.note || undefined }, tenant: true }));
+        }}
+      >
+        <p className="text-sm font-medium">Contagem ou perda</p>
+        <div className="grid grid-cols-2 gap-2">
+          <input className="input" aria-label="Quanto tem de fato" inputMode="decimal" placeholder={`Quanto tem (${STOCK_UNIT_SHORT[item.unit]})`} value={count.qty} onChange={(e) => setCount({ ...count, qty: e.target.value })} />
+          <select className="input" aria-label="Motivo" value={count.kind} onChange={(e) => setCount({ ...count, kind: e.target.value as 'AJUSTE' | 'PERDA' })}>
+            <option value="AJUSTE">Contagem</option>
+            <option value="PERDA">Perda (estragou, caiu...)</option>
+          </select>
+        </div>
+        <input className="input" aria-label="Observação" placeholder="Observação (opcional)" value={count.note} onChange={(e) => setCount({ ...count, note: e.target.value })} />
+        <button className="btn-ghost" disabled={saving}>Acertar saldo</button>
+      </form>
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const referenceCostCents = reference.trim() ? parseBRL(reference) : null;
+          if (reference.trim() && (referenceCostCents === null || referenceCostCents <= 0)) return setError('Informe um custo de referência maior que zero.');
+          void run(() => api(`/estoque/itens/${item.id}`, { method: 'PATCH', body: { minQty: min.trim() ? parseQty(min) : null, referenceCostCents }, tenant: true }));
+        }}
+      >
+        <div className="flex-1">
+          <label className="label" htmlFor="it-min-edit">Avisar abaixo de ({STOCK_UNIT_SHORT[item.unit]})</label>
+          <input id="it-min-edit" className="input" inputMode="decimal" placeholder="Sem aviso" value={min} onChange={(e) => setMin(e.target.value)} />
+        </div>
+        <label className="flex-1 text-sm">
+          <span className="label">Custo de referência</span>
+          <input className="input" inputMode="decimal" value={reference} onChange={(e) => setReference(e.target.value)} />
+        </label>
+        <button className="btn-ghost" disabled={saving}>Salvar</button>
+      </form>
+      <ErrorBox message={error} />
+      <div>
+        <p className="mb-1 text-sm font-medium">Movimentos</p>
+        {!moves ? (
+          <Spinner />
+        ) : moves.length === 0 ? (
+          <p className="text-sm text-zinc-500">Nenhum movimento ainda.</p>
+        ) : (
+          <ul className="divide-y divide-zinc-100 text-sm">
+            {moves.map((m) => (
+              <li key={m.id} className="flex justify-between gap-2 py-1.5">
+                <span>
+                  {STOCK_MOVE_LABELS[m.kind] ?? m.kind}
+                  <span className="block text-xs text-zinc-500">
+                    {new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
+                    {m.note ? ` · ${m.note}` : ''}
+                    {m.alert && ` · ${m.alert === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'} (${fmtQty(m.balanceAfterMilli ?? 0, item.unit)})`}
+                  </span>
+                </span>
+                <span className={m.qtyMilli < 0 ? 'text-red-700' : 'text-emerald-700'}>
+                  {m.qtyMilli > 0 ? '+' : ''}
+                  {fmtQty(m.qtyMilli, item.unit)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <button
+        type="button"
+        className="text-sm text-red-600 hover:underline"
+        onClick={() => {
+          if (window.confirm(`Apagar ${item.name} do estoque? As fichas técnicas que usam o item ficam com o custo de hoje.`)) {
+            void run(() => api(`/estoque/itens/${item.id}`, { method: 'DELETE', tenant: true }));
+          }
+        }}
+      >
+        Apagar item
+      </button>
+    </Aside>
+  );
+}
+
+function StockReport({ revision }: { revision: number }) {
+  const [from, setFrom] = useState(() => `${today().slice(0, 7)}-01`);
+  const [to, setTo] = useState(today);
+  const [data, setData] = useState<{
+    totals: { kind: StockMoveKind; count: number; inCents: number; outCents: number }[];
+    movements: (Move & { item: { name: string; unit: StockUnit } })[];
+    inventoryCents: number;
+    deficitCents: number;
+    unpricedItems: number;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    setData(null);
+    if (!from || !to || from > to) {
+      setError('Informe um período válido.');
+      return;
+    }
+    setError(null);
+    api<NonNullable<typeof data>>(`/estoque/relatorio?from=${from}&to=${to}`, { tenant: true })
+      .then((report) => { if (current) setData(report); })
+      .catch((e: Error) => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [from, to, revision]);
+
+  return (
+    <section className="card space-y-3">
+      <h3 className="font-semibold">Relatório financeiro do estoque</h3>
+      <div className="flex flex-wrap gap-2">
+        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      </div>
+      <ErrorBox message={error} />
+      {!data && !error && <Spinner />}
+      {data && <>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="rounded-lg bg-zinc-50 p-3 text-sm">Valor estimado do saldo atual<b className="block text-lg">{formatBRL(data.inventoryCents)}</b></div>
+          <div className="rounded-lg bg-red-50 p-3 text-sm">Saldo negativo a custo estimado<b className="block text-lg">{formatBRL(data.deficitCents)}</b></div>
+        </div>
+        {data.unpricedItems > 0 && <p className="text-sm text-amber-800">{data.unpricedItems} item(ns) com saldo e custo pendente.</p>}
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left"><th>Movimento</th><th className="text-right">Qtd.</th><th className="text-right">Entradas</th><th className="text-right">Saídas</th></tr></thead>
+            <tbody className="divide-y divide-zinc-100">{data.totals.map((m) => (
+              <tr key={m.kind}><td className="py-1">{STOCK_MOVE_LABELS[m.kind] ?? m.kind}</td><td className="text-right">{m.count}</td><td className="text-right">{formatBRL(m.inCents)}</td><td className="text-right">{formatBRL(m.outCents)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+        <p className="text-xs text-zinc-500">Entradas e saídas são valores de estoque pelo custo registrado, sem representar recebimentos ou pagamentos.</p>
+        <details className="text-sm">
+          <summary className="cursor-pointer font-medium">Últimas 100 movimentações do período</summary>
+          <ul className="divide-y divide-zinc-100">{data.movements.map((m) => (
+            <li key={m.id} className="flex flex-wrap justify-between gap-2 py-2">
+              <span>{m.item.name} · {STOCK_MOVE_LABELS[m.kind] ?? m.kind}<span className="block text-xs text-zinc-500">{new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}{m.note ? ` · ${m.note}` : ''}</span></span>
+              <span>{fmtQty(m.qtyMilli, m.item.unit)}{m.alert && <span className="block text-xs text-red-800">{m.alert === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'}</span>}</span>
+            </li>
+          ))}</ul>
+        </details>
+      </>}
+    </section>
+  );
+}
+
+function PurchasesList({ purchases, onChanged }: { purchases: Purchase[]; onChanged: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  if (!purchases.length) return null;
+  return (
+    <div className="card space-y-2">
+      <h3 className="font-semibold">Últimas compras</h3>
+      <ErrorBox message={error} />
+      <ul className="divide-y divide-zinc-100 text-sm">
+        {purchases.map((p) => (
+          <li key={p.id} className={`flex items-start gap-2 py-2 ${p.cancelledAt ? 'opacity-50' : ''}`}>
+            <div className="min-w-0 flex-1">
+              <p>
+                {brDate(p.date)} · {p.supplier ?? 'Compra'} · <b>{formatBRL(p.totalCents)}</b>
+                {p.cancelledAt ? ' · cancelada' : p.paid ? '' : ` · vence ${brDate(p.dueDate)}`}
+              </p>
+              <p className="text-xs text-zinc-500">{p.items.map((i) => `${i.name} ${fmtQty(i.qtyMilli, i.unit)}`).join(' · ')}</p>
+            </div>
+            {!p.cancelledAt && (
+              <button
+                className="text-xs text-red-600 hover:underline"
+                onClick={async () => {
+                  if (!window.confirm('Cancelar esta compra? Os itens saem do estoque e a conta a pagar é cancelada. Se parte dela já foi usada, o sistema não deixa: corrija pela contagem.')) return;
+                  try {
+                    await api(`/estoque/compras/${p.id}`, { method: 'DELETE', tenant: true });
+                    onChanged();
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : 'Erro ao cancelar.');
+                  }
+                }}
+              >
+                Cancelar
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

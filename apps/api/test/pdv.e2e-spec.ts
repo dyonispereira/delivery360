@@ -45,7 +45,7 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
     const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
     tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Lanchonete do Balcão' })).body.id;
-    for (const m of ['cardapio', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
+    for (const m of ['cardapio', 'pdv', 'salao', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
     for (const [name, email, role] of [
       ['Dona Rosa', 'dono@pdv.test', 'OWNER'],
       ['Caio Brandão Lima', 'garcom@pdv.test', 'STAFF'],
@@ -215,6 +215,33 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     await owner().post(`/cardapio/pdv/vendas/${res.body.orderId}/cancelar`).send({ reason: 'Teste do rateio entre clientes' });
   });
 
+  it('Pix com QR Code no caixa: a venda só fecha quando o Pix cai, e cada Pix serve para uma venda só', async () => {
+    expect((await waiter().get('/cardapio/pdv/caixa')).body.pixQr).toBe(true);
+    const pix = await waiter().post('/cardapio/pdv/pix').send({ amountCents: 700 });
+    expect(pix.status).toBe(201);
+    expect(pix.body).toMatchObject({ amountCents: 700, status: 'PENDING', test: true });
+    expect(pix.body.pixCopyPaste).toBeTruthy();
+    const sale = { items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'PIX', amountCents: 700 }], kitchen: false, receipt: 'NAO_FISCAL', pixChargeIds: [pix.body.id] };
+    const early = await waiter().post('/cardapio/pdv/vendas').send(sale);
+    expect(early.status).toBe(409);
+    expect(early.body.message).toMatch(/ainda não caiu/);
+    expect((await waiter().post(`/cardapio/pdv/pix/${pix.body.id}/simular`).send({})).body.status).toBe('PAID');
+    expect((await waiter().get(`/cardapio/pdv/pix/${pix.body.id}`)).body.status).toBe('PAID');
+    const ok = await waiter().post('/cardapio/pdv/vendas').send(sale);
+    expect(ok.status).toBe(201);
+    expect((await prisma.pdvPixCharge.findUnique({ where: { id: pix.body.id } }))?.orderId).toBe(ok.body.orderId);
+    expect((await waiter().post('/cardapio/pdv/vendas').send(sale)).status).toBe(409);
+    // Pix maior que a parte em Pix da venda não passa.
+    const big = await waiter().post('/cardapio/pdv/pix').send({ amountCents: 5000 });
+    await waiter().post(`/cardapio/pdv/pix/${big.body.id}/simular`).send({});
+    expect((await waiter().post('/cardapio/pdv/vendas').send({ ...sale, pixChargeIds: [big.body.id] })).status).toBe(400);
+    // Cancelar um Pix pendente.
+    const other = await waiter().post('/cardapio/pdv/pix').send({ amountCents: 700 });
+    expect((await waiter().post(`/cardapio/pdv/pix/${other.body.id}/cancelar`).send({})).status).toBe(201);
+    expect((await waiter().get(`/cardapio/pdv/pix/${other.body.id}`)).body.status).toBe('EXPIRED');
+    await sync();
+  });
+
   it('nota passou de 30 minutos: não cancela pela SEFAZ e a venda continua', async () => {
     const res = await waiter().post('/cardapio/pdv/vendas').send({ items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CREDIT', amountCents: 700 }], kitchen: false, receipt: 'NFCE' });
     expect(res.body.receipt.fiscal.number).toBe(2);
@@ -228,9 +255,23 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
   it('fecha o caixa com a contagem da gaveta e mostra a diferença', async () => {
     const res = await waiter().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 12950, notes: 'Faltou uma moeda' });
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ status: 'CLOSED', expectedCents: 13000, countedCents: 12950, differenceCents: -50, summary: { cancelledCount: 2, salesCount: 2 } });
+    expect(res.body).toMatchObject({ status: 'CLOSED', expectedCents: 13000, countedCents: 12950, differenceCents: -50, summary: { cancelledCount: 2, salesCount: 3 } });
     expect((await waiter().get('/cardapio/pdv/caixa')).body.session).toBeNull();
     const hist = await waiter().get('/cardapio/pdv/caixas');
     expect(hist.body[0]).toMatchObject({ id: res.body.id, differenceCents: -50 });
+  });
+  it('caixa que virou o dia: vendas travadas até fechar e abrir o de hoje', async () => {
+    const open = await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 });
+    expect(open.status).toBe(201);
+    await prisma.cashSession.update({ where: { id: open.body.id }, data: { openedAt: new Date(Date.now() - 2 * 86_400_000) } });
+    expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(true);
+    const sale = await owner()
+      .post('/cardapio/pdv/vendas')
+      .send({ items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CASH', amountCents: 700 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(sale.status).toBe(409);
+    expect(sale.body.message).toContain('Feche esse caixa');
+    expect((await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 5000 })).status).toBe(201);
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 }).expect(201);
+    expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(false);
   });
 });

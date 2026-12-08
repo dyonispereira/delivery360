@@ -7,6 +7,9 @@ export type OrderStatus = 'AWAITING_PAYMENT' | 'PAID' | 'IN_PREPARATION' | 'READ
 export type PaymentMethod = 'PIX' | 'CREDIT_CARD' | 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY' | 'APP_ONLINE';
 export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'REFUNDED';
 
+export const TIP_MIN_CENTS = 500;
+export const TIP_MAX_CENTS = 20_000;
+
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   AWAITING_PAYMENT: 'Aguardando pagamento',
   PAID: 'Pedido recebido',
@@ -93,6 +96,17 @@ export interface PublicStore {
     schedule?: { days: { date: string; label: string; slots: string[] }[] } | null;
     /** Nota média das avaliações (null com menos de 3 avaliações). */
     rating: { average: number; count: number } | null;
+    /** Pergunta o aniversário no carrinho (mensagem de parabéns no WhatsApp ligada). */
+    askBirthday?: boolean;
+    /** Meta Pixel e Google Analytics 4 do restaurante. null = desligado. */
+    tracking?: { metaPixelId: string | null; gaMeasurementId: string | null };
+    /** Taxa por distância (raio). null = taxa por bairro. */
+    deliveryByDistance?: {
+      tiers: { upToKm: number; feeCents: number }[];
+      maxKm: number;
+      /** Dá para achar a localização pelo endereço digitado (sem isso, só pela localização do celular). */
+      addressLookup: boolean;
+    } | null;
   };
   categories: { id: string; name: string; products: PublicProduct[] }[];
   /** Produtos mais pedidos nos últimos 30 dias, do mais para o menos pedido. */
@@ -102,7 +116,7 @@ export interface PublicStore {
   zones: { id: string; name: string; feeCents: number }[];
   /** Cupons que a loja mostra para todos (os outros só com o código). */
   coupons: PublicCoupon[];
-  /** Descontos especiais automáticos (impulso Delivery360): o cliente não faz nada, o carrinho já desconta. */
+  /** Descontos especiais automáticos (impulso Restora360): o cliente não faz nada, o carrinho já desconta. */
   offers: PublicOffer[];
   /** Banners das campanhas: divulgação da rede intercalada com as ofertas da loja. */
   banners: PublicBanner[];
@@ -116,7 +130,7 @@ export interface PublicBanner {
   /** Cupom da campanha: tocar no banner já aplica no carrinho. */
   couponCode: string | null;
   label: string | null;
-  /** true = divulgação da Delivery360 em todas as lojas. */
+  /** true = divulgação da Restora360 em todas as lojas. */
   network: boolean;
   /** A arte já tem o texto: mostrar a imagem inteira, sem título por cima. */
   fullArt?: boolean;
@@ -157,13 +171,15 @@ export interface OrderQuote {
   discountCents: number;
   /** promoExcluded: o cupom não vale nos itens em promoção do carrinho. */
   coupon: { code: string; label: string; discountCents: number; promoExcluded: boolean } | null;
-  /** Desconto especial automático (impulso Delivery360), somado ao cupom. */
+  /** Desconto especial automático (impulso Restora360), somado ao cupom. */
   platformDiscountCents: number;
   /** Fidelidade: saldo do cliente, clube, prêmio escolhido e indicação. */
   loyalty?: QuoteLoyalty;
   totalCents: number;
   /** Entrega sem bairro escolhido: a taxa ainda não entrou. */
   zonePending: boolean;
+  /** Taxa por distância: metros da loja até o cliente (null = por bairro). */
+  distanceMeters?: number | null;
 }
 
 export interface QuoteLoyalty {
@@ -176,6 +192,8 @@ export interface QuoteLoyalty {
   referralDiscountCents: number;
   /** Por que a indicação não entrou (null = entrou ou não veio código). */
   referralNote: string | null;
+  /** Cashback: saldo do cliente e quanto entra neste pedido (se ele marcou para usar). */
+  cashback?: { enabled: boolean; balanceCents: number; usedCents: number; bps: number; minOrderCents: number; note: string | null };
   totalCents: number;
 }
 
@@ -190,9 +208,11 @@ export interface PublicLoyalty {
     rewards: { id: string; name: string; pointsCost: number; type: RewardType; valueCents: number; productId: string | null; minOrderCents: number }[];
     levels: { name: string; minPoints: number; discountBps: number; freeDelivery: boolean }[];
     referral: { friendCents: number; minOrderCents: number; referrerPoints: number } | null;
+    cashback?: { bps: number; expireDays: number; minOrderCents: number } | null;
   } | null;
   customer: {
     points: number;
+    cashbackCents?: number;
     earned12m?: number;
     level: { name: string; discountBps: number; freeDelivery: boolean } | null;
     next: { name: string; missing: number } | null;
@@ -236,6 +256,7 @@ export interface OrderTracking {
   clubLevelName?: string | null;
   clubDiscountCents?: number;
   referralDiscountCents?: number;
+  cashbackUsedCents?: number;
   loyalty?: {
     pointsEnabled: boolean;
     /** Pontos deste pedido (ganhos, ou a ganhar quando for entregue). */
@@ -243,12 +264,14 @@ export interface OrderTracking {
     orderPointsEarned: boolean;
     balance: number;
     referral: { code: string; friendCents: number; referrerPoints: number; minOrderCents: number } | null;
+    /** Cashback deste pedido (ganho, ou a ganhar quando for entregue) e o saldo. */
+    cashback?: { orderCents: number; earned: boolean; balanceCents: number; expireDays: number } | null;
   } | null;
   deliveryFeeCents: number;
   totalCents: number;
   paymentMethod: PaymentMethod;
   changeForCents: number | null;
-  payment: { status: PaymentStatus; pixCopyPaste: string | null; pixQrImage?: string | null; /** Cartão: mostra o formulário do cartão na página do pedido (checkout transparente). */ cardForm?: boolean; expiresAt: string | null; canSimulate: boolean } | null;
+  payment: { status: PaymentStatus; pixCopyPaste: string | null; pixQrImage?: string | null; pixCheckoutUrl?: string | null; /** Cartão: mostra o formulário do cartão na página do pedido (checkout transparente). */ cardForm?: boolean; expiresAt: string | null; canSimulate: boolean } | null;
   history: { status: OrderStatus; createdAt: string }[];
   store: { slug: string; displayName: string; whatsapp: string | null; estimatedMinutes: number } | null;
   courierName: string | null;

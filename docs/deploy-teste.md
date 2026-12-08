@@ -19,9 +19,10 @@ As senhas são geradas pelo Render. Veja em **delivery360 > Environment**:
 | --- | --- | --- |
 | Super admin | `admin@delivery360.app` | `SEED_ADMIN_PASSWORD` |
 | Dono da Pizzaria Demo | `dono@pizzaria-demo.local` | `SEED_DEMO_PASSWORD` |
-| Dono da Pizzaria Simulada | `dono@pizzaria-simulada.local` | `SEED_SIMULATION_PASSWORD` (sem a variável: `simulacao123`) |
-| Dono da franquia Pizza Cerrado (6 unidades em MT) | `dono@pizzacerrado.local` | `SEED_FRANQUIA_PASSWORD` (sem a variável: `franquia123`) |
+| Dono da Pizzaria Simulada | `dono@pizzaria-simulada.local` | `SEED_SIMULATION_PASSWORD` |
+| Dono da franquia Pizza Cerrado (6 unidades em MT) | `dono@pizzacerrado.local` | `SEED_FRANQUIA_PASSWORD` |
 | Dono da Fornalha Pizzaria (loja modelo) | `dono@fornalha.local` | `SEED_DEMO_PASSWORD` |
+| Dono da Lobão Burger (loja fixa de teste) | `dono@lobaoburger.local` | `SEED_LOBAO_PASSWORD` |
 
 Loja de demonstração: `<link>/loja/pizzaria-demo`. O PIX é simulado (botão "Simular pagamento").
 
@@ -55,7 +56,7 @@ O dono entra em todas com o mesmo login e troca de unidade no menu. **Não roda 
 
 O cliente recebe no WhatsApp cada etapa do pedido (aprovado, em preparo, aguardando entregador, saiu para entrega, entregue com o link da avaliação). As mensagens saem do número do próprio restaurante, conectado por QR Code em **Cardápio > Loja online > WhatsApp da loja**.
 
-Para isso o Delivery360 usa um servidor [Evolution API](https://github.com/EvolutionAPI/evolution-api) (código aberto), que mantém o WhatsApp de cada loja conectado. Ele precisa ficar ligado o tempo todo, então **não** roda no plano grátis do Render (que dorme depois de 15 minutos).
+Para isso o Restora360 usa um servidor [Evolution API](https://github.com/EvolutionAPI/evolution-api) (código aberto), que mantém o WhatsApp de cada loja conectado. Ele precisa ficar ligado o tempo todo, então **não** roda no plano grátis do Render (que dorme depois de 15 minutos).
 
 1. Suba a Evolution API v2 (imagem Docker oficial, veja o README do projeto) num serviço sempre ligado, por exemplo Render Starter ou uma VPS. Ela precisa de um Postgres próprio (`DATABASE_PROVIDER=postgresql` e `DATABASE_CONNECTION_URI`) e de uma chave (`AUTHENTICATION_API_KEY`).
 2. No serviço `delivery360` do Render, preencha `WHATSAPP_API_URL` (endereço da Evolution, por exemplo `https://evolution.suaempresa.com.br`) e `WHATSAPP_API_KEY` (a mesma `AUTHENTICATION_API_KEY`).
@@ -65,3 +66,10 @@ Observações:
 - É uma conexão não oficial (como Anota AI e outros fazem). Use um número do restaurante e evite mandar mensagens em massa, para o WhatsApp não bloquear o número.
 - Se o WhatsApp cair, os avisos esperam na fila por até 2 horas e saem em ordem quando ele volta. O painel mostra "Desconectado".
 - Em desenvolvimento, `WHATSAPP_FAKE_ENABLED=true` simula a conexão (o QR "conecta" sozinho) e não manda nada de verdade.
+
+## Endereço da marca
+
+A marca pública é **Restora360** e o domínio adquirido é `restora360.com.br`.
+Aponte o domínio para o projeto do site quando estiver pronto para publicação.
+O serviço de homologação, o endereço público da API e o webhook do Asaas continuam usando os valores
+já cadastrados. Se a API mudar de endereço, atualize os URLs no ambiente e nos provedores em conjunto.

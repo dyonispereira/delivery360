@@ -10,8 +10,25 @@ function collect(errors: ValidationError[], parent = ''): string[] {
   });
 }
 
+/**
+ * Cabeçalhos básicos de segurança em todas as respostas da API:
+ * o navegador não "adivinha" o tipo do arquivo, a API não abre dentro de outro site
+ * e, em produção, o navegador só fala com ela por HTTPS.
+ */
+export function securityHeaders(_req: unknown, res: { setHeader(name: string, value: string): void; removeHeader(name: string): void }, next: () => void) {
+  res.removeHeader('X-Powered-By');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  if (process.env.NODE_ENV === 'production') res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+}
+
 /** Configuração comum ao servidor e aos testes e2e. */
 export function setupApp(app: INestApplication) {
+  (app.getHttpAdapter().getInstance() as { disable?: (name: string) => void }).disable?.('x-powered-by');
+  app.use(securityHeaders);
   // Fotos do cardápio chegam em base64 no JSON (até 3 MB de imagem, ~4 MB em texto).
   (app as unknown as { useBodyParser?: (type: string, opts: { limit: string }) => void }).useBodyParser?.('json', { limit: '5mb' });
   app.useGlobalPipes(new ValidationPipe({

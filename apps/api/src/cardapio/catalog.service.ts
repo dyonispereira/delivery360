@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MARKETPLACES } from '@delivery360/shared';
+import { cleanTiers, MARKETPLACES, printerProfile, type CostItem } from '@delivery360/shared';
+import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
 import {
   CategoryDto,
@@ -41,13 +42,14 @@ const pdv = (v: string | undefined) => (v === undefined ? undefined : v.trim() |
 const prices = (v: object | undefined) => (v === undefined ? undefined : (Object.fromEntries(Object.entries(v).filter(([, c]) => typeof c === 'number')) as Prisma.InputJsonValue));
 const PDV_TAKEN = 'Já existe outro produto com este código PDV.';
 
-const toJson = (items: { name: string; kind: string; costCents: number }[]) =>
-  items.map((i) => ({ name: i.name.trim(), kind: i.kind, costCents: i.costCents })) as Prisma.InputJsonValue;
+const toJson = (items: CostItem[]) =>
+  items.map((i) => ({ name: i.name.trim(), kind: i.kind, costCents: i.costCents, ...(i.prepId ? { prepId: i.prepId, prepQty: i.prepQty } : {}), ...(i.stockItemId ? { stockItemId: i.stockItemId, stockQty: i.stockQty } : {}) })) as Prisma.InputJsonValue;
 
 @Injectable()
 export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly preps: PrepsService,
     private readonly audit: AuditService,
   ) {}
 
@@ -80,8 +82,30 @@ export class CatalogService {
     if (dto.acceptsDelivery === false && dto.acceptsPickup === false) {
       throw new BadRequestException('A loja precisa aceitar entrega ou retirada.');
     }
+    const { deliveryDistanceTiers, ...rest } = dto;
+    const tiers = deliveryDistanceTiers ? cleanTiers(deliveryDistanceTiers) : cleanTiers(before.deliveryDistanceTiers);
+    if (deliveryDistanceTiers && tiers.length !== deliveryDistanceTiers.length) {
+      throw new BadRequestException('Há duas faixas com a mesma distância. Deixe uma só.');
+    }
+    // Por distância: precisa saber onde fica a loja e ter pelo menos uma faixa.
+    if ((dto.deliveryFeeMode ?? before.deliveryFeeMode) === 'DISTANCE') {
+      if ((dto.storeLat ?? before.storeLat) == null || (dto.storeLng ?? before.storeLng) == null) {
+        throw new BadRequestException('Para cobrar por distância, marque onde fica a loja.');
+      }
+      if (!tiers.length) throw new BadRequestException('Para cobrar por distância, cadastre pelo menos uma faixa (ex.: até 3 km, R$ 5,00).');
+    }
     try {
-      const after = await this.prisma.store.update({ where: { tenantId }, data: dto });
+      // Pixel e Analytics: vazio desliga.
+      const data = {
+        ...rest,
+        ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}),
+        ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
+        ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
+        // Impressora escolhida na lista: a largura do papel vem do modelo.
+        ...printerFields('receipt', dto.receiptPrinterModel),
+        ...printerFields('kitchen', dto.kitchenPrinterModel),
+      };
+      const after = await this.prisma.store.update({ where: { tenantId }, data });
       await this.audit.log({ tenantId, userId, action: 'store.update', entity: 'store', entityId: tenantId, before, after });
       return after;
     } catch (err) {
@@ -212,8 +236,9 @@ export class CatalogService {
     await this.own('menuCategory', tenantId, dto.categoryId);
     const promo = this.promo(dto);
     const position = dto.position ?? (await this.prisma.product.count({ where: { categoryId: dto.categoryId } }));
+    const costItems = await this.preps.resolveItems(tenantId, dto.costItems ?? []);
     return this.prisma.product
-      .create({ data: { ...dto, ...promo, costItems: toJson(dto.costItems ?? []), pdvCode: pdv(dto.pdvCode), ncm: dto.ncm || null, cfop: dto.cfop || null, channelPrices: prices(dto.channelPrices), tenantId, name: dto.name.trim(), position } })
+      .create({ data: { ...dto, ...promo, costItems: toJson(costItems), pdvCode: pdv(dto.pdvCode), ncm: dto.ncm || null, cfop: dto.cfop || null, channelPrices: prices(dto.channelPrices), tenantId, name: dto.name.trim(), position } })
       .catch((e) => {
         throw this.unique(e, PDV_TAKEN);
       });
@@ -227,10 +252,11 @@ export class CatalogService {
       select: { priceCents: true, promoPriceCents: true, promoStartsAt: true, promoEndsAt: true },
     });
     const promo = this.promo(dto, current);
+    const costItems = dto.costItems ? toJson(await this.preps.resolveItems(tenantId, dto.costItems)) : undefined;
     return this.prisma.product
       .update({
         where: { id },
-        data: { ...dto, ...promo, costItems: dto.costItems ? toJson(dto.costItems) : undefined, pdvCode: pdv(dto.pdvCode), ncm: dto.ncm === undefined ? undefined : dto.ncm || null, cfop: dto.cfop === undefined ? undefined : dto.cfop || null, channelPrices: prices(dto.channelPrices), name: dto.name?.trim() },
+        data: { ...dto, ...promo, costItems, pdvCode: pdv(dto.pdvCode), ncm: dto.ncm === undefined ? undefined : dto.ncm || null, cfop: dto.cfop === undefined ? undefined : dto.cfop || null, channelPrices: prices(dto.channelPrices), name: dto.name?.trim() },
       })
       .catch((e) => {
         throw this.unique(e, PDV_TAKEN);
@@ -313,4 +339,12 @@ export class CatalogService {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') return new ConflictException(message);
     return err;
   }
+}
+
+function printerFields(kind: 'receipt' | 'kitchen', model: string | undefined) {
+  if (model === undefined) return {};
+  const profile = printerProfile(model);
+  return kind === 'receipt'
+    ? { receiptPrinterModel: profile?.id ?? null, ...(profile ? { receiptWidthMm: profile.widthMm } : {}) }
+    : { kitchenPrinterModel: profile?.id ?? null, ...(profile ? { kitchenWidthMm: profile.widthMm } : {}) };
 }

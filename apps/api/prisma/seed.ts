@@ -4,37 +4,79 @@ import { randomBytes } from 'node:crypto';
 import { MODULES, MODULE_CODES, type ModuleCode } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, GROUPS } from '../src/gestao/chart';
 import { seedShowcase } from './showcase';
+import { seedLobaoBurger } from './lobao-burger';
+import { seedPassword } from '../src/config/env';
 
 const prisma = new PrismaClient();
 
-/** Planos comerciais iniciais (podem ser ajustados no banco ou no admin). */
-const PLANS: Record<string, ModuleCode[]> = {
-  'Cardápio Digital': ['cardapio'],
-  Essencial: ['gestao', 'cardapio'],
-  Crescimento: ['gestao', 'cardapio', 'entregas', 'trafego'],
-  'Gestão 360': ['gestao', 'cardapio', 'entregas', 'trafego'],
+/**
+ * Planos comerciais iniciais. O seed só preenche plano novo ou que nunca foi configurado (sem descrição):
+ * depois disso quem manda é o admin (/admin/planos), e o seed não desfaz o que a equipe mudou.
+ */
+/** Preço avulso inicial de cada módulo (só na criação; depois quem manda é o admin). */
+const MODULE_PRICES: Record<ModuleCode, number> = {
+  cardapio: 14900,
+  pdv: 7900,
+  salao: 6900,
+  entregas: 5900,
+  gestao: 24900,
+  trafego: 119000,
+  redes: 149000,
+  consultoria: 149000,
 };
+
+/** Ordem de venda (a mesma do site). */
+const SORT: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao', 'trafego', 'redes', 'consultoria'];
+
+const ALL_SYSTEM: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao'];
+const PLANS: { name: string; description: string; monthlyCents: number; highlight?: boolean; modules: ModuleCode[] }[] = [
+  { name: 'Cardápio Digital', description: 'Para vender online com a sua cara.', monthlyCents: 14900, modules: ['cardapio'] },
+  { name: 'Essencial', description: 'A operação inteira num lugar.', monthlyCents: 28900, modules: ['cardapio', 'pdv', 'salao', 'entregas'] },
+  { name: 'Gestão 360', description: 'Para quem quer enxergar o lucro.', monthlyCents: 48900, highlight: true, modules: ALL_SYSTEM },
+  {
+    name: 'Crescimento',
+    description: 'Nossa equipe traz cliente novo (verba de anúncio à parte).',
+    monthlyCents: 149000,
+    modules: [...ALL_SYSTEM, 'trafego'],
+  },
+  {
+    name: 'Marketing 360',
+    description: 'Tráfego, redes sociais, criativos e vídeos feitos pela nossa equipe (verba de anúncio à parte).',
+    monthlyCents: 299000,
+    modules: [...ALL_SYSTEM, 'trafego', 'redes'],
+  },
+  {
+    name: 'Resultado 360',
+    description: 'Tudo do Marketing 360 e uma reunião de consultoria por mês para melhorar o lucro (verba de anúncio à parte).',
+    monthlyCents: 429000,
+    modules: [...ALL_SYSTEM, 'trafego', 'redes', 'consultoria'],
+  },
+];
 
 async function main() {
   for (const code of MODULE_CODES) {
     const def = MODULES[code];
     await prisma.module.upsert({
       where: { code },
-      update: { name: def.name, description: def.description },
-      create: { code, name: def.name, description: def.description },
+      // Preço avulso fica com o admin (/admin/planos); o seed só cria o módulo que ainda não existe.
+      update: { name: def.name, description: def.description, service: def.service },
+      create: { code, name: def.name, description: def.description, service: def.service, monthlyCents: MODULE_PRICES[code], sortOrder: SORT.indexOf(code) + 1 },
     });
   }
 
-  for (const [name, modules] of Object.entries(PLANS)) {
-    const plan = await prisma.plan.upsert({ where: { name }, update: {}, create: { name } });
+  for (const [i, p] of PLANS.entries()) {
+    const found = await prisma.plan.findUnique({ where: { name: p.name } });
+    if (found?.description) continue;
+    const data = { description: p.description, monthlyCents: p.monthlyCents, highlight: !!p.highlight, sortOrder: i + 1 };
+    const plan = found
+      ? await prisma.plan.update({ where: { id: found.id }, data })
+      : await prisma.plan.create({ data: { name: p.name, ...data } });
     await prisma.planModule.deleteMany({ where: { planId: plan.id } });
-    await prisma.planModule.createMany({
-      data: modules.map((moduleCode) => ({ planId: plan.id, moduleCode })),
-    });
+    await prisma.planModule.createMany({ data: p.modules.map((moduleCode) => ({ planId: plan.id, moduleCode })) });
   }
 
   const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@delivery360.local';
-  const password = process.env.SEED_ADMIN_PASSWORD ?? 'admin123';
+  const password = seedPassword('SEED_ADMIN_PASSWORD', 'admin123');
   await prisma.user.upsert({
     where: { email },
     update: {},
@@ -47,6 +89,10 @@ async function main() {
   });
 
   console.log(`Seed concluído. Super admin: ${email}`);
+
+  // Loja fixa de teste (não depende do SEED_DEMO; some só com SEED_LOBAO=false).
+  await seedLobaoBurger(prisma);
+  await seedDemoTables('lobao-burger');
 
   if (process.env.SEED_DEMO === 'true') {
     await seedDemo();
@@ -86,7 +132,7 @@ async function seedDemo() {
     },
   });
   const email = process.env.SEED_DEMO_EMAIL ?? 'dono@pizzaria-demo.local';
-  const password = process.env.SEED_DEMO_PASSWORD ?? 'demo1234';
+  const password = seedPassword('SEED_DEMO_PASSWORD', 'demo1234');
   const owner = await prisma.user.upsert({
     where: { email },
     update: {},
@@ -228,11 +274,11 @@ async function seedDemoCosts(tenantId: string) {
     create: { tenantId, salesTaxBps: 600, pixFeeBps: 99, creditFeeBps: 400, cardOnDeliveryFeeBps: 250, targetMarginBps: 2000 },
     update: {},
   });
-  const sheets: Record<string, [string, 'INGREDIENT' | 'PACKAGING' | 'OTHER', number][]> = {
+  const sheets: Record<string, [string, 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER', number][]> = {
     Calabresa: [['Massa', 'INGREDIENT', 350], ['Molho de tomate', 'INGREDIENT', 150], ['Mussarela', 'INGREDIENT', 900], ['Calabresa', 'INGREDIENT', 600], ['Cebola e azeitona', 'INGREDIENT', 120], ['Caixa de pizza', 'PACKAGING', 250]],
     Margherita: [['Massa', 'INGREDIENT', 350], ['Molho de tomate', 'INGREDIENT', 150], ['Mussarela', 'INGREDIENT', 900], ['Tomate e manjericão', 'INGREDIENT', 250], ['Caixa de pizza', 'PACKAGING', 250]],
     'Frango com Catupiry': [['Massa', 'INGREDIENT', 350], ['Molho de tomate', 'INGREDIENT', 150], ['Frango desfiado', 'INGREDIENT', 700], ['Catupiry', 'INGREDIENT', 650], ['Caixa de pizza', 'PACKAGING', 250]],
-    'Refrigerante 2L': [['Refrigerante 2L', 'INGREDIENT', 700]],
+    'Refrigerante 2L': [['Refrigerante 2L', 'PRODUCT', 700]],
     'Suco natural 500ml': [['Frutas', 'INGREDIENT', 250], ['Copo e tampa', 'PACKAGING', 60]],
   };
   const products = await prisma.product.findMany({ where: { tenantId } });

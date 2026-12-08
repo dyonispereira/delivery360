@@ -20,6 +20,7 @@ import { normalizeDocument } from './document';
 import { TotemDto, TotemOrderDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
 import { OrdersService, trackingCode } from './orders.service';
 import { PdvService } from './pdv.service';
+import { attachPdvPix } from './pdv-pix.service';
 
 const TOTEM_CUSTOMER_KEY = 'totem';
 const MAX_TOTEMS = 20;
@@ -224,7 +225,7 @@ export class TotemService {
     const cashier = (await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name.trim().split(/\s+/).slice(0, 2).join(' ') || null;
 
     await this.prisma.$transaction(async (tx) => {
-      const session = await this.pdv.lockOpen(tx, tenantId);
+      const session = await this.pdv.lockOpen(tx, tenantId, { sale: true });
       // Condicional: dois caixas confirmando ao mesmo tempo, só um vence.
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: 'AWAITING_PAYMENT' },
@@ -234,6 +235,7 @@ export class TotemService {
       await tx.counterPayment.createMany({
         data: settled.map((p) => ({ tenantId, orderId, sessionId: session.id, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label })),
       });
+      await attachPdvPix(tx, tenantId, orderId, dto.pixChargeIds ?? [], settled.filter((p) => p.key === 'PIX').reduce((s, p) => s + p.amountCents, 0));
       await tx.orderStatusHistory.create({ data: { orderId, status: 'PAID', userId, note: `Pago no caixa (totem)${cashier ? ` · ${cashier}` : ''}` } });
       await this.orders.publishReceived(tx, orderId, tenantId, order.totalCents, main);
       await this.events.publish(tenantId, 'pdv.venda_paga', { orderId }, tx);

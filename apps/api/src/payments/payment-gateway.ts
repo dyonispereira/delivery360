@@ -5,6 +5,9 @@ export interface CreateChargeInput {
   amountCents: number;
   method: 'PIX' | 'CREDIT_CARD';
   description: string;
+  allowPixInvoiceFallback?: boolean;
+  /** Comissão da Restora360 nesta venda (centavos), separada pelo split do gateway. */
+  platformFeeCents?: number;
   customer: {
     name: string;
     phone: string;
@@ -20,10 +23,12 @@ export interface ChargeResult {
   pixCopyPaste?: string;
   /** PNG em base64. */
   pixQrImage?: string;
-  /** Cartão: página do gateway (reserva; a loja usa o checkout transparente, veja payCard). */
+  /** Página do gateway para concluir o pagamento se necessário. */
   checkoutUrl?: string;
   expiresAt?: Date;
   gatewayCustomerId?: string;
+  /** Comissão que ficou de fato na cobrança (0 se o split não foi enviado). */
+  platformFeeCents: number;
 }
 
 /**
@@ -33,6 +38,8 @@ export interface PaymentGateway {
   readonly name: string;
   /** O gateway exige CPF/CNPJ do pagador. */
   readonly requiresDocument: boolean;
+  /** Consegue separar a comissão da Restora360 na cobrança (split). */
+  readonly canSplit: boolean;
   createCharge(input: CreateChargeInput): Promise<ChargeResult>;
   /** Cancela a cobrança que venceu sem pagamento, para ninguém pagar um pedido já cancelado. */
   cancelCharge(externalId: string): Promise<void>;
@@ -41,7 +48,12 @@ export interface PaymentGateway {
    * Os dados do cartão só passam pela memória do servidor a caminho do gateway: nunca são gravados nem logados.
    */
   payCard(externalId: string, input: PayCardInput): Promise<PayCardResult>;
+  /** Consulta a cobrança no gateway (reserva para quando o aviso do webhook atrasa ou não chega). */
+  chargeStatus(externalId: string): Promise<ChargeStatus>;
 }
+
+/** paid: já caiu (feeCents = taxa do gateway, quando informada). */
+export type ChargeStatus = { paid: boolean; feeCents?: number };
 
 export interface PayCardInput {
   card: CardData;
@@ -70,19 +82,28 @@ export const expirationFor = (method: CreateChargeInput['method']) =>
 export class FakePaymentGateway implements PaymentGateway {
   readonly name = 'fake';
   readonly requiresDocument = false;
+  /** Teste: a comissão fica registrada no pedido, mas nenhum dinheiro é separado. */
+  readonly canSplit = true;
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     const externalId = `fake_${randomBytes(8).toString('hex')}`;
+    const platformFeeCents = input.platformFeeCents ?? 0;
     // Cartão de teste: não há página de pagamento; a página do pedido mostra "simular pagamento".
-    if (input.method === 'CREDIT_CARD') return { externalId, expiresAt: expirationFor('CREDIT_CARD') };
+    if (input.method === 'CREDIT_CARD') return { externalId, expiresAt: expirationFor('CREDIT_CARD'), platformFeeCents };
     return {
       externalId,
-      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${externalId}5204000053039865406${(input.amountCents / 100).toFixed(2)}5802BR5913DELIVERY360TESTE6009SAO PAULO`,
+      platformFeeCents,
+      pixCopyPaste: `00020126580014BR.GOV.BCB.PIX0136${externalId}5204000053039865406${(input.amountCents / 100).toFixed(2)}5802BR5913RESTORA360 TESTE6009SAO PAULO`,
       expiresAt: expirationFor('PIX'),
     };
   }
 
   async cancelCharge() {}
+
+  /** No teste o pagamento só cai pelo "simular pagamento". */
+  async chargeStatus(): Promise<ChargeStatus> {
+    return { paid: false };
+  }
 
   async payCard(_externalId: string, input: PayCardInput): Promise<PayCardResult> {
     if (TEST_DECLINED_CARDS.includes(input.card.number)) throw new AsaasError('Transação não autorizada. Verifique os dados do cartão ou use outro cartão.', 400);
@@ -98,38 +119,74 @@ export class AsaasGateway implements PaymentGateway {
   readonly name = 'asaas';
   readonly requiresDocument = true;
 
-  constructor(private readonly client: AsaasClient) {}
+  /** walletId: carteira da Restora360 que recebe a comissão (null = não cobra comissão). */
+  constructor(
+    private readonly client: AsaasClient,
+    private readonly walletId: string | null = null,
+    private readonly onSplitError: (message: string) => void = () => {},
+  ) {}
+
+  get canSplit() {
+    return !!this.walletId;
+  }
+
+  /**
+   * Cria a cobrança com o split da comissão. Se o Asaas recusar o split (ex.: carteira errada no ambiente),
+   * cria sem comissão: a venda do restaurante nunca para por causa da Restora360.
+   */
+  private async createWithSplit(base: Parameters<AsaasClient['createPayment']>[0], feeCents: number) {
+    if (!this.walletId || feeCents <= 0) return { payment: await this.client.createPayment(base), feeCents: 0 };
+    try {
+      const split = [{ walletId: this.walletId, fixedValue: feeCents / 100, description: 'Comissão Restora360' }];
+      return { payment: await this.client.createPayment({ ...base, split }), feeCents };
+    } catch (e) {
+      if (!(e instanceof AsaasError) || e.status >= 500 || !/split|wallet|carteira/i.test(e.message)) throw e;
+      this.onSplitError(e.message);
+      return { payment: await this.client.createPayment(base), feeCents: 0 };
+    }
+  }
 
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     const document = input.customer.document;
     if (!document) throw new Error('CPF obrigatório para pagar pelo Asaas.');
     let customer = input.customer.gatewayCustomerId ?? (await this.client.findCustomerByDocument(document));
-    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone });
-    const payment = await this.client.createPayment({
-      customer,
-      billingType: input.method,
-      value: Math.round(input.amountCents) / 100,
-      dueDate: todayInBrazil(),
-      description: input.description.slice(0, 500),
-    });
+    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone || undefined });
+    const { payment, feeCents } = await this.createWithSplit(
+      {
+        customer,
+        billingType: input.method,
+        value: Math.round(input.amountCents) / 100,
+        dueDate: todayInBrazil(),
+        description: input.description.slice(0, 500),
+      },
+      input.platformFeeCents ?? 0,
+    );
     if (input.method === 'CREDIT_CARD') {
       // A cobrança fica aberta e é paga pelo checkout transparente (payCard). A fatura do Asaas fica só de reserva.
+      // O split vai junto na cobrança, então vale também para o pagamento com cartão.
       if (!payment.invoiceUrl) throw new AsaasError('O Asaas não devolveu a página de pagamento do cartão.', 502);
-      return { externalId: payment.id, checkoutUrl: payment.invoiceUrl, expiresAt: expirationFor('CREDIT_CARD'), gatewayCustomerId: customer };
+      return { externalId: payment.id, checkoutUrl: payment.invoiceUrl, expiresAt: expirationFor('CREDIT_CARD'), gatewayCustomerId: customer, platformFeeCents: feeCents };
     }
-    const qr = await this.client.pixQrCode(payment.id);
-    return {
-      externalId: payment.id,
-      pixCopyPaste: qr.payload,
-      pixQrImage: qr.encodedImage,
-      // O prazo da loja é curto (o pedido espera pagamento); depois disso a cobrança é cancelada no Asaas.
-      expiresAt: expirationFor('PIX'),
-      gatewayCustomerId: customer,
-    };
+    // O prazo da loja é curto; depois disso a cobrança pendente é cancelada no Asaas.
+    const charge = { externalId: payment.id, expiresAt: expirationFor('PIX'), gatewayCustomerId: customer, platformFeeCents: feeCents };
+    try {
+      const qr = await this.client.pixQrCode(payment.id);
+      if (!qr?.payload) throw new AsaasError('O Asaas não devolveu o código Pix.', 502);
+      return { ...charge, pixCopyPaste: qr.payload, pixQrImage: qr.encodedImage };
+    } catch (error) {
+      if (!(error instanceof AsaasError) || !input.allowPixInvoiceFallback || !payment.invoiceUrl) throw error;
+      return { ...charge, checkoutUrl: payment.invoiceUrl };
+    }
   }
 
   async cancelCharge(externalId: string) {
     await this.client.deletePayment(externalId);
+  }
+
+  async chargeStatus(externalId: string): Promise<ChargeStatus> {
+    const p = await this.client.getPayment(externalId);
+    if (!PAID_STATUSES.includes(p.status)) return { paid: false };
+    return { paid: true, feeCents: p.netValue != null ? Math.max(0, Math.round((p.value - p.netValue) * 100)) : 0 };
   }
 
   async payCard(externalId: string, input: PayCardInput): Promise<PayCardResult> {

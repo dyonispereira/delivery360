@@ -15,6 +15,8 @@ import { TotemSettings } from './totems';
 export interface PdvState {
   session: CashSessionView | null;
   nfce: { available: boolean; defaultReceipt: ReceiptKind; environment: string };
+  /** A loja tem conta Asaas: o Pix do balcão sai com QR Code na tela. */
+  pixQr: boolean;
 }
 
 type Tab = 'vender' | 'caixa' | 'vendas' | 'totens' | 'config';
@@ -43,10 +45,10 @@ export default function PdvPage() {
     void load();
   }, [load]);
 
-  if (!tenant.activeModules.includes('cardapio')) {
+  if (!tenant.activeModules.includes('pdv')) {
     return (
       <div className="card max-w-lg space-y-2">
-        <ErrorBox message={`O módulo Cardápio e pedidos não está contratado para ${tenant.name}.`} />
+        <ErrorBox message={`O módulo PDV e NFC-e não está contratado para ${tenant.name}.`} />
         <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
       </div>
     );
@@ -67,7 +69,7 @@ export default function PdvPage() {
           <h1 className="text-xl font-semibold">PDV (balcão)</h1>
           <p className="text-sm text-zinc-500">
             {state.session
-              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
+              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
               : 'Caixa fechado. Abra o caixa para começar a vender.'}
           </p>
         </div>
@@ -76,7 +78,11 @@ export default function PdvPage() {
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                // Ao trocar de aba, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
+                void load();
+              }}
               className={`rounded-lg px-3 py-1.5 font-medium transition ${tab === t.id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}
               aria-current={tab === t.id ? 'page' : undefined}
             >
@@ -85,11 +91,21 @@ export default function PdvPage() {
           ))}
         </nav>
       </div>
+      {state.session?.stale && (
+        <button
+          type="button"
+          onClick={() => setTab('caixa')}
+          className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-900 hover:border-red-300"
+        >
+          <b>O caixa aberto é de {new Date(state.session.openedAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.</b> As vendas ficam travadas até fechar esse caixa e abrir o de hoje.{' '}
+          <span className="underline">Ir para o fechamento</span>
+        </button>
+      )}
       <ErrorBox message={error} />
 
       {tab === 'vender' && (state.session ? <SellView state={state} onSold={load} /> : <OpenCash onOpened={load} />)}
       {tab === 'caixa' && <CashPanel session={state.session} onChange={load} />}
-      {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} />}
+      {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} onChange={load} />}
       {tab === 'totens' && canManage && <TotemSettings />}
       {tab === 'config' && canManage && <PdvSettings onSaved={load} />}
     </div>

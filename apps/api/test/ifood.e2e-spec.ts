@@ -190,7 +190,7 @@ describe('Hub iFood: webhook simulado, eventos, vínculo e cancelamento (e2e)', 
     expect((await as('a').post(`/cardapio/canais/ifood/eventos/${evB.id}/reprocessar`)).status).toBe(404);
   });
 
-  it('item sem código PDV: evento FAILED; depois de cadastrar, reprocessar cria o pedido uma vez só', async () => {
+  it('item sem código PDV: o pedido entra assim mesmo (sem ficha) e o evento avisa qual item falta', async () => {
     const body = placed('ev-5', 'o-5', 'merchant-a', {
       items: [{ externalCode: 'SUCO-1', name: 'Suco de laranja', quantity: 1, unitPrice: 9 }],
       total: { subTotal: 9, deliveryFee: 0, orderAmount: 9 },
@@ -198,20 +198,13 @@ describe('Hub iFood: webhook simulado, eventos, vínculo e cancelamento (e2e)', 
       financial: undefined,
     });
     const res = await hook(body);
-    expect(res.body.status).toBe('FAILED');
+    expect(res.body.status).toBe('PROCESSED');
     expect(res.body.error).toContain('SUCO-1');
-    expect(await prisma.order.count({ where: { externalId: 'o-5' } })).toBe(0);
-    const ev = await prisma.channelEvent.findFirstOrThrow({ where: { eventId: 'ev-5' } });
-
-    // Ainda sem o código: continua com erro e conta a tentativa.
-    expect((await as('a').post(`/cardapio/canais/ifood/eventos/${ev.id}/reprocessar`)).body.status).toBe('FAILED');
-    const cat = (await as('a').get('/cardapio/menu')).body[0].id;
-    await as('a').post('/cardapio/products').send({ categoryId: cat, name: 'Suco', priceCents: 900, pdvCode: 'SUCO-1' });
-    const ok = await as('a').post(`/cardapio/canais/ifood/eventos/${ev.id}/reprocessar`);
-    expect(ok.body.status).toBe('PROCESSED');
-    expect((await as('a').post(`/cardapio/canais/ifood/eventos/${ev.id}/reprocessar`)).status).toBe(409);
     expect(await prisma.order.count({ where: { externalId: 'o-5' } })).toBe(1);
-    expect((await prisma.channelEvent.findUniqueOrThrow({ where: { id: ev.id } })).attempts).toBe(3);
+    const item = await prisma.orderItem.findFirstOrThrow({ where: { order: { externalId: 'o-5' } } });
+    expect(item).toMatchObject({ productId: null, name: 'Suco de laranja', unitCostCents: 0 });
+    // O mesmo aviso de novo não duplica.
+    expect((await hook(body)).body.duplicated).toBe(true);
 
     // Sem valor do iFood: comissão pelo % configurado (20% de R$ 9,00).
     const o = await prisma.order.findFirstOrThrow({ where: { externalId: 'o-5' } });
@@ -242,5 +235,29 @@ describe('Hub iFood: webhook simulado, eventos, vínculo e cancelamento (e2e)', 
     expect(await prisma.channelOrderLink.findFirst({ where: { externalId: 'o-8' } })).toMatchObject({ externalStatus: 'CANCELLED', orderId: null });
     const list = (await as('a').get('/cardapio/canais/ifood/eventos?status=IGNORED')).body;
     expect(list.find((e: { eventId: string }) => e.eventId === 'ev-9').error).toContain('cancelou');
+  });
+  it('traz um pedido pelo ID do iFood (aviso pego por outro sistema) só da loja ligada, sem duplicar', async () => {
+    const { IfoodPollingService } = require('../src/cardapio/ifood-polling.service');
+    const { IfoodApiClient } = require('../src/cardapio/ifood-api');
+    const id = '11111111-2222-3333-4444-555555555555';
+    const other = '99999999-2222-3333-4444-555555555555';
+    const order = (oid: string, merchant: string) =>
+      ({ ...placed('x', oid, merchant).order, merchant: { id: merchant } });
+    const fetcher = async (url: string) => {
+      const body = url.includes('/oauth/token') ? { accessToken: 'tk', expiresIn: 3600 } : url.endsWith(id) ? order(id, 'merchant-a') : order(other, 'merchant-b');
+      return { status: 200, ok: true, text: async () => JSON.stringify(body) };
+    };
+    const svc = app.get(IfoodPollingService);
+    svc.setClient(new IfoodApiClient({ clientId: 'a', clientSecret: 'b' }, fetcher));
+    try {
+      const ok = await as('a').post('/cardapio/canais/ifood/pedidos/importar').send({ orderId: id });
+      expect(ok.body.status).toBe('PROCESSED');
+      expect(await prisma.order.count({ where: { tenantId: tenants.a, externalId: id } })).toBe(1);
+      expect((await as('a').post('/cardapio/canais/ifood/pedidos/importar').send({ orderId: id })).body.duplicated).toBe(true);
+      expect((await as('a').post('/cardapio/canais/ifood/pedidos/importar').send({ orderId: other })).status).toBe(400);
+      expect(await prisma.order.count({ where: { externalId: other } })).toBe(0);
+    } finally {
+      svc.setClient(null);
+    }
   });
 });

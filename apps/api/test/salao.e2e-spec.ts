@@ -45,7 +45,7 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
     const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
     tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Cantina do Salão' })).body.id;
-    for (const m of ['cardapio', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
+    for (const m of ['cardapio', 'pdv', 'salao', 'gestao']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
     for (const [name, email, role] of [
       ['Dona Rosa', 'dono@salao.test', 'OWNER'],
       ['Caio Brandão Lima', 'garcom@salao.test', 'STAFF'],
@@ -207,7 +207,11 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
   });
 
   it('libera a mesa quitada: cada pagamento no caixa com a sua forma, consumo em 1.1 e 10% fora da DRE', async () => {
-    const res = await waiter().post(`/cardapio/salao/tabs/${ids.tab}/close`).send({});
+    // Rodada ainda na cozinha: a equipe precisa escolher o que fazer (pagar não é o mesmo que servir).
+    const ask = await waiter().post(`/cardapio/salao/tabs/${ids.tab}/close`).send({});
+    expect(ask.status).toBe(409);
+    expect(ask.body.message).toContain('ainda está na cozinha');
+    const res = await waiter().post(`/cardapio/salao/tabs/${ids.tab}/close`).send({ kitchen: 'FINISH' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ status: 'CLOSED', subtotalCents: 11_400, serviceFeeCents: 1_140, totalCents: 12_540, paymentMethod: 'CARD_ON_DELIVERY' });
 
@@ -247,8 +251,10 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect((await owner().patch(`/cardapio/orders/${b.body.orderId}/status`).send({ status: 'CANCELLED' })).status).toBe(200);
 
     // Atalho "recebi tudo": sem pagamentos, registra o total numa forma só e libera.
-    const closed = await waiter().post(`/cardapio/salao/tabs/${a.body.tab.id}/close`).send({ serviceFee: false, paymentMethod: 'PIX' });
-    expect(closed.body).toMatchObject({ subtotalCents: 700, serviceFeeCents: 0, totalCents: 700, paidCents: 700, paymentMethod: 'PIX' });
+    // "Cozinha termina": a mesa libera e o pedido continua na cozinha, já pago.
+    const closed = await waiter().post(`/cardapio/salao/tabs/${a.body.tab.id}/close`).send({ serviceFee: false, paymentMethod: 'PIX', kitchen: 'KEEP' });
+    expect(closed.body).toMatchObject({ status: 'CLOSED', subtotalCents: 700, serviceFeeCents: 0, totalCents: 700, paidCents: 700, paymentMethod: 'PIX' });
+    expect((await prisma.order.findUnique({ where: { id: a.body.orderId } })).status).toBe('PAID');
     await app.get(GestaoSyncService).processPending(tenantId);
     const sale = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: { startsWith: 'tabpay:' }, amountCents: 700 }, include: { account: true } });
     expect(sale).toMatchObject({ status: 'PAID', paymentMethod: 'PIX', account: { code: '1.1' } });

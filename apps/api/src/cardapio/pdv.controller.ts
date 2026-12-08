@@ -4,8 +4,9 @@ import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../acces
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { receiptPdf } from '../fiscal/receipt-pdf';
-import { CancelSaleDto, CashMovementDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvSaleDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
+import { CancelSaleDto, CashMovementDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
 import { PdvService } from './pdv.service';
+import { PdvPixService } from './pdv-pix.service';
 import { TotemService } from './totem.service';
 
 const UUID = new ParseUUIDPipe();
@@ -14,14 +15,37 @@ const UUID = new ParseUUIDPipe();
  * PDV de balcão e caixa: dono, gerente e funcionários. Cancelar venda e mudar dados fiscais: dono e gerente.
  * O cupom (não fiscal ou NFC-e) sai em JSON (para a impressora térmica) ou em PDF.
  */
-@RequireModule('cardapio')
+@RequireModule('pdv')
 @Controller('cardapio/pdv')
 export class PdvController {
   constructor(
     private readonly pdv: PdvService,
     private readonly fiscal: FiscalService,
     private readonly totem: TotemService,
+    private readonly pix: PdvPixService,
   ) {}
+
+  // ---------- Pix no balcão: QR Code na tela do caixa, a venda fecha quando o Pix cai ----------
+
+  @Post('pix')
+  createPix(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PdvPixDto) {
+    return this.pix.create(t.tenantId, u.id, dto.amountCents, dto.document);
+  }
+
+  @Get('pix/:id')
+  pixStatus(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
+    return this.pix.status(t.tenantId, id);
+  }
+
+  @Post('pix/:id/cancelar')
+  cancelPix(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.pix.cancel(t.tenantId, u.id, id);
+  }
+
+  @Post('pix/:id/simular')
+  simulatePix(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
+    return this.pix.simulate(t.tenantId, id);
+  }
 
   // ---------- Totem: cadastro e pedidos esperando pagamento no caixa ----------
 
@@ -59,8 +83,9 @@ export class PdvController {
 
   @Get('caixa')
   async current(@CurrentTenant() t: TenantContext) {
-    const [session, fiscal] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId)]);
-    return { session, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
+    const [session, fiscal, pixQr] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId), this.pix.available(t.tenantId)]);
+    // pixQr: a loja tem conta Asaas, então o Pix do balcão sai com QR Code na tela.
+    return { session, pixQr, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
   }
 
   @Post('caixa/abrir')

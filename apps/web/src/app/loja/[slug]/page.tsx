@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   discountPct,
   formatBRL,
+  formatDistance,
   parseBRL,
   rebuildOrder,
   ORDER_STATUS_LABELS,
@@ -21,6 +22,8 @@ import {
 } from '@delivery360/shared';
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
+import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
+import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
 
@@ -92,6 +95,26 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   const [coupon, setCoupon] = useState<string | null>(null);
   const [loyalty, setLoyalty] = useState<PublicLoyalty | null>(null);
   const [referral, setReferral] = useState<string | null>(null);
+  // Pedido pelo QR Code da mesa (?mesa=<código>): sem entrega nem pagamento, vai direto para a cozinha.
+  const [mesa, setMesa] = useState<{ token: string; info: MesaInfo } | null>(null);
+  const cartStore = (s: string) => (mesa ? `${cartKey(s)}.mesa` : cartKey(s));
+
+  // Meta Pixel e Google Analytics do restaurante (se ele preencheu).
+  useEffect(() => {
+    if (data) loadTracking(data.store.tracking);
+  }, [data]);
+  useEffect(() => {
+    if (selected) trackEvent('view_item', { valueCents: selected.priceCents, items: [{ id: selected.id, name: selected.name, priceCents: selected.priceCents, quantity: 1 }] });
+  }, [selected]);
+  useEffect(() => {
+    if (!checkout) return;
+    trackEvent('begin_checkout', {
+      valueCents: cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0),
+      items: cart.map((i) => ({ id: i.productId, name: i.name, priceCents: i.unitPriceCents, quantity: i.quantity })),
+    });
+    // Só quando o carrinho abre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkout]);
 
   useEffect(() => {
     setCoupon(load<string | null>(couponKey(slug), null));
@@ -105,6 +128,17 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     api<PublicStore>(`/public/stores/${encodeURIComponent(slug)}`)
       .then(setData)
       .catch((e: ApiError) => setError(e.status === 404 ? 'Loja não encontrada.' : e.message));
+    const mesaToken = new URLSearchParams(window.location.search).get('mesa');
+    if (mesaToken) {
+      api<MesaInfo>(`/public/mesa/${encodeURIComponent(mesaToken)}`)
+        .then((info) => {
+          if (info.enabled && info.slug === slug) {
+            setMesa({ token: mesaToken, info });
+            setCart(load<CartItem[]>(`${cartKey(slug)}.mesa`, []));
+          }
+        })
+        .catch(() => undefined);
+    }
     setCart(load<CartItem[]>(cartKey(slug), []));
     const orders = load<PastOrder[]>(ordersKey(slug), []);
     setPast(orders);
@@ -115,7 +149,8 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     }
     // Guarda a origem do clique (anúncio, Instagram...) para o módulo de Tráfego medir o resultado.
     const search = new URLSearchParams(window.location.search);
-    const utm = { source: search.get('utm_source'), campaign: search.get('utm_campaign') };
+    // Vale por 30 dias depois do clique (o cliente pode voltar e pedir depois).
+    const utm = { source: search.get('utm_source'), campaign: search.get('utm_campaign'), at: Date.now() };
     if (utm.source || utm.campaign) save(`d360.utm.${slug}`, utm);
   }, [slug]);
 
@@ -127,10 +162,11 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
 
   const updateCart = (next: CartItem[]) => {
     setCart(next);
-    save(cartKey(slug), next);
+    save(cartStore(slug), next);
   };
   const addToCart = (item: CartItem) => {
     updateCart([...cart, item]);
+    trackEvent('add_to_cart', { valueCents: item.unitPriceCents * item.quantity, items: [{ id: item.productId, name: item.name, priceCents: item.unitPriceCents, quantity: item.quantity }] });
     setToast(`${item.name} no carrinho`);
   };
 
@@ -194,7 +230,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     : data.categories;
   const canSchedule = !!store.schedule?.days.length;
   // Loja fechada que agenda: o cliente monta o pedido e escolhe o horário no carrinho.
-  const canOrder = store.isOpen || canSchedule;
+  const canOrder = !!mesa || store.isOpen || canSchedule;
   const offerFor = (id: string) => data.offers.find((o) => o.productIds.includes(id));
   const combos = data.categories.flatMap((c) => c.products).filter((p) => p.isCombo && p.available);
   const storeWide = data.offers.filter((o) => o.productIds.length === 0);
@@ -203,6 +239,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     <main className="mx-auto min-h-screen max-w-2xl bg-white pb-36">
       {tab === 'inicio' ? (
         <>
+          {mesa && <MesaBar token={mesa.token} info={mesa.info} onInfo={(info) => setMesa({ ...mesa, info })} />}
           <StoreHeader store={store} />
 
           {last && (
@@ -514,7 +551,23 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         />
       )}
 
-      {checkout && (
+      {checkout && mesa && (
+        <MesaCheckout
+          token={mesa.token}
+          info={mesa.info}
+          cart={cart}
+          onCart={updateCart}
+          onClose={() => setCheckout(false)}
+          onSent={(info, number) => {
+            setMesa({ ...mesa, info });
+            updateCart([]);
+            setCheckout(false);
+            setToast(`Pedido nº ${number} enviado! Já está na cozinha.`);
+          }}
+        />
+      )}
+
+      {checkout && !mesa && (
         <Checkout
           slug={slug}
           data={data}
@@ -609,7 +662,7 @@ function OffBadge({ product, className = '' }: { product: PublicProduct; classNa
 }
 
 const untilLabel = (iso: string | null) =>
-  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
+  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
 
 function ProductImage({ product, className }: { product: PublicProduct; className: string }) {
   if (product.imageUrl) {
@@ -1000,7 +1053,8 @@ function Checkout({
 }) {
   const router = useRouter();
   const { store, zones } = data;
-  const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '', postalCode: '' }), []);
+  const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '', postalCode: '', neighborhood: '' }), []);
+  const dist = store.deliveryByDistance ?? null;
   const [type, setType] = useState<'DELIVERY' | 'PICKUP'>(store.acceptsDelivery ? 'DELIVERY' : 'PICKUP');
   const [name, setName] = useState(saved.name);
   const [phone, setPhone] = useState(saved.phone);
@@ -1009,7 +1063,14 @@ function Checkout({
   const [number, setNumber] = useState(saved.number);
   const [complement, setComplement] = useState(saved.complement);
   const [postalCode, setPostalCode] = useState(saved.postalCode ?? '');
+  const [neighborhood, setNeighborhood] = useState(saved.neighborhood ?? '');
+  // Taxa por distância: onde o cliente está (pelo celular ou pelo endereço) e a taxa que o servidor achou.
+  const [geo, setGeo] = useState<{ lat: number; lng: number; meters: number; feeCents: number; byAddress: boolean } | null>(null);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
   const [doc, setDoc] = useState(saved.document ?? '');
+  // Aniversário (dia/mês), só quando a loja manda parabéns no WhatsApp.
+  const [birthday, setBirthday] = useState('');
   const methods = store.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod | ''>(methods[0] ?? '');
   const [change, setChange] = useState('');
@@ -1024,7 +1085,41 @@ function Checkout({
     const p = listOf.get(i.productId);
     return s + (p?.listPriceCents != null ? (p.listPriceCents - p.priceCents) * i.quantity : 0);
   }, 0);
-  const fee = type === 'DELIVERY' ? (zones.find((z) => z.id === zoneId)?.feeCents ?? 0) : 0;
+  const fee = type !== 'DELIVERY' ? 0 : geo ? geo.feeCents : (zones.find((z) => z.id === zoneId)?.feeCents ?? 0);
+  const feeKnown = !!geo || !!zoneId;
+
+  async function askFee(body: Record<string, unknown>, byAddress: boolean) {
+    setLocating(true);
+    setGeoError(null);
+    try {
+      const r = await api<{ lat: number; lng: number; distanceMeters: number; feeCents: number }>(`/public/stores/${encodeURIComponent(slug)}/delivery-fee`, { method: 'POST', body });
+      setGeo({ lat: r.lat, lng: r.lng, meters: r.distanceMeters, feeCents: r.feeCents, byAddress });
+      setZoneId('');
+    } catch (e) {
+      setGeo(null);
+      setGeoError((e as ApiError).message);
+    } finally {
+      setLocating(false);
+    }
+  }
+  function locateMe() {
+    if (!navigator.geolocation) return setGeoError('Seu celular não informou a localização.' + (zones.length ? ' Escolha o bairro.' : ''));
+    setLocating(true);
+    setGeoError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => void askFee({ lat: pos.coords.latitude, lng: pos.coords.longitude }, false),
+      () => {
+        setLocating(false);
+        setGeoError('Não deu para pegar sua localização. Libere a localização no navegador' + (dist?.addressLookup ? ' ou calcule pelo endereço.' : zones.length ? ' ou escolha o bairro.' : '.'));
+      },
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }
+  // Mudou rua ou número depois de calcular pelo endereço: precisa calcular de novo.
+  const editAddress = (fn: () => void) => {
+    fn();
+    if (geo?.byAddress) setGeo(null);
+  };
 
   // Cupom: quem calcula é o servidor. Recalcula quando muda o carrinho, a entrega, o bairro ou o telefone.
   const [couponInput, setCouponInput] = useState('');
@@ -1033,6 +1128,7 @@ function Checkout({
   const [couponError, setCouponError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [rewardId, setRewardId] = useState<string | null>(null);
+  const [useCashback, setUseCashback] = useState(false);
   // Quando: o quanto antes (loja aberta) ou um horário agendado.
   const days = store.schedule?.days ?? [];
   const [when, setWhen] = useState<'now' | 'later'>(store.isOpen || !days.length ? 'now' : 'later');
@@ -1057,13 +1153,15 @@ function Checkout({
         method: 'POST',
         body: {
           type,
-          zoneId: type === 'DELIVERY' && zoneId ? zoneId : undefined,
+          zoneId: type === 'DELIVERY' && zoneId && !geo ? zoneId : undefined,
+          ...(type === 'DELIVERY' && geo ? { lat: geo.lat, lng: geo.lng } : {}),
           items: JSON.parse(cartSig).map(([productId, quantity, optionIds]: [string, number, string[]]) => ({ productId, quantity, optionIds })),
           paymentMethod: method || undefined,
           phone: phoneOk || undefined,
           couponCode: couponCode ?? undefined,
           rewardId: rewardId ?? undefined,
           referralCode: referral ?? undefined,
+          useCashback: useCashback || undefined,
           scheduledFor,
         },
       });
@@ -1094,7 +1192,7 @@ function Checkout({
       alive = false;
       clearTimeout(t);
     };
-  }, [needsQuote, coupon, type, zoneId, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor]);
+  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback]);
 
   const discount = quote?.coupon ? quote.discountCents : 0;
   const special = quote?.platformDiscountCents ?? 0;
@@ -1116,12 +1214,18 @@ function Checkout({
     setError(null);
     if (name.trim().length < 2) return setError('Informe seu nome.');
     if (phone.replace(/\D/g, '').length < 10) return setError('Informe um telefone com DDD.');
-    if (type === 'DELIVERY' && (!zoneId || street.trim().length < 2 || !number.trim())) {
+    if (type === 'DELIVERY' && dist && !feeKnown) {
+      return setError(zones.length ? 'Toque em "Usar minha localização" ou escolha o bairro para calcular a entrega.' : 'Toque em "Usar minha localização" para calcular a entrega.');
+    }
+    if (type === 'DELIVERY' && geo && neighborhood.trim().length < 2) return setError('Informe o bairro.');
+    if (type === 'DELIVERY' && (!feeKnown || street.trim().length < 2 || !number.trim())) {
       return setError('Preencha bairro, rua e número para a entrega.');
     }
     if (type === 'DELIVERY' && postalCode && postalCode.length !== 8) return setError('Informe um CEP de oito números.');
     if (when === 'later' && !scheduledFor) return setError('Escolha o dia e o horário do agendamento.');
     if (!method) return setError('Escolha a forma de pagamento.');
+    const bm = birthday.match(/^(\d{1,2})\/(\d{1,2})$/);
+    if (store.askBirthday && birthday.trim() && !bm) return setError('Aniversário: use dia/mês (ex.: 25/03) ou deixe vazio.');
     const needsDoc = (method === 'PIX' || method === 'CREDIT_CARD') && !!store.pixNeedsDocument;
     if (needsDoc && ![11, 14].includes(doc.replace(/\D/g, '').length)) return setError(`Informe seu CPF para pagar com ${method === 'PIX' ? 'Pix' : 'cartão'}.`);
     if (method === 'CREDIT_CARD') {
@@ -1134,8 +1238,9 @@ function Checkout({
       if (c === null || c < total) return setError(`O troco precisa ser para um valor de pelo menos ${formatBRL(total)}.`);
       changeForCents = c;
     }
-    save(customerKey, { name, phone, street, number, complement, postalCode, zoneId, document: doc });
-    const utm = load<{ source: string | null; campaign: string | null }>(`d360.utm.${slug}`, { source: null, campaign: null });
+    save(customerKey, { name, phone, street, number, complement, postalCode, zoneId, document: doc, neighborhood });
+    const clicked = load<{ source: string | null; campaign: string | null; at?: number }>(`d360.utm.${slug}`, { source: null, campaign: null });
+    const utm = clicked.at && Date.now() - clicked.at < 30 * 86_400_000 ? clicked : { source: null, campaign: null };
 
     setSending(true);
     try {
@@ -1143,14 +1248,15 @@ function Checkout({
         method: 'POST',
         body: {
           type,
-          customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}) },
-          address: type === 'DELIVERY' ? { zoneId, street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
+          customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}), ...(store.askBirthday && bm ? { birthDay: Number(bm[1]), birthMonth: Number(bm[2]) } : {}) },
+          address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
           changeForCents,
           couponCode: quote?.coupon ? coupon : undefined,
           rewardId: fid?.reward ? rewardId : undefined,
           referralCode: referral ?? undefined,
+          useCashback: fid?.cashback?.usedCents ? true : undefined,
           scheduledFor,
           utmSource: utm.source ?? undefined,
           utmCampaign: utm.campaign ?? undefined,
@@ -1172,6 +1278,11 @@ function Checkout({
           cardFailure = (e as ApiError).message;
         }
       }
+      trackEvent('purchase', {
+        valueCents: order.totalCents,
+        orderId: order.trackingCode,
+        items: order.items.map((i) => ({ id: i.productId ?? i.name, name: i.name, priceCents: i.unitPriceCents, quantity: i.quantity })),
+      });
       router.push(`/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`);
     } catch (e) {
       const uncertain = e instanceof ApiError && (e.status === 0 || e.status >= 500 || (e.status >= 200 && e.status < 300));
@@ -1244,12 +1355,49 @@ function Checkout({
           <label className="label" htmlFor="c-phone">Telefone (WhatsApp)</label>
           <input id="c-phone" className="input" type="tel" autoComplete="tel" placeholder="(11) 99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
+        {store.askBirthday && (
+          <div>
+            <label className="label" htmlFor="c-bday">Aniversário (opcional) 🎁</label>
+            <input id="c-bday" className="input" inputMode="numeric" placeholder="dia/mês, ex.: 25/03" maxLength={5} value={birthday}
+              onChange={(e) => setBirthday(e.target.value.replace(/[^\d/]/g, '').replace(/^(\d{2})(\d)/, '$1/$2'))} />
+            <p className="mt-1 text-xs text-zinc-500">A loja manda um presente no seu WhatsApp no dia.</p>
+          </div>
+        )}
 
         {type === 'DELIVERY' && (
           <>
+            {dist && (
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
+                <p className="text-zinc-600">Entregamos até {String(dist.maxKm).replace('.', ',')} km da loja. A taxa depende da distância.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="btn-primary" disabled={locating} onClick={locateMe}>
+                    {locating ? 'Calculando...' : '📍 Usar minha localização'}
+                  </button>
+                  {dist.addressLookup && (
+                    <button type="button" className="btn-ghost" disabled={locating || street.trim().length < 2 || !number.trim()}
+                      onClick={() => void askFee({ street: street.trim(), number: number.trim(), neighborhood: neighborhood.trim() || undefined, postalCode: postalCode || undefined }, true)}>
+                      Calcular pelo endereço
+                    </button>
+                  )}
+                </div>
+                {geo && (
+                  <p className="font-medium text-emerald-700">
+                    {formatDistance(geo.meters)} da loja · entrega {geo.feeCents === 0 ? 'grátis' : formatBRL(geo.feeCents)}
+                  </p>
+                )}
+                {geoError && <p className="text-red-600">{geoError}</p>}
+              </div>
+            )}
+            {dist && (
+              <div>
+                <label className="label" htmlFor="c-nb">Bairro</label>
+                <input id="c-nb" className="input" value={neighborhood} onChange={(e) => editAddress(() => setNeighborhood(e.target.value))} />
+              </div>
+            )}
+            {(!dist || zones.length > 0) && (
             <div>
-              <label className="label" htmlFor="c-zone">Bairro</label>
-              <select id="c-zone" className="input" value={zoneId} onChange={(e) => setZoneId(e.target.value)}>
+              <label className="label" htmlFor="c-zone">{dist ? 'Ou escolha o bairro da lista' : 'Bairro'}</label>
+              <select id="c-zone" className="input" value={geo ? '' : zoneId} onChange={(e) => { setZoneId(e.target.value); setGeo(null); }}>
                 <option value="">Selecione</option>
                 {zones.map((z) => (
                   <option key={z.id} value={z.id}>
@@ -1258,14 +1406,15 @@ function Checkout({
                 ))}
               </select>
             </div>
+            )}
             <div className="grid grid-cols-[1fr_6rem] gap-2">
               <div>
                 <label className="label" htmlFor="c-street">Rua</label>
-                <input id="c-street" className="input" autoComplete="address-line1" value={street} onChange={(e) => setStreet(e.target.value)} />
+                <input id="c-street" className="input" autoComplete="address-line1" value={street} onChange={(e) => editAddress(() => setStreet(e.target.value))} />
               </div>
               <div>
                 <label className="label" htmlFor="c-number">Número</label>
-                <input id="c-number" className="input" value={number} onChange={(e) => setNumber(e.target.value)} />
+                <input id="c-number" className="input" value={number} onChange={(e) => editAddress(() => setNumber(e.target.value))} />
               </div>
             </div>
             <div>
@@ -1370,6 +1519,8 @@ function Checkout({
               setRewardId(id);
             }}
             error={rewardError}
+            useCashback={useCashback}
+            onCashback={setUseCashback}
           />
         )}
 
@@ -1392,7 +1543,7 @@ function Checkout({
 
         <dl className="space-y-1 border-t border-zinc-200 pt-3 text-sm">
           <div className="flex justify-between"><dt>Subtotal</dt><dd>{formatBRL(subtotal)}</dd></div>
-          {type === 'DELIVERY' && <div className="flex justify-between"><dt>Entrega</dt><dd>{zoneId ? formatBRL(fee) : '—'}</dd></div>}
+          {type === 'DELIVERY' && <div className="flex justify-between"><dt>Entrega{geo ? ` (${formatDistance(geo.meters)})` : ''}</dt><dd>{feeKnown ? formatBRL(fee) : '—'}</dd></div>}
           {discount > 0 && (
             <div className="flex justify-between text-emerald-700"><dt>Cupom {quote!.coupon!.code}</dt><dd>−{formatBRL(discount)}</dd></div>
           )}
@@ -1407,6 +1558,9 @@ function Checkout({
           )}
           {fid?.reward && (
             <div className="flex justify-between text-emerald-700"><dt>Prêmio: {fid.reward.name} ({fid.reward.points} pts)</dt><dd>−{formatBRL(fid.reward.discountCents)}</dd></div>
+          )}
+          {!!fid?.cashback?.usedCents && (
+            <div className="flex justify-between text-emerald-700"><dt>Cashback usado</dt><dd>−{formatBRL(fid.cashback.usedCents)}</dd></div>
           )}
           <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{formatBRL(total)}</dd></div>
           {savings > 0 && <div className="flex justify-between text-emerald-700"><dt>Você economizou com as promoções</dt><dd>{formatBRL(savings)}</dd></div>}
@@ -1434,7 +1588,7 @@ function couponFinePrint(c: PublicCoupon) {
 }
 
 /** Faixa de cupons no topo da loja, com cara de ticket. */
-/** Banners das campanhas (criados pela Delivery360). Passa sozinho; o que tem cupom aplica ao tocar. */
+/** Banners das campanhas (criados pela Restora360). Passa sozinho; o que tem cupom aplica ao tocar. */
 function BannerCarousel({ banners, onPick }: { banners: PublicBanner[]; onPick: (code: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);

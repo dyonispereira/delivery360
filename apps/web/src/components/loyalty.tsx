@@ -40,6 +40,25 @@ export function LoyaltyCard({ data, referral }: { data: PublicLoyalty; referral:
           </p>
         </div>
       )}
+      {p.cashback && (
+        <div className="mb-3 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-lg font-bold text-white" aria-hidden>
+            R$
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Cashback</p>
+            {c?.cashbackCents ? (
+              <p className="text-lg font-bold text-zinc-900">Você tem {formatBRL(c.cashbackCents)} para usar</p>
+            ) : (
+              <p className="text-lg font-bold text-zinc-900">Ganhe {pct(p.cashback.bps)} de volta em todo pedido</p>
+            )}
+            <p className="text-sm text-zinc-600">
+              {c?.cashbackCents ? 'Marque "Usar meu cashback" no carrinho.' : 'O valor volta para você usar no próximo pedido.'}
+              {p.cashback.expireDays > 0 ? ` Vence se ficar ${p.cashback.expireDays} dias sem pedir.` : ''}
+            </p>
+          </div>
+        </div>
+      )}
       {p.pointsEnabled && (
         <div className="overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50">
           <button type="button" className="w-full p-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -129,6 +148,8 @@ export function LoyaltyCheckout({
   rewardId,
   onReward,
   error,
+  useCashback,
+  onCashback,
 }: {
   program: Program;
   quote: QuoteLoyalty | undefined;
@@ -136,10 +157,32 @@ export function LoyaltyCheckout({
   rewardId: string | null;
   onReward: (id: string | null) => void;
   error: string | null;
+  useCashback: boolean;
+  onCashback: (on: boolean) => void;
 }) {
   const points = quote?.points ?? 0;
+  const cb = quote?.cashback;
   return (
     <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm">
+      {program.cashback && (
+        <div className="space-y-1">
+          <div className="flex items-center justify-between">
+            <p className="font-semibold">💰 Seu cashback</p>
+            <p className="font-bold text-emerald-700">{phoneOk ? formatBRL(cb?.balanceCents ?? 0) : 'informe o telefone'}</p>
+          </div>
+          {phoneOk && !!cb?.balanceCents && (
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={useCashback} onChange={(e) => onCashback(e.target.checked)} />
+              <span>
+                Usar meu cashback
+                {useCashback && cb.usedCents > 0 ? <b className="text-emerald-700"> (−{formatBRL(cb.usedCents)})</b> : ''}
+              </span>
+            </label>
+          )}
+          {phoneOk && !cb?.balanceCents && <p className="text-zinc-600">Este pedido devolve {pct(program.cashback.bps)} para você usar no próximo.</p>}
+          {useCashback && cb?.note && <p className="text-zinc-500">{cb.note}</p>}
+        </div>
+      )}
       {program.pointsEnabled && (
         <>
           <div className="flex items-center justify-between">
@@ -201,6 +244,23 @@ export function LoyaltyOrderCard({ order }: { order: OrderTracking }) {
             <p className="font-semibold">{l.orderPointsEarned ? `Você ganhou ${l.orderPoints} pontos!` : `Você vai ganhar ${l.orderPoints} pontos`}</p>
             <p className="text-sm text-zinc-600">
               {l.orderPointsEarned ? `Seu saldo agora é ${l.balance} pontos.` : `Eles entram quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}. Saldo atual: ${l.balance} pontos.`}
+            </p>
+          </div>
+        </div>
+      )}
+      {l.cashback && l.cashback.orderCents > 0 && order.status !== 'CANCELLED' && (
+        <div className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-700" aria-hidden>
+            R$
+          </span>
+          <div>
+            <p className="font-semibold">
+              {l.cashback.earned ? `Você ganhou ${formatBRL(l.cashback.orderCents)} de cashback!` : `Você vai ganhar ${formatBRL(l.cashback.orderCents)} de cashback`}
+            </p>
+            <p className="text-sm text-zinc-600">
+              {l.cashback.earned
+                ? `Seu saldo agora é ${formatBRL(l.cashback.balanceCents)}. Use no próximo pedido.`
+                : `Entra quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}. Saldo atual: ${formatBRL(l.cashback.balanceCents)}.`}
             </p>
           </div>
         </div>
