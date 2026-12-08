@@ -35,6 +35,7 @@ import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
+import { FiscalService } from '../fiscal/fiscal.service';
 
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
@@ -94,6 +95,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
     private readonly pdvPix: PdvPixService,
+    private readonly fiscal: FiscalService,
   ) {}
 
   onModuleInit() {
@@ -1355,6 +1357,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!canTransition(order.type, order.status, to)) {
       throw new ConflictException(`Não é possível passar o pedido #${order.number} para este status agora.`);
     }
+    // Pedido com NFC-e autorizada: cancela a nota primeiro (como no PDV). Se a SEFAZ não deixar
+    // (passou do prazo ou motivo curto), o pedido continua de pé e o erro explica o que fazer.
+    if (to === 'CANCELLED') await this.fiscal.cancel(tenantId, userId, orderId, note ?? '');
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to } });
