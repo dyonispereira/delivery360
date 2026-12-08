@@ -405,6 +405,21 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(off.body.message).toContain('não está mais valendo');
   });
 
+  it('cupom com limite de uso: pedidos enviados ao mesmo tempo não passam do limite', async () => {
+    expect((await owner().post('/cardapio/coupons').send({ code: 'UNICO15', type: 'FIXED', value: 1500, maxUses: 1, maxUsesPerCustomer: null })).status).toBe(201);
+    const body = (i: number) =>
+      orderBody({ type: 'PICKUP', address: undefined, paymentMethod: 'CASH_ON_DELIVERY', couponCode: 'UNICO15', customer: { name: `Cliente ${i}`, phone: `(11) 97000-000${i}` }, items: [{ productId: ids.pizza, quantity: 1, optionIds: [ids.tradicional] }] });
+    const all = await Promise.all([1, 2, 3, 4, 5].map((i) => http().post(`/public/stores/${slug}/orders`).send(body(i))));
+    const ok = all.filter((r) => r.status === 201);
+    expect(ok).toHaveLength(1);
+    for (const r of all.filter((x) => x.status !== 201)) {
+      expect(r.status).toBe(409);
+      expect(r.body.message).toContain('limite de uso');
+    }
+    const coupon = await prisma.coupon.findFirstOrThrow({ where: { code: 'UNICO15' } });
+    expect(await prisma.order.count({ where: { couponId: coupon.id } })).toBe(1);
+  });
+
   it('campanhas da rede: banner da Restora360 em todas as lojas, cupom com custo dividido e saída só do que custa', async () => {
     const staff = as(adminToken);
     const suffix = crypto.randomUUID().slice(0, 6).toUpperCase();
