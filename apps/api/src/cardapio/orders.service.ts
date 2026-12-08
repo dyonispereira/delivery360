@@ -1225,6 +1225,24 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const gateway = await this.payments.gatewayFor(order.tenantId);
     if (!gateway) throw new ConflictException('Esta loja ainda não recebe Pix pelo site.');
+    // Um Pix novo substitui o anterior. Antes de gerar, confere o antigo no gateway: se já foi pago, dá a baixa
+    // (o registro dele não pode ser trocado); se não, cancela. Sem conseguir cancelar, não gera outro: o cliente
+    // ainda poderia pagar o antigo e o dinheiro cairia sem nenhum registro de gorjeta para conferir.
+    const previous = order.tip;
+    if (previous?.status === 'PENDING' && previous.externalId && previous.provider !== 'fake' && previous.provider === gateway.name) {
+      let paid = false;
+      try {
+        paid = (await gateway.chargeStatus(previous.externalId)).paid;
+        if (!paid) await gateway.cancelCharge(previous.externalId);
+      } catch (e) {
+        this.log.warn(`Não consegui conferir/cancelar o Pix antigo da gorjeta ${previous.externalId}: ${(e as Error).message}`);
+        throw new ConflictException('Não deu para trocar o Pix da gorjeta agora. Tente de novo em instantes.');
+      }
+      if (paid) {
+        await this.markTipPaid(previous.provider, previous.externalId);
+        throw new ConflictException('A gorjeta deste pedido já foi paga. Obrigado!');
+      }
+    }
     const customer = order.customerId ? await this.prisma.customer.findUnique({ where: { id: order.customerId } }) : null;
     const document = normalizeDocument(dto.document) ?? customer?.document ?? null;
     if (gateway.requiresDocument && !document) throw new BadRequestException('Informe um CPF válido para pagar a gorjeta com Pix.');
@@ -1556,7 +1574,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         // Pago depois de cancelado (raro: a cobrança é apagada no Asaas quando o prazo vence). Fica registrado para devolver.
         if (!(e instanceof ConflictException)) throw e;
         this.log.warn(`Pagamento ${id} feito depois de o pedido ${payment.orderId} ser cancelado: devolver pelo Asaas.`);
-        await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note: payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas' } });
+        const note = payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas';
+        // O Asaas manda mais de um aviso para o mesmo pagamento (confirmado e recebido): anota uma vez só.
+        const noted = await this.prisma.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note }, select: { id: true } });
+        if (!noted) await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note } });
       }
       return { received: true };
     }

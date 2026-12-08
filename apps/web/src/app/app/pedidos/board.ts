@@ -199,7 +199,7 @@ export function printOrder(o: BoardOrder, storeName: string, markPrinted = true)
         : o.type === 'COUNTER'
           ? `<div><b>BALCÃO (PDV)</b></div>`
           : '<div><b>RETIRADA NO BALCÃO</b></div>';
-  const payment = `${PAYMENT_METHOD_LABELS[o.paymentMethod]}${o.paymentMethod === 'PIX' || o.paymentMethod === 'APP_ONLINE' ? ' (PAGO)' : ''}${o.changeForCents ? ` - troco p/ ${formatBRL(o.changeForCents)}` : ''}`;
+  const payment = `${PAYMENT_METHOD_LABELS[o.paymentMethod]}${o.paymentMethod === 'PIX' || o.paymentMethod === 'CREDIT_CARD' || o.paymentMethod === 'APP_ONLINE' ? ' (PAGO)' : ''}${o.changeForCents ? ` - troco p/ ${formatBRL(o.changeForCents)}` : ''}`;
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${o.number}</title><style>
     @page { size: ${kitchenWidthMm}mm auto; margin: 2mm; }

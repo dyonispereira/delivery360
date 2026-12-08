@@ -646,6 +646,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
 
     // Asaas de mentira (a API real não é chamada nos testes).
     const calls: { method: string; path: string; body?: Record<string, unknown>; key: string }[] = [];
+    const paidCharges = new Set<string>();
     let n = 0;
     const accounts = app.get(PaymentAccountsService);
     accounts.fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -661,6 +662,10 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       if (init.method === 'POST' && path === '/customers') return reply(200, { id: `cus_${++n}` });
       if (init.method === 'POST' && path === '/payments') return reply(200, { id: `pay_${++n}`, status: 'PENDING', value: body.value, billingType: 'PIX' });
       if (path.endsWith('/pixQrCode')) return reply(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126pix${path}` });
+      if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) {
+        const id = path.split('/')[2];
+        return reply(200, { id, status: paidCharges.has(id) ? 'RECEIVED' : 'PENDING', value: 5, netValue: 5 });
+      }
       return reply(404, { errors: [{ description: 'rota desconhecida' }] });
     };
     const key = '$aact_FALSA_SO_PARA_TESTE_0000000000000000000000ZTk1';
@@ -710,6 +715,24 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(await prisma.payment.findUniqueOrThrow({ where: { id: pay.id } })).toMatchObject({ status: 'PAID', feeCents: 99 });
     expect(await prisma.customer.findFirstOrThrow({ where: { tenantId, phone: '11977770000' } })).toMatchObject({ document: '52998224725' });
 
+    // Gorjeta: gerar um Pix novo cancela o anterior no Asaas (senão o cliente ainda poderia pagar o antigo).
+    const paidId = pay.orderId;
+    const courier = await prisma.courier.create({ data: { tenantId, name: 'Beto', phone: '11900000000', accessToken: `tk-${crypto.randomUUID()}` } });
+    await prisma.deliveryAttempt.create({ data: { tenantId, orderId: paidId, courierId: courier.id, outcome: 'DELIVERED', courierName: 'Beto' } });
+    await prisma.order.update({ where: { id: paidId }, data: { status: 'COMPLETED', deliveredAt: new Date() } });
+    const tip1 = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 500 });
+    expect(tip1.status).toBe(200);
+    const firstTip = await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } });
+    expect((await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 800 })).status).toBe(200);
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: `/payments/${firstTip.externalId}` }));
+    expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ amountCents: 800, status: 'PENDING' });
+    // O Pix de R$ 8 já foi pago no Asaas (o aviso ainda não chegou): pedir outro dá a baixa nele em vez de trocar o registro.
+    const secondTip = await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } });
+    paidCharges.add(secondTip.externalId!);
+    const again = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 1000 });
+    expect(again.status).toBe(409);
+    expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ externalId: secondTip.externalId, amountCents: 800, status: 'PAID' });
+
     // Mesmo cliente de novo: não cadastra no Asaas outra vez. Pix vencido: pedido cancelado e cobrança apagada no Asaas.
     const before = calls.filter((c) => c.method === 'POST' && c.path === '/customers').length;
     const late = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
@@ -720,6 +743,13 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await app.get(OrdersService).expireStale();
     expect((await http().get(`/public/orders/${late.body.trackingCode}`)).body.status).toBe('CANCELLED');
     expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: `/payments/${latePay.externalId}` }));
+
+    // Pago mesmo assim (antes de a cobrança sumir): o Asaas avisa "recebido" e "confirmado"; a nota para devolver sai uma vez só.
+    const lateEvent = { event: 'PAYMENT_RECEIVED', payment: { id: latePay.externalId, value: late.body.totalCents / 100, netValue: late.body.totalCents / 100 } };
+    for (const ev of ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']) {
+      expect((await http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...lateEvent, event: ev })).status).toBe(200);
+    }
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: latePay.orderId, note: { contains: 'depois do prazo' } } })).toBe(1);
 
     // Desconectar: tira o webhook do Asaas e a loja volta ao Pix de teste.
     const off = await owner().delete('/cardapio/payments/account');
