@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { GestaoSyncService } from './gestao-sync.service';
 
-type Ev = { id: string; tenantId: string; type: string; payload: object; createdAt: Date; processedAt: Date | null };
+type Ev = { id: string; tenantId: string; type: string; payload: object; createdAt: Date; processedAt: Date | null; attempts?: number; lastError?: string | null };
 
 /** Banco de mentira só com o que o processPending usa (eventos e transação). */
 function fakePrisma(events: Ev[]) {
@@ -14,6 +14,12 @@ function fakePrisma(events: Ev[]) {
             typeof where.tenantId === 'string' ? e.tenantId === where.tenantId : where.tenantId ? !where.tenantId.notIn.includes(e.tenantId) : true,
           )
           .slice(0, 100),
+      update: async ({ where, data }: { where: { id: string }; data: { attempts: { increment: number }; lastError: string } }) => {
+        const e = events.find((x) => x.id === where.id)!;
+        e.attempts = (e.attempts ?? 0) + data.attempts.increment;
+        e.lastError = data.lastError;
+        return e;
+      },
       updateMany: async ({ where, data }: { where: { id: string }; data: { processedAt: Date } }) => {
         const e = events.find((x) => x.id === where.id && !x.processedAt);
         if (!e) return { count: 0 };
@@ -53,6 +59,11 @@ describe('GestaoSyncService.processPending', () => {
     // O restaurante B foi processado; o A espera (o evento 2 vem depois do que deu erro).
     expect(handled).toEqual(['3', '4']);
     expect(events.map((e) => !!e.processedAt)).toEqual([false, false, true, true]);
+    // O erro fica guardado no evento para o aviso do admin; tentar de novo soma as tentativas.
+    expect(events[0]).toMatchObject({ attempts: 1, lastError: 'quebrou' });
+    await sync.processPending();
+    expect(events[0].attempts).toBe(2);
+    expect(events[1].attempts).toBeUndefined();
   });
 
   it('por restaurante: para no erro sem jogar exceção para a tela', async () => {

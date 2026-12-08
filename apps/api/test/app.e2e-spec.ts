@@ -217,6 +217,36 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     expect(toggle.status).toBe(403);
   });
 
+  it('financeiro travado: evento com erro guarda o motivo e aparece só para o super admin', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { PrismaService } = require('../src/prisma/prisma.service');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
+    const prisma = app.get(PrismaService);
+    const ev = await prisma.domainEvent.create({ data: { tenantId, type: 'pedido.recebido', payload: { orderId: 'nao-e-um-id' } } });
+    const later = await prisma.domainEvent.create({ data: { tenantId, type: 'pedido.status', payload: {} } });
+    try {
+      expect((await asAdmin(http().get('/admin/financeiro-travado'))).body).toEqual([]);
+      await app.get(GestaoSyncService).processPending(tenantId);
+      await app.get(GestaoSyncService).processPending(tenantId);
+      const saved = await prisma.domainEvent.findUniqueOrThrow({ where: { id: ev.id } });
+      expect(saved).toMatchObject({ processedAt: null, attempts: 2 });
+      expect(saved.lastError).toBeTruthy();
+
+      const res = await asAdmin(http().get('/admin/financeiro-travado'));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
+        expect.objectContaining({ tenantId, pendingEvents: 2, event: expect.objectContaining({ id: ev.id, type: 'pedido.recebido', attempts: 2 }) }),
+      ]);
+
+      const am = await http().post('/auth/login').send({ email: 'gestora@delivery360.local', password: 'senha-forte-2' });
+      expect((await http().get('/admin/financeiro-travado').set('Authorization', `Bearer ${am.body.accessToken}`)).status).toBe(403);
+      expect((await asOwner(http().get('/admin/financeiro-travado'))).status).toBe(403);
+    } finally {
+      await prisma.domainEvent.deleteMany({ where: { id: { in: [ev.id, later.id] } } });
+    }
+  });
+
   it('registra tudo no log de auditoria', async () => {
     const res = await asAdmin(http().get(`/admin/audit-logs?tenantId=${tenantId}`));
     const actions = res.body.map((l: { action: string }) => l.action);

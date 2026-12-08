@@ -34,6 +34,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 - Financeiro por eventos de domínio:
   - `events.publish(...)` alimenta o `GestaoSyncService`, que gera `FinancialEntry` idempotente por `externalKey`;
   - `memo: true` = só DRE.
+  - evento com erro fica pendente e trava só os seguintes da mesma loja; o erro e as tentativas ficam no evento e aparecem para o super admin em `/admin` (`GET /admin/financeiro-travado`).
 - Formulários: trave o botão de salvar durante o envio (estado `saving`) para não gravar em dobro. Listas com busca e "inserir novo": `components/combobox.tsx`.
 - Regras puras em módulos próprios com spec (`order-pricing.ts`, `coupon-rules.ts`, `loyalty-rules.ts`, `schedule.ts`, `fiscal/nfce.ts`, `trafego/attribution.ts`, `shared/promo-loss.ts`, `shared/prep.ts`, `shared/stock.ts`).
 - Estoque (`src/estoque/`): quantidade em milésimos da medida (1 kg = 1000) e custo médio; compra gera a conta a pagar pelo evento `estoque.compra` (não lançar de novo); a venda baixa no `pedido.recebido` (GestaoSync) pela ficha técnica. Compra já usada não cancela (corrigir pela contagem). Falta de insumo registra alerta e nunca bloqueia a venda. A opção Gerenciar estoque no produto controla a baixa da ficha. Ver `docs/PROJETO.md`.
