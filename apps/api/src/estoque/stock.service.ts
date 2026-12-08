@@ -12,6 +12,7 @@ import {
   stockUnitCost,
   type StockUnit,
   weightedAvgCost,
+  avgCostWithout,
   type CostItem,
   type PrepInput,
   type StockMoveKind,
@@ -222,11 +223,21 @@ export class StockService {
           );
         }
       }
+      const touched: string[] = [];
       for (const [n, l] of lines.entries()) {
         const exists = await tx.stockItem.findUnique({ where: { id: l.itemId }, select: { id: true } });
-        if (exists) await this.move(tx, tenantId, l.itemId, 'COMPRA_CANCELADA', -l.qtyMilli, { refKey: `compra-cancelada:${p.id}:${n}`, userId });
+        if (!exists) continue;
+        // O custo médio também volta: tira da média a quantidade e o preço que esta compra trouxe.
+        const entry = await tx.stockMove.findFirst({ where: { tenantId, itemId: l.itemId, refKey: `compra:${p.id}:${n}` }, select: { unitCostCents: true } });
+        await this.move(tx, tenantId, l.itemId, 'COMPRA_CANCELADA', -l.qtyMilli, {
+          refKey: `compra-cancelada:${p.id}:${n}`,
+          userId,
+          ...(entry ? { unitCents: entry.unitCostCents, undoUnitCents: entry.unitCostCents } : {}),
+        });
+        touched.push(l.itemId);
       }
       await this.events.publish(tenantId, 'estoque.compra_cancelada', { purchaseId: p.id }, tx);
+      await this.refreshCosts(tx, tenantId, touched);
       return tx.stockPurchase.update({ where: { id }, data: { cancelledAt: new Date() } });
     });
     await this.audit.log({ tenantId, userId, action: 'stock.purchase.cancel', entity: 'stock_purchase', entityId: id, before: p });
@@ -450,11 +461,15 @@ export class StockService {
     itemId: string,
     kind: StockMoveKind,
     qtyMilli: number,
-    o: { unitCents?: number; refKey?: string; userId?: string; note?: string },
+    o: { unitCents?: number; refKey?: string; userId?: string; note?: string; /** Saída que desfaz uma entrada: tira este custo da média. */ undoUnitCents?: number },
   ) {
     const item = await this.lockItem(tx, tenantId, itemId);
     const entersWithCost = qtyMilli > 0 && (kind === 'COMPRA' || kind === 'PRODUCAO_ENTRADA') && o.unitCents !== undefined;
-    const avgCostCents = entersWithCost ? weightedAvgCost(item.qtyMilli, item.avgCostCents, qtyMilli, o.unitCents!) : item.avgCostCents;
+    const avgCostCents = entersWithCost
+      ? weightedAvgCost(item.qtyMilli, item.avgCostCents, qtyMilli, o.unitCents!)
+      : qtyMilli < 0 && o.undoUnitCents !== undefined
+        ? avgCostWithout(item.qtyMilli, item.avgCostCents, -qtyMilli, o.undoUnitCents)
+        : item.avgCostCents;
     const balanceAfterMilli = item.qtyMilli + qtyMilli;
     const alert = qtyMilli < 0 ? stockAlert({ ...item, qtyMilli: balanceAfterMilli }) : null;
     await tx.stockMove.create({
