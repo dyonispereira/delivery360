@@ -1151,6 +1151,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       pixQrImage: charge.pixQrImage ?? null,
       expiresAt: charge.expiresAt ?? null,
     };
+    // Um Pix novo substitui o anterior: cancela o antigo no gateway, senão o cliente ainda poderia pagá-lo
+    // e o dinheiro cairia na conta sem nenhum registro de gorjeta para conferir.
+    const previous = order.tip;
+    if (previous?.status === 'PENDING' && previous.externalId && previous.provider !== 'fake' && previous.provider === gateway.name) {
+      try {
+        await gateway.cancelCharge(previous.externalId);
+      } catch (e) {
+        this.log.warn(`Não consegui cancelar o Pix antigo da gorjeta ${previous.externalId}: ${(e as Error).message}`);
+      }
+    }
     // Um registro por pedido: trocar o valor ou gerar de novo depois de vencer reaproveita o mesmo.
     await this.prisma.tip.upsert({
       where: { orderId: order.id },
@@ -1450,7 +1460,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         // Pago depois de cancelado (raro: a cobrança é apagada no Asaas quando o prazo vence). Fica registrado para devolver.
         if (!(e instanceof ConflictException)) throw e;
         this.log.warn(`Pagamento ${id} feito depois de o pedido ${payment.orderId} ser cancelado: devolver pelo Asaas.`);
-        await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note: payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas' } });
+        const note = payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas';
+        // O Asaas manda mais de um aviso para o mesmo pagamento (confirmado e recebido): anota uma vez só.
+        const noted = await this.prisma.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note }, select: { id: true } });
+        if (!noted) await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note } });
       }
       return { received: true };
     }
