@@ -70,16 +70,29 @@ export class SimulatedNfceProvider implements NfceProvider {
 export const PROVIDERS = ['simulado', 'focus'] as const;
 export type ProviderName = (typeof PROVIDERS)[number];
 
-/** Token geral da Focus NFe por ambiente (conta GestorPec), usado quando a loja não tem token próprio. */
-export function focusEnvToken(environment: 'HOMOLOGACAO' | 'PRODUCAO') {
+/**
+ * Lojas que podem emitir em PRODUÇÃO com o token geral (variável FOCUS_NFE_SHARED_TENANTS, ids separados por vírgula).
+ * O token geral é de uma empresa da conta GestorPec: liberar para qualquer loja permitiria emitir nota real
+ * no CNPJ e com o certificado dessa empresa.
+ */
+export function sharedProdTenants(): Set<string> {
+  return new Set((process.env.FOCUS_NFE_SHARED_TENANTS ?? '').split(',').map((s) => s.trim()).filter(Boolean));
+}
+
+/**
+ * Token geral da Focus NFe por ambiente (conta GestorPec), usado quando a loja não tem token próprio.
+ * Homologação (sem valor fiscal) vale para todas; produção só para as lojas de FOCUS_NFE_SHARED_TENANTS.
+ */
+export function focusEnvToken(environment: 'HOMOLOGACAO' | 'PRODUCAO', tenantId: string) {
+  if (environment === 'PRODUCAO' && !sharedProdTenants().has(tenantId)) return null;
   const v = environment === 'PRODUCAO' ? process.env.FOCUS_NFE_TOKEN_PROD : process.env.FOCUS_NFE_TOKEN_HOMOLOG;
   return v?.trim() || null;
 }
 
-export function providerFor(name: string, ctx: { environment: 'HOMOLOGACAO' | 'PRODUCAO'; token?: string | null }): NfceProvider {
+export function providerFor(name: string, ctx: { environment: 'HOMOLOGACAO' | 'PRODUCAO'; tenantId: string; token?: string | null }): NfceProvider {
   switch (name) {
     case 'focus': {
-      const token = ctx.token || focusEnvToken(ctx.environment);
+      const token = ctx.token || focusEnvToken(ctx.environment, ctx.tenantId);
       if (!token) throw new Error('Falta o token da Focus NFe para este ambiente.');
       return new FocusNfceProvider({ token, environment: ctx.environment });
     }

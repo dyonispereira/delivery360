@@ -56,8 +56,9 @@ export class FiscalService {
         hasHomologToken: !!focusTokenHomologEncrypted,
         hasProdToken: !!focusTokenProdEncrypted,
         // Token geral da conta (variável de ambiente): serve quando a loja não tem token próprio.
-        sharedHomolog: !!focusEnvToken('HOMOLOGACAO'),
-        sharedProd: !!focusEnvToken('PRODUCAO'),
+        sharedHomolog: !!focusEnvToken('HOMOLOGACAO', tenantId),
+        // Produção com o token geral só para as lojas liberadas (FOCUS_NFE_SHARED_TENANTS).
+        sharedProd: !!focusEnvToken('PRODUCAO', tenantId),
       },
       missing: missingFields({ ...base, cnpj: base.cnpj ?? tenant?.cnpj ?? null }),
       providerLabel: base.provider === 'focus' ? 'Focus NFe' : 'Simulado (sem envio à SEFAZ)',
@@ -115,6 +116,13 @@ export class FiscalService {
     const cnpj = settings.cnpj ?? tenant?.cnpj ?? null;
     const missing = missingFields({ ...settings, cnpj });
     if (missing.length) throw new BadRequestException(`Complete os dados fiscais: ${missing.join(', ')}.`);
+    // Com o token geral em produção, a nota sai pela empresa cadastrada na conta GestorPec: o CNPJ tem de ser
+    // o do cadastro da loja (que só a equipe altera), nunca um digitado nos dados fiscais.
+    if (settings.environment === 'PRODUCAO' && !settings.focusTokenProdEncrypted && settings.provider === 'focus') {
+      if (!tenant?.cnpj || cnpj!.replace(/\D/g, '') !== tenant.cnpj.replace(/\D/g, '')) {
+        throw new BadRequestException('O CNPJ dos dados fiscais é diferente do CNPJ cadastrado da loja. Cole o token da Focus da sua empresa ou fale com o suporte.');
+      }
+    }
 
     const order = await this.loadOrder(this.prisma, tenantId, orderId);
     if (order.status === 'CANCELLED') throw new ConflictException('Pedido cancelado não tem nota.');
@@ -205,7 +213,7 @@ export class FiscalService {
     });
     if (doc.status !== 'PROCESSING') return doc;
 
-    const provider = this.provider(settings, environment);
+    const provider = this.provider(tenantId, settings, environment);
     let result;
     try {
       result = await provider.emit({
@@ -232,12 +240,13 @@ export class FiscalService {
 
   /** Emissor da loja no ambiente (com o token da loja ou o token geral). */
   private provider(
+    tenantId: string,
     s: Pick<FiscalSettings, 'provider' | 'focusTokenHomologEncrypted' | 'focusTokenProdEncrypted'>,
     environment: 'HOMOLOGACAO' | 'PRODUCAO',
   ): NfceProvider {
     const sealed = environment === 'PRODUCAO' ? s.focusTokenProdEncrypted : s.focusTokenHomologEncrypted;
     try {
-      return providerFor(s.provider, { environment, token: sealed ? open(sealed) : null });
+      return providerFor(s.provider, { environment, tenantId, token: sealed ? open(sealed) : null });
     } catch (e) {
       throw new BadRequestException((e as Error).message);
     }
@@ -253,7 +262,7 @@ export class FiscalService {
     if (!settings) return doc;
     let r;
     try {
-      r = await this.provider({ ...settings, provider: doc.provider }, doc.environment as 'HOMOLOGACAO' | 'PRODUCAO').consult(doc.ref);
+      r = await this.provider(tenantId, { ...settings, provider: doc.provider }, doc.environment as 'HOMOLOGACAO' | 'PRODUCAO').consult(doc.ref);
     } catch (e) {
       this.log.warn(`NFC-e ${doc.ref}: consulta falhou (${(e as Error).message})`);
       return this.prisma.fiscalDocument.update({ where: { id: doc.id }, data: { message: 'O emissor não respondeu. Tente de novo em instantes.' } });
@@ -272,7 +281,7 @@ export class FiscalService {
     }
     if (reason.trim().length < 15) throw new BadRequestException('Explique o motivo do cancelamento com pelo menos 15 letras.');
     const settings = await db.fiscalSettings.findUnique({ where: { tenantId } });
-    const r = await this.provider({ provider: doc.provider, focusTokenHomologEncrypted: settings?.focusTokenHomologEncrypted ?? null, focusTokenProdEncrypted: settings?.focusTokenProdEncrypted ?? null }, doc.environment as 'HOMOLOGACAO' | 'PRODUCAO').cancel({ ref: doc.ref, accessKey: doc.accessKey ?? '', reason: reason.trim() });
+    const r = await this.provider(tenantId, { provider: doc.provider, focusTokenHomologEncrypted: settings?.focusTokenHomologEncrypted ?? null, focusTokenProdEncrypted: settings?.focusTokenProdEncrypted ?? null }, doc.environment as 'HOMOLOGACAO' | 'PRODUCAO').cancel({ ref: doc.ref, accessKey: doc.accessKey ?? '', reason: reason.trim() });
     if (!r.ok) throw new ConflictException(r.message ?? 'A SEFAZ não aceitou o cancelamento.');
     const saved = await db.fiscalDocument.update({ where: { id: doc.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason.trim(), message: r.message ?? null } });
     await this.audit.log({ tenantId, userId, action: 'fiscal.nfce_cancel', entity: 'order', entityId: orderId, after: { ref: doc.ref, reason } }, db);
@@ -399,6 +408,7 @@ function defaults() {
 
 /** O que falta preencher para emitir (nomes como aparecem na tela). */
 export function missingFields(s: {
+  tenantId: string;
   cnpj: string | null;
   uf: string | null;
   stateRegistration: string | null;
@@ -417,7 +427,7 @@ export function missingFields(s: {
     // Na Focus o CSC e o certificado ficam no cadastro da empresa lá; aqui só precisa do token do ambiente.
     const prod = s.environment === 'PRODUCAO';
     const own = prod ? s.focusTokenProdEncrypted : s.focusTokenHomologEncrypted;
-    if (!own && !focusEnvToken(prod ? 'PRODUCAO' : 'HOMOLOGACAO')) out.push(`token da Focus NFe (${prod ? 'produção' : 'homologação'})`);
+    if (!own && !focusEnvToken(prod ? 'PRODUCAO' : 'HOMOLOGACAO', s.tenantId)) out.push(`token da Focus NFe (${prod ? 'produção' : 'homologação'})`);
   }
   return out;
 }

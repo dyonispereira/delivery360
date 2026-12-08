@@ -13,6 +13,10 @@ A Focus assina a nota com o certificado digital da loja e manda para a SEFAZ. N�
   - Token de homologação e de produção da empresa (ficam cifrados; ninguém vê depois de salvo).
 - Sem token da loja, vale o **token geral** do ambiente (`FOCUS_NFE_TOKEN_HOMOLOG` e `FOCUS_NFE_TOKEN_PROD` no Render).
   Serve para a primeira loja e para testes.
+  - **Homologação:** vale para qualquer loja (nota sem valor fiscal).
+  - **Produção:** só para as lojas cujo id está em `FOCUS_NFE_SHARED_TENANTS` (ids separados por vírgula), e só com o
+    CNPJ do cadastro da loja (o que a equipe preenche no admin). Sem isso, uma loja poderia emitir nota real no CNPJ e
+    com o certificado da empresa dona do token geral. As outras lojas colam o token da Focus da própria empresa.
 - O emissor **simulado** continua existindo para testar o PDV sem certificado.
   Produção só com a Focus.
 
