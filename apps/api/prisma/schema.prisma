@@ -265,6 +265,10 @@ model DomainEvent {
   payload     Json
   createdAt   DateTime  @default(now()) @map("created_at")
   processedAt DateTime? @map("processed_at")
+  /// Tentativas que deram erro no financeiro (o evento trava os seguintes da mesma loja até passar).
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  failedAt    DateTime? @map("failed_at")
   tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([processedAt, createdAt])

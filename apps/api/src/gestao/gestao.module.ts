@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { FinanceiroTravadoController } from './financeiro-travado.controller';
 import { GestaoController } from './gestao.controller';
 import { GestaoService } from './gestao.service';
 import { GestaoSyncService } from './gestao-sync.service';
@@ -11,7 +12,7 @@ import { EstoqueModule } from '../estoque/estoque.module';
 /** Módulo Gestão: plano de contas, contas a pagar e receber, lançamentos automáticos, DRE, indicadores e pessoas (folha). */
 @Module({
   imports: [EstoqueModule],
-  controllers: [GestaoController, PessoasController],
+  controllers: [GestaoController, PessoasController, FinanceiroTravadoController],
   providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService],
   exports: [GestaoSyncService, IndicadoresService],
 })
