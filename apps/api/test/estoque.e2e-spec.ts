@@ -194,6 +194,19 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     const entry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:compra:${wrong.body.id}` } });
     expect(entry!.status).toBe('CANCELLED');
   });
+
+  it('compra errada cancelada: o custo médio volta ao que era', async () => {
+    const carne = await item('Coxão duro');
+    const antes = carne.avgCostCents;
+    const errada = await owner()
+      .post('/estoque/compras')
+      .send({ supplier: 'Digitação errada', date: '2026-12-04', accountCode: '3.1', paid: false, items: [{ itemId: carne.id, qty: 3, totalCents: 300000 }] });
+    expect(errada.status).toBe(201);
+    expect((await item('Coxão duro')).avgCostCents).toBeGreaterThan(antes * 5);
+    expect((await owner().delete(`/estoque/compras/${errada.body.id}`)).status).toBe(200);
+    expect(await item('Coxão duro')).toMatchObject({ qtyMilli: carne.qtyMilli, avgCostCents: antes });
+  });
+
   it('vende acima do saldo, registra falta e mantém o produto disponível', async () => {
     await owner().put('/cardapio/store').send({ blockOutOfStock: true, isOpen: true });
     const sale = await owner().post('/cardapio/pdv/vendas').send({

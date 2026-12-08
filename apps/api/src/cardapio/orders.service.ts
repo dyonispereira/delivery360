@@ -35,6 +35,10 @@ import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
+import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
+
+/** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
+const ADDRESS_TOLERANCE_METERS = 1000;
 
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
@@ -94,6 +98,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
     private readonly pdvPix: PdvPixService,
+    private readonly fiscal: FiscalService,
   ) {}
 
   onModuleInit() {
@@ -308,12 +313,52 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return { meters, feeCents: tier.feeCents, location: { lat: location.lat, lng: location.lng } };
   }
 
+  /**
+   * Taxa por distância: o ponto vem do navegador e pode ser forjado (ex.: as coordenadas da própria loja).
+   * Com o mapa ligado (DELIVERY_GEOCODING_URL), o servidor localiza o endereço escrito; se o ponto enviado
+   * estiver a mais de 1 km dele, vale o endereço escrito, que é para onde o motoboy vai.
+   * A busca é exata (rua, número e CEP). Para um CEP errado ou um "100A" não escaparem da conferência,
+   * tenta de novo sem o CEP e só com os números do número da casa.
+   * Sem mapa: segue o ponto enviado. Endereço não encontrado: segue o ponto, mas `unverified` avisa a loja.
+   */
+  private async checkedLocation(
+    store: { deliveryFeeMode: string; storeLat: number | null; storeLng: number | null; deliveryDistanceTiers: unknown; city: string | null },
+    address: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string },
+  ): Promise<{ point: Partial<GeoPoint>; unverified: boolean }> {
+    const sent = { lat: address.lat, lng: address.lng };
+    const endpoint = configuredGeocoder();
+    if (!isGeoPoint(sent) || !endpoint || !store.city || !this.publicDistance(store)) return { point: sent, unverified: false };
+    const base = {
+      street: address.street ?? '', neighborhood: address.neighborhood?.trim() || null, city: store.city,
+    };
+    const number = address.number ?? '';
+    const postalCode = address.postalCode?.replace(/\D/g, '') || null;
+    const digits = number.match(/\d+/)?.[0] ?? '';
+    const tries = [
+      { number, postalCode },
+      ...(postalCode ? [{ number, postalCode: null }] : []),
+      ...(digits && digits !== number.trim() ? [{ number: digits, postalCode: null }] : []),
+    ];
+    for (const t of tries) {
+      const found = await geocodeAddress(endpoint, { ...base, ...t });
+      if (found.kind === 'FOUND') {
+        return { point: distanceMeters(sent, found.point) > ADDRESS_TOLERANCE_METERS ? found.point : sent, unverified: false };
+      }
+    }
+    return { point: sent, unverified: true };
+  }
+
   /** Cliente pede a taxa por distância: pela localização do celular ou pelo endereço (se o mapa estiver ligado). */
   async deliveryFee(slug: string, dto: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string }) {
     const store = await this.findPublicStore(slug);
     if (!this.publicDistance(store)) throw new BadRequestException('Esta loja cobra a entrega por bairro.');
-    let point: GeoPoint | null = isGeoPoint(dto) ? { lat: dto.lat!, lng: dto.lng! } : null;
-    if (!point) {
+    let point: GeoPoint | null = null;
+    const hasAddress = !!(dto.street?.trim() && dto.number?.trim());
+    if (isGeoPoint({ lat: dto.lat, lng: dto.lng })) {
+      // Mesma conferência do pedido: com o endereço junto, a prévia mostra a taxa que vai ser cobrada.
+      const checked = hasAddress ? (await this.checkedLocation(store, dto)).point : dto;
+      point = { lat: checked.lat!, lng: checked.lng! };
+    } else {
       const endpoint = configuredGeocoder();
       if (!endpoint || !store.city) throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
       const found = await geocodeAddress(endpoint, {
@@ -712,6 +757,51 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * Os usos do cupom são contados antes da transação do pedido. Sem trava, vários pedidos enviados ao mesmo tempo
+   * passavam todos pelo limite (ex.: cupom de 1 uso aceito em 5 pedidos). Aqui a linha do cupom (ou da campanha)
+   * fica travada até o pedido ser gravado, e os usos são contados de novo: o segundo pedido espera e vê o primeiro.
+   */
+  private async recheckCouponLimits(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    phone: string | null,
+    coupon: { id: string | null; campaignId: string | null } | null,
+    boost: { id: string } | null,
+  ) {
+    type Limits = { max_uses: number | null; max_uses_per_customer: number | null; first_order_only: boolean };
+    const checks: { limits: Limits | undefined; where: Prisma.OrderWhereInput; boost: boolean }[] = [];
+    const notCancelled = { status: { not: 'CANCELLED' as const } };
+    if (coupon?.id) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM coupons WHERE id = ${coupon.id}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { tenantId, couponId: coupon.id, ...notCancelled }, boost: false });
+    }
+    if (coupon?.campaignId) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM campaigns WHERE id = ${coupon.campaignId}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { campaignId: coupon.campaignId, ...notCancelled }, boost: false });
+    }
+    if (boost) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM coupons WHERE id = ${boost.id}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { tenantId, platformCouponId: boost.id, ...notCancelled }, boost: true });
+    }
+    for (const { limits, where, boost: isBoost } of checks) {
+      if (!limits) continue;
+      const tooMany = async () => {
+        if (limits.max_uses != null && (await tx.order.count({ where })) >= limits.max_uses) return true;
+        if (phone && limits.max_uses_per_customer != null && (await tx.order.count({ where: { ...where, customerPhone: phone } })) >= limits.max_uses_per_customer) return true;
+        if (phone && limits.first_order_only && (await tx.order.count({ where: { tenantId, customerPhone: phone, ...notCancelled } })) > 0) return true;
+        return false;
+      };
+      if (await tooMany()) {
+        throw new ConflictException(
+          isBoost
+            ? 'O desconto da Restora360 acabou de esgotar. Confira o pedido e tente de novo.'
+            : 'Este cupom acabou de atingir o limite de uso. Confira o pedido e tente de novo sem ele.',
+        );
+      }
+    }
+  }
+
   /** Usos do cupom (ou do impulso) em pedidos não cancelados: no total, por este telefone e se o cliente já pediu. */
   private async couponUses(tenantId: string, c: { id: string; firstOrderOnly: boolean }, field: 'couponId' | 'platformCouponId', phone: string | null) {
     const used = { tenantId, [field]: c.id, status: { not: 'CANCELLED' as const } };
@@ -773,9 +863,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
 
+    const checked = dto.type === 'DELIVERY' && dto.address ? await this.checkedLocation(store, dto.address) : null;
+    const location = checked?.point ?? null;
     const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor, distance } = await this.quoteFor(
       store,
-      { ...dto, zoneId: dto.address?.zoneId, location: dto.address ? { lat: dto.address.lat, lng: dto.address.lng } : null },
+      { ...dto, zoneId: dto.address?.zoneId, location },
       phone,
     );
 
@@ -804,6 +896,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
 
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
+      await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
       const birthday =
         dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
           ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
@@ -900,7 +994,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           statusHistory: {
             create: {
               status,
-              note: [online ? 'Aguardando pagamento' : 'Pagamento na entrega', scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor)}` : null].filter(Boolean).join(' · '),
+              note: [
+                online ? 'Aguardando pagamento' : 'Pagamento na entrega',
+                scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor)}` : null,
+                checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
+              ].filter(Boolean).join(' · '),
             },
           },
           payments: {
@@ -1127,6 +1225,24 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const gateway = await this.payments.gatewayFor(order.tenantId);
     if (!gateway) throw new ConflictException('Esta loja ainda não recebe Pix pelo site.');
+    // Um Pix novo substitui o anterior. Antes de gerar, confere o antigo no gateway: se já foi pago, dá a baixa
+    // (o registro dele não pode ser trocado); se não, cancela. Sem conseguir cancelar, não gera outro: o cliente
+    // ainda poderia pagar o antigo e o dinheiro cairia sem nenhum registro de gorjeta para conferir.
+    const previous = order.tip;
+    if (previous?.status === 'PENDING' && previous.externalId && previous.provider !== 'fake' && previous.provider === gateway.name) {
+      let paid = false;
+      try {
+        paid = (await gateway.chargeStatus(previous.externalId)).paid;
+        if (!paid) await gateway.cancelCharge(previous.externalId);
+      } catch (e) {
+        this.log.warn(`Não consegui conferir/cancelar o Pix antigo da gorjeta ${previous.externalId}: ${(e as Error).message}`);
+        throw new ConflictException('Não deu para trocar o Pix da gorjeta agora. Tente de novo em instantes.');
+      }
+      if (paid) {
+        await this.markTipPaid(previous.provider, previous.externalId);
+        throw new ConflictException('A gorjeta deste pedido já foi paga. Obrigado!');
+      }
+    }
     const customer = order.customerId ? await this.prisma.customer.findUnique({ where: { id: order.customerId } }) : null;
     const document = normalizeDocument(dto.document) ?? customer?.document ?? null;
     if (gateway.requiresDocument && !document) throw new BadRequestException('Informe um CPF válido para pagar a gorjeta com Pix.');
@@ -1355,11 +1471,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!canTransition(order.type, order.status, to)) {
       throw new ConflictException(`Não é possível passar o pedido #${order.number} para este status agora.`);
     }
+    // Pedido com NFC-e autorizada: cancela a nota primeiro (como no PDV). Motivo curto ou recusa da SEFAZ:
+    // o pedido continua de pé e o erro explica. Passado o prazo de cancelamento da nota, o pedido cancela
+    // assim mesmo (ex.: entrega devolvida) e o histórico avisa que a nota continua valendo.
+    const nfce = to === 'CANCELLED' ? await this.fiscal.cancelForOrder(tenantId, userId, orderId, note ?? '') : 'NONE';
+    const historyNote = [
+      note?.trim() || null,
+      nfce === 'EXPIRED' ? `A NFC-e continua valendo (passou de ${CANCEL_WINDOW_MIN} min para cancelar): fale com o contador para fazer a devolução` : null,
+    ].filter(Boolean).join(' · ') || null;
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
-      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: note?.trim() || null } });
+      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
       await this.audit.log(
         { tenantId, userId, action: 'order.status', entity: 'order', entityId: orderId, before: { status: order.status }, after: { status: to, note } },
         tx,
@@ -1450,7 +1574,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         // Pago depois de cancelado (raro: a cobrança é apagada no Asaas quando o prazo vence). Fica registrado para devolver.
         if (!(e instanceof ConflictException)) throw e;
         this.log.warn(`Pagamento ${id} feito depois de o pedido ${payment.orderId} ser cancelado: devolver pelo Asaas.`);
-        await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note: payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas' } });
+        const note = payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas';
+        // O Asaas manda mais de um aviso para o mesmo pagamento (confirmado e recebido): anota uma vez só.
+        const noted = await this.prisma.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note }, select: { id: true } });
+        if (!noted) await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note } });
       }
       return { received: true };
     }

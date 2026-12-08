@@ -43,6 +43,17 @@ export function weightedAvgCost(balanceMilli: number, avgCents: number, inMilli:
   return Math.round((balanceMilli * avgCents + inMilli * inUnitCents) / (balanceMilli + inMilli));
 }
 
+/**
+ * Desfaz uma entrada no custo médio (compra cancelada): tira a quantidade e o custo dela da média.
+ * Se o saldo zerar, mantém a média atual (a próxima compra define o custo). Nunca fica negativo.
+ */
+export function avgCostWithout(balanceMilli: number, avgCents: number, outMilli: number, outUnitCents: number): number {
+  if (outMilli <= 0) return avgCents;
+  const remaining = balanceMilli - outMilli;
+  if (remaining <= 0) return avgCents;
+  return Math.max(0, Math.round((balanceMilli * avgCents - outMilli * outUnitCents) / remaining));
+}
+
 /** Custo de uma quantidade (em milésimos) pelo custo de 1 medida. */
 export const costOfMilli = (milli: number, unitCents: number) => Math.round((milli * unitCents) / 1000);
 

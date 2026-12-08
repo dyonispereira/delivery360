@@ -1107,7 +1107,9 @@ function Checkout({
     setLocating(true);
     setGeoError(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => void askFee({ lat: pos.coords.latitude, lng: pos.coords.longitude }, false),
+      (pos) =>
+        // Com rua e número já preenchidos, o servidor confere a localização com o endereço (a taxa mostrada é a cobrada).
+        void askFee({ lat: pos.coords.latitude, lng: pos.coords.longitude, ...(street.trim() && number.trim() ? { street: street.trim(), number: number.trim(), neighborhood: neighborhood.trim() || undefined, postalCode: /^\d{5}-?\d{3}$/.test(postalCode) ? postalCode : undefined } : {}) }, false),
       () => {
         setLocating(false);
         setGeoError('Não deu para pegar sua localização. Libere a localização no navegador' + (dist?.addressLookup ? ' ou calcule pelo endereço.' : zones.length ? ' ou escolha o bairro.' : '.'));
@@ -1285,7 +1287,10 @@ function Checkout({
       });
       router.push(`/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`);
     } catch (e) {
-      setError((e as ApiError).message);
+      const uncertain = e instanceof ApiError && (e.status === 0 || e.status >= 500 || (e.status >= 200 && e.status < 300));
+      setError(uncertain
+        ? 'Não conseguimos confirmar o pedido. Se você já pagou, fale com a loja antes de fazer outro pedido.'
+        : (e as ApiError).message);
       setSending(false);
     }
   }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { annualQuote, bpsLabel, formatBRL, type BillingMode } from '@delivery360/shared';
+import { annualQuote, bpsLabel, formatBRL, parseBRL, type BillingMode } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { ContractActions } from './contrato-presencial';
@@ -74,7 +74,7 @@ const PROPOSAL_STATUS: Record<ProposalStatus, string> = {
 };
 
 const emptyLead = { restaurantName: '', contactName: '', phone: '', email: '', city: '', source: '', notes: '' };
-const toCents = (v: string) => Math.round(Number(v.replace(/\./g, '').replace(',', '.') || 0) * 100);
+const toCents = (v: string) => parseBRL(v) ?? 0;
 
 /** Portal do vendedor: leads, funil e montagem da proposta na hora do fechamento. */
 export default function VendasPage() {

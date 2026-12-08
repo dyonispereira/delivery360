@@ -1,10 +1,19 @@
-import { buildableUnits, costOfMilli, convertStockQty, productConsumption, stockAlert, stockUnitCost, toMilli, weightedAvgCost } from '@delivery360/shared';
+import { avgCostWithout, buildableUnits, costOfMilli, convertStockQty, productConsumption, stockAlert, stockUnitCost, toMilli, weightedAvgCost } from '@delivery360/shared';
 
 describe('Estoque (regras)', () => {
   it('custo médio ponderado: 100 pães a R$ 1,50 + 100 a R$ 1,70 = R$ 1,60', () => {
     expect(weightedAvgCost(100_000, 150, 100_000, 170)).toBe(160);
     // saldo zerado ou negativo: vale o preço da compra nova
     expect(weightedAvgCost(-2000, 150, 1000, 300)).toBe(300);
+  });
+
+  it('compra cancelada desfaz o custo médio: 10 kg a R$ 20 + 10 kg a R$ 200 (média R$ 110) volta a R$ 20', () => {
+    const media = weightedAvgCost(10_000, 2000, 10_000, 20000);
+    expect(media).toBe(11000);
+    expect(avgCostWithout(20_000, media, 10_000, 20000)).toBe(2000);
+    // saldo zerado: mantém a média (a próxima compra define o custo); nunca negativo
+    expect(avgCostWithout(10_000, 2000, 10_000, 2000)).toBe(2000);
+    expect(avgCostWithout(20_000, 100, 10_000, 5000)).toBe(0);
   });
 
   it('custo de uma quantidade: 20 g de queijo a R$ 50/kg', () => {

@@ -71,29 +71,80 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     if (this.running && !tenantId) return 0;
     this.running = !tenantId || this.running;
     let done = 0;
+    // Restaurantes com um evento que deu erro nesta rodada: os eventos seguintes deles esperam
+    // (a ordem importa), mas os outros restaurantes continuam. Antes, um único evento com erro
+    // parava o financeiro de todos. O evento com erro é tentado de novo na próxima rodada.
+    const failed = new Set<string>();
     try {
       for (;;) {
         const events = await this.prisma.domainEvent.findMany({
-          where: { processedAt: null, ...(tenantId ? { tenantId } : {}) },
+          where: {
+            processedAt: null,
+            ...(tenantId ? { tenantId } : failed.size ? { tenantId: { notIn: [...failed] } } : {}),
+          },
           orderBy: { createdAt: 'asc' },
           take: 100,
         });
         if (events.length === 0) break;
         for (const ev of events) {
-          await this.prisma.$transaction(async (tx) => {
-            // Marca primeiro: se outra chamada já pegou este evento, não processa de novo.
-            const { count } = await tx.domainEvent.updateMany({ where: { id: ev.id, processedAt: null }, data: { processedAt: new Date() } });
-            if (count === 0) return;
-            await this.handle(tx, ev);
-          });
-          done++;
+          if (failed.has(ev.tenantId)) continue;
+          try {
+            await this.prisma.$transaction(async (tx) => {
+              // Marca primeiro: se outra chamada já pegou este evento, não processa de novo.
+              const { count } = await tx.domainEvent.updateMany({ where: { id: ev.id, processedAt: null }, data: { processedAt: new Date() } });
+              if (count === 0) return;
+              await this.handle(tx, ev);
+            });
+            done++;
+          } catch (e) {
+            failed.add(ev.tenantId);
+            const message = (e as Error).message ?? String(e);
+            this.log.error(`Evento ${ev.type} (${ev.id}) do restaurante ${ev.tenantId} não entrou no financeiro: ${message}`);
+            // Guarda o erro para o admin ver (Restaurantes > aviso de financeiro travado). Falha aqui não pode
+            // derrubar a rodada: o evento continua pendente e é tentado de novo.
+            await this.prisma.domainEvent
+              .update({ where: { id: ev.id }, data: { attempts: { increment: 1 }, lastError: message.slice(0, 500), failedAt: new Date() } })
+              .catch(() => undefined);
+          }
         }
-        if (events.length < 100) break;
+        if (events.length < 100 || (tenantId && failed.size)) break;
       }
     } finally {
       if (!tenantId) this.running = false;
     }
     return done;
+  }
+
+  /**
+   * Lojas com o financeiro travado: o evento pendente mais antigo deu erro. Os lançamentos automáticos
+   * dessa loja (vendas, compras, taxas) esperam até ele passar. Para o aviso no admin.
+   */
+  async stuck() {
+    const failing = await this.prisma.domainEvent.findMany({
+      where: { processedAt: null, failedAt: { not: null } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, tenantId: true, type: true, createdAt: true, attempts: true, lastError: true, failedAt: true },
+    });
+    const first = new Map<string, (typeof failing)[number]>();
+    for (const ev of failing) if (!first.has(ev.tenantId)) first.set(ev.tenantId, ev);
+    if (!first.size) return [];
+    const ids = [...first.keys()];
+    const [tenants, waiting] = await Promise.all([
+      this.prisma.tenant.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, store: { select: { slug: true } } } }),
+      this.prisma.domainEvent.groupBy({ by: ['tenantId'], where: { tenantId: { in: ids }, processedAt: null }, _count: { _all: true } }),
+    ]);
+    const name = new Map(tenants.map((t) => [t.id, t]));
+    const count = new Map(waiting.map((w) => [w.tenantId, w._count._all]));
+    return ids.map((tenantId) => {
+      const ev = first.get(tenantId)!;
+      return {
+        tenantId,
+        tenantName: name.get(tenantId)?.name ?? '?',
+        slug: name.get(tenantId)?.store?.slug ?? null,
+        pendingEvents: count.get(tenantId) ?? 1,
+        event: { id: ev.id, type: ev.type, createdAt: ev.createdAt, attempts: ev.attempts, lastError: ev.lastError, failedAt: ev.failedAt },
+      };
+    });
   }
 
   private async handle(tx: Tx, ev: DomainEvent) {
