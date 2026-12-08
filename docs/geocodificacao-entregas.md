@@ -15,4 +15,9 @@ Para o piloto de Mato Grosso, faça um pedido de teste em cada cidade, confirme 
 
 ## Taxa por distância: conferência do endereço
 
-Na taxa por distância, a localização vem do celular do cliente e pode ser forjada (por exemplo, mandando as coordenadas da própria loja para pagar a faixa mais barata). Com `DELIVERY_GEOCODING_URL` ligado, a API localiza o endereço escrito ao criar o pedido: se o ponto enviado estiver a mais de 1 km dele, a taxa e o destino do motoboy seguem o endereço escrito. Sem o geocodificador, ou com endereço não encontrado, vale o ponto enviado.
+Na taxa por distância, a localização vem do celular do cliente e pode ser forjada (por exemplo, mandando as coordenadas da própria loja para pagar a faixa mais barata). Com `DELIVERY_GEOCODING_URL` ligado, a API localiza o endereço escrito ao criar o pedido: se o ponto enviado estiver a mais de 1 km dele, a taxa e o destino do motoboy seguem o endereço escrito.
+
+- A busca é exata. Para um CEP errado ou um número como "100A" não escaparem, ela tenta de novo sem o CEP e só com os números do número da casa.
+- Endereço que o mapa não acha: vale o ponto enviado, mas o histórico do pedido avisa a loja ("confira antes de despachar").
+- A prévia da taxa no checkout faz a mesma conferência quando rua e número já estão preenchidos.
+- Sem o geocodificador, vale o ponto enviado.

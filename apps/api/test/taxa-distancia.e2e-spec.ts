@@ -12,6 +12,8 @@ delete process.env.DELIVERY_GEOCODING_URL;
 const { AppModule } = require('../src/app.module');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { setupApp } = require('../src/setup-app');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { PrismaService } = require('../src/prisma/prisma.service');
 
 // Loja em Cuiabá; cliente perto (~1,1 km) e longe (~11 km).
 const LOJA = { lat: -15.5961, lng: -56.0967 };
@@ -137,6 +139,24 @@ describe('Taxa de entrega por distância (e2e)', () => {
       const forjado = await order({ neighborhood: 'Centro', ...LOJA });
       expect(forjado.status).toBe(201);
       expect(forjado.body.deliveryFeeCents).toBe(900);
+
+      // CEP errado ou número com letra não escapam da conferência (tenta de novo sem o CEP e só com os números).
+      const cepErrado = await order({ neighborhood: 'Centro', postalCode: '78000-000', ...LOJA });
+      expect(cepErrado.body.deliveryFeeCents).toBe(900);
+      const comLetra = await order({ neighborhood: 'Centro', number: '100A', ...LOJA });
+      expect(comLetra.body.deliveryFeeCents).toBe(900);
+
+      // A prévia da taxa com o endereço preenchido mostra o mesmo valor que vai ser cobrado.
+      const previa = await http().post(`/public/stores/${slug}/delivery-fee`).send({ ...LOJA, street: 'Rua Barão de Melgaço', number: '100', neighborhood: 'Centro' });
+      expect(previa.body.feeCents).toBe(900);
+
+      // Endereço que o mapa não acha: segue a localização, mas a loja é avisada para conferir.
+      const naoAchado = await order({ neighborhood: 'Centro', street: 'Rua Que Não Existe', ...LOJA });
+      expect(naoAchado.status).toBe(201);
+      expect(naoAchado.body.deliveryFeeCents).toBe(500);
+      const prisma = app.get(PrismaService);
+      const hist = await prisma.orderStatusHistory.findMany({ where: { order: { trackingCode: naoAchado.body.trackingCode } } });
+      expect(hist.map((h: { note: string | null }) => h.note).join(' ')).toContain('confira antes de despachar');
 
       // Localização honesta, perto do endereço escrito (GPS erra uns metros): segue o ponto enviado.
       const honesto = await order({ neighborhood: 'Centro', lat: -15.5335, lng: -56.0967 });
