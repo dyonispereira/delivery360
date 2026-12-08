@@ -185,5 +185,16 @@ describe('NFC-e pela Focus NFe (e2e, Focus falsa)', () => {
     expect(ok.body.status).toBe('CANCELLED');
     expect(seen.filter((s) => s.method === 'DELETE').length).toBe(deletes + 1);
     expect(await prisma.fiscalDocument.findFirst({ where: { orderId }, select: { status: true } })).toEqual({ status: 'CANCELLED' });
+
+    // Nota de mais de 30 min (ex.: entrega devolvida): o pedido cancela assim mesmo e o histórico avisa que a nota vale.
+    const old = await owner().post('/cardapio/pdv/vendas').send({ items: [{ productId: ids.x, quantity: 1 }], payments: [{ key: 'PIX', amountCents: 2500 }], kitchen: true, receipt: 'NFCE' });
+    await prisma.fiscalDocument.updateMany({ where: { orderId: old.body.orderId }, data: { authorizedAt: new Date(Date.now() - 40 * 60_000) } });
+    const late = await owner().patch(`/cardapio/orders/${old.body.orderId}/status`).send({ status: 'CANCELLED', note: 'devolvido' });
+    expect(late.status).toBe(200);
+    expect(late.body.status).toBe('CANCELLED');
+    expect(seen.filter((s) => s.method === 'DELETE').length).toBe(deletes + 1);
+    expect(await prisma.fiscalDocument.findFirst({ where: { orderId: old.body.orderId }, select: { status: true } })).toEqual({ status: 'AUTHORIZED' });
+    const hist = await prisma.orderStatusHistory.findFirst({ where: { orderId: old.body.orderId, status: 'CANCELLED' } });
+    expect(hist!.note).toMatch(/^devolvido · A NFC-e continua valendo/);
   });
 });
