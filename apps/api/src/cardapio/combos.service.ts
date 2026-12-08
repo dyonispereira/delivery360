@@ -80,14 +80,16 @@ export class CombosService {
     const ids = [...new Set(dto.steps.flatMap((s) => s.options.map((o) => o.productId).filter((x): x is string => !!x)))];
     const products = await this.prisma.product.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true, isCombo: true } });
     const byId = new Map(products.map((p) => [p.id, p]));
-    if (comboId) {
-      const existing = await this.prisma.optionGroup.findMany({ where: { productId: comboId }, select: { id: true, options: { select: { id: true } } } });
-      const groupIds = new Set(existing.map((g) => g.id));
-      const optionIds = new Set(existing.flatMap((g) => g.options.map((o) => o.id)));
-      for (const s of dto.steps) {
-        if (s.id && !groupIds.has(s.id)) throw new BadRequestException('Etapa não pertence a este combo.');
-        for (const o of s.options) if (o.id && !optionIds.has(o.id)) throw new BadRequestException('Opção não pertence a este combo.');
-      }
+    // Etapas e opções com id só podem ser deste combo e deste restaurante. Num combo novo não existe
+    // nenhuma: sem esta conferência, um id de outro restaurante seria alterado (ou teria as opções apagadas).
+    const existing = comboId
+      ? await this.prisma.optionGroup.findMany({ where: { productId: comboId, tenantId }, select: { id: true, options: { select: { id: true } } } })
+      : [];
+    const groupIds = new Set(existing.map((g) => g.id));
+    const optionIds = new Set(existing.flatMap((g) => g.options.map((o) => o.id)));
+    for (const s of dto.steps) {
+      if (s.id && !groupIds.has(s.id)) throw new BadRequestException('Etapa não pertence a este combo.');
+      for (const o of s.options) if (o.id && !optionIds.has(o.id)) throw new BadRequestException('Opção não pertence a este combo.');
     }
     return dto.steps.map((s, i) => {
       const name = s.name.trim();
