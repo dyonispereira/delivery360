@@ -174,6 +174,15 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
   it('conta dividida: cada pagamento dá baixa, mas a mesa só libera quitada', async () => {
     // Consumo 114,00 + 10% = 125,40.
     const pay = (body: Record<string, unknown>) => waiter().post(`/cardapio/salao/tabs/${ids.tab}/payments`).send(body);
+    // Loja com PDV: dinheiro na mesa entra na gaveta do caixa, então exige caixa aberto (senão não entra em caixa nenhum).
+    const noDrawer = await pay({ method: 'CASH_ON_DELIVERY', amountCents: 1_000 });
+    expect(noDrawer.status).toBe(409);
+    expect(noDrawer.body.message).toContain('Abra o caixa');
+    const shortcut = await waiter().post(`/cardapio/salao/tabs/${ids.tab}/close`).send({ paymentMethod: 'CASH_ON_DELIVERY' });
+    expect(shortcut.status).toBe(409);
+    expect(await prisma.tabPayment.count({ where: { tabId: ids.tab } })).toBe(0);
+    expect((await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 })).status).toBe(201);
+
     let res = await pay({ method: 'CARD_ON_DELIVERY', amountCents: 5_000, label: 'João' });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ status: 'OPEN', totalCents: 12_540, paidCents: 5_000, remainingCents: 7_540, serviceFee: true, serviceFeeCents: 1_140 });
