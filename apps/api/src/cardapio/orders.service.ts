@@ -36,6 +36,9 @@ import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
 
+/** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
+const ADDRESS_TOLERANCE_METERS = 1000;
+
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
 
@@ -306,6 +309,27 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       );
     }
     return { meters, feeCents: tier.feeCents, location: { lat: location.lat, lng: location.lng } };
+  }
+
+  /**
+   * Taxa por distância: o ponto vem do navegador e pode ser forjado (ex.: as coordenadas da própria loja).
+   * Com o mapa ligado (DELIVERY_GEOCODING_URL), o servidor localiza o endereço escrito; se o ponto enviado
+   * estiver a mais de 1 km dele, vale o endereço escrito, que é para onde o motoboy vai.
+   * Sem mapa ou endereço não encontrado: segue o ponto enviado (não há como conferir).
+   */
+  private async checkedLocation(
+    store: { deliveryFeeMode: string; storeLat: number | null; storeLng: number | null; deliveryDistanceTiers: unknown; city: string | null },
+    address: { lat?: number; lng?: number; street: string; number: string; neighborhood?: string; postalCode?: string },
+  ): Promise<Partial<GeoPoint>> {
+    const sent = { lat: address.lat, lng: address.lng };
+    const endpoint = configuredGeocoder();
+    if (!isGeoPoint(sent) || !endpoint || !store.city || !this.publicDistance(store)) return sent;
+    const found = await geocodeAddress(endpoint, {
+      street: address.street ?? '', number: address.number ?? '', neighborhood: address.neighborhood?.trim() || null,
+      city: store.city, postalCode: address.postalCode?.replace(/\D/g, '') || null,
+    });
+    if (found.kind !== 'FOUND') return sent;
+    return distanceMeters(sent, found.point) > ADDRESS_TOLERANCE_METERS ? found.point : sent;
   }
 
   /** Cliente pede a taxa por distância: pela localização do celular ou pelo endereço (se o mapa estiver ligado). */
@@ -773,9 +797,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
 
+    const location = dto.type === 'DELIVERY' && dto.address ? await this.checkedLocation(store, dto.address) : null;
     const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor, distance } = await this.quoteFor(
       store,
-      { ...dto, zoneId: dto.address?.zoneId, location: dto.address ? { lat: dto.address.lat, lng: dto.address.lng } : null },
+      { ...dto, zoneId: dto.address?.zoneId, location },
       phone,
     );
 

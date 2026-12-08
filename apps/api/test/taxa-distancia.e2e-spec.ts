@@ -124,6 +124,31 @@ describe('Taxa de entrega por distância (e2e)', () => {
     expect(detail.deliveryZoneName).toBe('Centro Norte');
   });
 
+  it('localização forjada: com o mapa ligado, vale o endereço escrito', async () => {
+    await owner().put('/cardapio/store').send({ city: 'Cuiabá' });
+    process.env.DELIVERY_GEOCODING_URL = 'https://geocoder.example.test/search';
+    // O endereço escrito fica a ~7 km da loja; o cliente manda as coordenadas da própria loja.
+    const longe = { lat: '-15.5331', lon: '-56.0967' };
+    const mocked = jest.spyOn(global, 'fetch').mockImplementation(async () => Response.json([{
+      ...longe,
+      address: { country_code: 'br', city: 'Cuiabá', 'ISO3166-2-lvl4': 'BR-MT', road: 'Rua Barão de Melgaço', house_number: '100', suburb: 'Centro' },
+    }]));
+    try {
+      const forjado = await order({ neighborhood: 'Centro', ...LOJA });
+      expect(forjado.status).toBe(201);
+      expect(forjado.body.deliveryFeeCents).toBe(900);
+
+      // Localização honesta, perto do endereço escrito (GPS erra uns metros): segue o ponto enviado.
+      const honesto = await order({ neighborhood: 'Centro', lat: -15.5335, lng: -56.0967 });
+      expect(honesto.status).toBe(201);
+      expect(honesto.body.deliveryFeeCents).toBe(900);
+      expect(mocked).toHaveBeenCalled();
+    } finally {
+      mocked.mockRestore();
+      delete process.env.DELIVERY_GEOCODING_URL;
+    }
+  });
+
   it('com bairros cadastrados, o cliente ainda pode escolher o bairro', async () => {
     const zone = (await owner().post('/cardapio/zones').send({ name: 'Porto', feeCents: 700 })).body.id;
     const res = await order({ zoneId: zone });
