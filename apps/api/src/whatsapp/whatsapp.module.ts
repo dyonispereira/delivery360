@@ -8,11 +8,13 @@ import { WhatsappPilotController } from './whatsapp-pilot.controller';
 import { WhatsappService } from './whatsapp.service';
 import { MarketingController, OptOutController } from './marketing.controller';
 import { MarketingService } from './marketing.service';
+import { CustomerAccountController } from './customer-account.controller';
+import { CustomerAccountService } from './customer-account.service';
 
 @Module({
   imports: [GestaoModule, EstoqueModule],
-  controllers: [WhatsappController, DailyReportController, WhatsappPilotController, MarketingController, OptOutController],
-  providers: [WhatsappService, MarketingService, WhatsappDailyReportService],
+  controllers: [WhatsappController, DailyReportController, WhatsappPilotController, MarketingController, OptOutController, CustomerAccountController],
+  providers: [WhatsappService, MarketingService, WhatsappDailyReportService, CustomerAccountService],
   exports: [WhatsappService, MarketingService],
 })
 export class WhatsappModule {}
