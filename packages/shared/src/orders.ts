@@ -230,6 +230,8 @@ export interface PublicLoyalty {
 
 export interface OrderTracking {
   trackingCode: string;
+  /** Só na criação: o número já tinha cadastro e o aniversário/ofertas só salvam depois de confirmar o WhatsApp. */
+  preferencesPending?: boolean;
   number: number;
   status: OrderStatus;
   type: OrderType;

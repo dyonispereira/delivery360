@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   discountPct,
   formatBRL,
+  parseBirthday,
   formatDistance,
   parseBRL,
   rebuildOrder,
@@ -23,6 +24,7 @@ import {
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
 import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
+import { BirthdayField, ConfirmAfterOrder, ConsentField, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -279,6 +281,8 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
           )}
 
           {loyalty?.program && <LoyaltyCard data={loyalty} referral={referral} />}
+
+          {!mesa && <SignupInvite slug={slug} storeName={store.displayName} onToast={setToast} />}
 
           <div className="px-4 pt-4">
             <label className="sr-only" htmlFor="busca">Buscar no cardápio</label>
@@ -1069,8 +1073,26 @@ function Checkout({
   const [geoError, setGeoError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [doc, setDoc] = useState(saved.document ?? '');
-  // Aniversário (dia/mês), só quando a loja manda parabéns no WhatsApp.
+  // Cadastro: aniversário (dia/mês) e autorização de ofertas (desmarcada por padrão).
   const [birthday, setBirthday] = useState('');
+  const [optIn, setOptIn] = useState(false);
+  // Número confirmado neste aparelho: mostra o cadastro e permite mudar as preferências.
+  const [profile, setProfile] = useState<{ token: string; profile: CustomerProfile } | null>(null);
+  // Pedido feito com número que já tinha cadastro: confirma o WhatsApp antes de salvar as preferências.
+  const [confirmAfter, setConfirmAfter] = useState<{ url: string; birthday: { day: number; month: number } | null } | null>(null);
+  const phoneDigits = digits(phone);
+  useEffect(() => {
+    if (phoneDigits.length < 10 || loadCustomerSession(slug)?.phone !== phoneDigits) return setProfile(null);
+    let alive = true;
+    void fetchProfile(slug, phoneDigits).then((p) => {
+      if (!alive) return;
+      setProfile(p);
+      if (p?.profile.birthDay && p.profile.birthMonth) setBirthday((b) => b || `${String(p.profile.birthDay).padStart(2, '0')}/${String(p.profile.birthMonth).padStart(2, '0')}`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [slug, phoneDigits]);
   const methods = store.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod | ''>(methods[0] ?? '');
   const [change, setChange] = useState('');
@@ -1226,8 +1248,8 @@ function Checkout({
     if (type === 'DELIVERY' && postalCode && postalCode.length !== 8) return setError('Informe um CEP de oito números.');
     if (when === 'later' && !scheduledFor) return setError('Escolha o dia e o horário do agendamento.');
     if (!method) return setError('Escolha a forma de pagamento.');
-    const bm = birthday.match(/^(\d{1,2})\/(\d{1,2})$/);
-    if (store.askBirthday && birthday.trim() && !bm) return setError('Aniversário: use dia/mês (ex.: 25/03) ou deixe vazio.');
+    const bday = parseBirthday(birthday);
+    if (bday === 'invalid') return setError('Aniversário: essa data não existe. Use dia/mês (ex.: 25/03) ou deixe vazio.');
     const needsDoc = (method === 'PIX' || method === 'CREDIT_CARD') && !!store.pixNeedsDocument;
     if (needsDoc && ![11, 14].includes(doc.replace(/\D/g, '').length)) return setError(`Informe seu CPF para pagar com ${method === 'PIX' ? 'Pix' : 'cartão'}.`);
     if (method === 'CREDIT_CARD') {
@@ -1250,7 +1272,15 @@ function Checkout({
         method: 'POST',
         body: {
           type,
-          customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}), ...(store.askBirthday && bm ? { birthDay: Number(bm[1]), birthMonth: Number(bm[2]) } : {}) },
+          customer: {
+            name: name.trim(),
+            phone,
+            ...(needsDoc ? { document: doc } : {}),
+            ...(bday ? { birthDay: bday.day, birthMonth: bday.month } : {}),
+            // Só manda quando marcou: sem tocar, a escolha anterior continua valendo.
+            ...(optIn ? { marketingOptIn: true } : {}),
+            ...(profile ? { token: profile.token } : {}),
+          },
           address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
@@ -1285,7 +1315,9 @@ function Checkout({
         orderId: order.trackingCode,
         items: order.items.map((i) => ({ id: i.productId ?? i.name, name: i.name, priceCents: i.unitPriceCents, quantity: i.quantity })),
       });
-      router.push(`/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`);
+      const url = `/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`;
+      if (order.preferencesPending) setConfirmAfter({ url, birthday: bday });
+      else router.push(url);
     } catch (e) {
       const uncertain = e instanceof ApiError && (e.status === 0 || e.status >= 500 || (e.status >= 200 && e.status < 300));
       setError(uncertain
@@ -1293,6 +1325,12 @@ function Checkout({
         : (e as ApiError).message);
       setSending(false);
     }
+  }
+
+  if (confirmAfter) {
+    return (
+      <ConfirmAfterOrder slug={slug} phone={phone} name={name.trim()} birthday={confirmAfter.birthday} optIn={optIn} onFinish={() => router.push(confirmAfter.url)} />
+    );
   }
 
   return (
@@ -1357,14 +1395,8 @@ function Checkout({
           <label className="label" htmlFor="c-phone">Telefone (WhatsApp)</label>
           <input id="c-phone" className="input" type="tel" autoComplete="tel" placeholder="(11) 99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
-        {store.askBirthday && (
-          <div>
-            <label className="label" htmlFor="c-bday">Aniversário (opcional) 🎁</label>
-            <input id="c-bday" className="input" inputMode="numeric" placeholder="dia/mês, ex.: 25/03" maxLength={5} value={birthday}
-              onChange={(e) => setBirthday(e.target.value.replace(/[^\d/]/g, '').replace(/^(\d{2})(\d)/, '$1/$2'))} />
-            <p className="mt-1 text-xs text-zinc-500">A loja manda um presente no seu WhatsApp no dia.</p>
-          </div>
-        )}
+        <BirthdayField id="c-bday" value={birthday} onChange={setBirthday} />
+        <ConsentField id="c-optin" checked={optIn} onChange={setOptIn} current={profile?.profile.marketing} />
 
         {type === 'DELIVERY' && (
           <>
