@@ -49,7 +49,9 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 - **Cardápio Digital** (`/loja/<slug>`): categorias, adicionais, combos, banners; entrega por bairro ou por km;
   Pix/cartão online (Asaas) ou pagar na entrega; cupons e campanhas da rede; fidelidade (pontos, prêmios, clube,
   indique e ganhe, cashback); pedido agendado; Meta Pixel + GA4 por loja; acompanhamento com mapa, avaliação e gorjeta.
-- **Painel e cozinha:** colunas por status, alerta sonoro, impressão automática, KDS.
+- **Painel e cozinha:** colunas por status, alerta sonoro, impressão automática, KDS. Produção pode ir toda para a cozinha
+  (padrão) ou separar cozinha e bar (estação por categoria e exceção por produto; KDS Cozinha/Bar/Todas; uma comanda por
+  estação; o pedido continua um só para caixa, garçom, estoque e nota; PR #119).
 - **PDV (balcão):** caixa (abertura, sangria, suprimento, fechamento conferido); pagamento único por padrão, com opção de
   vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); cupom não fiscal ou NFC-e por
   venda; impressão térmica (10 modelos prontos, 58/80 mm) e PDF.
@@ -120,8 +122,8 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 1. **Piloto real:** escolher o restaurante, plano Starter no Render, conta Asaas da loja, CSC da NFC-e, treinamento.
    Ainda falta tela "Trocar minha senha".
 2. **Apps de delivery:** retomar iFood, testar Keeta (PR #87), contato comercial da 99.
-3. **Marketing extra:** domínio próprio do restaurante, mapa de calor, impressão direta ESC/POS e várias impressoras por
-   setor; puxar números do Meta Ads e Google Ads pela API.
+3. **Marketing extra:** domínio próprio do restaurante, mapa de calor, impressão direta ESC/POS (sem janela do
+   navegador); puxar números do Meta Ads e Google Ads pela API.
 4. **Robô de WhatsApp com IA** (por último).
 5. Depois do piloto: maquininha integrada (totem/garçom em Android aberta: Stone, PagBank, Cielo, GetNet); app nativo do
    entregador (contas Apple/Google); NFC-e do salão; transferir mesa.
