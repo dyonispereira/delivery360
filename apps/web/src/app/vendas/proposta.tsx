@@ -102,6 +102,15 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
     return () => clearTimeout(t);
   }, [newLead.phone, newLead.restaurantName, lead, step]);
 
+  // Abre já com o plano em destaque escolhido: valores e resumo visíveis na primeira tela.
+  const preselected = useRef(false);
+  useEffect(() => {
+    if (!catalog || preselected.current || route.proposta) return;
+    preselected.current = true;
+    const star = catalog.plans.find((p) => p.active && p.highlight);
+    if (star) setSel((s) => (s.planId || s.mods.length ? s : { ...s, planId: star.id }));
+  }, [catalog, route.proposta]);
+
   const preview = previewOf(catalog, sel);
   const annualOver = !!preview && preview.bps > (rules?.annualMaxBps ?? 4000) && sel.mode === 'ANNUAL';
   const canContinue = !!preview && !preview.empty && !annualOver;
