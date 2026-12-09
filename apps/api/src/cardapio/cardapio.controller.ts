@@ -27,6 +27,8 @@ import { CouponsService } from './coupons.service';
 import { CombosService } from './combos.service';
 import { PrepsService } from './preps.service';
 import { CampaignsService } from './campaigns.service';
+import { ProductionService } from './production.service';
+import { isStation } from '@delivery360/shared';
 
 const UUID = new ParseUUIDPipe();
 
@@ -44,6 +46,7 @@ export class CardapioManageController {
     private readonly combos: CombosService,
     private readonly preps: PrepsService,
     private readonly campaigns: CampaignsService,
+    private readonly production: ProductionService,
   ) {}
 
   @Get('store')
@@ -174,8 +177,15 @@ export class CardapioManageController {
   }
 
   /** Painel e cozinha: pedidos em andamento e os finalizados recentes. */
+  /**
+   * Antes de listar, decide a estação (cozinha/bar) dos pedidos recém-liberados para produção.
+   * `?impressora=KITCHEN,BAR`: esta tela imprime para essas estações (sinal de impressora ligada).
+   */
   @Get('orders/board')
-  board(@CurrentTenant() t: TenantContext) {
+  async board(@CurrentTenant() t: TenantContext, @Query('impressora') printer?: string) {
+    await this.production.assignPending(t.tenantId);
+    const stations = (printer ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(isStation);
+    if (stations.length) await this.production.heartbeat(t.tenantId, stations);
     return this.orders.listBoard(t.tenantId);
   }
 
