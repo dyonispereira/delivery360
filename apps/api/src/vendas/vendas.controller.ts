@@ -3,7 +3,8 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
-import { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { VisitasService } from './visitas.service';
+import { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -11,7 +12,10 @@ const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' 
 @StaffOnly('SUPER_ADMIN', 'SELLER')
 @Controller('sales')
 export class SalesController {
-  constructor(private readonly svc: VendasService) {}
+  constructor(
+    private readonly svc: VendasService,
+    private readonly visits: VisitasService,
+  ) {}
 
   @Get('catalog')
   catalog() {
@@ -31,6 +35,12 @@ export class SalesController {
     };
   }
 
+  /** Vendedores para filtro e atribuição (o vendedor só vê a si mesmo). */
+  @Get('sellers')
+  sellers(@CurrentUser() actor: AuthUser) {
+    return this.svc.sellers(actor);
+  }
+
   @Get('leads')
   leads(@CurrentUser() actor: AuthUser, @Query('status') status?: string, @Query('sellerId') sellerId?: string, @Query('q') q?: string) {
     return this.svc.listLeads(actor, { status, sellerId, q });
@@ -39,6 +49,12 @@ export class SalesController {
   @Post('leads')
   createLead(@CurrentUser() actor: AuthUser, @Body() dto: LeadDto) {
     return this.svc.createLead(actor, dto);
+  }
+
+  /** Clientes parecidos antes de cadastrar (mesmo WhatsApp ou nome). */
+  @Get('leads/match')
+  match(@CurrentUser() actor: AuthUser, @Query('phone') phone?: string, @Query('name') name?: string) {
+    return this.svc.matchLeads(actor, phone, name);
   }
 
   @Get('leads/:id')
@@ -54,6 +70,52 @@ export class SalesController {
   @Post('leads/:id/proposals')
   createProposal(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ProposalDto) {
     return this.svc.createProposal(actor, id, dto);
+  }
+
+  /** Montador central: escolhe o pacote, cadastra/seleciona o cliente e confirma (origem Direta ou Visita). */
+  @Throttle(few(20))
+  @Post('proposals')
+  directProposal(@CurrentUser() actor: AuthUser, @Body() dto: DirectProposalDto) {
+    return this.svc.directProposal(actor, dto);
+  }
+
+  @Get('proposals/:id')
+  proposal(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.getProposal(actor, id);
+  }
+
+  /** Gera ou recupera a cobrança da proposta assinada (uma só por proposta). */
+  @Throttle(few(10))
+  @Post('proposals/:id/charge')
+  @HttpCode(200)
+  charge(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.svc.sellerCharge(actor, id);
+  }
+
+  // ---------- Visitas ----------
+
+  @Get('visits')
+  listVisits(
+    @CurrentUser() actor: AuthUser,
+    @Query('q') q?: string, @Query('from') from?: string, @Query('to') to?: string,
+    @Query('result') result?: string, @Query('sellerId') sellerId?: string, @Query('leadId') leadId?: string,
+  ) {
+    return this.visits.list(actor, { q, from, to, result, sellerId, leadId });
+  }
+
+  @Post('visits')
+  createVisit(@CurrentUser() actor: AuthUser, @Body() dto: VisitDto) {
+    return this.visits.create(actor, dto);
+  }
+
+  @Get('visits/:id')
+  visit(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.visits.get(actor, id);
+  }
+
+  @Put('visits/:id')
+  updateVisit(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VisitDto) {
+    return this.visits.update(actor, id, dto);
   }
 
   @Post('proposals/:id/contract/review')
