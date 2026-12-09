@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, printerProfile, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
+import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, printerProfile, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel, type ProductionStation } from '@delivery360/shared';
 import { api } from '@/lib/api';
 
 export interface BoardOrder {
@@ -45,8 +45,21 @@ export interface BoardOrder {
   deliveryIssue: DeliveryFailReason | null;
   ratingStore: number | null;
   ratingDelivery: number | null;
-  items: { id: string; name: string; quantity: number; totalCents: number; notes: string | null; options: { name: string }[] }[];
+  /** Estação (cozinha/bar) decidida quando o pedido foi liberado para produção. */
+  items: { id: string; name: string; quantity: number; totalCents: number; notes: string | null; station?: string | null; options: { name: string; station?: string | null }[] }[];
   statusHistory: { status: OrderStatus; createdAt: string }[];
+  /** Partes da produção por estação: preparo, pronto e comanda. */
+  stations?: OrderStationPart[];
+}
+
+export interface OrderStationPart {
+  station: ProductionStation;
+  startedAt: string | null;
+  readyAt: string | null;
+  printedAt: string | null;
+  printCount: number;
+  printError: string | null;
+  cancelNoticeAt: string | null;
 }
 
 /** Próximo passo principal de cada status (o botão grande do cartão). */
@@ -127,16 +140,18 @@ export function playAlert() {
  * Lê os pedidos a cada `intervalMs` e avisa quando chega pedido novo (status Pago que ainda não tinha sido visto).
  * Na primeira leitura não avisa: o que já estava lá não é novidade.
  */
-export function useBoard(intervalMs: number, onNew?: (orders: BoardOrder[]) => void) {
+export function useBoard(intervalMs: number, onNew?: (orders: BoardOrder[]) => void, query = '') {
   const [orders, setOrders] = useState<BoardOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const onNewRef = useRef(onNew);
   onNewRef.current = onNew;
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
   const load = useCallback(async () => {
     try {
-      const list = await api<BoardOrder[]>('/cardapio/orders/board', { tenant: true });
+      const list = await api<BoardOrder[]>(`/cardapio/orders/board${queryRef.current}`, { tenant: true });
       // Agendado avisa duas vezes: quando chega e quando é hora de começar (sai de "Agendados").
       const key = (o: BoardOrder) => `${o.id}:${o.held ? 'held' : 'live'}`;
       const fresh = seen.current ? list.filter((o) => o.status === 'PAID' && !seen.current!.has(key(o))) : [];
