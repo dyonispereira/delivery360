@@ -67,7 +67,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 - **Tráfego pago:** nossa equipe roda os anúncios e lança os números (`/admin/trafego`: manual, CSV ou automático da Meta, ver `docs/meta-ads.md`; anúncio pode levar ao WhatsApp com robô); o dono vê
   resultado, ROAS e PDF mensal em `/app/trafego`. Pedido conta pela `utm_campaign` do link ou pelo cupom.
 - **Admin Restora360** (`/admin`): restaurantes, módulos, planos, comissão, financeiro da plataforma, campanhas, tráfego.
-- **Portal de vendas** (`/vendas`): leads, proposta por link, contrato com assinatura presencial (PDF por e-mail),
+- **Portal de vendas** (`/vendas`): abre na Proposta (montador central, plano → cliente → confirmar → cobrança), abas Leads e Visitas (15 resultados, observações, histórico, visita vira proposta com origem Visita), proposta por link, contrato com assinatura presencial (PDF por e-mail),
   cobrança de implantação + 1ª mensalidade (Asaas GestorPec); pago → restaurante "aguardando implantação" até a equipe liberar.
 - **Manual de treinamento** de todas as telas (artifact + PDF, 05/12) para o time treinar o cliente após o contrato.
 

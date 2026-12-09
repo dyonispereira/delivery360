@@ -174,6 +174,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   **Anual à vista** (PR #69): 12 × mensalidade do pacote com desconto (padrão 35%, vendedor até 40%, super admin até 45%,
   em Admin → Vendas), implantação fora da base, uma cobrança só no Asaas. Pago: `prepaidUntil` e `billingStartsAt` 12 meses
   depois; a fatura mensal não cobra o pacote pago (`prepaidModuleCodes`) até lá. Regra pura `annualQuote` em `@delivery360/shared`.
+  **Proposta inicial e visitas** (PR #118): `/vendas` abre na aba Proposta, com o montador no centro e o resumo fixo ao lado (no celular, total e
+  "Continuar para cadastro" no rodapé). Etapas: plano e valores → cliente (procura lead pelo WhatsApp/nome antes de cadastrar) → confirmar
+  (servidor recalcula; preço mudou = nova confirmação) → assinatura presencial e cobrança. Aba Visitas: registrar visita com 15 resultados
+  (retorno agendado exige data/hora; recusa, concorrente e aceite exigem observação), filtros, histórico de alterações e de outras visitas.
+  Visita → Gerar/Continuar proposta, Ir para pagamento ou Acompanhar pagamento; origem Visita fica na proposta e no painel do admin.
 
 ### 3.3 Papéis
 - Dono (OWNER).
@@ -287,6 +292,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
 | #65 | Planos e módulos com preço, PDV e Salão como módulos próprios, mensalidade na fatura mensal, `/admin/planos`, `GET /public/catalog`, preços no site |
+| #118 | Portal de vendas abre na Proposta (montador central em etapas); aba Visitas com resultados e observações; visita → proposta → cobrança, idempotente |
 | #70 | Argumento de venda ao lado do plano na tela do vendedor (texto padrão sem prometer número, editável em Admin → Vendas) |
 | #69 | Plano anual à vista no portal de vendas: cards anual × mensal, limites 35/40/45%, cobrança única (Pix/cartão), 12 meses pagos sem fatura mensal |
 | #64 | Portal de vendas: leads, proposta, contrato Autentique, cobrança no fechamento (Asaas GestorPec), restaurante "aguardando implantação", `/vendas`, `/proposta/<token>`, `/admin/vendas` |
