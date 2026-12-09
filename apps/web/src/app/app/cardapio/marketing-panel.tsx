@@ -43,7 +43,7 @@ interface CouponRow {
 
 const KIND_INFO: Record<Kind, { title: string; help: string }> = {
   WINBACK: { title: 'Cliente sumido', help: 'Vai uma vez para quem não pede há alguns dias. Um cupom ajuda a voltar.' },
-  BIRTHDAY: { title: 'Aniversário', help: 'Ligado, o carrinho pergunta o dia do aniversário (opcional). A mensagem sai às 9h do dia.' },
+  BIRTHDAY: { title: 'Aniversário', help: 'Vai às 9h do dia para quem informou o aniversário e autorizou ofertas. 29/02 recebe em 28/02 nos anos sem 29.' },
   FEEDBACK: { title: 'Pedir avaliação', help: 'Depois que o pedido foi entregue ou retirado, pede a nota com o link do pedido.' },
 };
 const AUDIENCE_LABEL = { ALL: 'Todos os clientes', ACTIVE: 'Quem pediu nos últimos dias', INACTIVE: 'Quem não pede há alguns dias' };

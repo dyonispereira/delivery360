@@ -118,6 +118,15 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   (X min depois de concluído). Campanhas para todos, ativos ou sumidos, com cupom do restaurante e prévia. Fila `whatsapp_outbox` (sem repetir por
   `dedupeKey`): uma mensagem a cada 20 a 40 s por loja, só 9h às 21h de Brasília, até 250 por dia, só quem pediu no último ano. Toda mensagem
   leva o link `/sair/<token>` (assinado) para o cliente sair da lista (`Customer.marketingOptOut`).
+  **Cadastro e autorização (PR #120):** campanha, aniversário e cliente sumido vão só para quem autorizou
+  (`Customer.marketingConsent = GRANTED`, com data, origem CHECKOUT/CONVITE/PERFIL/LINK_SAIR e versão do texto; histórico em
+  `customer_consent_log`). Clientes antigos sem escolha ficam fora até aceitar. A autorização é conferida ao montar o público,
+  ao enfileirar e de novo antes de cada envio; revogar tira as ofertas pendentes da fila. Avisos do pedido e pedido de avaliação
+  não dependem dela. No cardápio: convite discreto com "Agora não" (some por 30 dias), checkout pede aniversário (opcional, 29/02 vale
+  e comemora em 28/02 nos anos sem 29) e a opção de ofertas, desmarcada; sem tocar nela, a escolha anterior continua. Número que já tem
+  cadastro só muda nome/aniversário/autorização com o WhatsApp confirmado por código de 6 números (`/public/stores/:slug/cliente`,
+  `cardapio/customer-session.ts`; chave assinada por loja e número, 90 dias); sem confirmar, o pedido sai e a tela pede o código.
+  Painel mostra só contagens (autorizaram, sem escolha, não querem, aniversariantes do mês).
 - **Entregas:** motoboys (link secreto `/entregador/<token>`), lotes, código de 4 dígitos, ocorrências, histórico e mapa ao vivo.
 - **Gestão (dono e gerente):**
   - **Indicadores** (PR #45, aba da Gestão, API `GET /gestao/indicadores?from&to`): faturamento pelo valor pago, pedidos, ticket
@@ -293,6 +302,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
 | #65 | Planos e módulos com preço, PDV e Salão como módulos próprios, mensalidade na fatura mensal, `/admin/planos`, `GET /public/catalog`, preços no site |
 | #118 | Portal de vendas abre na Proposta (montador central em etapas); aba Visitas com resultados e observações; visita → proposta → cobrança, idempotente |
+| #120 | Cadastro do cliente no cardápio (convite, código pelo WhatsApp, aniversário) e campanhas só para quem autorizou ofertas |
 | #70 | Argumento de venda ao lado do plano na tela do vendedor (texto padrão sem prometer número, editável em Admin → Vendas) |
 | #69 | Plano anual à vista no portal de vendas: cards anual × mensal, limites 35/40/45%, cobrança única (Pix/cartão), 12 meses pagos sem fatura mensal |
 | #64 | Portal de vendas: leads, proposta, contrato Autentique, cobrança no fechamento (Asaas GestorPec), restaurante "aguardando implantação", `/vendas`, `/proposta/<token>`, `/admin/vendas` |
