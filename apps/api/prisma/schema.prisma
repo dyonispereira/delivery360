@@ -370,6 +370,16 @@ model Store {
   /// Modelo escolhido na lista pronta (PRINTER_PROFILES do shared). Vazio = só a largura acima.
   receiptPrinterModel   String?         @map("receipt_printer_model")
   kitchenPrinterModel   String?         @map("kitchen_printer_model")
+  /// Produção: KITCHEN_ONLY (tudo para a cozinha, padrão) ou SPLIT (separar cozinha e bar).
+  productionMode        String          @default("KITCHEN_ONLY") @map("production_mode")
+  /// Como cada estação recebe os pedidos: MONITOR, PRINTER ou BOTH.
+  kitchenOutput         String          @default("BOTH") @map("kitchen_output")
+  barOutput             String          @default("MONITOR") @map("bar_output")
+  /// Impressora do bar (modo separado). Mesma lista pronta de modelos.
+  barWidthMm            Int             @default(80) @map("bar_width_mm")
+  barPrinterModel       String?         @map("bar_printer_model")
+  /// Último sinal da tela que imprime para cada estação ({ "KITCHEN": iso, "BAR": iso }).
+  printerSeenAt         Json            @default("{}") @map("printer_seen_at")
   /// PDV: imprimir o cupom sozinho ao finalizar a venda, e quantas vias.
   receiptAutoPrint      Boolean         @default(false) @map("receipt_auto_print")
   receiptCopies         Int             @default(1) @map("receipt_copies")
@@ -410,6 +420,8 @@ model MenuCategory {
   name      String
   position  Int       @default(0)
   active    Boolean   @default(true)
+  /// Estação de produção da categoria no modo separado (KITCHEN ou BAR). Vazio = cozinha.
+  station   String?
   createdAt DateTime  @default(now()) @map("created_at")
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   products  Product[]
@@ -446,6 +458,8 @@ model Product {
   promoEndsAt     DateTime?     @map("promo_ends_at")
   /// Combo: as etapas são os grupos de opções e cada opção pode apontar para um produto do cardápio.
   isCombo         Boolean       @default(false) @map("is_combo")
+  /// Exceção de produção: KITCHEN ou BAR. Vazio = segue a categoria.
+  station         String?
   /// Nota fiscal (NFC-e): NCM e CFOP do produto. Vazio = o padrão dos dados fiscais da loja.
   ncm             String?
   cfop            String?
@@ -486,23 +500,23 @@ model Prep {
 
 /// Item do estoque (carne, pão, queijo, refrigerante, hambúrguer pronto...). Saldo em milésimos da medida (1 kg = 1000).
 model StockItem {
-  id           String      @id @default(uuid()) @db.Uuid
-  tenantId     String      @map("tenant_id") @db.Uuid
-  name         String
+  id                 String      @id @default(uuid()) @db.Uuid
+  tenantId           String      @map("tenant_id") @db.Uuid
+  name               String
   /// KG, G, L, ML ou UN.
-  unit         String
-  qtyMilli     Int         @default(0) @map("qty_milli")
+  unit               String
+  qtyMilli           Int         @default(0) @map("qty_milli")
   /// Custo médio de 1 medida (ex.: 1 kg), em centavos.
-  referenceCostCents Int? @map("reference_cost_cents")
-  avgCostCents Int         @default(0) @map("avg_cost_cents")
+  referenceCostCents Int?        @map("reference_cost_cents")
+  avgCostCents       Int         @default(0) @map("avg_cost_cents")
   /// Avisa quando o saldo ficar abaixo deste valor (milésimos).
-  minQtyMilli  Int?        @map("min_qty_milli")
+  minQtyMilli        Int?        @map("min_qty_milli")
   /// Preparo que produz este item (hambúrguer da casa): a produção soma aqui.
-  prepId       String?     @unique @map("prep_id") @db.Uuid
-  createdAt    DateTime    @default(now()) @map("created_at")
-  updatedAt    DateTime    @updatedAt @map("updated_at")
-  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  moves        StockMove[]
+  prepId             String?     @unique @map("prep_id") @db.Uuid
+  createdAt          DateTime    @default(now()) @map("created_at")
+  updatedAt          DateTime    @updatedAt @map("updated_at")
+  tenant             Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  moves              StockMove[]
 
   @@unique([tenantId, name])
   @@map("stock_items")
@@ -510,22 +524,22 @@ model StockItem {
 
 /// Entrada ou saída do estoque. refKey evita baixar duas vezes o mesmo pedido (ex.: "venda:<pedido>").
 model StockMove {
-  id            String    @id @default(uuid()) @db.Uuid
-  tenantId      String    @map("tenant_id") @db.Uuid
-  itemId        String    @map("item_id") @db.Uuid
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  itemId            String    @map("item_id") @db.Uuid
   /// COMPRA, PRODUCAO_ENTRADA, PRODUCAO_SAIDA, VENDA, ESTORNO_VENDA, AJUSTE, PERDA, COMPRA_CANCELADA.
-  kind          String
+  kind              String
   /// Positivo entra, negativo sai (milésimos).
-  qtyMilli      Int       @map("qty_milli")
-  unitCostCents Int       @default(0) @map("unit_cost_cents")
-  balanceAfterMilli Int? @map("balance_after_milli")
-  alert String?
-  refKey        String?   @map("ref_key")
-  note          String?
-  userId        String?   @map("user_id") @db.Uuid
-  createdAt     DateTime  @default(now()) @map("created_at")
-  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  item          StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  qtyMilli          Int       @map("qty_milli")
+  unitCostCents     Int       @default(0) @map("unit_cost_cents")
+  balanceAfterMilli Int?      @map("balance_after_milli")
+  alert             String?
+  refKey            String?   @map("ref_key")
+  note              String?
+  userId            String?   @map("user_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at")
+  tenant            Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item              StockItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
 
   @@unique([itemId, refKey])
   @@index([tenantId, itemId, createdAt])
@@ -736,6 +750,7 @@ model Order {
   customer                Customer             @relation(fields: [customerId], references: [id])
   items                   OrderItem[]
   statusHistory           OrderStatusHistory[]
+  stations                OrderStation[]
   payments                Payment[]
   channelLink             ChannelOrderLink?
   deliveryAttempts        DeliveryAttempt[]
@@ -884,6 +899,8 @@ model OrderItem {
   unitCostCents      Int               @default(0) @map("unit_cost_cents")
   /// Preço unitário sem a promoção (igual ao unitPriceCents quando não havia promoção).
   listUnitPriceCents Int?              @map("list_unit_price_cents")
+  /// Estação decidida quando o pedido foi liberado para produção (KITCHEN ou BAR). Mudar a regra depois não mexe aqui.
+  station            String?
   order              Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
   options            OrderItemOption[]
 
@@ -897,9 +914,36 @@ model OrderItemOption {
   groupName   String    @map("group_name")
   name        String
   priceCents  Int       @map("price_cents")
+  /// Estação do componente (combo com produto de outra estação). Vazio = acompanha o item.
+  station     String?
   orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 
   @@map("order_item_options")
+}
+
+/// Parte da produção de um pedido (rodada) em uma estação: preparo, pronto e comanda impressa.
+/// O pedido continua um só (total, pagamento, estoque e nota não mudam).
+model OrderStation {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  orderId        String    @map("order_id") @db.Uuid
+  /// KITCHEN ou BAR.
+  station        String
+  startedAt      DateTime? @map("started_at")
+  readyAt        DateTime? @map("ready_at")
+  /// Comanda automática: a primeira tela que marca imprime (idempotente por pedido e estação).
+  printedAt      DateTime? @map("printed_at")
+  printCount     Int       @default(0) @map("print_count")
+  /// Última falha avisada pelo operador ("não saiu"); some quando imprime de novo.
+  printError     String?   @map("print_error")
+  /// Pedido cancelado depois da comanda impressa: aviso de cancelamento já saiu nesta estação.
+  cancelNoticeAt DateTime? @map("cancel_notice_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, station])
+  @@index([tenantId, createdAt])
+  @@map("order_stations")
 }
 
 model OrderStatusHistory {
@@ -2200,24 +2244,24 @@ enum SalesChargeStatus {
 
 /// Restaurante em negociação. O vendedor só vê os próprios.
 model Lead {
-  id             String     @id @default(uuid()) @db.Uuid
-  sellerId       String     @map("seller_id") @db.Uuid
-  restaurantName String     @map("restaurant_name")
-  contactName    String     @map("contact_name")
+  id             String       @id @default(uuid()) @db.Uuid
+  sellerId       String       @map("seller_id") @db.Uuid
+  restaurantName String       @map("restaurant_name")
+  contactName    String       @map("contact_name")
   phone          String
   email          String?
   city           String?
   /// De onde veio: indicação, Instagram, visita, site...
   source         String?
   notes          String?
-  status         LeadStatus @default(NEW)
-  lostReason     String?    @map("lost_reason")
+  status         LeadStatus   @default(NEW)
+  lostReason     String?      @map("lost_reason")
   /// Restaurante criado quando a venda fecha.
-  tenantId       String?    @unique @map("tenant_id") @db.Uuid
-  createdAt      DateTime   @default(now()) @map("created_at")
-  updatedAt      DateTime   @updatedAt @map("updated_at")
-  seller         User       @relation(fields: [sellerId], references: [id])
-  tenant         Tenant?    @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  tenantId       String?      @unique @map("tenant_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  seller         User         @relation(fields: [sellerId], references: [id])
+  tenant         Tenant?      @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   proposals      Proposal[]
   visits         SalesVisit[]
 
