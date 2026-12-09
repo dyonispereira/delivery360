@@ -612,6 +612,14 @@ model Customer {
   /// Aniversário (sem o ano), informado no carrinho. Para a mensagem de parabéns.
   birthDay          Int?                  @map("birth_day")
   birthMonth        Int?                  @map("birth_month")
+  /// Autorização de ofertas pelo WhatsApp desta loja: GRANTED, REVOKED ou vazio (nunca escolheu = fora das campanhas).
+  marketingConsent        MarketingConsent? @map("marketing_consent")
+  marketingConsentAt      DateTime?         @map("marketing_consent_at")
+  /// CHECKOUT, CONVITE, PERFIL ou LINK_SAIR.
+  marketingConsentSource  String?           @map("marketing_consent_source")
+  /// Versão do texto da autorização que o cliente viu (MARKETING_CONSENT_VERSION).
+  marketingConsentVersion String?           @map("marketing_consent_version")
+  consentLog        CustomerConsentLog[]
   whatsappOutbox    WhatsappOutbox[]
   referredBy        Customer?             @relation("Referral", fields: [referredById], references: [id], onDelete: SetNull)
   referrals         Customer[]            @relation("Referral")
@@ -624,6 +632,42 @@ model Customer {
   @@unique([tenantId, phone])
   @@unique([tenantId, referralCode])
   @@map("customers")
+}
+
+enum MarketingConsent {
+  GRANTED
+  REVOKED
+}
+
+/// Histórico da autorização de ofertas (quem, quando, de onde e qual texto viu).
+model CustomerConsentLog {
+  id         String           @id @default(uuid()) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  customerId String           @map("customer_id") @db.Uuid
+  status     MarketingConsent
+  source     String
+  version    String
+  createdAt  DateTime         @default(now()) @map("created_at")
+  customer   Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+  @@map("customer_consent_log")
+}
+
+/// Código de 6 números mandado pelo WhatsApp da loja para o cliente confirmar que o número é dele.
+model CustomerPhoneCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  phone     String
+  /// Só o hash do código (HMAC), nunca o código.
+  codeHash  String    @map("code_hash")
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([tenantId, phone, createdAt])
+  @@map("customer_phone_codes")
 }
 
 model Order {

@@ -21,3 +21,4 @@ export * from './prep';
 export * from './stock';
 export * from './whatsapp-ads';
 export * from './sales-visits';
+export * from './customer-consent';
