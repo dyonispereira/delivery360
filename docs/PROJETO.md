@@ -101,6 +101,20 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 ### 3.2 Painel do restaurante: `/app`
 - **Painel de pedidos:** colunas por status, alerta sonoro, impressão automática e detalhe do pedido.
 - **Cozinha (KDS):** tela grande com os pedidos em preparo.
+- **Cozinha e bar (PR #119):** Cardápio > **Produção e impressão**: "Tudo para a cozinha" (padrão) ou "Separar cozinha e bar";
+  estação por categoria com exceção por produto (ordem: modo da loja → produto → categoria → cozinha; regra pura em
+  `shared/production.ts`); cada estação usa monitor, impressora ou os dois. A estação de cada item é decidida quando o pedido
+  entra na produção (`GET /cardapio/orders/board` chama `ProductionService.assignPending`) e fica gravada em
+  `OrderItem.station` / `OrderItemOption.station` (componente de combo com produto de outra estação vai para ela; item de app
+  sem produto = cozinha). Cada pedido/rodada ganha uma `OrderStation` por estação com itens (sem comanda vazia): preparo,
+  pronto, comanda impressa (`printedAt` idempotente, `printCount`, `printError`) e aviso de cancelamento. O KDS tem Cozinha,
+  Bar e Todas; o pedido só fica "pronto" quando todas as estações terminam. Comanda por estação sem preço, com origem e
+  mesa/senha; reimpressão marcada "REIMPRESSÃO (2ª via)"; "Não saiu" deixa pendente e a tela da estação imprime de novo.
+  **Impressão pelo navegador:** cada impressora precisa de uma tela Cozinha ligada com "Imprimir aqui: Cozinha/Bar" (o
+  navegador usa a impressora padrão do aparelho; para sair sem janela, Chrome com `--kiosk-printing`). A tela manda sinal
+  (`?impressora=BAR`) e a configuração mostra "tela da impressora ligada/desligada"; comanda que não saiu em 90 s vira alerta
+  com "Imprimir aqui". Itens não mudam depois de enviados: mudança vira nova rodada (só a estação afetada recebe) e
+  cancelamento avisa só quem já tinha a comanda. Total, pagamento, estoque e NFC-e não mudam.
 - **PDV (balcão):** veja a seção 4.
 - **Salão (garçom):**
   - pensado para o celular: mesas, rodadas para a cozinha, "pronto para servir";
@@ -321,6 +335,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #86 | NFC-e real pela Focus NFe (homologação validada em 02/12) |
 | #90 | Cardápio: adicionais sem janelas do navegador |
 | #91 | PDV: pagamento único por padrão, volta para nova venda, Pix com QR Code no caixa (Asaas da loja, sem split) |
+| #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
 
 ---
 
@@ -332,7 +347,7 @@ Lista de diferenças para a degusta.ai, um item por vez:
 3. ~~PDV e NFC-e~~ (PR #32; emissor real Focus NFe no PR #86: homologação validada em 02/12; nota real fica para o piloto, com o CSC de cada loja)
 4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real feita (PRs #79-#83, testada em produção com a loja de teste; `docs/ifood-teste-real.md`); pausado pelo Dyonis. Falta o catálogo real e a homologação (CNAE de software na GestorPec)
 5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
-6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; falta impressão direta ESC/POS e mais de uma impressora por setor)
+6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; cozinha e bar com impressora por estação no PR #119; falta impressão direta ESC/POS sem janela do navegador)
 7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
 
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.

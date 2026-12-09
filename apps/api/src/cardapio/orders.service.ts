@@ -1464,6 +1464,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       include: {
         items: { include: { options: true } },
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
+        // Partes da produção (cozinha/bar): preparo, pronto e comanda de cada estação.
+        stations: { select: { station: true, startedAt: true, readyAt: true, printedAt: true, printCount: true, printError: true, cancelNoticeAt: true } },
       },
     });
   }

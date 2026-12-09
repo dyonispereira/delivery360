@@ -18,6 +18,7 @@ import { PaymentAccount } from './payment-account';
 import { WhatsappAccount } from './whatsapp-account';
 import { CouponsEditor } from './coupons-editor';
 import { SchedulingSettings } from './scheduling-settings';
+import { ProductionSettings } from './production-settings';
 
 const TABS = [
   { id: 'menu', label: 'Cardápio' },
@@ -28,6 +29,7 @@ const TABS = [
   { id: 'bairros', label: 'Taxa de entrega' },
   { id: 'canais', label: 'Canais de venda' },
   { id: 'marketing', label: 'WhatsApp marketing' },
+  { id: 'producao', label: 'Produção e impressão' },
 ] as const;
 
 export default function CardapioPage() {
@@ -50,7 +52,7 @@ export default function CardapioPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Cardápio e loja</h1>
         <div className="flex gap-1 overflow-x-auto rounded-lg bg-zinc-100 p-1">
-          {TABS.filter((t) => !['canais', 'marketing', 'preparos', 'estoque'].includes(t.id) || canEdit).map((t) => (
+          {TABS.filter((t) => !['canais', 'marketing', 'preparos', 'estoque', 'producao'].includes(t.id) || canEdit).map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
@@ -64,6 +66,7 @@ export default function CardapioPage() {
       {tab === 'menu' && <MenuEditor canEdit={canEdit} />}
       {tab === 'preparos' && canEdit && <PrepsEditor />}
       {tab === 'estoque' && canEdit && <EstoquePanel />}
+      {tab === 'producao' && canEdit && <ProductionSettings />}
       {tab === 'loja' && (
         <div className="space-y-4">
           <StoreSettings canEdit={canEdit} />
