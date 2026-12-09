@@ -211,6 +211,7 @@ model User {
   auditLogs      AuditLog[]
   leads          Lead[]
   proposals      Proposal[]
+  salesVisits    SalesVisit[]
 
   @@map("users")
 }
@@ -2153,6 +2154,31 @@ enum ProposalStatus {
   CANCELLED
 }
 
+enum ProposalOrigin {
+  LEAD
+  DIRECT
+  VISIT
+}
+
+/// Resultado da visita comercial (rótulos em @delivery360/shared, VISIT_RESULTS).
+enum VisitResult {
+  SCHEDULED
+  PLACE_CLOSED
+  OWNER_ABSENT
+  FIRST_CONTACT
+  DEMO_DONE
+  QUOTE_REQUESTED
+  QUOTE_LEFT
+  WILL_ANALYZE
+  WAITING_PARTNER
+  RETURN_SCHEDULED
+  NEGOTIATING
+  POSTPONED
+  REFUSED
+  COMPETITOR
+  ACCEPTED
+}
+
 enum SalesContractStatus {
   PENDING
   SIGNED
@@ -2193,6 +2219,7 @@ model Lead {
   seller         User       @relation(fields: [sellerId], references: [id])
   tenant         Tenant?    @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   proposals      Proposal[]
+  visits         SalesVisit[]
 
   @@index([sellerId, status])
   @@map("leads")
@@ -2220,6 +2247,12 @@ model Proposal {
   annualTotalCents     Int            @default(0) @map("annual_total_cents")
   discountSetupCents   Int            @default(0) @map("discount_setup_cents")
   status               ProposalStatus @default(DRAFT)
+  /// De onde veio a venda: LEAD (painel do lead, propostas antigas), DIRECT (montador direto) ou VISIT (conversão de visita).
+  origin               ProposalOrigin @default(LEAD)
+  /// Visita que originou a proposta (vazio no fluxo direto e nas propostas antigas).
+  visitId              String?        @map("visit_id") @db.Uuid
+  /// Chave do pedido de criação (duplo clique e nova tentativa devolvem a mesma proposta).
+  requestKey           String?        @unique @map("request_key")
   /// Link público da proposta (cliente vê, assina e paga).
   publicToken          String         @unique @map("public_token")
   validUntil           DateTime?      @map("valid_until") @db.Date
@@ -2239,8 +2272,10 @@ model Proposal {
   seller               User           @relation(fields: [sellerId], references: [id])
   contract             SalesContract?
   charges              SalesCharge[]
+  visit                SalesVisit?    @relation(fields: [visitId], references: [id], onDelete: SetNull)
 
   @@index([sellerId, status])
+  @@index([visitId])
   @@map("proposals")
 }
 
@@ -2287,6 +2322,37 @@ model SalesCharge {
   proposal        Proposal          @relation(fields: [proposalId], references: [id], onDelete: Cascade)
 
   @@map("sales_charges")
+}
+
+/// Visita do vendedor a um estabelecimento. Pode existir sem lead (vincula depois, na conversão).
+/// Várias visitas ao mesmo lugar ficam separadas. O resultado é comercial; o financeiro vem da proposta/cobrança.
+model SalesVisit {
+  id             String      @id @default(uuid()) @db.Uuid
+  sellerId       String      @map("seller_id") @db.Uuid
+  leadId         String?     @map("lead_id") @db.Uuid
+  restaurantName String      @map("restaurant_name")
+  contactName    String      @map("contact_name")
+  phone          String
+  city           String?
+  visitedAt      DateTime    @map("visited_at")
+  result         VisitResult
+  /// Observações internas (nunca aparecem para o cliente).
+  notes          String?
+  /// Próximo retorno (obrigatório quando o resultado é "Retorno agendado").
+  returnAt       DateTime?   @map("return_at")
+  /// Quando o cliente aceitou comercialmente (resultado "Cliente fechou com o Restora360").
+  acceptedAt     DateTime?   @map("accepted_at")
+  createdById    String      @map("created_by_id") @db.Uuid
+  updatedById    String?     @map("updated_by_id") @db.Uuid
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+  seller         User        @relation(fields: [sellerId], references: [id])
+  lead           Lead?       @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  proposals      Proposal[]
+
+  @@index([sellerId, visitedAt])
+  @@index([leadId])
+  @@map("sales_visits")
 }
 
 /// Regras do portal de vendas (uma linha só, id "default"). O admin edita.

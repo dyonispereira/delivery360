@@ -20,3 +20,4 @@ export * from './printers';
 export * from './prep';
 export * from './stock';
 export * from './whatsapp-ads';
+export * from './sales-visits';
