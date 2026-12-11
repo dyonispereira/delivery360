@@ -65,7 +65,8 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   baixa na venda pela ficha, "quanto dá para montar"), margem por produto e canal, alerta de promoção com prejuízo e
   simulador, impostos e taxas, pessoas (funcionários, escala/folgas, folha gerencial com recibos em PDF/Excel, organograma).
 - **WhatsApp:** status do pedido e marketing (cliente sumido, aniversário, avaliação, campanhas) pelo número da loja,
-  fila lenta anti-bloqueio e link de sair da lista.
+  fila lenta anti-bloqueio e link de sair da lista. Ofertas só para quem autorizou no cardápio (convite "Agora não" ou checkout;
+  número já cadastrado confirma por código no WhatsApp). Avisos do pedido valem para todos.
 - **Tráfego pago:** nossa equipe roda os anúncios e lança os números (`/admin/trafego`: manual, CSV ou automático da Meta, ver `docs/meta-ads.md`; anúncio pode levar ao WhatsApp com robô); o dono vê
   resultado, ROAS e PDF mensal em `/app/trafego`. Pedido conta pela `utm_campaign` do link ou pelo cupom.
 - **Admin Restora360** (`/admin`): restaurantes, módulos, planos, comissão, financeiro da plataforma, campanhas, tráfego.

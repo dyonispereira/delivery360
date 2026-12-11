@@ -43,7 +43,7 @@ interface CouponRow {
 
 const KIND_INFO: Record<Kind, { title: string; help: string }> = {
   WINBACK: { title: 'Cliente sumido', help: 'Vai uma vez para quem não pede há alguns dias. Um cupom ajuda a voltar.' },
-  BIRTHDAY: { title: 'Aniversário', help: 'Ligado, o carrinho pergunta o dia do aniversário (opcional). A mensagem sai às 9h do dia.' },
+  BIRTHDAY: { title: 'Aniversário', help: 'Vai às 9h do dia para quem informou o aniversário e autorizou ofertas. 29/02 recebe em 28/02 nos anos sem 29.' },
   FEEDBACK: { title: 'Pedir avaliação', help: 'Depois que o pedido foi entregue ou retirado, pede a nota com o link do pedido.' },
 };
 const AUDIENCE_LABEL = { ALL: 'Todos os clientes', ACTIVE: 'Quem pediu nos últimos dias', INACTIVE: 'Quem não pede há alguns dias' };
@@ -131,6 +131,18 @@ function AutomationCard({ initial, coupons, onError }: { initial: Automation; co
 }
 
 /** WhatsApp marketing: mensagens automáticas e campanhas pelo número da loja. */
+function Stat({ label, value, tone = 'text-zinc-900', hint }: { label: string; value: number; tone?: string; hint?: string }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 p-3">
+      <p className={`text-2xl font-bold ${tone}`}>{value}</p>
+      <p className="text-xs text-zinc-500">
+        {label}
+        {hint && <span className="block">{hint}</span>}
+      </p>
+    </div>
+  );
+}
+
 export function MarketingPanel() {
   const [connected, setConnected] = useState<boolean | null>(null);
   const [autos, setAutos] = useState<Automation[] | null>(null);
@@ -140,6 +152,7 @@ export function MarketingPanel() {
   const [form, setForm] = useState({ name: '', audience: 'ALL' as Campaign['audience'], days: 30, message: 'Oi, {nome}! Hoje tem novidade na {loja}. Peça aqui: {link}', couponCode: null as string | null });
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState<{ granted: number; revoked: number; unknown: number; birthdaysThisMonth: number; fromInvite: number } | null>(null);
 
   const loadCampaigns = () => api<Campaign[]>('/cardapio/whatsapp/marketing/campaigns', { tenant: true }).then(setCampaigns);
   useEffect(() => {
@@ -147,6 +160,7 @@ export function MarketingPanel() {
     api<Automation[]>('/cardapio/whatsapp/marketing/automations', { tenant: true }).then(setAutos).catch((e) => setError(e.message));
     api<CouponRow[]>('/cardapio/coupons', { tenant: true }).then((c) => setCoupons(c.filter((x) => x.active && x.fundedBy === 'RESTAURANT'))).catch(() => undefined);
     void loadCampaigns().catch((e) => setError(e.message));
+    api<NonNullable<typeof consent>>('/cardapio/whatsapp/marketing/consent', { tenant: true }).then(setConsent).catch(() => undefined);
   }, []);
   // Enquanto tem campanha enviando, atualiza os números.
   useEffect(() => {
@@ -211,6 +225,24 @@ export function MarketingPanel() {
         </div>
       )}
       <ErrorBox message={error} />
+
+      {consent && (
+        <section className="card space-y-3" aria-label="Clientes que autorizaram ofertas">
+          <div>
+            <h2 className="font-semibold">Quem recebe as ofertas</h2>
+            <p className="text-sm text-zinc-500">
+              Campanhas, aniversário e cliente sumido vão só para quem marcou &quot;Quero receber ofertas&quot; no cardápio. Os avisos do pedido continuam para todos.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Stat label="Autorizaram" value={consent.granted} tone="text-emerald-700" />
+            <Stat label="Ainda não escolheram" value={consent.unknown} />
+            <Stat label="Não querem receber" value={consent.revoked} />
+            <Stat label="Aniversariantes do mês" value={consent.birthdaysThisMonth} hint="que autorizaram" />
+          </div>
+          {consent.fromInvite > 0 && <p className="text-xs text-zinc-500">{consent.fromInvite} se cadastraram pelo convite do cardápio, sem pedido.</p>}
+        </section>
+      )}
 
       <section className="card space-y-4">
         <div>

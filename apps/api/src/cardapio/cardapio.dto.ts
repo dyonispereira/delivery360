@@ -244,6 +244,10 @@ export class CustomerInputDto {
   /** Aniversário sem o ano (para a mensagem de parabéns no WhatsApp). */
   @IsOptional() @IsInt() @Min(1) @Max(31) birthDay?: number;
   @IsOptional() @IsInt() @Min(1) @Max(12) birthMonth?: number;
+  /** Marcou "Quero receber ofertas...". Vazio = não tocou (mantém a escolha anterior). */
+  @IsOptional() @IsBoolean() marketingOptIn?: boolean;
+  /** Chave do cliente que confirmou o WhatsApp (sem ela, um cadastro que já existe não muda). */
+  @IsOptional() @IsString() @MaxLength(400) token?: string;
 }
 
 export class AddressInputDto {

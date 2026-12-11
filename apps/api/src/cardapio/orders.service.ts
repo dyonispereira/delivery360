@@ -27,8 +27,9 @@ import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } fro
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, unitCost, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
-import { validBirthday } from '../whatsapp/marketing-rules';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
+import { applyConsent, birthdayData } from './customer-consent';
+import { customerSecret, readCustomerToken } from './customer-session';
 import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -862,6 +863,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
+    const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);
 
     const checked = dto.type === 'DELIVERY' && dto.address ? await this.checkedLocation(store, dto.address) : null;
     const location = checked?.point ?? null;
@@ -895,23 +897,26 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         })
       : null;
 
+    let preferencesPending = false;
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
       // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
       await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
-      const birthday =
-        dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
-          ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
-          : {};
+      // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda
+      // com o WhatsApp confirmado (digitar o número de outra pessoa não altera o cadastro dela).
+      const existing = await tx.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } });
+      const verified = readCustomerToken(dto.customer.token, tenantId, customerSecret()) === phone;
+      const canEdit = !existing || verified;
+      const payment = {
+        ...(document ? { document } : {}),
+        ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
+      };
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone } },
-        update: {
-          ...birthday,
-          name: dto.customer.name.trim(),
-          ...(document ? { document } : {}),
-          ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
-        },
+        update: canEdit ? { ...birthday, name: dto.customer.name.trim(), ...payment } : payment,
         create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null, ...birthday },
       });
+      if (canEdit) await applyConsent(tx, customer, dto.customer.marketingOptIn, 'CHECKOUT');
+      else preferencesPending = dto.customer.marketingOptIn === true || 'birthDay' in birthday;
       // Prêmio e cashback: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam o mesmo saldo).
       if (loyalty.pointsSpent > 0 || loyalty.cashbackCents > 0) {
         await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id}::uuid FOR UPDATE`;
@@ -1030,7 +1035,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       return created;
     });
 
-    return this.getTracking(order.trackingCode);
+    return { ...(await this.getTracking(order.trackingCode)), preferencesPending };
   }
 
   /** Página de acompanhamento: só quem tem o código vê. Não expõe dados de outros pedidos. */

@@ -45,10 +45,12 @@ interface RequestOptions {
   body?: unknown;
   /** Envia o restaurante atual no cabeçalho x-tenant-id. */
   tenant?: boolean | string;
+  /** Cabeçalhos extras (ex.: x-customer-token do cliente que confirmou o WhatsApp). */
+  headers?: Record<string, string>;
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...(opts.headers ?? {}) };
   const token = session.getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
