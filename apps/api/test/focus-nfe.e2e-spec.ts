@@ -197,4 +197,42 @@ describe('NFC-e pela Focus NFe (e2e, Focus falsa)', () => {
     const hist = await prisma.orderStatusHistory.findFirst({ where: { orderId: old.body.orderId, status: 'CANCELLED' } });
     expect(hist!.note).toMatch(/^devolvido · A NFC-e continua valendo/);
   });
+
+  it('token geral de produção: só para loja liberada e com o CNPJ do cadastro da loja', async () => {
+    const url = process.env.FOCUS_NFE_URL_HOMOLOG;
+    process.env.FOCUS_NFE_TOKEN_PROD = 'token-geral-producao';
+    process.env.FOCUS_NFE_URL_PROD = url;
+    try {
+      // Loja sem token próprio de produção e fora da lista: o token geral não vale.
+      const prod = await owner().put('/cardapio/pdv/fiscal').send({ environment: 'PRODUCAO' });
+      expect(prod.body.missing).toEqual(['token da Focus NFe (produção)']);
+      expect(prod.body.focus.sharedProd).toBe(false);
+      const blocked = await sell();
+      expect(blocked.status).toBe(400);
+      expect(blocked.body.message).toMatch(/NFC-e não está configurada/);
+
+      // Loja liberada, mas o CNPJ digitado nos dados fiscais não é o do cadastro: não emite pelo token geral.
+      process.env.FOCUS_NFE_SHARED_TENANTS = `outra-loja, ${tenantId}`;
+      expect((await owner().get('/cardapio/pdv/fiscal')).body).toMatchObject({ missing: [], focus: { sharedProd: true } });
+      const before = seen.length;
+      const wrongCnpj = await sell();
+      expect(wrongCnpj.body.fiscalError).toMatch(/CNPJ/);
+      expect(seen.slice(before).some((r) => r.method === 'POST')).toBe(false);
+
+      // Com o CNPJ do cadastro da loja (só a equipe altera), emite pelo token geral.
+      // CNPJ próprio deste teste: outros e2e usam 11222333000181 no cadastro (o CNPJ da loja é único).
+      await owner().put('/cardapio/pdv/fiscal').send({ cnpj: '45723174000110' });
+      await prisma.tenant.update({ where: { id: tenantId }, data: { cnpj: '45723174000110' } });
+      const ok = await sell();
+      expect(ok.body.fiscalError).toBeNull();
+      const post = seen.slice(before).find((r) => r.method === 'POST')!;
+      expect(Buffer.from(post.auth.replace('Basic ', ''), 'base64').toString()).toBe('token-geral-producao:');
+      expect(post.body!.cnpj_emitente).toBe('45723174000110');
+    } finally {
+      delete process.env.FOCUS_NFE_TOKEN_PROD;
+      delete process.env.FOCUS_NFE_URL_PROD;
+      delete process.env.FOCUS_NFE_SHARED_TENANTS;
+      await owner().put('/cardapio/pdv/fiscal').send({ environment: 'HOMOLOGACAO' });
+    }
+  });
 });
