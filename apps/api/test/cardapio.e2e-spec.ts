@@ -206,6 +206,10 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect((await http().post(`/public/orders/${res.body.trackingCode}/simulate-payment`)).status).toBe(404);
   });
 
+  it('código de acompanhamento errado não revela nada', async () => {
+    expect((await http().get('/public/orders/naoexiste123')).status).toBe(404);
+  });
+
   it('pedido repetido pelo checkout (resposta perdida, toque duplo) devolve o mesmo pedido e o mesmo Pix', async () => {
     const body = orderBody({ requestKey: 'checkout-repetido-0001' });
     const a = await http().post(`/public/stores/${slug}/orders`).send(body);
@@ -220,10 +224,6 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const other = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ requestKey: 'checkout-repetido-0001', customer: { name: 'Outra Pessoa', phone: '(11) 91234-0000' } }));
     expect(other.status).toBe(201);
     expect(other.body.trackingCode).not.toBe(a.body.trackingCode);
-  });
-
-  it('código de acompanhamento errado não revela nada', async () => {
-    expect((await http().get('/public/orders/naoexiste123')).status).toBe(404);
   });
 
   it('painel: pedido segue o fluxo de status e o cliente acompanha', async () => {
