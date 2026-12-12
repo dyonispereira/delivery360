@@ -30,9 +30,6 @@ import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocodin
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
 import { customerSecret, readCustomerToken } from './customer-session';
-
-/** Pontos e cashback são do cliente: só o telefone digitado não basta para usar. */
-const CONFIRM_TO_USE = 'Confirme seu WhatsApp com o código para usar seus pontos e seu cashback.';
 import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -43,6 +40,9 @@ import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 
 /** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
 const ADDRESS_TOLERANCE_METERS = 1000;
+
+/** Pontos e cashback são do cliente: só o telefone digitado não basta para usar. */
+const CONFIRM_TO_USE = 'Confirme seu WhatsApp com o código para usar seus pontos e seu cashback.';
 
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
