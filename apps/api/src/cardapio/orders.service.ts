@@ -30,9 +30,6 @@ import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocodin
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
 import { customerSecret, readCustomerToken } from './customer-session';
-
-/** Avisos do Asaas de dinheiro devolvido (estorno) ou contestado (chargeback). */
-const REVERSAL_EVENTS = ['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'];
 import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -50,6 +47,9 @@ const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
 /** Até quantos dias depois de receber o cliente ainda pode avaliar e dar gorjeta. */
 const FEEDBACK_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Avisos do Asaas de dinheiro devolvido (estorno) ou contestado (chargeback). */
+const REVERSAL_EVENTS = ['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'];
 
 /** Opção indisponível se ela ou o produto do cardápio que ela representa (no combo) está em falta ou fora do cardápio. */
 function optionAvailable(o: { available: boolean; linkedProduct?: { active: boolean; available: boolean } | null }) {
