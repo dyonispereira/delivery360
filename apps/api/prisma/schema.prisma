@@ -226,6 +226,7 @@ model Membership {
   tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@id([userId, tenantId])
+  @@index([tenantId])
   @@map("memberships")
 }
 
@@ -237,6 +238,7 @@ model AccountManagerTenant {
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@id([userId, tenantId])
+  @@index([tenantId])
   @@map("account_manager_tenants")
 }
 
@@ -255,6 +257,7 @@ model AuditLog {
   user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, createdAt])
+  @@index([userId])
   @@map("audit_logs")
 }
 
@@ -273,6 +276,7 @@ model DomainEvent {
   tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([processedAt, createdAt])
+  @@index([tenantId, processedAt, createdAt])
   @@map("domain_events")
 }
 
@@ -473,6 +477,7 @@ model Product {
 
   @@unique([tenantId, pdvCode])
   @@index([tenantId, categoryId, position])
+  @@index([categoryId])
   @@map("products")
 }
 
@@ -582,6 +587,7 @@ model OptionGroup {
   product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   options   Option[]
 
+  @@index([productId])
   @@map("option_groups")
 }
 
@@ -603,6 +609,7 @@ model Option {
   group           OptionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
   @@index([linkedProductId])
+  @@index([groupId])
   @@map("options")
 }
 
@@ -645,6 +652,7 @@ model Customer {
 
   @@unique([tenantId, phone])
   @@unique([tenantId, referralCode])
+  @@index([referredById])
   @@map("customers")
 }
 
@@ -824,6 +832,9 @@ model Order {
   @@index([campaignId])
   @@index([tabId])
   @@index([tenantId, utmCampaign])
+  @@index([customerId])
+  @@index([commissionInvoiceId])
+  @@index([tenantId, createdAt])
   @@map("orders")
 }
 
@@ -870,6 +881,7 @@ model TableCall {
   table        DiningTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, resolvedAt])
+  @@index([tableId])
   @@map("table_calls")
 }
 
@@ -948,6 +960,7 @@ model OrderItem {
   order              Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
   options            OrderItemOption[]
 
+  @@index([orderId])
   @@map("order_items")
 }
 
@@ -962,6 +975,7 @@ model OrderItemOption {
   station     String?
   orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
 
+  @@index([orderItemId])
   @@map("order_item_options")
 }
 
@@ -1032,6 +1046,7 @@ model Payment {
   order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@unique([provider, externalId])
+  @@index([orderId])
   @@map("payments")
 }
 
@@ -1201,6 +1216,7 @@ model WhatsappOutbox {
   @@unique([tenantId, dedupeKey])
   @@index([status, createdAt])
   @@index([campaignId, status])
+  @@index([customerId])
   @@map("whatsapp_outbox")
 }
 
@@ -1451,6 +1467,7 @@ model FinancialEntry {
   @@unique([tenantId, externalKey])
   @@index([tenantId, type, status, dueDate])
   @@index([tenantId, competenceDate])
+  @@index([accountId])
   @@map("financial_entries")
 }
 
@@ -1631,6 +1648,7 @@ model Absence {
   employee   Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, startDate])
+  @@index([employeeId])
   @@map("absences")
 }
 
@@ -1687,6 +1705,7 @@ model PayrollItem {
   employee       Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([payrollId, employeeId])
+  @@index([employeeId])
   @@map("payroll_items")
 }
 
@@ -1901,6 +1920,7 @@ model LoyaltyTransaction {
 
   @@unique([orderId, kind])
   @@index([tenantId, customerId, createdAt])
+  @@index([customerId])
   @@map("loyalty_transactions")
 }
 
@@ -1920,6 +1940,7 @@ model CashbackTransaction {
 
   @@unique([orderId, kind])
   @@index([tenantId, customerId, createdAt])
+  @@index([customerId])
   @@map("cashback_transactions")
 }
 
@@ -2046,6 +2067,7 @@ model CounterPayment {
 
   @@index([orderId])
   @@index([sessionId])
+  @@index([tenantId])
   @@map("counter_payments")
 }
 
@@ -2364,6 +2386,7 @@ model Proposal {
 
   @@index([sellerId, status])
   @@index([visitId])
+  @@index([leadId])
   @@map("proposals")
 }
 
@@ -2409,6 +2432,7 @@ model SalesCharge {
   updatedAt       DateTime          @updatedAt @map("updated_at")
   proposal        Proposal          @relation(fields: [proposalId], references: [id], onDelete: Cascade)
 
+  @@index([proposalId])
   @@map("sales_charges")
 }
 
