@@ -30,17 +30,6 @@ import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocodin
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
 import { customerSecret, readCustomerToken } from './customer-session';
-
-/** Erro de chave repetida no pedido (a tela mandou o mesmo pedido duas vezes ao mesmo tempo). */
-export function isRequestKeyConflict(e: unknown) {
-  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /request_?key/i.test(JSON.stringify(e.meta?.target ?? ''));
-}
-
-/** Para `.catch`: pedido repetido vira null (quem chamou devolve o que já existe); outro erro segue. */
-export function nullIfRepeated(e: unknown): null {
-  if (isRequestKeyConflict(e)) return null;
-  throw e;
-}
 import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -62,6 +51,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Opção indisponível se ela ou o produto do cardápio que ela representa (no combo) está em falta ou fora do cardápio. */
 function optionAvailable(o: { available: boolean; linkedProduct?: { active: boolean; available: boolean } | null }) {
   return o.available && (!o.linkedProduct || (o.linkedProduct.active && o.linkedProduct.available));
+}
+
+/** Erro de chave repetida no pedido (a tela mandou o mesmo pedido duas vezes ao mesmo tempo). */
+export function isRequestKeyConflict(e: unknown) {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /request_?key/i.test(JSON.stringify(e.meta?.target ?? ''));
+}
+
+/** Para `.catch`: pedido repetido vira null (quem chamou devolve o que já existe); outro erro segue. */
+export function nullIfRepeated(e: unknown): null {
+  if (isRequestKeyConflict(e)) return null;
+  throw e;
 }
 
 interface PublicMenuProduct {
