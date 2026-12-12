@@ -52,8 +52,8 @@ export interface PaymentGateway {
   chargeStatus(externalId: string): Promise<ChargeStatus>;
 }
 
-/** paid: já caiu (feeCents = taxa do gateway, quando informada). */
-export type ChargeStatus = { paid: boolean; feeCents?: number };
+/** paid: já caiu (feeCents = taxa do gateway, quando informada). pending: cartão ainda em análise antifraude. */
+export type ChargeStatus = { paid: boolean; feeCents?: number; pending?: boolean };
 
 export interface PayCardInput {
   card: CardData;
@@ -185,7 +185,7 @@ export class AsaasGateway implements PaymentGateway {
 
   async chargeStatus(externalId: string): Promise<ChargeStatus> {
     const p = await this.client.getPayment(externalId);
-    if (!PAID_STATUSES.includes(p.status)) return { paid: false };
+    if (!PAID_STATUSES.includes(p.status)) return { paid: false, pending: p.status === 'AWAITING_RISK_ANALYSIS' };
     return { paid: true, feeCents: p.netValue != null ? Math.max(0, Math.round((p.value - p.netValue) * 100)) : 0 };
   }
 
