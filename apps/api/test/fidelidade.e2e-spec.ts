@@ -170,6 +170,17 @@ describe('Fidelidade: pontos, prêmios, clube e Indique e Ganhe (e2e)', () => {
     expect(steal.body.message).toContain('Confirme seu WhatsApp');
     const mine = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', tok(ANA));
     expect(mine.body.customer.points).toBe(100);
+
+    // Pedido comum com o telefone da Ana, sem a chave: passa, mas o acompanhamento não mostra o saldo nem o link dela.
+    const plain = await http()
+      .post(`/public/stores/${slug}/orders`)
+      .send({ type: 'PICKUP', customer: { name: 'Outra pessoa', phone: ANA }, items: [{ productId: ids.pizza, quantity: 1 }], paymentMethod: 'CASH_ON_DELIVERY' });
+    expect(plain.status).toBe(201);
+    expect(plain.body.loyalty).toMatchObject({ balance: null, referral: null });
+    const plainTrack = await http().get(`/public/orders/${plain.body.trackingCode}`);
+    expect(plainTrack.body.loyalty).toMatchObject({ balance: null, referral: null });
+    expect(JSON.stringify(plainTrack.body)).not.toContain(ids.anaCode);
+    await owner().patch(`/cardapio/orders/${await orderId(plain.body.trackingCode)}/status`).send({ status: 'CANCELLED' }).expect(200);
   });
 
   it('troca pontos por prêmio: desconta na hora, saldo cai e o financeiro mostra o que entrou', async () => {

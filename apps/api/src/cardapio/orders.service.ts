@@ -958,6 +958,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           status,
           customerName: dto.customer.name.trim(),
           customerPhone: phone,
+          customerVerified: verified,
           addressStreet: dto.type === 'DELIVERY' ? dto.address!.street.trim() : null,
           addressNumber: dto.type === 'DELIVERY' ? dto.address!.number.trim() : null,
           addressComplement: dto.type === 'DELIVERY' ? dto.address!.complement?.trim() || null : null,
@@ -1165,11 +1166,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     status: OrderStatus;
     totalCents: number;
     deliveryFeeCents: number;
+    customerVerified: boolean;
     customer: { id: string; referralCode: string | null };
   }) {
     if (order.channel !== 'LOJA' || order.type === 'DINE_IN' || order.type === 'COUNTER') return null;
     const program = await loyaltyProgram(this.prisma, order.tenantId);
     if (!program.enabled && !program.referralEnabled && !program.cashbackEnabled) return null;
+    // Saldo e código de indicação são do dono do número: só aparecem se o pedido foi feito com o WhatsApp confirmado.
+    const verified = order.customerVerified;
     const cbEarned = program.cashbackEnabled
       ? await this.prisma.cashbackTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { cents: true } })
       : null;
@@ -1177,7 +1181,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       ? {
           orderCents: order.status === 'CANCELLED' ? 0 : (cbEarned?.cents ?? cashbackFor(order.totalCents, order.deliveryFeeCents, program.cashbackBps)),
           earned: !!cbEarned,
-          balanceCents: await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays),
+          balanceCents: verified ? await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays) : null,
           expireDays: program.cashbackExpireDays,
         }
       : null;
@@ -1187,8 +1191,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       pointsEnabled: program.enabled,
       orderPoints: points,
       orderPointsEarned: !!earned,
-      balance: program.enabled ? await pointsBalance(this.prisma, order.tenantId, order.customer.id, program.expireDays) : 0,
-      referral: program.referralEnabled && order.customer.referralCode
+      balance: !verified ? null : program.enabled ? await pointsBalance(this.prisma, order.tenantId, order.customer.id, program.expireDays) : 0,
+      referral: verified && program.referralEnabled && order.customer.referralCode
         ? { code: order.customer.referralCode, friendCents: program.referralFriendCents, referrerPoints: program.referralReferrerPoints, minOrderCents: program.referralMinOrderCents }
         : null,
       cashback,

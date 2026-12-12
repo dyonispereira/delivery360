@@ -276,10 +276,11 @@ export interface OrderTracking {
     /** Pontos deste pedido (ganhos, ou a ganhar quando for entregue). */
     orderPoints: number;
     orderPointsEarned: boolean;
-    balance: number;
+    /** Saldo do cliente; null quando o pedido não foi feito com o WhatsApp confirmado. */
+    balance: number | null;
     referral: { code: string; friendCents: number; referrerPoints: number; minOrderCents: number } | null;
     /** Cashback deste pedido (ganho, ou a ganhar quando for entregue) e o saldo. */
-    cashback?: { orderCents: number; earned: boolean; balanceCents: number; expireDays: number } | null;
+    cashback?: { orderCents: number; earned: boolean; balanceCents: number | null; expireDays: number } | null;
   } | null;
   deliveryFeeCents: number;
   totalCents: number;

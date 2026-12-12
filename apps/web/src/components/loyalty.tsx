@@ -275,7 +275,9 @@ export function LoyaltyOrderCard({ order }: { order: OrderTracking }) {
           <div>
             <p className="font-semibold">{l.orderPointsEarned ? `Você ganhou ${l.orderPoints} pontos!` : `Você vai ganhar ${l.orderPoints} pontos`}</p>
             <p className="text-sm text-zinc-600">
-              {l.orderPointsEarned ? `Seu saldo agora é ${l.balance} pontos.` : `Eles entram quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}. Saldo atual: ${l.balance} pontos.`}
+              {l.orderPointsEarned
+                ? l.balance === null ? 'Já estão no seu saldo.' : `Seu saldo agora é ${l.balance} pontos.`
+                : `Eles entram quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}.${l.balance === null ? '' : ` Saldo atual: ${l.balance} pontos.`}`}
             </p>
           </div>
         </div>
@@ -291,8 +293,8 @@ export function LoyaltyOrderCard({ order }: { order: OrderTracking }) {
             </p>
             <p className="text-sm text-zinc-600">
               {l.cashback.earned
-                ? `Seu saldo agora é ${formatBRL(l.cashback.balanceCents)}. Use no próximo pedido.`
-                : `Entra quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}. Saldo atual: ${formatBRL(l.cashback.balanceCents)}.`}
+                ? l.cashback.balanceCents === null ? 'Já está no seu saldo. Use no próximo pedido.' : `Seu saldo agora é ${formatBRL(l.cashback.balanceCents)}. Use no próximo pedido.`
+                : `Entra quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}.${l.cashback.balanceCents === null ? '' : ` Saldo atual: ${formatBRL(l.cashback.balanceCents)}.`}`}
             </p>
           </div>
         </div>
