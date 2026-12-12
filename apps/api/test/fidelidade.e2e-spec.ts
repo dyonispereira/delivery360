@@ -10,6 +10,10 @@ process.env.PAYMENTS_FAKE_ENABLED = 'true';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { AppModule } = require('../src/app.module');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const { customerToken, customerSecret } = require('../src/cardapio/customer-session');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { normalizePhone } = require('../src/cardapio/order-pricing');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { setupApp } = require('../src/setup-app');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PrismaService } = require('../src/prisma/prisma.service');
@@ -22,6 +26,8 @@ describe('Fidelidade: pontos, prêmios, clube e Indique e Ganhe (e2e)', () => {
   let ownerToken: string;
   let staffToken: string;
   let tenantId: string;
+  /** Chave do cliente que confirmou o WhatsApp (pontos e cashback só com ela). */
+  const tok = (phone: string): string => customerToken(tenantId, normalizePhone(phone), customerSecret());
   let slug: string;
   const ids: Record<string, string> = {};
   const ANA = '11988887777';
@@ -40,7 +46,7 @@ describe('Fidelidade: pontos, prêmios, clube e Indique e Ganhe (e2e)', () => {
   const order = (phone: string, name: string, extra: Record<string, unknown> = {}, items = [{ productId: ids.pizza, quantity: 1 }]) =>
     http()
       .post(`/public/stores/${slug}/orders`)
-      .send({ type: 'PICKUP', customer: { name, phone }, items, paymentMethod: 'CASH_ON_DELIVERY', ...extra });
+      .send({ type: 'PICKUP', customer: { name, phone, token: tok(phone) }, items, paymentMethod: 'CASH_ON_DELIVERY', ...extra });
   const finish = async (orderId: string) => {
     for (const s of ['IN_PREPARATION', 'READY', 'COMPLETED']) {
       const r = await owner().patch(`/cardapio/orders/${orderId}/status`).send({ status: s });
@@ -121,21 +127,49 @@ describe('Fidelidade: pontos, prêmios, clube e Indique e Ganhe (e2e)', () => {
     const track = await http().get(`/public/orders/${res.body.trackingCode}`);
     expect(track.body.loyalty).toMatchObject({ orderPoints: 100, orderPointsEarned: true, balance: 100 });
 
-    const st = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`);
+    const st = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', tok(ANA));
     expect(st.body.customer).toMatchObject({ points: 100, level: { name: 'Ouro', discountBps: 1000 }, known: true });
     expect(st.body.customer.name).toBeUndefined();
   });
 
   it('clube: 10% automático; com cupom vale só o cupom', async () => {
-    const q = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA });
+    const q = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(ANA)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA });
     expect(q.status).toBe(200);
     expect(q.body.loyalty).toMatchObject({ points: 100, clubDiscountCents: 500 });
     expect(q.body.totalCents).toBe(4500);
 
     await owner().post('/cardapio/coupons').send({ code: 'VOLTA5', type: 'FIXED', value: 500, maxUsesPerCustomer: 10 });
-    const qc = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA, couponCode: 'VOLTA5' });
+    const qc = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(ANA)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA, couponCode: 'VOLTA5' });
     expect(qc.body.loyalty).toMatchObject({ clubDiscountCents: 0, clubBlockedByCoupon: true });
     expect(qc.body.totalCents).toBe(4500);
+  });
+
+  it('só o telefone não basta: sem confirmar o WhatsApp, ninguém vê nem gasta os pontos de outra pessoa', async () => {
+    // Saldo pela loja: sem a chave do cliente, nada aparece (nem se o número é cliente).
+    const st = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`);
+    expect(st.body).toMatchObject({ customer: null, confirmNeeded: true });
+    // Chave de outro número não serve.
+    const other = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', tok(BETO));
+    expect(other.body.customer).toBeNull();
+    // Chave forjada também não.
+    const fake = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', `${tok(ANA).split('.')[0]}.assinatura-falsa`);
+    expect(fake.body.customer).toBeNull();
+
+    // Prévia: o saldo fica escondido e o prêmio é recusado.
+    const q = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA });
+    expect(q.body.loyalty).toMatchObject({ points: 0, confirmNeeded: true });
+    const qr = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA, rewardId: ids.r10 });
+    expect(qr.status).toBe(400);
+    expect(qr.body.message).toContain('Confirme seu WhatsApp');
+
+    // Pedido com o telefone da Ana, sem a chave: recusado e os pontos dela continuam lá.
+    const steal = await http()
+      .post(`/public/stores/${slug}/orders`)
+      .send({ type: 'PICKUP', customer: { name: 'Outra pessoa', phone: ANA }, items: [{ productId: ids.pizza, quantity: 1 }], paymentMethod: 'CASH_ON_DELIVERY', rewardId: ids.r10 });
+    expect(steal.status).toBe(400);
+    expect(steal.body.message).toContain('Confirme seu WhatsApp');
+    const mine = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', tok(ANA));
+    expect(mine.body.customer.points).toBe(100);
   });
 
   it('troca pontos por prêmio: desconta na hora, saldo cai e o financeiro mostra o que entrou', async () => {
@@ -164,16 +198,16 @@ describe('Fidelidade: pontos, prêmios, clube e Indique e Ganhe (e2e)', () => {
 
   it('pedido com prêmio cancelado devolve os pontos', async () => {
     expect((await owner().patch(`/cardapio/orders/${ids.redeemOrder}/status`).send({ status: 'CANCELLED' })).status).toBe(200);
-    const st = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`);
+    const st = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', tok(ANA));
     expect(st.body.customer.points).toBe(100);
   });
 
   it('Indique e Ganhe: amigo novo ganha R$ 10 no primeiro pedido; quem indicou ganha pontos quando entrega', async () => {
-    const self = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA, referralCode: ids.anaCode });
+    const self = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(ANA)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: ANA, referralCode: ids.anaCode });
     expect(self.body.loyalty.referralDiscountCents).toBe(0);
     expect(self.body.loyalty.referralNote).toContain('próprio link');
 
-    const small = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.coca, quantity: 1 }], phone: BETO, referralCode: ids.anaCode.toLowerCase() });
+    const small = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(BETO)).send({ type: 'PICKUP', items: [{ productId: ids.coca, quantity: 1 }], phone: BETO, referralCode: ids.anaCode.toLowerCase() });
     expect(small.body.loyalty.referralNote).toContain('R$ 30,00');
 
     const res = await order(BETO, 'Beto Lima', { referralCode: ids.anaCode });
@@ -183,13 +217,13 @@ describe('Fidelidade: pontos, prêmios, clube e Indique e Ganhe (e2e)', () => {
     expect(beto.referredBy?.phone).toBe(ANA);
 
     await finish(await orderId(res.body.trackingCode));
-    const ana = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`);
+    const ana = await http().get(`/public/stores/${slug}/fidelidade?telefone=${ANA}`).set('x-customer-token', tok(ANA));
     expect(ana.body.customer.points).toBe(150);
-    const betoSt = await http().get(`/public/stores/${slug}/fidelidade?telefone=${BETO}`);
+    const betoSt = await http().get(`/public/stores/${slug}/fidelidade?telefone=${BETO}`).set('x-customer-token', tok(BETO));
     expect(betoSt.body.customer.points).toBe(40);
 
     // Segundo pedido do Beto: a indicação não vale mais.
-    const second = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: BETO, referralCode: ids.anaCode });
+    const second = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(BETO)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: BETO, referralCode: ids.anaCode });
     expect(second.body.loyalty.referralDiscountCents).toBe(0);
     expect(second.body.loyalty.referralNote).toContain('primeiro pedido');
   });
