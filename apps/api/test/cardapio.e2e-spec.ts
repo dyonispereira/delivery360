@@ -657,6 +657,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       if (init.headers.access_token.startsWith('$aact_ruim')) return reply(401, {});
       if (path === '/myAccount/commercialInfo/') return reply(200, { name: 'Bella Napoli LTDA', tradingName: 'Pizzaria Bella Napoli' });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
+      if (init.method === 'PUT' && path.startsWith('/webhooks/')) return reply(200, { id: path.split('/')[2] });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [] });
       if (init.method === 'POST' && path === '/customers') return reply(200, { id: `cus_${++n}` });
@@ -681,7 +682,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(connected.body).toMatchObject({ connected: true, provider: 'asaas', sandbox: true, apiKeyLast4: 'ZTk1', accountName: 'Pizzaria Bella Napoli', webhookActive: true });
     expect(JSON.stringify(connected.body)).not.toContain(key);
     const hook = calls.find((c) => c.method === 'POST' && c.path === '/webhooks')!;
-    expect(hook.body).toMatchObject({ url: `https://loja.delivery360.test/api/public/webhooks/asaas/${tenantId}`, email: 'dono@bella.test', events: ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'] });
+    expect(hook.body).toMatchObject({ url: `https://loja.delivery360.test/api/public/webhooks/asaas/${tenantId}`, email: 'dono@bella.test', events: expect.arrayContaining(['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED']) });
     const stored = await prisma.paymentAccount.findUniqueOrThrow({ where: { tenantId } });
     expect(stored.apiKeyEncrypted).not.toContain('FALSA');
     expect(stored.webhookToken).toBe(hook.body!.authToken);
@@ -750,6 +751,69 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       expect((await http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...lateEvent, event: ev })).status).toBe(200);
     }
     expect(await prisma.orderStatusHistory.count({ where: { orderId: latePay.orderId, note: { contains: 'depois do prazo' } } })).toBe(1);
+    // A loja devolveu esse Pix pelo Asaas: só anota (não havia venda lançada).
+    expect((await http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...lateEvent, event: 'PAYMENT_REFUNDED' })).status).toBe(200);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: latePay.id } })).toMatchObject({ status: 'REFUNDED' });
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: latePay.orderId, note: 'Devolvido ao cliente pelo Asaas' } })).toBe(1);
+
+    // Estorno e chargeback: a venda paga deixa de contar como receita (devolução 2.5, já paga).
+    const sync = app.get(GestaoSyncService);
+    const paidOrder = async () => {
+      const o = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
+      expect(o.status).toBe(201);
+      const pp = await prisma.payment.findFirstOrThrow({ where: { order: { trackingCode: o.body.trackingCode } } });
+      const ev = { payment: { id: pp.externalId, value: o.body.totalCents / 100, netValue: o.body.totalCents / 100 } };
+      const send = (event: string) => http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...ev, event });
+      expect((await send('PAYMENT_RECEIVED')).status).toBe(200);
+      await sync.processPending(tenantId);
+      return { pp, send, total: o.body.totalCents as number };
+    };
+    const entry = (orderId: string, k: string) => prisma.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId, externalKey: `order:${orderId}:${k}` } }, include: { account: true } });
+
+    const r = await paidOrder();
+    for (let i = 0; i < 2; i++) expect((await r.send('PAYMENT_REFUNDED')).status).toBe(200); // aviso repetido não duplica
+    await sync.processPending(tenantId);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: r.pp.id } })).toMatchObject({ status: 'REFUNDED' });
+    expect(await entry(r.pp.orderId, 'sale')).toMatchObject({ status: 'PAID', amountCents: r.total });
+    const refund = await entry(r.pp.orderId, 'refund');
+    expect(refund).toMatchObject({ type: 'PAYABLE', status: 'PAID', amountCents: r.total, account: { code: '2.5' } });
+    expect(refund!.description).toContain('Estorno ao cliente pelo Asaas');
+    expect(await prisma.domainEvent.count({ where: { tenantId, type: 'pedido.estornado', payload: { path: ['orderId'], equals: r.pp.orderId } } })).toBe(1);
+    // A loja cancela o pedido depois: não lança uma segunda devolução.
+    await owner().patch(`/cardapio/orders/${r.pp.orderId}/status`).send({ status: 'CANCELLED' });
+    await sync.processPending(tenantId);
+    expect(await prisma.financialEntry.count({ where: { tenantId, externalKey: { startsWith: `order:${r.pp.orderId}:` }, account: { code: '2.5' } } })).toBe(1);
+
+    // Pedido cancelado antes (devolução em aberto) e depois estornado no Asaas: a devolução fica paga.
+    const c = await paidOrder();
+    await owner().patch(`/cardapio/orders/${c.pp.orderId}/status`).send({ status: 'CANCELLED' });
+    await sync.processPending(tenantId);
+    expect(await entry(c.pp.orderId, 'refund')).toMatchObject({ status: 'OPEN' });
+    await c.send('PAYMENT_REFUNDED');
+    await sync.processPending(tenantId);
+    expect(await entry(c.pp.orderId, 'refund')).toMatchObject({ status: 'PAID', amountCents: c.total });
+
+    // Chargeback: entra como devolução; se a loja ganha a disputa, o dinheiro volta e a devolução some.
+    const cb = await paidOrder();
+    await cb.send('PAYMENT_CHARGEBACK_REQUESTED');
+    await cb.send('PAYMENT_CHARGEBACK_DISPUTE');
+    await sync.processPending(tenantId);
+    expect(await entry(cb.pp.orderId, 'chargeback')).toMatchObject({ status: 'PAID', amountCents: cb.total, account: { code: '2.5' } });
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: cb.pp.orderId, note: 'Chargeback em disputa no Asaas' } })).toBe(1);
+    await cb.send('PAYMENT_AWAITING_CHARGEBACK_REVERSAL');
+    await sync.processPending(tenantId);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: cb.pp.id } })).toMatchObject({ status: 'PAID' });
+    expect(await entry(cb.pp.orderId, 'chargeback')).toMatchObject({ status: 'CANCELLED' });
+
+    // Estorno parcial: só anota (a loja confere o valor).
+    const part = await paidOrder();
+    await part.send('PAYMENT_PARTIALLY_REFUNDED');
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: part.pp.id } })).toMatchObject({ status: 'PAID' });
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: part.pp.orderId, note: { contains: 'Estorno parcial' } } })).toBe(1);
+
+    // Contas conectadas antes: os avisos de estorno entram no webhook que já existe.
+    expect(await accounts.upgradeWebhooks()).toEqual({ total: 1, ok: 1 });
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'PUT', path: '/webhooks/wh_1', body: { events: expect.arrayContaining(['PAYMENT_REFUNDED', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL']) } }));
 
     // Desconectar: tira o webhook do Asaas e a loja volta ao Pix de teste.
     const off = await owner().delete('/cardapio/payments/account');
