@@ -274,4 +274,23 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 }).expect(201);
     expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(false);
   });
+
+  it('venda repetida pela tela (resposta perdida, duplo clique) não grava em dobro no caixa', async () => {
+    const body = { items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CASH', amountCents: 700, receivedCents: 1000 }], kitchen: false, receipt: 'NAO_FISCAL', requestKey: 'venda-repetida-0001' };
+    const first = await waiter().post('/cardapio/pdv/vendas').send(body);
+    expect(first.status).toBe(201);
+    const again = await waiter().post('/cardapio/pdv/vendas').send(body);
+    expect(again.status).toBe(201);
+    expect(again.body).toMatchObject({ orderId: first.body.orderId, number: first.body.number, totalCents: 700, changeCents: 300 });
+    // Ao mesmo tempo: só uma venda.
+    const together = await Promise.all([1, 2, 3].map(() => waiter().post('/cardapio/pdv/vendas').send({ ...body, requestKey: 'venda-junta-0002' })));
+    expect(together.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(new Set(together.map((r) => r.body.orderId)).size).toBe(1);
+    expect(await prisma.order.count({ where: { tenantId, requestKey: { in: ['pdv:venda-repetida-0001', 'pdv:venda-junta-0002'] } } })).toBe(2);
+    expect(await prisma.counterPayment.count({ where: { orderId: { in: [first.body.orderId, together[0].body.orderId] } } })).toBe(2);
+    // Sem chave (tela antiga) continua funcionando como antes.
+    const { requestKey: _k, ...old } = body;
+    void _k;
+    expect((await waiter().post('/cardapio/pdv/vendas').send(old)).status).toBe(201);
+  });
 });

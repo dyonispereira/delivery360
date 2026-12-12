@@ -6,7 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { BulkTablesDto, CloseTabDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto } from './cardapio.dto';
-import { OrdersService, trackingCode } from './orders.service';
+import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
 import { isStaleCash } from './pdv.service';
 import { activeModuleCodes } from '../access/access.rules';
 
@@ -167,6 +167,10 @@ export class SalaoService {
     actor: { userId: string | null; waiterName: string | null; roundBy: string | null },
   ) {
     const { userId, waiterName } = actor;
+    // Rodada mandada de novo (resposta perdida, toque duplo): devolve a mesma, sem mandar outra para a cozinha.
+    const requestKey = dto.requestKey ? `mesa:${table.id}:${dto.requestKey}` : null;
+    const repeated = await this.orders.orderByRequestKey(tenantId, requestKey);
+    if (repeated) return { orderId: repeated.id, number: repeated.number, tab: await this.tabDetail(tenantId, repeated.tabId!) };
     const { priced, costOf } = await this.orders.priceStaffItems(tenantId, dto.items);
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
@@ -189,6 +193,7 @@ export class SalaoService {
           tenantId,
           number,
           trackingCode: trackingCode(),
+          requestKey,
           customerId: customer.id,
           type: 'DINE_IN',
           status: 'PAID',
@@ -221,7 +226,7 @@ export class SalaoService {
           statusHistory: { create: { status: 'PAID', userId, note: `${tab.tableName}${actor.roundBy ? ` · ${actor.roundBy}` : ''}` } },
         },
       });
-    });
+    }).catch(nullIfRepeated) ?? (await this.orders.firstByRequestKey(tenantId, requestKey));
     return { orderId: order.id, number: order.number, tab: await this.tabDetail(tenantId, order.tabId!) };
   }
 

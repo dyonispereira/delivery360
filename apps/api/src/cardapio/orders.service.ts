@@ -30,6 +30,17 @@ import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocodin
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
 import { customerSecret, readCustomerToken } from './customer-session';
+
+/** Erro de chave repetida no pedido (a tela mandou o mesmo pedido duas vezes ao mesmo tempo). */
+export function isRequestKeyConflict(e: unknown) {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /request_?key/i.test(JSON.stringify(e.meta?.target ?? ''));
+}
+
+/** Para `.catch`: pedido repetido vira null (quem chamou devolve o que já existe); outro erro segue. */
+export function nullIfRepeated(e: unknown): null {
+  if (isRequestKeyConflict(e)) return null;
+  throw e;
+}
 import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
@@ -862,6 +873,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
+    // Mesmo pedido mandado de novo (a resposta se perdeu, toque duplo): devolve o que já foi criado, sem outro Pix.
+    const requestKey = dto.requestKey ? `loja:${phone}:${dto.requestKey}` : null;
+    const repeated = await this.orderByRequestKey(tenantId, requestKey);
+    if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
     const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);
 
@@ -939,6 +954,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           tenantId,
           number,
           trackingCode: trackingCode(),
+          requestKey,
           customerId: customer.id,
           type: dto.type,
           status,
@@ -1033,9 +1049,27 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       }
       if (!online) await this.publishReceived(tx, created.id, tenantId, totalCents, dto.paymentMethod);
       return created;
-    });
+    }).catch(nullIfRepeated);
 
+    if (!order) {
+      // A mesma chave chegou duas vezes ao mesmo tempo: fica o pedido que gravou primeiro; o Pix desta tentativa é cancelado.
+      if (gateway && charge?.externalId) await gateway.cancelCharge(charge.externalId).catch((e) => this.log.warn(`Cobrança repetida ${charge.externalId} não cancelada: ${(e as Error).message}`));
+      return { ...(await this.getTracking((await this.firstByRequestKey(tenantId, requestKey)).trackingCode)), preferencesPending: false };
+    }
     return { ...(await this.getTracking(order.trackingCode)), preferencesPending };
+  }
+
+  /** Pedido já criado com esta chave (pedido repetido pela tela). */
+  orderByRequestKey(tenantId: string, requestKey: string | null) {
+    if (!requestKey) return Promise.resolve(null);
+    return this.prisma.order.findUnique({ where: { tenantId_requestKey: { tenantId, requestKey } }, select: { id: true, trackingCode: true, number: true, tabId: true } });
+  }
+
+  /** O pedido que venceu a corrida da mesma chave. */
+  async firstByRequestKey(tenantId: string, requestKey: string | null) {
+    const first = await this.orderByRequestKey(tenantId, requestKey);
+    if (!first) throw new ConflictException('Tente novamente.');
+    return first;
   }
 
   /** Página de acompanhamento: só quem tem o código vê. Não expõe dados de outros pedidos. */
@@ -1632,7 +1666,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           return fn(tx, (last._max.number ?? 0) + 1);
         });
       } catch (err) {
-        const retry = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+        const retry = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' && !isRequestKeyConflict(err);
         if (!retry || attempt === 4) throw err;
       }
     }

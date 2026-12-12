@@ -23,6 +23,7 @@ import {
 } from '@delivery360/shared';
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
+import { useRequestKey } from '@/lib/request-key';
 import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
 import { BirthdayField, ConfirmAfterOrder, ConsentField, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
@@ -1162,6 +1163,8 @@ function Checkout({
   const [rewardError, setRewardError] = useState<string | null>(null);
   const phoneOk = phone.replace(/\D/g, '').length >= 10 ? phone : '';
   const cartSig = JSON.stringify(cart.map((i) => [i.productId, i.quantity, i.optionIds]));
+  // Mesmo carrinho mandado de novo (a resposta se perdeu): o servidor devolve o pedido que já existe, sem outro Pix.
+  const requestKey = useRequestKey(cartSig);
   // Com cupom ou com desconto especial na loja, quem calcula a conta é o servidor.
   const needsQuote = !!coupon || data.offers.length > 0 || !!loyalty || !!scheduledFor;
   useEffect(() => {
@@ -1272,6 +1275,7 @@ function Checkout({
         method: 'POST',
         body: {
           type,
+          requestKey,
           customer: {
             name: name.trim(),
             phone,

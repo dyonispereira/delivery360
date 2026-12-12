@@ -6,6 +6,7 @@ import { TotemQueue } from './totem-queue';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
+import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, MenuPicker, type CartLine } from '../salao/menu-picker';
 import type { PdvState } from './page';
 
@@ -230,6 +231,8 @@ function Checkout({
   /** Já entrou dinheiro por Pix: não pode largar a venda sem finalizar. */
   const pixLocked = lines.some((p) => p.pixPaid);
 
+  // Mesma venda mandada de novo (a resposta se perdeu, duplo clique): o servidor devolve a que já existe.
+  const requestKey = useRequestKey(JSON.stringify(cart.map((l) => [l.product.id, l.quantity, l.optionIds, l.notes])));
   async function finish() {
     setError(null);
     if (left > 0) return setError(`Falta receber ${formatBRL(left)}.`);
@@ -254,6 +257,7 @@ function Checkout({
           kitchen,
           receipt,
           pixChargeIds,
+          requestKey,
         },
       });
       onDone(r);
