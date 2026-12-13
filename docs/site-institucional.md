@@ -16,7 +16,7 @@ dúvidas e formulário que abre o WhatsApp.
 - Quem pede "reduzir movimento" no aparelho vê o site parado. Sem JS, todo o conteúdo aparece.
 
 ## Antes de publicar (A CONFIRMAR com o Dyonis)
-1. `site/js/config.js`: número do WhatsApp de vendas (`55` + DDD + número). Vazio, os botões levam ao formulário.
+1. ~~`site/js/config.js`: WhatsApp de vendas~~ feito: (65) 99204-4035 (13/12/2026).
 2. Planos: o site mostra só o preço de entrada (Cardápio Digital, a partir de R$ 149) e os outros "sob consulta" (decisão do Dyonis, 30/11/2026). Preços completos em `/admin/planos`.
 3. Dúvidas marcadas `<!-- A CONFIRMAR -->`: prazo de implantação e contrato.
 4. ~~Rodapé: CNPJ~~ feito (Grupo GestorPec, 64.269.893/0001-58). Endereço não vai no rodapé.
