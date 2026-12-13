@@ -10,6 +10,10 @@ process.env.PAYMENTS_FAKE_ENABLED = 'true';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { AppModule } = require('../src/app.module');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const { customerToken, customerSecret } = require('../src/cardapio/customer-session');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { normalizePhone } = require('../src/cardapio/order-pricing');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { setupApp } = require('../src/setup-app');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PrismaService } = require('../src/prisma/prisma.service');
@@ -21,6 +25,8 @@ describe('Fidelidade: cashback (e2e)', () => {
   let prisma: InstanceType<typeof PrismaService>;
   let ownerToken: string;
   let tenantId: string;
+  /** Chave do cliente que confirmou o WhatsApp (pontos e cashback só com ela). */
+  const tok = (phone: string): string => customerToken(tenantId, normalizePhone(phone), customerSecret());
   let slug: string;
   const ids: Record<string, string> = {};
   const CAIO = '11955554444';
@@ -35,12 +41,12 @@ describe('Fidelidade: cashback (e2e)', () => {
   const order = (extra: Record<string, unknown> = {}, quantity = 1) =>
     http()
       .post(`/public/stores/${slug}/orders`)
-      .send({ type: 'PICKUP', customer: { name: 'Caio Lima', phone: CAIO }, items: [{ productId: ids.pizza, quantity }], paymentMethod: 'CASH_ON_DELIVERY', ...extra });
+      .send({ type: 'PICKUP', customer: { name: 'Caio Lima', phone: CAIO, token: tok(CAIO) }, items: [{ productId: ids.pizza, quantity }], paymentMethod: 'CASH_ON_DELIVERY', ...extra });
   const orderId = async (trackingCode: string) => (await prisma.order.findUniqueOrThrow({ where: { trackingCode } })).id;
   const finish = async (id: string) => {
     for (const s of ['IN_PREPARATION', 'READY', 'COMPLETED']) expect((await owner().patch(`/cardapio/orders/${id}/status`).send({ status: s })).status).toBe(200);
   };
-  const balance = async () => (await http().get(`/public/stores/${slug}/fidelidade?telefone=${CAIO}`)).body.customer.cashbackCents;
+  const balance = async () => (await http().get(`/public/stores/${slug}/fidelidade?telefone=${CAIO}`).set('x-customer-token', tok(CAIO))).body.customer.cashbackCents;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -86,12 +92,28 @@ describe('Fidelidade: cashback (e2e)', () => {
   });
 
   it('no carrinho: mostra o saldo e só usa quando o cliente marca', async () => {
-    const q = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO });
+    const q = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(CAIO)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO });
     expect(q.body.loyalty.cashback).toMatchObject({ enabled: true, balanceCents: 1000, usedCents: 0 });
     expect(q.body.totalCents).toBe(5000);
-    const qu = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true });
+    const qu = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(CAIO)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true });
     expect(qu.body.loyalty.cashback).toMatchObject({ usedCents: 1000 });
     expect(qu.body.totalCents).toBe(4000);
+  });
+
+  it('sem confirmar o WhatsApp, o telefone sozinho não mostra nem usa o cashback', async () => {
+    const st = await http().get(`/public/stores/${slug}/fidelidade?telefone=${CAIO}`);
+    expect(st.body).toMatchObject({ customer: null, confirmNeeded: true });
+    const q = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true });
+    expect(q.body.loyalty).toMatchObject({ confirmNeeded: true, cashback: { balanceCents: 0, usedCents: 0, note: expect.stringContaining('Confirme seu WhatsApp') } });
+    expect(q.body.totalCents).toBe(5000);
+    // Pedido sem a chave: sai pelo preço cheio e o saldo do Caio fica intacto.
+    const res = await http()
+      .post(`/public/stores/${slug}/orders`)
+      .send({ type: 'PICKUP', customer: { name: 'Outra pessoa', phone: CAIO }, items: [{ productId: ids.pizza, quantity: 1 }], paymentMethod: 'CASH_ON_DELIVERY', useCashback: true });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ totalCents: 5000, cashbackUsedCents: 0 });
+    expect(await balance()).toBe(1000);
+    await owner().patch(`/cardapio/orders/${await orderId(res.body.trackingCode)}/status`).send({ status: 'CANCELLED' });
   });
 
   it('usa o saldo no pedido; o caixa recebe o que o cliente pagou e o cashback vai para a DRE', async () => {
@@ -118,14 +140,14 @@ describe('Fidelidade: cashback (e2e)', () => {
 
   it('pedido abaixo do mínimo não usa; Pix deixa pelo menos R$ 5 para pagar', async () => {
     const small = await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Broto', priceCents: 2000 });
-    const q = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: small.body.id, quantity: 1 }], phone: CAIO, useCashback: true });
+    const q = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(CAIO)).send({ type: 'PICKUP', items: [{ productId: small.body.id, quantity: 1 }], phone: CAIO, useCashback: true });
     expect(q.body.loyalty.cashback).toMatchObject({ usedCents: 0, note: expect.stringContaining('R$ 30,00') });
 
     await prisma.cashbackTransaction.create({ data: { tenantId, customerId: (await prisma.customer.findFirstOrThrow({ where: { tenantId, phone: CAIO } })).id, cents: 5000, kind: 'ADJUST', note: 'teste' } });
-    const pix = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true, paymentMethod: 'PIX' });
+    const pix = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(CAIO)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true, paymentMethod: 'PIX' });
     expect(pix.body.loyalty.cashback).toMatchObject({ balanceCents: 6000, usedCents: 4500 });
     expect(pix.body.totalCents).toBe(500);
-    const cash = await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true, paymentMethod: 'CASH_ON_DELIVERY' });
+    const cash = await http().post(`/public/stores/${slug}/quote`).set('x-customer-token', tok(CAIO)).send({ type: 'PICKUP', items: [{ productId: ids.pizza, quantity: 1 }], phone: CAIO, useCashback: true, paymentMethod: 'CASH_ON_DELIVERY' });
     expect(cash.body.totalCents).toBe(0);
   });
 

@@ -203,6 +203,8 @@ export interface QuoteLoyalty {
   /** Cashback: saldo do cliente e quanto entra neste pedido (se ele marcou para usar). */
   cashback?: { enabled: boolean; balanceCents: number; usedCents: number; bps: number; minOrderCents: number; note: string | null };
   totalCents: number;
+  /** Tem telefone, mas o WhatsApp não foi confirmado: pontos e cashback só aparecem depois do código. */
+  confirmNeeded?: boolean;
 }
 
 export type RewardType = 'FIXED' | 'FREE_DELIVERY' | 'PRODUCT';
@@ -226,6 +228,8 @@ export interface PublicLoyalty {
     next: { name: string; missing: number } | null;
     known: boolean;
   } | null;
+  /** Veio telefone sem a confirmação do WhatsApp: o saldo só aparece depois do código. */
+  confirmNeeded?: boolean;
 }
 
 export interface OrderTracking {
@@ -272,10 +276,11 @@ export interface OrderTracking {
     /** Pontos deste pedido (ganhos, ou a ganhar quando for entregue). */
     orderPoints: number;
     orderPointsEarned: boolean;
-    balance: number;
+    /** Saldo do cliente; null quando o pedido não foi feito com o WhatsApp confirmado. */
+    balance: number | null;
     referral: { code: string; friendCents: number; referrerPoints: number; minOrderCents: number } | null;
     /** Cashback deste pedido (ganho, ou a ganhar quando for entregue) e o saldo. */
-    cashback?: { orderCents: number; earned: boolean; balanceCents: number; expireDays: number } | null;
+    cashback?: { orderCents: number; earned: boolean; balanceCents: number | null; expireDays: number } | null;
   } | null;
   deliveryFeeCents: number;
   totalCents: number;

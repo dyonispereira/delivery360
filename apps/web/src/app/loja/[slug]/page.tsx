@@ -25,7 +25,7 @@ import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
-import { BirthdayField, ConfirmAfterOrder, ConsentField, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
+import { BirthdayField, ConfirmAfterOrder, ConsentField, PhoneConfirm, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -124,8 +124,11 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     const ref = new URLSearchParams(window.location.search).get('indicacao')?.trim().toUpperCase();
     if (ref) save(referralKey(slug), ref);
     setReferral(ref || load<string | null>(referralKey(slug), null));
-    const phone = load<{ phone?: string }>(customerKey, {}).phone?.replace(/\D/g, '') ?? '';
-    api<PublicLoyalty>(`/public/stores/${encodeURIComponent(slug)}/fidelidade${phone.length >= 10 ? `?telefone=${phone}` : ''}`)
+    // Saldo de pontos e cashback só para o número confirmado pelo WhatsApp neste aparelho.
+    const confirmed = loadCustomerSession(slug);
+    api<PublicLoyalty>(`/public/stores/${encodeURIComponent(slug)}/fidelidade${confirmed ? `?telefone=${confirmed.phone}` : ''}`, {
+      headers: confirmed ? { 'x-customer-token': confirmed.token } : undefined,
+    })
       .then(setLoyalty)
       .catch(() => setLoyalty(null));
     api<PublicStore>(`/public/stores/${encodeURIComponent(slug)}`)
@@ -1082,8 +1085,12 @@ function Checkout({
   // Pedido feito com número que já tinha cadastro: confirma o WhatsApp antes de salvar as preferências.
   const [confirmAfter, setConfirmAfter] = useState<{ url: string; birthday: { day: number; month: number } | null } | null>(null);
   const phoneDigits = digits(phone);
+  // Chave do número confirmado neste aparelho: libera pontos e cashback na prévia e no pedido.
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
   useEffect(() => {
-    if (phoneDigits.length < 10 || loadCustomerSession(slug)?.phone !== phoneDigits) return setProfile(null);
+    const s = loadCustomerSession(slug);
+    setCustomerToken(phoneDigits.length >= 10 && s?.phone === phoneDigits ? s.token : null);
+    if (phoneDigits.length < 10 || s?.phone !== phoneDigits) return setProfile(null);
     let alive = true;
     void fetchProfile(slug, phoneDigits).then((p) => {
       if (!alive) return;
@@ -1191,6 +1198,7 @@ function Checkout({
           useCashback: useCashback || undefined,
           scheduledFor,
         },
+        headers: customerToken ? { 'x-customer-token': customerToken } : undefined,
       });
     const t = setTimeout(async () => {
       try {
@@ -1219,7 +1227,7 @@ function Checkout({
       alive = false;
       clearTimeout(t);
     };
-  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback]);
+  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback, customerToken]);
 
   const discount = quote?.coupon ? quote.discountCents : 0;
   const special = quote?.platformDiscountCents ?? 0;
@@ -1283,7 +1291,7 @@ function Checkout({
             ...(bday ? { birthDay: bday.day, birthMonth: bday.month } : {}),
             // Só manda quando marcou: sem tocar, a escolha anterior continua valendo.
             ...(optIn ? { marketingOptIn: true } : {}),
-            ...(profile ? { token: profile.token } : {}),
+            ...(customerToken ? { token: customerToken } : {}),
           },
           address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
@@ -1559,6 +1567,16 @@ function Checkout({
             error={rewardError}
             useCashback={useCashback}
             onCashback={setUseCashback}
+            confirm={
+              <PhoneConfirm
+                slug={slug}
+                phone={phone}
+                onConfirmed={(token, p) => {
+                  setCustomerToken(token);
+                  setProfile({ token, profile: p });
+                }}
+              />
+            }
           />
         )}
 

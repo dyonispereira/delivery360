@@ -41,6 +41,9 @@ import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 /** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
 const ADDRESS_TOLERANCE_METERS = 1000;
 
+/** Pontos e cashback são do cliente: só o telefone digitado não basta para usar. */
+const CONFIRM_TO_USE = 'Confirme seu WhatsApp com o código para usar seus pontos e seu cashback.';
+
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
 
@@ -524,6 +527,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       referralCode?: string;
       scheduledFor?: string;
       useCashback?: boolean;
+      /** O cliente confirmou este número pelo código do WhatsApp (só assim usa e vê pontos e cashback). */
+      confirmed?: boolean;
     },
     phone: string | null,
     /** Entrega sem bairro escolhido ainda: calcula sem taxa (só na prévia). */
@@ -658,7 +663,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (input.paymentMethod === 'CASH_ON_DELIVERY' && input.changeForCents != null && input.changeForCents < totalCents) {
       throw new BadRequestException(`O troco precisa ser para um valor maior que o total (R$ ${(totalCents / 100).toFixed(2).replace('.', ',')}).`);
     }
-    return { priced, costOf, coupon, boost, loyalty: fid, totalCents, scheduledFor, distance };
+    const fidQuote = { ...fid, confirmNeeded: !!phone && !input.confirmed };
+    return { priced, costOf, coupon, boost, loyalty: fidQuote, totalCents, scheduledFor, distance };
   }
 
   /**
@@ -667,7 +673,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    */
   private async cashbackQuote(
     tenantId: string,
-    input: { useCashback?: boolean; paymentMethod?: PaymentMethod },
+    input: { useCashback?: boolean; paymentMethod?: PaymentMethod; confirmed?: boolean },
     phone: string | null,
     subtotalCents: number,
     leftCents: number,
@@ -676,6 +682,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const off = { enabled: false, balanceCents: 0, usedCents: 0, bps: 0, minOrderCents: 0, note: null as string | null };
     if (!program.cashbackEnabled) return off;
     const info = { ...off, enabled: true, bps: program.cashbackBps, minOrderCents: program.cashbackMinOrderCents };
+    // Saldo de cashback só para quem confirmou o número pelo WhatsApp.
+    if (phone && !input.confirmed) return { ...info, note: input.useCashback ? CONFIRM_TO_USE : null };
     const customer = phone ? await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } }) : null;
     if (!customer) return info;
     const balanceCents = await cashbackBalance(this.prisma, tenantId, customer.id, program.cashbackExpireDays);
@@ -694,7 +702,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    */
   private async loyaltyFor(
     tenantId: string,
-    input: { rewardId?: string; referralCode?: string },
+    input: { rewardId?: string; referralCode?: string; confirmed?: boolean },
     phone: string | null,
     priced: ReturnType<typeof priceOrder>,
     couponCents: number,
@@ -705,7 +713,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
     const [balance, earned, levels] = customer
       ? await Promise.all([
-          program.enabled ? pointsBalance(this.prisma, tenantId, customer.id, program.expireDays) : 0,
+          // Saldo de pontos só para quem confirmou o número: só o telefone não basta para ver ou gastar.
+          program.enabled && input.confirmed ? pointsBalance(this.prisma, tenantId, customer.id, program.expireDays) : 0,
           program.clubEnabled ? earnedLastYear(this.prisma, tenantId, customer.id) : 0,
           program.clubEnabled ? this.prisma.clubLevel.findMany({ where: { tenantId } }) : [],
         ])
@@ -716,6 +725,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (input.rewardId) {
       if (!program.enabled) throw new BadRequestException('Esta loja não está trocando pontos no momento.');
       if (!phone) throw new BadRequestException('Informe seu telefone para usar seus pontos.');
+      if (!input.confirmed) throw new BadRequestException(CONFIRM_TO_USE);
       reward = await this.prisma.loyaltyReward.findFirst({ where: { id: input.rewardId, tenantId } });
       if (!reward) throw new BadRequestException('Prêmio não encontrado.');
     }
@@ -833,13 +843,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Conta do carrinho antes de fechar: subtotal, taxa, promoções e cupom, calculados pelo servidor. */
-  async quotePublicOrder(slug: string, dto: QuoteOrderDto) {
+  async quotePublicOrder(slug: string, dto: QuoteOrderDto, customerToken?: string) {
     const store = await this.findPublicStore(slug);
     const phone = dto.phone ? normalizePhone(dto.phone) : null;
+    const confirmed = !!phone && readCustomerToken(customerToken, store.tenantId, customerSecret()) === phone;
     // Antes de escolher o bairro a taxa ainda não existe: calcula sem ela.
     const location = { lat: dto.lat, lng: dto.lng };
     const zoneless = dto.type === 'DELIVERY' && !dto.zoneId && !(isGeoPoint(location) && this.publicDistance(store));
-    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location }, phone, zoneless);
+    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location, confirmed }, phone, zoneless);
     return {
       subtotalCents: priced.subtotalCents,
       promoDiscountCents: priced.promoDiscountCents,
@@ -858,6 +869,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         referralNote: loyalty.referralNote,
         cashback: loyalty.cashback,
         totalCents: loyalty.totalCents,
+        /** Tem telefone, mas não confirmou o WhatsApp: pontos e cashback ficam escondidos até confirmar. */
+        confirmNeeded: loyalty.confirmNeeded,
       },
       totalCents,
       zonePending: zoneless,
@@ -882,9 +895,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const checked = dto.type === 'DELIVERY' && dto.address ? await this.checkedLocation(store, dto.address) : null;
     const location = checked?.point ?? null;
+    // Número confirmado pelo WhatsApp: só assim usa pontos e cashback (e muda um cadastro que já existe).
+    const verified = readCustomerToken(dto.customer.token, tenantId, customerSecret()) === phone;
     const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor, distance } = await this.quoteFor(
       store,
-      { ...dto, zoneId: dto.address?.zoneId, location },
+      { ...dto, zoneId: dto.address?.zoneId, location, confirmed: verified },
       phone,
     );
 
@@ -919,7 +934,6 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda
       // com o WhatsApp confirmado (digitar o número de outra pessoa não altera o cadastro dela).
       const existing = await tx.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } });
-      const verified = readCustomerToken(dto.customer.token, tenantId, customerSecret()) === phone;
       const canEdit = !existing || verified;
       const payment = {
         ...(document ? { document } : {}),
@@ -960,6 +974,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           status,
           customerName: dto.customer.name.trim(),
           customerPhone: phone,
+          customerVerified: verified,
           addressStreet: dto.type === 'DELIVERY' ? dto.address!.street.trim() : null,
           addressNumber: dto.type === 'DELIVERY' ? dto.address!.number.trim() : null,
           addressComplement: dto.type === 'DELIVERY' ? dto.address!.complement?.trim() || null : null,
@@ -1185,11 +1200,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     status: OrderStatus;
     totalCents: number;
     deliveryFeeCents: number;
+    customerVerified: boolean;
     customer: { id: string; referralCode: string | null };
   }) {
     if (order.channel !== 'LOJA' || order.type === 'DINE_IN' || order.type === 'COUNTER') return null;
     const program = await loyaltyProgram(this.prisma, order.tenantId);
     if (!program.enabled && !program.referralEnabled && !program.cashbackEnabled) return null;
+    // Saldo e código de indicação são do dono do número: só aparecem se o pedido foi feito com o WhatsApp confirmado.
+    const verified = order.customerVerified;
     const cbEarned = program.cashbackEnabled
       ? await this.prisma.cashbackTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { cents: true } })
       : null;
@@ -1197,7 +1215,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       ? {
           orderCents: order.status === 'CANCELLED' ? 0 : (cbEarned?.cents ?? cashbackFor(order.totalCents, order.deliveryFeeCents, program.cashbackBps)),
           earned: !!cbEarned,
-          balanceCents: await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays),
+          balanceCents: verified ? await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays) : null,
           expireDays: program.cashbackExpireDays,
         }
       : null;
@@ -1207,8 +1225,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       pointsEnabled: program.enabled,
       orderPoints: points,
       orderPointsEarned: !!earned,
-      balance: program.enabled ? await pointsBalance(this.prisma, order.tenantId, order.customer.id, program.expireDays) : 0,
-      referral: program.referralEnabled && order.customer.referralCode
+      balance: !verified ? null : program.enabled ? await pointsBalance(this.prisma, order.tenantId, order.customer.id, program.expireDays) : 0,
+      referral: verified && program.referralEnabled && order.customer.referralCode
         ? { code: order.customer.referralCode, friendCents: program.referralFriendCents, referrerPoints: program.referralReferrerPoints, minOrderCents: program.referralMinOrderCents }
         : null,
       cashback,

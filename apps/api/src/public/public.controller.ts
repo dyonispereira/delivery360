@@ -8,6 +8,7 @@ import { OrdersService } from '../cardapio/orders.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { normalizePhone } from '../cardapio/order-pricing';
+import { customerSecret, readCustomerToken } from '../cardapio/customer-session';
 
 /** Rotas abertas da loja online (sem login). */
 @Public()
@@ -62,17 +63,19 @@ export class PublicController {
   }
 
   /**
-   * Fidelidade da loja: regras, prêmios e níveis. Com o telefone, o saldo e o nível do cliente
-   * (sem nome nem dados pessoais). Limite por IP para ninguém varrer telefones.
+   * Fidelidade da loja: regras, prêmios e níveis. Com o telefone confirmado pelo WhatsApp (cabeçalho
+   * x-customer-token), o saldo e o nível do cliente. Limite por IP para ninguém varrer telefones.
    */
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 20, ttl: 60_000 } })
   @Get('stores/:slug/fidelidade')
-  async loyaltyInfo(@Param('slug') slug: string, @Query('telefone') phone?: string) {
+  async loyaltyInfo(@Param('slug') slug: string, @Query('telefone') phone?: string, @Headers('x-customer-token') customerToken?: string) {
     const store = await this.orders.findPublicStore(slug);
     const program = await this.loyalty.publicProgram(store.tenantId);
     if (!program || !phone) return { program, customer: null };
     const digits = normalizePhone(phone);
     if (!digits) throw new BadRequestException('Informe um telefone com DDD.');
+    // Saldo e nível só para quem confirmou o número pelo WhatsApp (o telefone sozinho não mostra nada).
+    if (readCustomerToken(customerToken, store.tenantId, customerSecret()) !== digits) return { program, customer: null, confirmNeeded: true };
     return { program, customer: await this.loyalty.customerStatus(store.tenantId, digits) };
   }
 
@@ -95,8 +98,8 @@ export class PublicController {
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 30, ttl: 60_000 } })
   @Post('stores/:slug/quote')
   @HttpCode(200)
-  quote(@Param('slug') slug: string, @Body() dto: QuoteOrderDto) {
-    return this.orders.quotePublicOrder(slug, dto);
+  quote(@Param('slug') slug: string, @Body() dto: QuoteOrderDto, @Headers('x-customer-token') customerToken?: string) {
+    return this.orders.quotePublicOrder(slug, dto, customerToken);
   }
 
   @Get('orders/:code')

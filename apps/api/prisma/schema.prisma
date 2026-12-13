@@ -696,6 +696,8 @@ model Order {
   status                  OrderStatus
   customerName            String               @map("customer_name")
   customerPhone           String               @map("customer_phone")
+  /// Pedido do cardápio feito com o WhatsApp confirmado pelo código: só então o acompanhamento mostra saldo e código de indicação.
+  customerVerified        Boolean              @default(false) @map("customer_verified")
   addressStreet           String?              @map("address_street")
   addressNumber           String?              @map("address_number")
   addressComplement       String?              @map("address_complement")
