@@ -16,6 +16,7 @@ import {
 } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useRequestKey } from '@/lib/request-key';
 import { useSession } from '@/lib/session-context';
 import { useCurrentTenant } from '../tenant-context';
 import { playAlert, soundUnlocked, unlockSound } from '../pedidos/board';
@@ -632,6 +633,8 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
   }
   const setQty = (key: string, q: number) => setCart((cur) => (q <= 0 ? cur.filter((l) => l.key !== key) : cur.map((l) => (l.key === key ? { ...l, quantity: Math.min(50, q) } : l))));
 
+  // Mesma rodada mandada de novo (a resposta se perdeu): o servidor devolve a que já existe.
+  const requestKey = useRequestKey(JSON.stringify(cart.map((l) => [l.product.id, l.quantity, l.optionIds, l.notes])));
   async function send() {
     setSending(true);
     setError(null);
@@ -643,6 +646,7 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
           items: cart.map((l) => ({ productId: l.product.id, quantity: l.quantity, optionIds: l.optionIds, notes: l.notes || undefined })),
           notes: notes.trim() || undefined,
           people: people || undefined,
+          requestKey,
         },
       });
       onSent(res.number);

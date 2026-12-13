@@ -210,6 +210,22 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect((await http().get('/public/orders/naoexiste123')).status).toBe(404);
   });
 
+  it('pedido repetido pelo checkout (resposta perdida, toque duplo) devolve o mesmo pedido e o mesmo Pix', async () => {
+    const body = orderBody({ requestKey: 'checkout-repetido-0001' });
+    const a = await http().post(`/public/stores/${slug}/orders`).send(body);
+    const b = await http().post(`/public/stores/${slug}/orders`).send(body);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body.trackingCode).toBe(a.body.trackingCode);
+    expect(b.body.payment.pixCopyPaste).toBe(a.body.payment.pixCopyPaste);
+    const together = await Promise.all([1, 2, 3].map(() => http().post(`/public/stores/${slug}/orders`).send(orderBody({ requestKey: 'checkout-junto-0002' }))));
+    expect(together.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(new Set(together.map((r) => r.body.trackingCode)).size).toBe(1);
+    // A chave vale para o mesmo telefone: outra pessoa com a mesma chave faz o próprio pedido.
+    const other = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ requestKey: 'checkout-repetido-0001', customer: { name: 'Outra Pessoa', phone: '(11) 91234-0000' } }));
+    expect(other.status).toBe(201);
+    expect(other.body.trackingCode).not.toBe(a.body.trackingCode);
+  });
+
   it('painel: pedido segue o fluxo de status e o cliente acompanha', async () => {
     const created = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }));
     const code = created.body.trackingCode;

@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
 import { api, type ApiError } from '@/lib/api';
+import { useRequestKey } from '@/lib/request-key';
 
 /** O que a loja sabe da mesa do QR Code (GET /public/mesa/:token). */
 export interface MesaInfo {
@@ -101,6 +102,7 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const subtotal = cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
+  const requestKey = useRequestKey(JSON.stringify(cart.map((i) => [i.productId, i.quantity, i.optionIds, i.notes])));
   const setQty = (key: string, q: number) => {
     const next = q <= 0 ? cart.filter((i) => i.key !== key) : cart.map((i) => (i.key === key ? { ...i, quantity: Math.min(50, q) } : i));
     onCart(next);
@@ -117,6 +119,7 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
         body: {
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           notes: notes.trim() || undefined,
+          requestKey,
         },
       });
       onSent(r.table, r.number);

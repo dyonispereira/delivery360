@@ -266,6 +266,8 @@ export class AddressInputDto {
 
 export class CreateOrderDto {
   @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
+  /** Chave do checkout para este pedido: mandar de novo (resposta perdida, duplo toque) devolve o mesmo pedido e o mesmo Pix. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
   @ValidateNested() @Type(() => CustomerInputDto) customer: CustomerInputDto;
   @IsOptional() @ValidateNested() @Type(() => AddressInputDto) address?: AddressInputDto;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
@@ -544,6 +546,8 @@ export class TabItemDto {
 /** Uma rodada lançada pelo garçom: vai direto para a cozinha e soma na conta da mesa. */
 export class TableOrderDto {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TabItemDto) items: TabItemDto[];
+  /** Chave da tela para esta rodada: mandar de novo (resposta perdida, duplo toque) devolve a mesma rodada. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
   @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
@@ -654,6 +658,8 @@ export class PdvPaymentDto {
 
 export class PdvSaleDto {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TabItemDto) items: TabItemDto[];
+  /** Chave da tela para esta venda: mandar de novo (resposta perdida, duplo clique) devolve a mesma venda. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
   @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
   @IsOptional() @IsString() @MaxLength(60) customerName?: string;
   /** CPF ou CNPJ na nota. */
