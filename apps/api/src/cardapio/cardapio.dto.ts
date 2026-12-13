@@ -522,12 +522,16 @@ export class CampaignParticipationDto {
 export class TableDto {
   @IsString() @MinLength(1) @MaxLength(40) name: string;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) position?: number;
+  /** Lugares da mesa (referência). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) capacity?: number | null;
 }
 
 export class UpdateTableDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
+  /** Lugares da mesa; null apaga (volta a "não informado"). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) capacity?: number | null;
 }
 
 /** Cria várias mesas de uma vez: "Mesa 1" até "Mesa N" (as que já existem ficam como estão). */
@@ -555,9 +559,9 @@ export class TableOrderDto {
 export class TableQrDto {
   @IsBoolean() enabled: boolean;
 }
-/** Cliente na mesa: chamar o garçom (WAITER) ou pedir a conta (BILL). */
+/** Cliente na mesa: pedir a conta (BILL). "Chamar garçom" saiu (13/12): o garçom passa na mesa e o pedido vai pelo QR/totem. */
 export class TableCallDto {
-  @IsIn(['WAITER', 'BILL']) reason: 'WAITER' | 'BILL';
+  @IsIn(['BILL']) reason: 'BILL';
 }
 
 const TAB_METHODS = ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as const;
@@ -573,6 +577,8 @@ export class CloseTabDto {
    * KEEP deixa a cozinha terminar (sai como viagem ou entrega depois). Sem escolher, a API pergunta.
    */
   @IsOptional() @IsIn(['FINISH', 'KEEP']) kitchen?: 'FINISH' | 'KEEP';
+  /** Recebimento externo (maquininha fora do sistema): registra o que falta como cartão e libera a mesa. */
+  @IsOptional() @IsBoolean() external?: boolean;
 }
 
 /** Um pagamento da conta da mesa (um cartão, um Pix, dinheiro). */
@@ -583,7 +589,9 @@ export class TabPaymentDto {
 }
 
 export class UpdateTabDto {
-  @IsBoolean() serviceFee: boolean;
+  @IsOptional() @IsBoolean() serviceFee?: boolean;
+  /** Quantidade real de pessoas na mesa (corrige a do início do atendimento). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
 
 export class ServiceFeeDto {

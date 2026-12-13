@@ -121,8 +121,13 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - conta da mesa com taxa de serviço opcional, divisão e vários pagamentos;
   - o garçom só vê as mesas dele;
   - QR Code na mesa (liga em "Mesas e taxa de serviço", imprime a folha): o cliente abre `/mesa/<código>`, pede direto
-    para a cozinha (entra na conta da mesa, rodada "Cliente (QR)"), chama o garçom ou pede a conta; o salão mostra
-    "Mesas chamando" com som e botão "Atendido". Trocar código invalida o QR antigo. API em `salao.service.ts`.
+    para a cozinha (entra na conta da mesa, rodada "Cliente (QR)") e vê a conta; a conta é pedida ao garçom. Trocar código invalida o QR antigo. API em `salao.service.ts`.
+  - painel (PR #126): grade verde (livre, com lugares) e vermelho suave (em atendimento: pessoas, tempo, saldo
+    `total − pago`); topo com ocupação, a receber e filtros Todas/Livres/Em atendimento/Precisam de ação; ordem por
+    prioridade (pronto para servir → paga para liberar, empate = espera mais antiga; "chamar garçom" e "pedir a conta" saíram do QR a pedido do Dyonis: o cliente pede ao garçom) ou
+    número; filtro por garçom. O botão do cartão é Fechar conta (mesa paga: Liberar mesa); no fechamento, "Recebimento externo" (maquininha por fora, `POST tabs/:id/close { external: true }`) registra o que falta como cartão e libera a mesa, deixando a cozinha terminar; "Na cozinha" conta **rodadas**. Regra pura em
+    `shared/salao-panel.ts`. `DiningTable.capacity` opcional (nunca inventado); pessoas com +/− na abertura e corrigidas
+    na mesa (`PATCH tabs/:id { people }`). Liberar a mesa encerra os chamados dela. Atualiza pelo polling de 6 s.
 - **Fidelidade:** programa, prêmios, níveis, clientes e extrato.
 - **Cardápio e pedidos:** cardápio, loja online, horários de agendamento, bairros, cupons, canais (iFood, 99Food, Keeta),
   pagamento online (Asaas) e WhatsApp.
@@ -316,6 +321,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
 | #65 | Planos e módulos com preço, PDV e Salão como módulos próprios, mensalidade na fatura mensal, `/admin/planos`, `GET /public/catalog`, preços no site |
 | #118 | Portal de vendas abre na Proposta (montador central em etapas); aba Visitas com resultados e observações; visita → proposta → cobrança, idempotente |
+| #126 | Painel do salão: sinais por mesa, filtros, prioridade, lugares e pessoas |
 | #120 | Cadastro do cliente no cardápio (convite, código pelo WhatsApp, aniversário) e campanhas só para quem autorizou ofertas |
 | #70 | Argumento de venda ao lado do plano na tela do vendedor (texto padrão sem prometer número, editável em Admin → Vendas) |
 | #69 | Plano anual à vista no portal de vendas: cards anual × mensal, limites 35/40/45%, cobrança única (Pix/cartão), 12 meses pagos sem fatura mensal |

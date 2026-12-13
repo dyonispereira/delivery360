@@ -7,6 +7,7 @@ export * from './channels';
 export * from './reorder';
 export * from './promo';
 export * from './salao';
+export * from './salao-panel';
 export * from './pdv';
 export * from './totem';
 export * from './org-chart';

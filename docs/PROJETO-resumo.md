@@ -56,8 +56,8 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); cupom não fiscal ou NFC-e por
   venda; impressão térmica (10 modelos prontos, 58/80 mm) e PDF.
 - **Totem:** autoatendimento por toque, senha, comer aqui/levar; paga no caixa (sem maquininha integrada).
-- **Salão/garçom:** mesas, rodadas, conta com taxa de serviço e divisão; QR Code na mesa (cliente pede, chama garçom,
-  pede a conta).
+- **Salão/garçom:** mesas, rodadas, conta com taxa de serviço e divisão; QR Code na mesa (cliente pede e vê a conta); painel com ocupação, a receber, filtros e prioridade por sinal (pronto, paga para
+  liberar), Fechar conta com Recebimento externo, lugares da mesa e pessoas corrigíveis (`shared/salao-panel.ts`).
 - **Entregas:** motoboy por link secreto, lotes, código de 4 dígitos (final do telefone do cliente), ocorrências,
   mapa ao vivo. App nativo ainda não existe (tela web).
 - **Gestão:** plano de contas, contas a pagar/receber, DRE, indicadores (vendas por origem, horário, curva ABC,

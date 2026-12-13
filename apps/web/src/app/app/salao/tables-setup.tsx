@@ -112,7 +112,7 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
         ) : (
           <ul className="divide-y divide-zinc-100">
             {active.map((t) => (
-              <TableRow key={t.id} table={t} onRename={(n) => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'PATCH', tenant: true, body: { name: n } }))} onRemove={() => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'DELETE', tenant: true }), `${t.name} removida.`)} />
+              <TableRow key={t.id} table={t} onSave={(body) => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'PATCH', tenant: true, body }))} onRemove={() => void run(() => api(`/cardapio/salao/tables/${t.id}`, { method: 'DELETE', tenant: true }), `${t.name} removida.`)} />
             ))}
           </ul>
         )}
@@ -135,19 +135,22 @@ export function TablesSetup({ feeBps, onBack, onChanged }: { feeBps: number; onB
   );
 }
 
-function TableRow({ table, onRename, onRemove }: { table: SalaoTable; onRename: (name: string) => void; onRemove: () => void }) {
+/** Lugares: referência para o garçom (a mesa pode receber mais gente). Vazio = não informado. */
+function TableRow({ table, onSave, onRemove }: { table: SalaoTable; onSave: (body: { name: string; capacity: number | null }) => void; onRemove: () => void }) {
   const [edit, setEdit] = useState(false);
   const [name, setName] = useState(table.name);
+  const [seats, setSeats] = useState(table.capacity ? String(table.capacity) : '');
   return (
     <li className="flex items-center gap-2 py-2">
       {edit ? (
         <>
-          <input className="input flex-1" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Nome da mesa" />
+          <input className="input min-w-0 flex-1" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Nome da mesa" />
+          <input className="input w-20" inputMode="numeric" placeholder="Lugares" value={seats} onChange={(e) => setSeats(e.target.value.replace(/\D/g, '').slice(0, 2))} aria-label="Lugares da mesa" />
           <button
             className="btn-primary py-1.5"
             disabled={!name.trim()}
             onClick={() => {
-              onRename(name.trim());
+              onSave({ name: name.trim(), capacity: Number(seats) > 0 ? Number(seats) : null });
               setEdit(false);
             }}
           >
@@ -156,10 +159,13 @@ function TableRow({ table, onRename, onRemove }: { table: SalaoTable; onRename: 
         </>
       ) : (
         <>
-          <span className="flex-1 font-medium">{table.name}</span>
+          <span className="flex-1 font-medium">
+            {table.name}
+            {table.capacity ? <span className="ml-1 text-xs font-normal text-zinc-500">· {table.capacity} lugares</span> : null}
+          </span>
           {table.tab && <span className="text-xs text-orange-700">conta aberta</span>}
           <button className="btn-ghost py-1.5 text-xs" onClick={() => setEdit(true)}>
-            Renomear
+            Editar
           </button>
           <button className="btn-ghost py-1.5 text-xs text-red-600" disabled={!!table.tab} onClick={onRemove}>
             Remover

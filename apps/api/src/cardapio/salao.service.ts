@@ -46,7 +46,17 @@ export class SalaoService {
           tabs: {
             where: { status: 'OPEN' },
             take: 1,
-            include: { orders: { select: { status: true, totalCents: true } }, payments: { select: { amountCents: true } } },
+            include: {
+              orders: {
+                select: {
+                  status: true,
+                  totalCents: true,
+                  updatedAt: true,
+                  statusHistory: { where: { status: 'READY' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
+                },
+              },
+              payments: { select: { amountCents: true, createdAt: true } },
+            },
           },
         },
       }),
@@ -62,6 +72,7 @@ export class SalaoService {
           name: t.name,
           position: t.position,
           active: t.active,
+          capacity: t.capacity,
           tab: tab
             ? {
                 id: tab.id,
@@ -76,6 +87,18 @@ export class SalaoService {
                 rounds: live.length,
                 readyCount: live.filter((o) => o.status === 'READY').length,
                 kitchenCount: live.filter((o) => KITCHEN.includes(o.status)).length,
+                // Espera do garçom: desde que a rodada pronta mais antiga ficou pronta.
+                readySince:
+                  live
+                    .filter((o) => o.status === 'READY')
+                    .map((o) => (o.statusHistory[0]?.createdAt ?? o.updatedAt).getTime())
+                    .sort((a, b) => a - b)
+                    .map((ms) => new Date(ms).toISOString())[0] ?? null,
+                lastPaymentAt:
+                  tab.payments
+                    .map((p) => p.createdAt.getTime())
+                    .sort((a, b) => b - a)
+                    .map((ms) => new Date(ms).toISOString())[0] ?? null,
                 waiterId: tab.waiterId,
                 waiterName: tab.waiterName,
               }
@@ -89,7 +112,7 @@ export class SalaoService {
     const name = dto.name.trim();
     const last = await this.prisma.diningTable.aggregate({ where: { tenantId }, _max: { position: true } });
     try {
-      return await this.prisma.diningTable.create({ data: { tenantId, name, position: dto.position ?? (last._max.position ?? -1) + 1 } });
+      return await this.prisma.diningTable.create({ data: { tenantId, name, capacity: dto.capacity ?? null, position: dto.position ?? (last._max.position ?? -1) + 1 } });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException(`Já existe a mesa "${name}".`);
       throw e;
@@ -115,7 +138,7 @@ export class SalaoService {
     try {
       return await this.prisma.diningTable.update({
         where: { id },
-        data: { name: dto.name?.trim(), position: dto.position, active: dto.active },
+        data: { name: dto.name?.trim(), position: dto.position, active: dto.active, capacity: dto.capacity },
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException(`Já existe a mesa "${dto.name?.trim()}".`);
@@ -329,7 +352,7 @@ export class SalaoService {
     const store = t.tenant.store!;
     const tab = await this.prisma.tableTab.findUnique({ where: { openKey: t.id }, select: { id: true } });
     const detail = tab ? await this.tabDetail(t.tenantId, tab.id) : null;
-    const calls = await this.prisma.tableCall.findMany({ where: { tableId: t.id, resolvedAt: null }, select: { reason: true } });
+    const calls = await this.prisma.tableCall.findMany({ where: { tableId: t.id, resolvedAt: null, reason: 'BILL' }, select: { reason: true } });
     return {
       slug: store.slug,
       storeName: store.displayName,
@@ -358,7 +381,7 @@ export class SalaoService {
   }
 
   /** Cliente chama o garçom ou pede a conta. Um chamado aberto por motivo (apertar de novo não repete). */
-  async callWaiter(token: string, reason: 'WAITER' | 'BILL') {
+  async callWaiter(token: string, reason: 'BILL') {
     const t = await this.tableByToken(token);
     if (!t.tenant.store!.tableQrEnabled) throw new BadRequestException('Chame o garçom pessoalmente.');
     const open = await this.prisma.tableCall.findFirst({ where: { tableId: t.id, reason, resolvedAt: null } });
@@ -368,7 +391,7 @@ export class SalaoService {
 
   /** Chamados abertos, do mais antigo para o mais novo (tela do garçom). */
   async openCalls(tenantId: string) {
-    const calls = await this.prisma.tableCall.findMany({ where: { tenantId, resolvedAt: null }, orderBy: { createdAt: 'asc' }, take: 50 });
+    const calls = await this.prisma.tableCall.findMany({ where: { tenantId, resolvedAt: null, reason: 'BILL' }, orderBy: { createdAt: 'asc' }, take: 50 });
     return calls.map((c) => ({ id: c.id, tableId: c.tableId, tableName: c.tableName, reason: c.reason, createdAt: c.createdAt.toISOString() }));
   }
 
@@ -452,6 +475,13 @@ export class SalaoService {
   async updateTab(tenantId: string, userId: string, tabId: string, dto: UpdateTabDto) {
     await this.prisma.$transaction(async (tx) => {
       await this.lockOpenTab(tx, tenantId, tabId);
+      if (dto.people !== undefined) {
+        // Quantidade real de pessoas (pode passar dos lugares da mesa). Não mexe em valores.
+        const before = await tx.tableTab.findUnique({ where: { id: tabId }, select: { people: true } });
+        await tx.tableTab.update({ where: { id: tabId }, data: { people: dto.people } });
+        await this.audit.log({ tenantId, userId, action: 'tab.people', entity: 'table_tab', entityId: tabId, before: { people: before?.people ?? null }, after: { people: dto.people } }, tx);
+      }
+      if (dto.serviceFee === undefined) return;
       await tx.tableTab.update({ where: { id: tabId }, data: { serviceFee: dto.serviceFee } });
       const { paidCents, totalCents } = await this.loadTab(tx, tenantId, tabId);
       if (paidCents > totalCents) {
@@ -516,7 +546,11 @@ export class SalaoService {
       await this.lockOpenTab(tx, tenantId, tabId);
       if (dto.serviceFee !== undefined) await tx.tableTab.update({ where: { id: tabId }, data: { serviceFee: dto.serviceFee } });
       let state = await this.loadTab(tx, tenantId, tabId);
-      if (dto.paymentMethod && state.paidCents === 0 && state.remainingCents > 0) {
+      if (dto.external && state.remainingCents > 0) {
+        // Recebimento externo: a maquininha passou por fora do sistema. Registra o que falta como cartão e conclui.
+        await tx.tabPayment.create({ data: { tenantId, tabId, method: 'CARD_ON_DELIVERY', amountCents: state.remainingCents, label: 'Recebimento externo', userId } });
+        state = await this.loadTab(tx, tenantId, tabId);
+      } else if (dto.paymentMethod && state.paidCents === 0 && state.remainingCents > 0) {
         if (dto.paymentMethod === 'CASH_ON_DELIVERY') await this.requireCashDrawer(tx, tenantId);
         await tx.tabPayment.create({ data: { tenantId, tabId, method: dto.paymentMethod, amountCents: state.remainingCents, userId } });
         state = await this.loadTab(tx, tenantId, tabId);
@@ -527,6 +561,8 @@ export class SalaoService {
 
       // Pagamento e produção são coisas separadas: com pedido ainda na cozinha, a equipe decide o que fazer.
       const inKitchen = tab.orders.filter((o) => o.status === 'PAID' || o.status === 'IN_PREPARATION');
+      // Recebimento externo não trava: com pedido na cozinha, a cozinha termina (fluxo do PR #99).
+      if (dto.external && !dto.kitchen) dto.kitchen = 'KEEP';
       if (inKitchen.length && !dto.kitchen) {
         throw new ConflictException(
           `${inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está` : `Os pedidos ${inKitchen.map((o) => `#${o.number}`).join(', ')} ainda estão`} na cozinha. ` +
@@ -561,6 +597,8 @@ export class SalaoService {
         // Venda por pedido: só imposto e descontos (o dinheiro entra pelos pagamentos da conta, abaixo).
         await this.orders.publishReceived(tx, o.id, tenantId, o.totalCents, main);
       }
+      // Mesa liberada: chamados abertos dela (garçom, conta) ficam atendidos.
+      await tx.tableCall.updateMany({ where: { tenantId, tableId: tab.tableId, resolvedAt: null }, data: { resolvedAt: now, resolvedById: userId } });
       // Cada pagamento entra no caixa com a sua forma (cartão 1, cartão 2, Pix...), com a parte da taxa de serviço.
       if (paidCents > 0) await this.events.publish(tenantId, 'salao.conta_fechada', { tabId }, tx);
       await this.audit.log(

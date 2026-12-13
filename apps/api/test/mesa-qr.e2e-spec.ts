@@ -122,20 +122,6 @@ describe('Salão: pedido pelo QR Code da mesa e chamar o garçom (e2e)', () => {
     expect(await prisma.order.count({ where: { tenantId } })).toBe(before + 2);
   });
 
-  it('chamar o garçom e pedir a conta: aparece para o garçom até ele atender', async () => {
-    await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'WAITER' });
-    const again = await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'WAITER' });
-    expect(again.body.pendingCalls).toEqual(['WAITER']);
-    expect((await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'DANCE' })).status).toBe(400);
-    await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'BILL' });
-
-    const calls = (await waiter().get('/cardapio/salao/calls')).body;
-    expect(calls.map((c: { reason: string; tableName: string }) => `${c.tableName}:${c.reason}`)).toEqual(['Mesa 1:WAITER', 'Mesa 1:BILL']);
-    const left = (await waiter().post(`/cardapio/salao/calls/${calls[0].id}/done`)).body;
-    expect(left).toHaveLength(1);
-    expect((await http().get(`/public/mesa/${ids.qr1}`)).body.pendingCalls).toEqual(['BILL']);
-  });
-
   it('trocar o código: o QR antigo para de funcionar', async () => {
     const mesa1 = (await owner().get('/cardapio/salao/qr')).body.tables[0];
     const novo = (await owner().post(`/cardapio/salao/tables/${mesa1.id}/qr/reset`)).body.tables[0].token;
