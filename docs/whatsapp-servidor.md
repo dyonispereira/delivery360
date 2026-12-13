@@ -1,14 +1,14 @@
 # WhatsApp das lojas num servidor fixo (Evolution API no Render)
 
-Antes a Evolution API rodava no Mac do Dyonis com um túnel `trycloudflare` (pasta `infra/whatsapp-local`):
+Até 13/12/2026 a Evolution API rodava no Mac do Dyonis com um túnel `trycloudflare` (pasta `infra/whatsapp-local`):
 quando o Mac desligava, os avisos de pedido e o informe diário paravam. Agora ela roda no Render, ligada 24h.
 
 ## O que existe no Render (conta do Dyonis)
 
 | Recurso | Tipo | Plano | Custo |
 |---|---|---|---|
-| `restora360-whatsapp` | Private Service (Docker `evoapicloud/evolution-api`, versão fixa) | Starter | US$ 7/mês |
-| `restora360-whatsapp-db` | Postgres só do WhatsApp | Basic 256 MB | US$ 6/mês |
+| `restora360-whatsapp` | Private Service (Docker `evoapicloud/evolution-api:v2.3.8`), id `srv-dcfi6kff3r2c738uligg` | Starter | US$ 7/mês |
+| `restora360-whatsapp-db` | Postgres 17 só do WhatsApp (`dpg-dcfi64tg1s2s73am5j2g-a`, sem acesso externo) | Basic 256 MB | US$ 6/mês |
 
 - Serviço **privado**: não tem endereço público; só o `delivery360` fala com ele pela rede interna do Render
   (`WHATSAPP_API_URL=http://restora360-whatsapp:8080`). Menos exposição na internet.
