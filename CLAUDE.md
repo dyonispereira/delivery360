@@ -57,7 +57,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Restora360 não guarda dinheiro.
    - Estorno e chargeback avisados pelo Asaas: pagamento vira REFUNDED e `pedido.estornado` lança a devolução 2.5 já paga; chargeback ganho volta (`pedido.estorno_revertido`). Estorno parcial só anota no pedido.
    - Comissão da Restora360: split do Asaas (`payments/commission.service.ts`, `/admin/comissao`), DRE 2.6; regra pura em `@delivery360/shared` (`commissionCents`). Vendas sem split (fora do Asaas ou split que não saiu): fatura mensal pelo Asaas da GestorPec (`src/comissao/`). Relatório da plataforma: `/admin/financeiro` (`comissao/platform-report.ts`).
-3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API).
+3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API, Private Service `restora360-whatsapp` no Render com banco próprio; `docs/whatsapp-servidor.md`).
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;
    - use `orderOrigin()` de `@delivery360/shared`.

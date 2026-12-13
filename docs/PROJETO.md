@@ -52,7 +52,7 @@ Referências de mercado:
 | Site e painel | Next.js 16 + Tailwind 4 (`apps/web`) |
 | Código comum | `packages/shared` (tipos e regras puras) |
 | Pagamento | Asaas (conta de cada restaurante), Pix e cartão com checkout transparente |
-| WhatsApp | Evolution API (número da loja via QR Code) |
+| WhatsApp | Evolution API (número da loja via QR Code), Private Service `restora360-whatsapp` no Render com Postgres próprio (`docs/whatsapp-servidor.md`) |
 | NFC-e | **Focus NFe** (conta GestorPec, PR #86) ou simulado; homologação primeiro. Ver `docs/nfce-focus.md` |
 | Hospedagem | Render, serviço `delivery360` (plano grátis, auto deploy da main): sistema em app.restora360.com.br, site em restora360.com.br. Piloto exige plano Starter (o grátis dorme e para o polling do iFood) |
 | Testes | Jest: cerca de 110 unitários e 119 e2e; o CI roda em todo PR |
