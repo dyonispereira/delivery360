@@ -47,6 +47,9 @@ const CONFIRM_TO_USE = 'Confirme seu WhatsApp com o código para usar seus ponto
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
 
+/** Cobrança vencida que não deu para conferir no gateway: depois deste tempo, o pedido é cancelado mesmo assim. */
+const EXPIRE_GRACE_MS = 24 * 3_600_000;
+
 /** Até quantos dias depois de receber o cliente ainda pode avaliar e dar gorjeta. */
 const FEEDBACK_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,6 +106,8 @@ export function trackingCode(): string {
 export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(OrdersService.name);
   private timer?: NodeJS.Timeout;
+  /** Uma rodada de expiração por vez (cada uma pode consultar o Asaas várias vezes). */
+  private expiring = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1089,7 +1094,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
   /** Página de acompanhamento: só quem tem o código vê. Não expõe dados de outros pedidos. */
   async getTracking(code: string) {
-    await this.expireStale();
+    await this.expireStale(new Date(), code);
     const order = await this.prisma.order.findUnique({
       where: { trackingCode: code },
       include: {
@@ -1392,7 +1397,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Os dados do cartão não são gravados nem logados; só o resultado fica no pedido.
    */
   async payWithCard(code: string, dto: PayCardDto, remoteIp: string) {
-    await this.expireStale();
+    await this.expireStale(new Date(), code);
     const order = await this.prisma.order.findUnique({
       where: { trackingCode: code },
       include: { payments: { where: { status: 'PENDING', method: 'CREDIT_CARD' }, take: 1 }, customer: true },
@@ -1448,13 +1453,35 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Pix ou cartão vencido: cancela o pedido que nunca foi pago. */
-  async expireStale(now = new Date()) {
+  /**
+   * Pix e cartão não pagos no prazo cancelam o pedido. Antes de cancelar, confere no Asaas: se o cliente já pagou
+   * (aviso atrasado ou perdido), o pedido entra como pago; se o cartão está em análise ou o Asaas não respondeu,
+   * espera a próxima rodada. A cobrança é cancelada no Asaas ANTES do pedido, para o cliente não conseguir pagar
+   * um pedido já cancelado. `trackingCode`: só o pedido da página de acompanhamento (não varre todas as lojas).
+   */
+  async expireStale(now = new Date(), trackingCode?: string) {
+    if (!trackingCode) {
+      if (this.expiring) return 0;
+      this.expiring = true;
+    }
+    try {
+      return await this.expireStaleRun(now, trackingCode);
+    } finally {
+      if (!trackingCode) this.expiring = false;
+    }
+  }
+
+  private async expireStaleRun(now: Date, trackingCode?: string) {
     const stale = await this.prisma.payment.findMany({
-      where: { status: 'PENDING', expiresAt: { lt: now }, order: { status: 'AWAITING_PAYMENT' } },
-      select: { id: true, orderId: true, tenantId: true, provider: true, externalId: true, method: true },
+      where: { status: 'PENDING', expiresAt: { lt: now }, order: { status: 'AWAITING_PAYMENT', ...(trackingCode ? { trackingCode } : {}) } },
+      select: { id: true, orderId: true, tenantId: true, provider: true, externalId: true, method: true, expiresAt: true },
+      orderBy: { expiresAt: 'asc' },
       take: 200,
     });
+    let expired = 0;
     for (const p of stale) {
+      if ((await this.gatewayVerdict(p, now)) !== 'expire') continue;
+      expired++;
       await this.prisma.$transaction(async (tx) => {
         const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
         if (res.count === 0) return;
@@ -1462,16 +1489,48 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         await refundOrderPoints(tx, p.orderId);
         await tx.orderStatusHistory.create({ data: { orderId: p.orderId, status: 'CANCELLED', note: p.method === 'CREDIT_CARD' ? 'Cartão não pago no prazo' : 'PIX não pago no prazo' } });
       });
-      // Cancela a cobrança no gateway para o cliente não pagar um pedido que já foi cancelado.
-      if (p.provider !== 'fake' && p.externalId) {
-        try {
-          await (await this.payments.gatewayFor(p.tenantId))?.cancelCharge(p.externalId);
-        } catch (e) {
-          this.log.warn(`Não consegui cancelar a cobrança ${p.externalId} no gateway: ${(e as Error).message}`);
-        }
-      }
     }
-    return stale.length;
+    return expired;
+  }
+
+  /**
+   * O que fazer com uma cobrança vencida: 'paid' (o cliente pagou: pedido confirmado), 'wait' (não deu para
+   * conferir agora, ou cartão em análise: tenta na próxima rodada) ou 'expire' (cobrança cancelada no gateway:
+   * pode cancelar o pedido). Depois de 24 h sem conseguir conferir, cancela mesmo assim.
+   */
+  private async gatewayVerdict(
+    p: { tenantId: string; provider: string; externalId: string | null; expiresAt: Date | null },
+    now: Date,
+  ): Promise<'paid' | 'wait' | 'expire'> {
+    if (p.provider === 'fake' || !p.externalId) return 'expire';
+    const externalId = p.externalId;
+    const giveUp = !!p.expiresAt && now.getTime() - p.expiresAt.getTime() > EXPIRE_GRACE_MS;
+    const gateway = await this.payments.gatewayFor(p.tenantId).catch(() => null);
+    if (!gateway || gateway.name !== p.provider) {
+      this.log.warn(`Cobrança ${externalId} vencida, mas a loja ${p.tenantId} não tem mais a conta ${p.provider} para conferir.`);
+      return giveUp ? 'expire' : 'wait';
+    }
+    const paidNow = async () => {
+      const s = await gateway.chargeStatus(externalId);
+      if (s.paid) await this.markPaid(p.provider, externalId, s.feeCents ?? 0);
+      return s;
+    };
+    try {
+      const s = await paidNow();
+      if (s.paid) {
+        this.log.warn(`Cobrança ${externalId} estava paga no gateway sem o aviso: pedido confirmado na conferência.`);
+        return 'paid';
+      }
+      if (s.pending && !giveUp) return 'wait';
+      await gateway.cancelCharge(externalId);
+      return 'expire';
+    } catch (e) {
+      // O cancelamento falha se o cliente pagou entre a consulta e o cancelamento: confere de novo.
+      const again = await paidNow().catch(() => null);
+      if (again?.paid) return 'paid';
+      this.log.warn(`Não consegui conferir/cancelar a cobrança vencida ${externalId}: ${(e as Error).message}`);
+      return giveUp ? 'expire' : 'wait';
+    }
   }
 
   // ---------- Restaurante ----------

@@ -132,7 +132,8 @@ export class AsaasClient {
   }
 
   getPayment(id: string) {
-    return this.call<AsaasPayment>('GET', `/payments/${encodeURIComponent(id)}`);
+    // Tempo limite: a rotina que expira pedidos consulta várias cobranças seguidas e não pode travar.
+    return this.call<AsaasPayment>('GET', `/payments/${encodeURIComponent(id)}`, undefined, AbortSignal.timeout(8_000));
   }
 
   pixQrCode(id: string) {
@@ -140,7 +141,7 @@ export class AsaasClient {
   }
 
   deletePayment(id: string) {
-    return this.call<{ deleted: boolean }>('DELETE', `/payments/${encodeURIComponent(id)}`);
+    return this.call<{ deleted: boolean }>('DELETE', `/payments/${encodeURIComponent(id)}`, undefined, AbortSignal.timeout(8_000));
   }
 
   async createWebhook(input: { url: string; email: string; authToken: string }) {

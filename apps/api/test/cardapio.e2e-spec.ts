@@ -16,6 +16,10 @@ const { setupApp } = require('../src/setup-app');
 const { PrismaService } = require('../src/prisma/prisma.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { PaymentAccountsService } = require('../src/payments/payment-accounts.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { OrdersService: Orders } = require('../src/cardapio/orders.service');
 
 describe('Cardápio, loja online e pedidos (e2e)', () => {
   let app: INestApplication;
@@ -204,6 +208,94 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(track.body.status).toBe('CANCELLED');
     expect(track.body.payment.status).toBe('EXPIRED');
     expect((await http().post(`/public/orders/${res.body.trackingCode}/simulate-payment`)).status).toBe(404);
+  });
+
+  describe('Pix vencido: confere no Asaas antes de cancelar', () => {
+    // Gateway de mentira no lugar do Asaas da loja: diz se a cobrança foi paga e registra os cancelamentos.
+    let charge: { paid: boolean; pending?: boolean; fail?: boolean; cancelFails?: boolean; payOnCancel?: boolean };
+    const cancelled: string[] = [];
+    const gateway = {
+      name: 'asaas',
+      requiresDocument: false,
+      chargeStatus: async () => {
+        if (charge.fail) throw new Error('Asaas fora do ar');
+        return { paid: charge.paid, pending: charge.pending, feeCents: charge.paid ? 99 : undefined };
+      },
+      cancelCharge: async (id: string) => {
+        if (charge.payOnCancel) charge.paid = true; // o cliente pagou no meio do caminho
+        if (charge.cancelFails || charge.payOnCancel) throw new Error('Asaas recusou o cancelamento');
+        cancelled.push(id);
+      },
+    };
+    let spy: jest.SpyInstance;
+    let stub = false;
+    beforeAll(() => {
+      const accounts = app.get(PaymentAccountsService);
+      const real = accounts.gatewayFor.bind(accounts);
+      // O pedido nasce com o Pix de teste; a conferência do vencido fala com o gateway de mentira.
+      spy = jest.spyOn(accounts, 'gatewayFor').mockImplementation(async (...args: unknown[]) => (stub ? gateway : real(args[0] as string)));
+    });
+    afterAll(() => spy.mockRestore());
+
+    /** Pedido Pix com a cobrança "no Asaas", vencida há `ago` ms. */
+    const stalePix = async (externalId: string, ago = 1000) => {
+      stub = false;
+      const res = await http().post(`/public/stores/${slug}/orders`).send(orderBody());
+      expect(res.status).toBe(201);
+      stub = true;
+      await prisma.payment.updateMany({
+        where: { order: { trackingCode: res.body.trackingCode } },
+        data: { provider: 'asaas', externalId, expiresAt: new Date(Date.now() - ago) },
+      });
+      return res.body.trackingCode as string;
+    };
+    const track = async (code: string) => (await http().get(`/public/orders/${code}`)).body;
+
+    it('cliente pagou e o aviso não chegou: o pedido entra como pago, sem cancelar a cobrança', async () => {
+      charge = { paid: true };
+      const code = await stalePix('pay_pago_sem_aviso');
+      const t = await track(code);
+      expect(t.status).toBe('PAID');
+      expect(t.payment.status).toBe('PAID');
+      expect(cancelled).not.toContain('pay_pago_sem_aviso');
+      const pay = await prisma.payment.findFirstOrThrow({ where: { externalId: 'pay_pago_sem_aviso' } });
+      expect(pay.feeCents).toBe(99);
+    });
+
+    it('não pagou: cancela a cobrança no Asaas e depois o pedido', async () => {
+      charge = { paid: false };
+      const code = await stalePix('pay_nao_pago');
+      const t = await track(code);
+      expect(t.status).toBe('CANCELLED');
+      expect(t.payment.status).toBe('EXPIRED');
+      expect(cancelled).toContain('pay_nao_pago');
+    });
+
+    it('pagou entre a consulta e o cancelamento: o pedido entra como pago', async () => {
+      charge = { paid: false, payOnCancel: true };
+      const code = await stalePix('pay_no_meio');
+      expect((await track(code)).status).toBe('PAID');
+    });
+
+    it('Asaas fora do ar ou cartão em análise: espera; depois de 24 h sem resposta, cancela', async () => {
+      charge = { paid: false, fail: true };
+      const code = await stalePix('pay_asaas_fora');
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      charge = { paid: false, pending: true };
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      charge = { paid: false, cancelFails: true };
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      // A rotina do minuto também espera.
+      expect(await app.get(Orders).expireStale()).toBe(0);
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      await prisma.payment.updateMany({ where: { externalId: 'pay_asaas_fora' }, data: { expiresAt: new Date(Date.now() - 25 * 3_600_000) } });
+      charge = { paid: false, fail: true };
+      expect((await track(code)).status).toBe('CANCELLED');
+    });
   });
 
   it('código de acompanhamento errado não revela nada', async () => {
@@ -824,6 +916,8 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
         const id = `pay_${++n}`;
         return reply(200, { id, status: 'PENDING', value: body.value, billingType: body.billingType, invoiceUrl: `https://sandbox.asaas.com/i/${id}` });
       }
+      // Conferência antes de expirar: cobrança ainda não paga.
+      if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) return reply(200, { id: path.split('/')[2], status: 'PENDING', value: 50 });
       const payCard = path.match(/^\/payments\/([^/]+)\/payWithCreditCard$/);
       if (init.method === 'POST' && payCard) {
         if (body.creditCard.number === '5184019740373151') return reply(400, { errors: [{ description: 'Transação não autorizada.' }] });
