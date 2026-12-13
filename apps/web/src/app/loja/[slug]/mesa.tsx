@@ -25,25 +25,9 @@ export interface MesaCartItem {
   notes: string;
 }
 
-/** Faixa da mesa: pedir a conta e ver o que já foi pedido. (O garçom passa na mesa; não tem "chamar garçom".) */
-export function MesaBar({ token, info, onInfo }: { token: string; info: MesaInfo; onInfo: (i: MesaInfo) => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
+/** Faixa da mesa: ver o que já foi pedido. A conta é pedida ao garçom, que passa na mesa (sem botão de chamar). */
+export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: MesaInfo) => void }) {
   const [open, setOpen] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  async function call(reason: 'BILL') {
-    setBusy(reason);
-    setMsg(null);
-    try {
-      onInfo(await api<MesaInfo>(`/public/mesa/${encodeURIComponent(token)}/call`, { method: 'POST', body: { reason } }));
-      setMsg('Pronto! O garçom vai trazer a conta.');
-    } catch (e) {
-      setMsg((e as ApiError).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-  const waiting = (r: 'WAITER' | 'BILL') => info.pendingCalls.includes(r);
 
   return (
     <section className="sticky top-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-3" aria-label="Sua mesa">
@@ -52,16 +36,12 @@ export function MesaBar({ token, info, onInfo }: { token: string; info: MesaInfo
           <b>🍽️ {info.tableName}</b>
           <span className="block text-xs text-zinc-600">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
         </p>
-        <button className="btn-ghost bg-white px-3 py-1.5 text-sm" disabled={!!busy || waiting('BILL') || !info.tab} onClick={() => void call('BILL')}>
-          {waiting('BILL') ? '🧾 Conta pedida' : '🧾 Pedir a conta'}
-        </button>
         {info.tab && (
           <button className="text-sm font-medium text-[var(--brand)] underline" onClick={() => setOpen(!open)}>
             Minha conta: {formatBRL(info.tab.totalCents)}
           </button>
         )}
       </div>
-      {msg && <p className="mt-2 text-sm text-emerald-800">{msg}</p>}
       {open && info.tab && (
         <div className="mt-3 rounded-xl bg-white p-3 text-sm shadow-sm">
           <ul className="space-y-1">

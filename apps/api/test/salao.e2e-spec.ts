@@ -273,19 +273,17 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect(today.map((t: { totalCents: number }) => t.totalCents)).toEqual([700, 12_540]);
   });
 
-  it('painel: lugares, pessoas, conta pedida, rodadas em estados diferentes, pagamento parcial e liberação com cozinha ativa', async () => {
+  it('painel: lugares, pessoas, recebimento externo, rodadas em estados diferentes, pagamento parcial e liberação com cozinha ativa', async () => {
     const mesa3 = (await owner().get('/cardapio/salao/tables')).body.tables.find((t: { name: string }) => t.name === 'Mesa 3').id;
     const row = async () => (await as(ids.biaToken).get('/cardapio/salao/tables')).body.tables.find((t: { id: string }) => t.id === mesa3);
     // Lugares: só dono/gerente cadastra; mesa antiga fica sem (não inventa).
     expect((await row()).capacity).toBeNull();
     expect((await waiter().patch(`/cardapio/salao/tables/${mesa3}`).send({ capacity: 4 })).status).toBe(403);
     expect((await owner().patch(`/cardapio/salao/tables/${mesa3}`).send({ capacity: 4 })).status).toBe(200);
-    expect(await row()).toMatchObject({ capacity: 4, tab: null, calls: [] });
-
-    // Cliente pediu a conta pelo QR; chamado antigo de "garçom" não aparece mais no painel.
-    await prisma.tableCall.create({ data: { tenantId, tableId: mesa3, tableName: 'Mesa 3', reason: 'WAITER', createdAt: new Date(Date.now() - 120_000) } });
+    expect(await row()).toMatchObject({ capacity: 4, tab: null });
+    // Chamado antigo do QR (de antes de tirar o botão) não aparece e é encerrado ao liberar a mesa.
     await prisma.tableCall.create({ data: { tenantId, tableId: mesa3, tableName: 'Mesa 3', reason: 'BILL' } });
-    expect((await row()).calls.map((c: { reason: string }) => c.reason)).toEqual(['BILL']);
+    expect((await row()).calls).toBeUndefined();
 
     // Abre sem informar pessoas; o garçom corrige depois (pode passar dos lugares).
     const a = await as(ids.biaToken).post(`/cardapio/salao/tables/${mesa3}/orders`).send({ items: [{ productId: ids.refri, quantity: 2 }] });
@@ -299,6 +297,8 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     for (const status of ['IN_PREPARATION', 'READY']) await waiter().patch(`/cardapio/orders/${a.body.orderId}/status`).send({ status });
     let r = await row();
     expect(r.tab).toMatchObject({ people: 6, rounds: 2, readyCount: 1, kitchenCount: 1, paidCents: 0, lastPaymentAt: null });
+    // Antes da cozinha marcar pronto, a rodada B não conta como pronta.
+    expect((await prisma.order.findUnique({ where: { id: b.body.orderId } })).status).toBe('PAID');
     expect(r.tab.readySince).toBeTruthy();
 
     // Pagamento parcial baixa o saldo (consumo 21,00 + 10% = 23,10).
@@ -307,11 +307,15 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect(r.tab.totalCents - r.tab.paidCents).toBe(1_310);
     expect(r.tab.lastPaymentAt).toBeTruthy();
 
-    // Quita e libera deixando a cozinha terminar (PR #99): mesa livre, chamados encerrados, rodada B segue na cozinha.
-    await as(ids.biaToken).post(`/cardapio/salao/tabs/${tabId}/payments`).send({ method: 'PIX', amountCents: 1_310 });
-    const closed = await as(ids.biaToken).post(`/cardapio/salao/tabs/${tabId}/close`).send({ kitchen: 'KEEP' });
+    // Recebimento externo (maquininha por fora): registra o que falta, não trava com a cozinha ativa e libera a mesa (PR #99).
+    const closed = await as(ids.biaToken).post(`/cardapio/salao/tabs/${tabId}/close`).send({ external: true });
     expect(closed.status).toBe(201);
-    expect(await row()).toMatchObject({ tab: null, calls: [] });
+    expect(closed.body).toMatchObject({ status: 'CLOSED', paidCents: 2_310, remainingCents: 0 });
+    expect(closed.body.payments.map((p: { method: string; amountCents: number; label: string | null }) => [p.method, p.amountCents, p.label])).toEqual([
+      ['PIX', 1_000, null],
+      ['CARD_ON_DELIVERY', 1_310, 'Recebimento externo'],
+    ]);
+    expect((await row()).tab).toBeNull();
     expect(await prisma.tableCall.count({ where: { tableId: mesa3, resolvedAt: null } })).toBe(0);
     expect((await prisma.order.findUnique({ where: { id: b.body.orderId } })).status).toBe('PAID');
   });

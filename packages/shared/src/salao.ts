@@ -32,8 +32,6 @@ export interface SalaoTable {
   active: boolean;
   /** Lugares cadastrados (referência). Null = não informado (mesas antigas). */
   capacity: number | null;
-  /** Conta pedida pelo QR da mesa e ainda não atendida. */
-  calls: { id: string; reason: 'BILL'; createdAt: string }[];
   /** Conta aberta agora (null = mesa livre). */
   tab: {
     id: string;

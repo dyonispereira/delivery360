@@ -4,8 +4,12 @@
  */
 import type { SalaoTable } from './salao';
 
-/** Sinais do cartão da mesa. BILL/READY/PAID pedem ação; KITCHEN só informa. (Sem "chamou garçom": o garçom passa na mesa.) */
-export type SalaoSignalKind = 'BILL' | 'READY' | 'PAID' | 'KITCHEN';
+/**
+ * Sinais do cartão da mesa. READY/PAID pedem ação; KITCHEN só informa.
+ * Sem "chamou garçom" nem "conta pedida": o cliente pede ao garçom, que passa na mesa e toca em Fechar conta.
+ * READY só aparece depois que a cozinha marca a rodada como pronta.
+ */
+export type SalaoSignalKind = 'READY' | 'PAID' | 'KITCHEN';
 
 export interface SalaoSignal {
   kind: SalaoSignalKind;
@@ -16,9 +20,9 @@ export interface SalaoSignal {
   since: string | null;
 }
 
-/** Ordem de urgência: conta pedida → pronto para servir → paga para liberar. */
-export const SALAO_SIGNAL_ORDER: SalaoSignalKind[] = ['BILL', 'READY', 'PAID', 'KITCHEN'];
-const ACTION: SalaoSignalKind[] = ['BILL', 'READY', 'PAID'];
+/** Ordem de urgência: pronto para servir → paga para liberar. */
+export const SALAO_SIGNAL_ORDER: SalaoSignalKind[] = ['READY', 'PAID', 'KITCHEN'];
+const ACTION: SalaoSignalKind[] = ['READY', 'PAID'];
 
 export type SalaoFilter = 'all' | 'free' | 'busy' | 'action';
 export type SalaoSort = 'number' | 'priority';
@@ -31,8 +35,6 @@ export const tableRemainingCents = (t: SalaoTable) => (t.tab ? Math.max(0, t.tab
 /** Sinais da mesa, do mais urgente para o menos. Vários ao mesmo tempo aparecem juntos. */
 export function tableSignals(t: SalaoTable): SalaoSignal[] {
   const out: SalaoSignal[] = [];
-  const bill = t.calls.find((c) => c.reason === 'BILL');
-  if (bill) out.push({ kind: 'BILL', label: 'Conta pedida', icon: '🧾', since: bill.createdAt });
   const tab = t.tab;
   if (tab) {
     if (tab.readyCount > 0) {
@@ -50,14 +52,14 @@ export function tableSignals(t: SalaoTable): SalaoSignal[] {
 export const needsAction = (t: SalaoTable) => tableSignals(t).some((s) => ACTION.includes(s.kind));
 
 /**
- * Chave de prioridade: [nível, desde]. Nível 0..2 = sinal de ação mais urgente, 3 = em atendimento, 4 = livre.
+ * Chave de prioridade: [nível, desde]. Nível 0..1 = sinal de ação mais urgente, 2 = em atendimento, 3 = livre.
  * No mesmo nível, quem espera há mais tempo vem antes.
  */
 export function tablePriority(t: SalaoTable): { rank: number; since: number } {
   const top = tableSignals(t).find((s) => ACTION.includes(s.kind));
   if (top) return { rank: ACTION.indexOf(top.kind), since: Date.parse(top.since!) };
-  if (t.tab) return { rank: 3, since: Date.parse(t.tab.openedAt) };
-  return { rank: 4, since: 0 };
+  if (t.tab) return { rank: 2, since: Date.parse(t.tab.openedAt) };
+  return { rank: 3, since: 0 };
 }
 
 const byName = (a: SalaoTable, b: SalaoTable) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true, sensitivity: 'base' });

@@ -577,6 +577,8 @@ export class CloseTabDto {
    * KEEP deixa a cozinha terminar (sai como viagem ou entrega depois). Sem escolher, a API pergunta.
    */
   @IsOptional() @IsIn(['FINISH', 'KEEP']) kitchen?: 'FINISH' | 'KEEP';
+  /** Recebimento externo (maquininha fora do sistema): registra o que falta como cartão e libera a mesa. */
+  @IsOptional() @IsBoolean() external?: boolean;
 }
 
 /** Um pagamento da conta da mesa (um cartão, um Pix, dinheiro). */

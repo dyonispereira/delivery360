@@ -79,8 +79,6 @@ export default function SalaoPage() {
   const isMine = useCallback((waiterId: string | null | undefined) => !waiterId || waiterId === me, [me]);
   const [ready, setReady] = useState<ReadyRound[]>([]);
   const seenReady = useRef<Set<string> | null>(null);
-  const [calls, setCalls] = useState<TableCall[]>([]);
-  const seenCalls = useRef<Set<string> | null>(null);
   const [, force] = useState(0);
   const [view, setView] = useState<View>({ kind: 'tables' });
   const [tables, setTables] = useState<SalaoTable[] | null>(null);
@@ -96,14 +94,10 @@ export default function SalaoPage() {
 
   const loadTables = useCallback(async () => {
     try {
-      const [res, readyNow, callsNow] = await Promise.all([
+      const [res, readyNow] = await Promise.all([
         api<{ tables: SalaoTable[]; serviceFeeBps: number }>('/cardapio/salao/tables', { tenant: true }),
         api<ReadyRound[]>('/cardapio/salao/ready', { tenant: true }),
-        api<TableCall[]>('/cardapio/salao/calls', { tenant: true }).catch(() => [] as TableCall[]),
       ]);
-      // Cliente pediu a conta pelo QR da mesa: avisa todo mundo do salão.
-      const newCalls = seenCalls.current ? callsNow.filter((c) => !seenCalls.current!.has(c.id)) : [];
-      seenCalls.current = new Set(callsNow.map((c) => c.id));
       // Alerta: prato novo pronto na cozinha (som + vibração). Na primeira leitura não avisa.
       // Em "Minhas mesas" só avisa dos pratos das mesas do garçom.
       const fresh = seenReady.current ? readyNow.filter((r) => !seenReady.current!.has(r.id) && (scopeRef.current === 'all' || isMine(r.tabWaiterId))) : [];
@@ -117,16 +111,6 @@ export default function SalaoPage() {
         }
         setToast(fresh.length === 1 ? `🔔 Pronto para servir: ${fresh[0].tableName ?? 'mesa'} (#${fresh[0].number})` : `🔔 ${fresh.length} pedidos prontos para servir`);
       }
-      if (newCalls.length) {
-        playAlert();
-        try {
-          navigator.vibrate?.([300, 100, 300]);
-        } catch {
-          /* sem vibração */
-        }
-        setToast(newCalls.length === 1 ? callLabel(newCalls[0]) : `🧾 ${newCalls.length} mesas pediram a conta`);
-      }
-      setCalls(callsNow);
       setReady(readyNow);
       setTables(res.tables);
       setNow(Date.now());
@@ -171,14 +155,6 @@ export default function SalaoPage() {
           onScope={setScope}
           isMine={isMine}
           ready={ready}
-          calls={calls}
-          onCallDone={async (id) => {
-            try {
-              setCalls(await api<TableCall[]>(`/cardapio/salao/calls/${id}/done`, { method: 'POST', tenant: true }));
-            } catch (e) {
-              setError((e as Error).message);
-            }
-          }}
           soundOn={soundUnlocked()}
           onSound={() => void unlockSound().then(() => { playAlert(); force((n) => n + 1); })}
           onServed={async (id) => {
@@ -245,7 +221,6 @@ const FILTERS: { key: SalaoFilter; label: string }[] = [
 ];
 const SORT_KEY = 'salao.sort';
 const SIGNAL_TONE: Record<SalaoSignal['kind'], string> = {
-  BILL: 'bg-amber-500 text-amber-950',
   READY: 'bg-emerald-600 text-white',
   PAID: 'bg-sky-600 text-white',
   KITCHEN: 'bg-white/70 text-zinc-700 ring-1 ring-zinc-200',
@@ -260,8 +235,6 @@ function TablesGrid({
   onScope,
   isMine,
   ready,
-  calls,
-  onCallDone,
   soundOn,
   onSound,
   onServed,
@@ -281,8 +254,6 @@ function TablesGrid({
   error: string | null;
   canManage: boolean;
   ready: ReadyRound[];
-  calls: TableCall[];
-  onCallDone: (id: string) => Promise<void>;
   soundOn: boolean;
   onSound: () => void;
   onServed: (orderId: string) => Promise<void>;
@@ -309,7 +280,6 @@ function TablesGrid({
       /* sem storage */
     }
   };
-  const [busyCall, setBusyCall] = useState<string | null>(null);
 
   const all = tables ?? [];
   const summary = salaoSummary(all);
@@ -328,14 +298,6 @@ function TablesGrid({
   );
   const shownReady = scope === 'all' ? ready : ready.filter((r) => isMine(r.tabWaiterId));
 
-  async function attend(id: string) {
-    setBusyCall(id);
-    try {
-      await onCallDone(id);
-    } finally {
-      setBusyCall(null);
-    }
-  }
 
   return (
     <>
@@ -367,7 +329,7 @@ function TablesGrid({
       )}
       {!soundOn && (
         <button className="mb-3 w-full rounded-xl bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900" onClick={onSound}>
-          🔔 Ativar som dos avisos de prato pronto e conta pedida
+          🔔 Ativar som dos avisos de prato pronto
         </button>
       )}
       <div className="mb-2 grid grid-cols-2 rounded-xl bg-zinc-100 p-1 text-sm font-semibold" role="tablist" aria-label="De quem são as mesas">
@@ -420,8 +382,6 @@ function TablesGrid({
         )}
       </div>
       <ReadyPanel ready={shownReady} showWaiter={scope === 'all'} onServed={onServed} />
-      {/* Chamado de mesa que não está na tela (filtro, outro garçom) continua visível aqui. */}
-      <CallsPanel calls={calls.filter((c) => !shown.some((t) => t.id === c.tableId))} onDone={onCallDone} />
       <ErrorBox message={error} />
       {!tables ? (
         <Spinner />
@@ -440,7 +400,7 @@ function TablesGrid({
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {shown.map((t) => (
-            <TableCard key={t.id} t={t} now={now} showWaiter={scope === 'all'} busyCall={busyCall} onOpen={onOpen} onAdd={onAdd} onCloseTab={onCloseTab} onAttend={(id) => void attend(id)} />
+            <TableCard key={t.id} t={t} now={now} showWaiter={scope === 'all'} onOpen={onOpen} onAdd={onAdd} onCloseTab={onCloseTab} />
           ))}
         </div>
       )}
@@ -448,45 +408,34 @@ function TablesGrid({
   );
 }
 
-/** Ação principal do cartão: resolve o sinal mais urgente abrindo a etapa que já existe. */
-function primaryAction(t: SalaoTable, signals: SalaoSignal[]): { label: string; kind: 'attend' | 'close' | 'open' | 'add'; callId?: string } {
-  const top = signals[0]?.kind;
-  if (top === 'BILL') return t.tab ? { label: 'Fechar conta', kind: 'close' } : { label: 'Atendido', kind: 'attend', callId: t.calls.find((c) => c.reason === 'BILL')!.id };
-  if (top === 'READY') return { label: 'Ver pratos prontos', kind: 'open' };
-  if (top === 'PAID') return { label: 'Liberar mesa', kind: 'close' };
-  return t.tab ? { label: '+ Adicionar pedido', kind: 'add' } : { label: 'Abrir mesa', kind: 'add' };
+/** Ação principal do cartão: mesa livre abre; ocupada vai direto para fechar a conta (paga = liberar). */
+function primaryAction(t: SalaoTable, signals: SalaoSignal[]): { label: string; kind: 'close' | 'add' } {
+  if (!t.tab) return { label: 'Abrir mesa', kind: 'add' };
+  if (signals.some((s) => s.kind === 'PAID')) return { label: 'Liberar mesa', kind: 'close' };
+  return { label: 'Fechar conta', kind: 'close' };
 }
 
 function TableCard({
   t,
   now,
   showWaiter,
-  busyCall,
   onOpen,
   onAdd,
   onCloseTab,
-  onAttend,
 }: {
   t: SalaoTable;
   now: number;
   showWaiter: boolean;
-  busyCall: string | null;
   onOpen: (t: SalaoTable) => void;
   onAdd: (t: SalaoTable) => void;
   onCloseTab: (t: SalaoTable) => void;
-  onAttend: (callId: string) => void;
 }) {
   const signals = tableSignals(t);
   const action = primaryAction(t, signals);
   const urgent = needsAction(t);
   const tab = t.tab;
   const free = !tab;
-  const run = () => {
-    if (action.kind === 'attend') onAttend(action.callId!);
-    else if (action.kind === 'close') onCloseTab(t);
-    else if (action.kind === 'open') onOpen(t);
-    else onAdd(t);
-  };
+  const run = () => (action.kind === 'close' ? onCloseTab(t) : onAdd(t));
   return (
     <article
       className={`flex flex-col rounded-2xl border p-3 ${free ? 'border-emerald-300 bg-emerald-50' : 'border-rose-200 bg-rose-50'} ${urgent ? 'ring-2 ring-rose-500 ring-offset-1' : ''}`}
@@ -524,10 +473,9 @@ function TableCard({
       )}
       <button
         className={`w-full rounded-xl py-2.5 text-sm font-bold disabled:opacity-50 ${urgent ? 'bg-rose-600 text-white' : free ? 'bg-emerald-600 text-white' : 'border border-rose-300 bg-white text-rose-800'}`}
-        disabled={action.kind === 'attend' && busyCall === action.callId}
         onClick={run}
       >
-        {action.kind === 'attend' && busyCall === action.callId ? 'Salvando...' : action.label}
+        {action.label}
       </button>
     </article>
   );
@@ -537,50 +485,6 @@ function TableCard({
  * Painel "prontos para servir", compacto: uma linha por pedido, o mais antigo no topo, vermelho
  * depois de alguns minutos. Toque na linha para ver os itens. Com muitos pedidos mostra só os primeiros.
  */
-type TableCall = { id: string; tableId: string; tableName: string; reason: 'BILL'; createdAt: string };
-
-function callLabel(c: TableCall) {
-  return `🧾 ${c.tableName} pediu a conta`;
-}
-
-/** Chamados feitos pelo cliente no QR Code da mesa. Some quando alguém marca "Atendido". */
-function CallsPanel({ calls, onDone }: { calls: TableCall[]; onDone: (id: string) => Promise<void> }) {
-  const [busy, setBusy] = useState<string | null>(null);
-  if (calls.length === 0) return null;
-  return (
-    <section className="mb-4 overflow-hidden rounded-2xl border border-amber-300 bg-white">
-      <h2 className="flex items-center gap-2 bg-amber-50 px-3 py-2 text-sm font-bold">
-        Conta pedida
-        <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs text-white">{calls.length}</span>
-      </h2>
-      <ul className="divide-y divide-zinc-100">
-        {calls.map((c) => (
-          <li key={c.id} className="flex items-center gap-3 px-3 py-2">
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">{callLabel(c)}</p>
-              <p className="text-xs text-zinc-500">{sinceLabel(c.createdAt)}</p>
-            </div>
-            <button
-              className="btn-primary px-3 py-1.5 text-sm"
-              disabled={busy === c.id}
-              onClick={async () => {
-                setBusy(c.id);
-                try {
-                  await onDone(c.id);
-                } finally {
-                  setBusy(null);
-                }
-              }}
-            >
-              {busy === c.id ? 'Salvando...' : 'Atendido'}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; showWaiter: boolean; onServed: (orderId: string) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -1015,6 +919,12 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
     }
   }
 
+  /** Maquininha fora do sistema: registra o que falta como recebido e libera a mesa (cozinha termina se precisar). */
+  async function external() {
+    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: { external: true } });
+    if (next) onClosed(next.totalCents);
+  }
+
   async function release(kitchen?: 'FINISH' | 'KEEP') {
     const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: kitchen ? { kitchen } : {} });
     if (next) onClosed(next.totalCents);
@@ -1100,6 +1010,15 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
           </ul>
         )}
       </div>
+
+      {remaining > 0 && (
+        <div className="card mb-4 space-y-2 border-emerald-200 bg-emerald-50 p-4">
+          <button className="btn w-full bg-emerald-600 py-4 text-base text-white" disabled={busy} onClick={() => void external()}>
+            {busy ? 'Concluindo...' : `Recebimento externo · concluir ${formatBRL(remaining)}`}
+          </button>
+          <p className="text-xs text-emerald-900">Recebeu na maquininha (ou outra forma) por fora do sistema? Toque aqui: a conta fecha e a mesa fica livre.</p>
+        </div>
+      )}
 
       {remaining > 0 && (
         <div className="card mb-4 space-y-3 p-4">

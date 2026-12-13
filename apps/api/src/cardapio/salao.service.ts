@@ -58,8 +58,6 @@ export class SalaoService {
               payments: { select: { amountCents: true, createdAt: true } },
             },
           },
-          // Conta pedida pelo QR e ainda não atendida (chamados antigos de "garçom" ficam de fora).
-          calls: { where: { resolvedAt: null, reason: 'BILL' }, orderBy: { createdAt: 'asc' }, select: { id: true, reason: true, createdAt: true } },
         },
       }),
       this.prisma.store.findUnique({ where: { tenantId }, select: { serviceFeeBps: true } }),
@@ -75,7 +73,6 @@ export class SalaoService {
           position: t.position,
           active: t.active,
           capacity: t.capacity,
-          calls: t.calls.map((c) => ({ id: c.id, reason: 'BILL' as const, createdAt: c.createdAt.toISOString() })),
           tab: tab
             ? {
                 id: tab.id,
@@ -549,7 +546,11 @@ export class SalaoService {
       await this.lockOpenTab(tx, tenantId, tabId);
       if (dto.serviceFee !== undefined) await tx.tableTab.update({ where: { id: tabId }, data: { serviceFee: dto.serviceFee } });
       let state = await this.loadTab(tx, tenantId, tabId);
-      if (dto.paymentMethod && state.paidCents === 0 && state.remainingCents > 0) {
+      if (dto.external && state.remainingCents > 0) {
+        // Recebimento externo: a maquininha passou por fora do sistema. Registra o que falta como cartão e conclui.
+        await tx.tabPayment.create({ data: { tenantId, tabId, method: 'CARD_ON_DELIVERY', amountCents: state.remainingCents, label: 'Recebimento externo', userId } });
+        state = await this.loadTab(tx, tenantId, tabId);
+      } else if (dto.paymentMethod && state.paidCents === 0 && state.remainingCents > 0) {
         if (dto.paymentMethod === 'CASH_ON_DELIVERY') await this.requireCashDrawer(tx, tenantId);
         await tx.tabPayment.create({ data: { tenantId, tabId, method: dto.paymentMethod, amountCents: state.remainingCents, userId } });
         state = await this.loadTab(tx, tenantId, tabId);
@@ -560,6 +561,8 @@ export class SalaoService {
 
       // Pagamento e produção são coisas separadas: com pedido ainda na cozinha, a equipe decide o que fazer.
       const inKitchen = tab.orders.filter((o) => o.status === 'PAID' || o.status === 'IN_PREPARATION');
+      // Recebimento externo não trava: com pedido na cozinha, a cozinha termina (fluxo do PR #99).
+      if (dto.external && !dto.kitchen) dto.kitchen = 'KEEP';
       if (inKitchen.length && !dto.kitchen) {
         throw new ConflictException(
           `${inKitchen.length === 1 ? `O pedido #${inKitchen[0].number} ainda está` : `Os pedidos ${inKitchen.map((o) => `#${o.number}`).join(', ')} ainda estão`} na cozinha. ` +
