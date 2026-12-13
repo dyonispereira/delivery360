@@ -516,9 +516,9 @@ function TableCard({
       {signals.length > 0 && (
         <ul className="mb-2 space-y-1">
           {signals.map((sg) => (
-            <li key={sg.kind} className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold ${SIGNAL_TONE[sg.kind]}`}>
+            <li key={sg.kind} className={`flex items-start gap-1 rounded-lg px-2 py-1 text-xs font-semibold leading-tight ${SIGNAL_TONE[sg.kind]}`}>
               <span aria-hidden>{sg.icon}</span>
-              <span className="min-w-0 flex-1 truncate">{sg.label}</span>
+              <span className="min-w-0 flex-1">{sg.label}</span>
               {sg.since && <span className="shrink-0 tabular-nums">{elapsedLabel(sg.since, now)}</span>}
             </li>
           ))}
