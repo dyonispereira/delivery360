@@ -54,6 +54,9 @@ const EXPIRE_GRACE_MS = 24 * 3_600_000;
 const FEEDBACK_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Avisos do Asaas de dinheiro devolvido (estorno) ou contestado (chargeback). */
+const REVERSAL_EVENTS = ['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'];
+
 /** Opção indisponível se ela ou o produto do cardápio que ela representa (no combo) está em falta ou fora do cardápio. */
 function optionAvailable(o: { available: boolean; linkedProduct?: { active: boolean; available: boolean } | null }) {
   return o.available && (!o.linkedProduct || (o.linkedProduct.active && o.linkedProduct.available));
@@ -1683,7 +1686,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   async asaasWebhook(tenantId: string, token: string | undefined, body: { event?: string; payment?: { id?: string; value?: number; netValue?: number } }) {
     if (!(await this.payments.checkWebhookToken(tenantId, token))) throw new UnauthorizedException('Token do webhook inválido.');
     const id = body.payment?.id;
-    if (!id || !['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
+    if (!id) return { received: true };
+    if (REVERSAL_EVENTS.includes(body.event ?? '')) {
+      await this.asaasReversal(tenantId, id, body.event!);
+      return { received: true };
+    }
+    if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
     const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
     if (payment && payment.tenantId === tenantId) {
       try {
@@ -1708,6 +1716,59 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
     if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid('asaas', id, PaymentAccountsService.feeCents(body.payment ?? {}));
     return { received: true };
+  }
+
+  /**
+   * Estorno e chargeback avisados pelo Asaas (pedido do cardápio). Idempotente: o Asaas reenvia avisos.
+   * - Estorno total ou chargeback de pedido pago: o pagamento vira "estornado" e a Gestão lança a devolução
+   *   (2.5, já paga: o dinheiro saiu da conta), para a venda não continuar como receita.
+   * - Chargeback vencido pela loja (o dinheiro volta): desfaz a devolução e o pagamento volta a "pago".
+   * - Estorno parcial e disputa: só anotam no pedido (o valor parcial a loja confere na Gestão).
+   */
+  private async asaasReversal(tenantId: string, externalId: string, event: string) {
+    const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId } } });
+    if (!payment || payment.tenantId !== tenantId) {
+      // Gorjeta e Pix do balcão: por enquanto só fica no registro.
+      this.log.warn(`Aviso ${event} do Asaas para a cobrança ${externalId}, que não é de pedido do cardápio: conferir à mão.`);
+      return;
+    }
+    const note = (text: string, status?: OrderStatus) =>
+      this.prisma.$transaction(async (tx) => {
+        // O Asaas pode mandar o mesmo aviso mais de uma vez: anota uma vez só.
+        if (await tx.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note: text }, select: { id: true } })) return false;
+        const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
+        await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: status ?? order.status, note: text } });
+        return true;
+      });
+
+    if (event === 'PAYMENT_PARTIALLY_REFUNDED') return void (await note('Estorno parcial no Asaas: confira o valor e lance na Gestão'));
+    if (event === 'PAYMENT_CHARGEBACK_DISPUTE') return void (await note('Chargeback em disputa no Asaas'));
+
+    const kind = event === 'PAYMENT_REFUNDED' ? 'REFUND' : 'CHARGEBACK';
+    if (event === 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL') {
+      await this.prisma.$transaction(async (tx) => {
+        const back = await tx.payment.updateMany({ where: { id: payment.id, status: 'REFUNDED' }, data: { status: 'PAID' } });
+        if (!back.count) return;
+        const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
+        await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: order.status, note: 'Chargeback revertido: o dinheiro volta para a loja' } });
+        await this.events.publish(tenantId, 'pedido.estorno_revertido', { orderId: payment.orderId }, tx);
+      });
+      return;
+    }
+    // Pix pago depois do prazo (pedido já cancelado, sem venda lançada): a devolução só fica anotada.
+    if (payment.status !== 'PAID') {
+      if (kind === 'REFUND') await this.prisma.payment.updateMany({ where: { id: payment.id, status: { not: 'REFUNDED' } }, data: { status: 'REFUNDED' } });
+      return void (await note(kind === 'REFUND' ? 'Devolvido ao cliente pelo Asaas' : 'Chargeback no Asaas'));
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const done = await tx.payment.updateMany({ where: { id: payment.id, status: 'PAID' }, data: { status: 'REFUNDED' } });
+      if (!done.count) return;
+      const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
+      await tx.orderStatusHistory.create({
+        data: { orderId: payment.orderId, status: order.status, note: kind === 'REFUND' ? 'Estornado ao cliente pelo Asaas' : 'Chargeback: o cliente contestou no cartão' },
+      });
+      await this.events.publish(tenantId, 'pedido.estornado', { orderId: payment.orderId, amountCents: payment.amountCents, kind }, tx);
+    });
   }
 
   /** Cria a cobrança no gateway, traduzindo os erros dele para o cliente. */

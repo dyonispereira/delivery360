@@ -8,6 +8,20 @@ export class AsaasError extends Error {
   }
 }
 
+/**
+ * Avisos de cobrança que a conta do restaurante manda: pagamento (confirmado/recebido), estorno e chargeback
+ * (contestação no cartão). Sem os de estorno, venda devolvida continuava como receita.
+ */
+export const PAYMENT_WEBHOOK_EVENTS = [
+  'PAYMENT_RECEIVED',
+  'PAYMENT_CONFIRMED',
+  'PAYMENT_REFUNDED',
+  'PAYMENT_PARTIALLY_REFUNDED',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+  'PAYMENT_CHARGEBACK_DISPUTE',
+  'PAYMENT_AWAITING_CHARGEBACK_REVERSAL',
+];
+
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   ok: boolean;
   status: number;
@@ -154,9 +168,14 @@ export class AsaasClient {
       interrupted: false,
       apiVersion: 3,
       sendType: 'SEQUENTIALLY',
-      events: ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'],
+      events: PAYMENT_WEBHOOK_EVENTS,
     });
     return r.id;
+  }
+
+  /** Atualiza os avisos de um webhook que já existe (os outros campos ficam como estão). */
+  async updateWebhookEvents(id: string) {
+    await this.call<{ id: string }>('PUT', `/webhooks/${encodeURIComponent(id)}`, { events: PAYMENT_WEBHOOK_EVENTS }, AbortSignal.timeout(8_000));
   }
 
   deleteWebhook(id: string) {

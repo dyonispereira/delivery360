@@ -380,6 +380,9 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         // Já recebido (PIX/cartão): fica a devolução ao cliente como conta a pagar, do que ele pagou de fato.
+        // Se o cliente já recebeu de volta por chargeback no Asaas, não lança outra devolução.
+        const chargeback = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${String(p.orderId)}:chargeback` } } });
+        if (chargeback && chargeback.status !== 'CANCELLED') return;
         const paidByCustomer = sale.amountCents;
         await this.upsert(tx, t, `order:${String(p.orderId)}:refund`, {
           type: 'PAYABLE',
@@ -391,6 +394,44 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           status: 'OPEN',
           source: 'cardapio',
           channel: sale.channel ?? undefined,
+        });
+        return;
+      }
+      case 'pedido.estornado': {
+        // Estorno ou chargeback no Asaas: o dinheiro já saiu da conta. Se o pedido foi cancelado antes, a devolução
+        // já estava como conta a pagar (fica paga); se não, entra agora como devolução paga (2.5), e a venda deixa
+        // de contar como receita líquida. A comissão da Restora360 volta junto (o Asaas desfaz o split).
+        const orderId = String(p.orderId);
+        const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:sale` } } });
+        if (!sale || sale.status === 'CANCELLED') return;
+        const chargeback = p.kind === 'CHARGEBACK';
+        const pending = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:refund` } } });
+        if (pending && pending.status === 'OPEN') {
+          await tx.financialEntry.update({ where: { id: pending.id }, data: { status: 'PAID', paidAt: toDbDate(day), notes: chargeback ? 'Chargeback no Asaas' : 'Devolvido pelo Asaas' } });
+        } else if (!pending) {
+          await this.upsert(tx, t, `order:${orderId}:${chargeback ? 'chargeback' : 'refund'}`, {
+            type: 'PAYABLE',
+            code: '2.5',
+            description: `${chargeback ? 'Chargeback (contestação no cartão)' : 'Estorno ao cliente pelo Asaas'} · ${sale.description}`,
+            counterparty: sale.counterparty,
+            amountCents: Number(p.amountCents) || sale.amountCents,
+            day,
+            status: 'PAID',
+            source: 'cardapio',
+            channel: sale.channel ?? undefined,
+          });
+        }
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${orderId}:platform`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: chargeback ? 'Chargeback: comissão estornada' : 'Estorno: comissão estornada' },
+        });
+        return;
+      }
+      case 'pedido.estorno_revertido': {
+        // Chargeback ganho pela loja: o dinheiro volta, a devolução some.
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${String(p.orderId)}:chargeback`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Chargeback revertido: o dinheiro voltou' },
         });
         return;
       }
