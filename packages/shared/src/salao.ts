@@ -30,6 +30,10 @@ export interface SalaoTable {
   name: string;
   position: number;
   active: boolean;
+  /** Lugares cadastrados (referência). Null = não informado (mesas antigas). */
+  capacity: number | null;
+  /** Chamados abertos pelo QR da mesa (garçom ou conta), do mais antigo para o mais novo. */
+  calls: { id: string; reason: 'WAITER' | 'BILL'; createdAt: string }[];
   /** Conta aberta agora (null = mesa livre). */
   tab: {
     id: string;
@@ -46,6 +50,10 @@ export interface SalaoTable {
     readyCount: number;
     /** Rodadas ainda na cozinha (recebido ou em preparo). */
     kitchenCount: number;
+    /** Desde quando a rodada pronta mais antiga espera o garçom levar (null = nenhuma pronta). */
+    readySince: string | null;
+    /** Último pagamento registrado (null = nada pago). */
+    lastPaymentAt: string | null;
     /** Garçom responsável (quem abriu ou assumiu a mesa). */
     waiterId: string | null;
     waiterName: string | null;

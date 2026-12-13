@@ -522,12 +522,16 @@ export class CampaignParticipationDto {
 export class TableDto {
   @IsString() @MinLength(1) @MaxLength(40) name: string;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) position?: number;
+  /** Lugares da mesa (referência). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) capacity?: number | null;
 }
 
 export class UpdateTableDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
+  /** Lugares da mesa; null apaga (volta a "não informado"). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) capacity?: number | null;
 }
 
 /** Cria várias mesas de uma vez: "Mesa 1" até "Mesa N" (as que já existem ficam como estão). */
@@ -583,7 +587,9 @@ export class TabPaymentDto {
 }
 
 export class UpdateTabDto {
-  @IsBoolean() serviceFee: boolean;
+  @IsOptional() @IsBoolean() serviceFee?: boolean;
+  /** Quantidade real de pessoas na mesa (corrige a do início do atendimento). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
 
 export class ServiceFeeDto {

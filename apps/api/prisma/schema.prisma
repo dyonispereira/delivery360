@@ -856,6 +856,8 @@ model DiningTable {
   name      String
   position  Int         @default(0)
   active    Boolean     @default(true)
+  /// Lugares da mesa (referência no painel; a quantidade real de pessoas pode passar). Null = não informado.
+  capacity  Int?
   /// Código secreto do QR Code colado na mesa (/mesa/<qrToken>). Trocar invalida o QR impresso.
   qrToken   String?     @unique @map("qr_token")
   createdAt DateTime    @default(now()) @map("created_at")
