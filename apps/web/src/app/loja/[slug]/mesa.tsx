@@ -25,18 +25,18 @@ export interface MesaCartItem {
   notes: string;
 }
 
-/** Faixa da mesa: chamar o garçom, pedir a conta e ver o que já foi pedido. */
+/** Faixa da mesa: pedir a conta e ver o que já foi pedido. (O garçom passa na mesa; não tem "chamar garçom".) */
 export function MesaBar({ token, info, onInfo }: { token: string; info: MesaInfo; onInfo: (i: MesaInfo) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  async function call(reason: 'WAITER' | 'BILL') {
+  async function call(reason: 'BILL') {
     setBusy(reason);
     setMsg(null);
     try {
       onInfo(await api<MesaInfo>(`/public/mesa/${encodeURIComponent(token)}/call`, { method: 'POST', body: { reason } }));
-      setMsg(reason === 'WAITER' ? 'Pronto! O garçom já foi avisado.' : 'Pronto! O garçom vai trazer a conta.');
+      setMsg('Pronto! O garçom vai trazer a conta.');
     } catch (e) {
       setMsg((e as ApiError).message);
     } finally {
@@ -52,9 +52,6 @@ export function MesaBar({ token, info, onInfo }: { token: string; info: MesaInfo
           <b>🍽️ {info.tableName}</b>
           <span className="block text-xs text-zinc-600">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
         </p>
-        <button className="btn-ghost bg-white px-3 py-1.5 text-sm" disabled={!!busy || waiting('WAITER')} onClick={() => void call('WAITER')}>
-          {waiting('WAITER') ? '🙋 Garçom a caminho' : '🙋 Chamar garçom'}
-        </button>
         <button className="btn-ghost bg-white px-3 py-1.5 text-sm" disabled={!!busy || waiting('BILL') || !info.tab} onClick={() => void call('BILL')}>
           {waiting('BILL') ? '🧾 Conta pedida' : '🧾 Pedir a conta'}
         </button>

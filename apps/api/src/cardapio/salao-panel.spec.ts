@@ -24,13 +24,10 @@ describe('painel do salão (regra pura)', () => {
     expect(needsAction(t)).toBe(false);
   });
 
-  it('chamado e conta juntos não escondem o pronto; cozinha só informa', () => {
-    const t = mesa('Mesa 2', { readyCount: 1, readySince: at(5), kitchenCount: 2 }, [
-      { id: 'c1', reason: 'BILL', createdAt: at(8) },
-      { id: 'c2', reason: 'WAITER', createdAt: at(9) },
-    ]);
-    expect(tableSignals(t).map((s) => s.kind)).toEqual(['CALL', 'BILL', 'READY', 'KITCHEN']);
-    expect(tableSignals(t)[3].label).toBe('Na cozinha · 2 rodadas');
+  it('conta pedida não esconde o pronto; cozinha só informa', () => {
+    const t = mesa('Mesa 2', { readyCount: 1, readySince: at(5), kitchenCount: 2 }, [{ id: 'c1', reason: 'BILL', createdAt: at(8) }]);
+    expect(tableSignals(t).map((s) => s.kind)).toEqual(['BILL', 'READY', 'KITCHEN']);
+    expect(tableSignals(t)[2].label).toBe('Na cozinha · 2 rodadas');
     expect(needsAction(t)).toBe(true);
   });
 
@@ -42,15 +39,15 @@ describe('painel do salão (regra pura)', () => {
     expect(tableSignals(mesa('c', { subtotalCents: 0, totalCents: 0, rounds: 0 }))[0].label).toBe('Sem consumo · liberar mesa');
   });
 
-  it('prioridade: chamado → conta → pronto → paga → atendimento → livre; empate = quem espera há mais tempo', () => {
+  it('prioridade: conta → pronto → paga → atendimento → livre; empate = quem espera há mais tempo', () => {
     const list = [
       mesa('Mesa 10'),
       mesa('Mesa 9', {}),
       mesa('Mesa 8', { paidCents: 1100, lastPaymentAt: at(1) }),
       mesa('Mesa 7', { readyCount: 1, readySince: at(2) }),
       mesa('Mesa 6', {}, [{ id: 'b', reason: 'BILL', createdAt: at(3) }]),
-      mesa('Mesa 5', {}, [{ id: 'w2', reason: 'WAITER', createdAt: at(6) }]),
-      mesa('Mesa 4', {}, [{ id: 'w1', reason: 'WAITER', createdAt: at(4) }]),
+      mesa('Mesa 5', {}, [{ id: 'b2', reason: 'BILL', createdAt: at(2) }]),
+      mesa('Mesa 4', {}, [{ id: 'b1', reason: 'BILL', createdAt: at(1) }]),
     ];
     expect(sortTables(list, 'priority').map((t) => t.name)).toEqual(['Mesa 4', 'Mesa 5', 'Mesa 6', 'Mesa 7', 'Mesa 8', 'Mesa 9', 'Mesa 10']);
     expect(sortTables(list, 'number').map((t) => t.name)).toEqual(['Mesa 4', 'Mesa 5', 'Mesa 6', 'Mesa 7', 'Mesa 8', 'Mesa 9', 'Mesa 10']);
@@ -58,7 +55,7 @@ describe('painel do salão (regra pura)', () => {
   });
 
   it('topo: ocupação, a receber e contadores sobre a mesma lista', () => {
-    const s = salaoSummary([mesa('1'), mesa('2', { paidCents: 100 }), mesa('3', {}, [{ id: 'x', reason: 'WAITER', createdAt: at(0) }]), { ...mesa('4', {}), active: false }]);
+    const s = salaoSummary([mesa('1'), mesa('2', { paidCents: 100 }), mesa('3', {}, [{ id: 'x', reason: 'BILL', createdAt: at(0) }]), { ...mesa('4', {}), active: false }]);
     expect(s).toMatchObject({ active: 3, busy: 2, toReceiveCents: 1000 + 1100, counts: { all: 3, free: 1, busy: 2, action: 1 } });
   });
 

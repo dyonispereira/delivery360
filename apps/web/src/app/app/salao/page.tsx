@@ -101,7 +101,7 @@ export default function SalaoPage() {
         api<ReadyRound[]>('/cardapio/salao/ready', { tenant: true }),
         api<TableCall[]>('/cardapio/salao/calls', { tenant: true }).catch(() => [] as TableCall[]),
       ]);
-      // Cliente chamou pelo QR da mesa (garçom ou conta): avisa todo mundo do salão.
+      // Cliente pediu a conta pelo QR da mesa: avisa todo mundo do salão.
       const newCalls = seenCalls.current ? callsNow.filter((c) => !seenCalls.current!.has(c.id)) : [];
       seenCalls.current = new Set(callsNow.map((c) => c.id));
       // Alerta: prato novo pronto na cozinha (som + vibração). Na primeira leitura não avisa.
@@ -124,7 +124,7 @@ export default function SalaoPage() {
         } catch {
           /* sem vibração */
         }
-        setToast(newCalls.length === 1 ? callLabel(newCalls[0]) : `🙋 ${newCalls.length} mesas chamando`);
+        setToast(newCalls.length === 1 ? callLabel(newCalls[0]) : `🧾 ${newCalls.length} mesas pediram a conta`);
       }
       setCalls(callsNow);
       setReady(readyNow);
@@ -245,7 +245,6 @@ const FILTERS: { key: SalaoFilter; label: string }[] = [
 ];
 const SORT_KEY = 'salao.sort';
 const SIGNAL_TONE: Record<SalaoSignal['kind'], string> = {
-  CALL: 'bg-rose-600 text-white',
   BILL: 'bg-amber-500 text-amber-950',
   READY: 'bg-emerald-600 text-white',
   PAID: 'bg-sky-600 text-white',
@@ -368,7 +367,7 @@ function TablesGrid({
       )}
       {!soundOn && (
         <button className="mb-3 w-full rounded-xl bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900" onClick={onSound}>
-          🔔 Ativar som dos avisos de prato pronto e chamados
+          🔔 Ativar som dos avisos de prato pronto e conta pedida
         </button>
       )}
       <div className="mb-2 grid grid-cols-2 rounded-xl bg-zinc-100 p-1 text-sm font-semibold" role="tablist" aria-label="De quem são as mesas">
@@ -452,8 +451,7 @@ function TablesGrid({
 /** Ação principal do cartão: resolve o sinal mais urgente abrindo a etapa que já existe. */
 function primaryAction(t: SalaoTable, signals: SalaoSignal[]): { label: string; kind: 'attend' | 'close' | 'open' | 'add'; callId?: string } {
   const top = signals[0]?.kind;
-  if (top === 'CALL') return { label: 'Atender chamado', kind: 'attend', callId: t.calls.find((c) => c.reason === 'WAITER')!.id };
-  if (top === 'BILL') return t.tab ? { label: 'Fechar conta', kind: 'close' } : { label: 'Atender chamado', kind: 'attend', callId: t.calls.find((c) => c.reason === 'BILL')!.id };
+  if (top === 'BILL') return t.tab ? { label: 'Fechar conta', kind: 'close' } : { label: 'Atendido', kind: 'attend', callId: t.calls.find((c) => c.reason === 'BILL')!.id };
   if (top === 'READY') return { label: 'Ver pratos prontos', kind: 'open' };
   if (top === 'PAID') return { label: 'Liberar mesa', kind: 'close' };
   return t.tab ? { label: '+ Adicionar pedido', kind: 'add' } : { label: 'Abrir mesa', kind: 'add' };
@@ -539,10 +537,10 @@ function TableCard({
  * Painel "prontos para servir", compacto: uma linha por pedido, o mais antigo no topo, vermelho
  * depois de alguns minutos. Toque na linha para ver os itens. Com muitos pedidos mostra só os primeiros.
  */
-type TableCall = { id: string; tableId: string; tableName: string; reason: 'WAITER' | 'BILL'; createdAt: string };
+type TableCall = { id: string; tableId: string; tableName: string; reason: 'BILL'; createdAt: string };
 
 function callLabel(c: TableCall) {
-  return c.reason === 'BILL' ? `🧾 ${c.tableName} pediu a conta` : `🙋 ${c.tableName} chamou o garçom`;
+  return `🧾 ${c.tableName} pediu a conta`;
 }
 
 /** Chamados feitos pelo cliente no QR Code da mesa. Some quando alguém marca "Atendido". */
@@ -552,7 +550,7 @@ function CallsPanel({ calls, onDone }: { calls: TableCall[]; onDone: (id: string
   return (
     <section className="mb-4 overflow-hidden rounded-2xl border border-amber-300 bg-white">
       <h2 className="flex items-center gap-2 bg-amber-50 px-3 py-2 text-sm font-bold">
-        Mesas chamando
+        Conta pedida
         <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs text-white">{calls.length}</span>
       </h2>
       <ul className="divide-y divide-zinc-100">

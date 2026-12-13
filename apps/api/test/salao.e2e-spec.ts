@@ -273,7 +273,7 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect(today.map((t: { totalCents: number }) => t.totalCents)).toEqual([700, 12_540]);
   });
 
-  it('painel: lugares, pessoas, chamado e conta juntos, rodadas em estados diferentes, pagamento parcial e liberação com cozinha ativa', async () => {
+  it('painel: lugares, pessoas, conta pedida, rodadas em estados diferentes, pagamento parcial e liberação com cozinha ativa', async () => {
     const mesa3 = (await owner().get('/cardapio/salao/tables')).body.tables.find((t: { name: string }) => t.name === 'Mesa 3').id;
     const row = async () => (await as(ids.biaToken).get('/cardapio/salao/tables')).body.tables.find((t: { id: string }) => t.id === mesa3);
     // Lugares: só dono/gerente cadastra; mesa antiga fica sem (não inventa).
@@ -282,10 +282,10 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect((await owner().patch(`/cardapio/salao/tables/${mesa3}`).send({ capacity: 4 })).status).toBe(200);
     expect(await row()).toMatchObject({ capacity: 4, tab: null, calls: [] });
 
-    // Cliente chamou o garçom e pediu a conta pelo QR (os dois aparecem, até na mesa livre).
+    // Cliente pediu a conta pelo QR; chamado antigo de "garçom" não aparece mais no painel.
     await prisma.tableCall.create({ data: { tenantId, tableId: mesa3, tableName: 'Mesa 3', reason: 'WAITER', createdAt: new Date(Date.now() - 120_000) } });
     await prisma.tableCall.create({ data: { tenantId, tableId: mesa3, tableName: 'Mesa 3', reason: 'BILL' } });
-    expect((await row()).calls.map((c: { reason: string }) => c.reason)).toEqual(['WAITER', 'BILL']);
+    expect((await row()).calls.map((c: { reason: string }) => c.reason)).toEqual(['BILL']);
 
     // Abre sem informar pessoas; o garçom corrige depois (pode passar dos lugares).
     const a = await as(ids.biaToken).post(`/cardapio/salao/tables/${mesa3}/orders`).send({ items: [{ productId: ids.refri, quantity: 2 }] });
@@ -312,6 +312,7 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     const closed = await as(ids.biaToken).post(`/cardapio/salao/tabs/${tabId}/close`).send({ kitchen: 'KEEP' });
     expect(closed.status).toBe(201);
     expect(await row()).toMatchObject({ tab: null, calls: [] });
+    expect(await prisma.tableCall.count({ where: { tableId: mesa3, resolvedAt: null } })).toBe(0);
     expect((await prisma.order.findUnique({ where: { id: b.body.orderId } })).status).toBe('PAID');
   });
 

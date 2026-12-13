@@ -58,8 +58,8 @@ export class SalaoService {
               payments: { select: { amountCents: true, createdAt: true } },
             },
           },
-          // Chamados do QR (garçom ou conta) ainda não atendidos: aparecem até na mesa livre.
-          calls: { where: { resolvedAt: null }, orderBy: { createdAt: 'asc' }, select: { id: true, reason: true, createdAt: true } },
+          // Conta pedida pelo QR e ainda não atendida (chamados antigos de "garçom" ficam de fora).
+          calls: { where: { resolvedAt: null, reason: 'BILL' }, orderBy: { createdAt: 'asc' }, select: { id: true, reason: true, createdAt: true } },
         },
       }),
       this.prisma.store.findUnique({ where: { tenantId }, select: { serviceFeeBps: true } }),
@@ -75,7 +75,7 @@ export class SalaoService {
           position: t.position,
           active: t.active,
           capacity: t.capacity,
-          calls: t.calls.map((c) => ({ id: c.id, reason: c.reason === 'BILL' ? ('BILL' as const) : ('WAITER' as const), createdAt: c.createdAt.toISOString() })),
+          calls: t.calls.map((c) => ({ id: c.id, reason: 'BILL' as const, createdAt: c.createdAt.toISOString() })),
           tab: tab
             ? {
                 id: tab.id,
@@ -355,7 +355,7 @@ export class SalaoService {
     const store = t.tenant.store!;
     const tab = await this.prisma.tableTab.findUnique({ where: { openKey: t.id }, select: { id: true } });
     const detail = tab ? await this.tabDetail(t.tenantId, tab.id) : null;
-    const calls = await this.prisma.tableCall.findMany({ where: { tableId: t.id, resolvedAt: null }, select: { reason: true } });
+    const calls = await this.prisma.tableCall.findMany({ where: { tableId: t.id, resolvedAt: null, reason: 'BILL' }, select: { reason: true } });
     return {
       slug: store.slug,
       storeName: store.displayName,
@@ -384,7 +384,7 @@ export class SalaoService {
   }
 
   /** Cliente chama o garçom ou pede a conta. Um chamado aberto por motivo (apertar de novo não repete). */
-  async callWaiter(token: string, reason: 'WAITER' | 'BILL') {
+  async callWaiter(token: string, reason: 'BILL') {
     const t = await this.tableByToken(token);
     if (!t.tenant.store!.tableQrEnabled) throw new BadRequestException('Chame o garçom pessoalmente.');
     const open = await this.prisma.tableCall.findFirst({ where: { tableId: t.id, reason, resolvedAt: null } });
@@ -394,7 +394,7 @@ export class SalaoService {
 
   /** Chamados abertos, do mais antigo para o mais novo (tela do garçom). */
   async openCalls(tenantId: string) {
-    const calls = await this.prisma.tableCall.findMany({ where: { tenantId, resolvedAt: null }, orderBy: { createdAt: 'asc' }, take: 50 });
+    const calls = await this.prisma.tableCall.findMany({ where: { tenantId, resolvedAt: null, reason: 'BILL' }, orderBy: { createdAt: 'asc' }, take: 50 });
     return calls.map((c) => ({ id: c.id, tableId: c.tableId, tableName: c.tableName, reason: c.reason, createdAt: c.createdAt.toISOString() }));
   }
 

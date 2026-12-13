@@ -559,9 +559,9 @@ export class TableOrderDto {
 export class TableQrDto {
   @IsBoolean() enabled: boolean;
 }
-/** Cliente na mesa: chamar o garçom (WAITER) ou pedir a conta (BILL). */
+/** Cliente na mesa: pedir a conta (BILL). "Chamar garçom" saiu (13/12): o garçom passa na mesa e o pedido vai pelo QR/totem. */
 export class TableCallDto {
-  @IsIn(['WAITER', 'BILL']) reason: 'WAITER' | 'BILL';
+  @IsIn(['BILL']) reason: 'BILL';
 }
 
 const TAB_METHODS = ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as const;

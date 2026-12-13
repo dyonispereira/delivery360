@@ -121,11 +121,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - conta da mesa com taxa de serviço opcional, divisão e vários pagamentos;
   - o garçom só vê as mesas dele;
   - QR Code na mesa (liga em "Mesas e taxa de serviço", imprime a folha): o cliente abre `/mesa/<código>`, pede direto
-    para a cozinha (entra na conta da mesa, rodada "Cliente (QR)"), chama o garçom ou pede a conta; o salão mostra
-    "Mesas chamando" com som e botão "Atendido". Trocar código invalida o QR antigo. API em `salao.service.ts`.
+    para a cozinha (entra na conta da mesa, rodada "Cliente (QR)") ou pede a conta; o salão mostra
+    "Conta pedida" com som e botão "Atendido". Trocar código invalida o QR antigo. API em `salao.service.ts`.
   - painel (PR #126): grade verde (livre, com lugares) e vermelho suave (em atendimento: pessoas, tempo, saldo
     `total − pago`); topo com ocupação, a receber e filtros Todas/Livres/Em atendimento/Precisam de ação; ordem por
-    prioridade (chamou garçom → conta pedida → pronto para servir → paga para liberar, empate = espera mais antiga) ou
+    prioridade (conta pedida → pronto para servir → paga para liberar, empate = espera mais antiga; o botão "chamar garçom" do QR saiu a pedido do Dyonis) ou
     número; filtro por garçom. Sinais e ação direta no cartão; "Na cozinha" conta **rodadas**. Regra pura em
     `shared/salao-panel.ts`. `DiningTable.capacity` opcional (nunca inventado); pessoas com +/− na abertura e corrigidas
     na mesa (`PATCH tabs/:id { people }`). Liberar a mesa encerra os chamados dela. Atualiza pelo polling de 6 s.
