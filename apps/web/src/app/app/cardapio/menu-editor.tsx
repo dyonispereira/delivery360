@@ -29,6 +29,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
   const [combo, setCombo] = useState<{ product: Product | null } | null>(null);
   /** Categoria sendo renomeada no próprio lugar. */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [ordering, setOrdering] = useState(false);
 
   useEffect(() => {
     if (!canEdit) return;
@@ -54,6 +55,24 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro.');
+    }
+  }
+
+  /** Setas ↑ ↓: troca com o vizinho e grava a lista inteira de uma vez (a loja online segue a mesma ordem). */
+  async function move(url: string, ids: string[], index: number, dir: -1 | 1) {
+    const to = index + dir;
+    if (ordering || to < 0 || to >= ids.length) return;
+    const next = [...ids];
+    [next[index], next[to]] = [next[to], next[index]];
+    setOrdering(true);
+    setError(null);
+    try {
+      setMenu(await api<Category[]>(url, { method: 'PUT', body: { ids: next }, tenant: true }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao mudar a ordem.');
+      await load();
+    } finally {
+      setOrdering(false);
     }
   }
 
@@ -91,9 +110,18 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
           </form>
         )}
         {menu.length === 0 && <div className="card text-sm text-zinc-500">Comece criando uma categoria e depois os produtos.</div>}
-        {menu.map((c) => (
+        {menu.map((c, ci) => (
           <section key={c.id} className="card space-y-3">
             <div className="flex flex-wrap items-center gap-3">
+              {canEdit && menu.length > 1 && (
+                <OrderArrows
+                  label={`categoria ${c.name}`}
+                  disabled={ordering}
+                  first={ci === 0}
+                  last={ci === menu.length - 1}
+                  onMove={(dir) => move('/cardapio/categories/order', menu.map((x) => x.id), ci, dir)}
+                />
+              )}
               {renaming?.id === c.id ? (
                 <form
                   className="flex items-center gap-2"
@@ -133,8 +161,17 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
               </div>
             </div>
             <ul className="divide-y divide-zinc-100">
-              {c.products.map((p) => (
+              {c.products.map((p, pi) => (
                 <li key={p.id} className="flex items-center gap-3 py-2">
+                  {canEdit && c.products.length > 1 && (
+                    <OrderArrows
+                      label={p.name}
+                      disabled={ordering}
+                      first={pi === 0}
+                      last={pi === c.products.length - 1}
+                      onMove={(dir) => move(`/cardapio/categories/${c.id}/products/order`, c.products.map((x) => x.id), pi, dir)}
+                    />
+                  )}
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
@@ -219,6 +256,21 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
           onChanged={load}
         />
       )}
+    </div>
+  );
+}
+
+/** Botões ↑ ↓ para mudar a ordem (categoria ou produto). */
+function OrderArrows({ label, first, last, disabled, onMove }: { label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
+  const cls = 'flex h-6 w-6 items-center justify-center rounded text-[10px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
+  return (
+    <div className="flex shrink-0 flex-col">
+      <button type="button" className={cls} aria-label={`Subir ${label}`} title="Subir" disabled={disabled || first} onClick={() => onMove(-1)}>
+        ▲
+      </button>
+      <button type="button" className={cls} aria-label={`Descer ${label}`} title="Descer" disabled={disabled || last} onClick={() => onMove(1)}>
+        ▼
+      </button>
     </div>
   );
 }

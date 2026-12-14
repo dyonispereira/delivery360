@@ -1095,4 +1095,36 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await http().put(`/admin/tenants/${tenantId}/modules/cardapio`).set('Authorization', `Bearer ${adminToken}`).send({ active: true });
     expect((await http().get(`/public/stores/${slug}`)).status).toBe(200);
   });
+  it('ordem do cardápio: setas gravam a ordem de categorias e produtos de uma vez; a loja online segue', async () => {
+    const bebidas = (await owner().post('/cardapio/categories').send({ name: 'Bebidas da ordem' })).body.id;
+    const prod = async (name: string) => (await owner().post('/cardapio/products').send({ categoryId: bebidas, name, priceCents: 800 })).body.id;
+    const agua = await prod('Água');
+    const suco = await prod('Suco');
+    const refri = await prod('Refri');
+
+    // produtos: Refri, Água, Suco
+    const res = await owner().put(`/cardapio/categories/${bebidas}/products/order`).send({ ids: [refri, agua, suco] });
+    expect(res.status).toBe(200);
+    const cat = res.body.find((x: { id: string }) => x.id === bebidas);
+    expect(cat.products.map((p: { name: string }) => p.name)).toEqual(['Refri', 'Água', 'Suco']);
+
+    // categorias: Bebidas antes de todas
+    const all = (await owner().get('/cardapio/menu')).body.map((x: { id: string }) => x.id);
+    const order = [bebidas, ...all.filter((id: string) => id !== bebidas)];
+    expect((await owner().put('/cardapio/categories/order').send({ ids: order })).status).toBe(200);
+    const store = (await http().get(`/public/stores/${slug}`)).body;
+    const cats = store.categories;
+    expect(cats[0].name).toBe('Bebidas da ordem');
+    expect(cats[0].products.map((p: { name: string }) => p.name)).toEqual(['Refri', 'Água', 'Suco']);
+
+    // lista incompleta ou com produto de outra categoria: pede para recarregar
+    expect((await owner().put(`/cardapio/categories/${bebidas}/products/order`).send({ ids: [refri, agua] })).status).toBe(409);
+    expect((await owner().put(`/cardapio/categories/${bebidas}/products/order`).send({ ids: [refri, agua, ids.pizza] })).status).toBe(409);
+    expect((await owner().put('/cardapio/categories/order').send({ ids: order.slice(1) })).status).toBe(409);
+    // funcionário não muda a ordem
+    expect((await as(staffToken).put('/cardapio/categories/order').send({ ids: order })).status).toBe(403);
+
+    // volta a ordem original para os outros testes
+    await owner().put('/cardapio/categories/order').send({ ids: [...all.filter((id: string) => id !== bebidas), bebidas] });
+  });
 });
