@@ -13,3 +13,9 @@ Desde 12/2026 a produção (serviço `delivery360` no Render) usa o Postgres do 
 2. Restauração no Supabase pelo Session pooler.
 3. Conferência das contagens das tabelas nos dois lados.
 4. Troca da `DATABASE_URL` no Render e novo deploy; login da Lobão Burger para conferir.
+
+## Data API (PostgREST) fechada
+O sistema não usa a Data API do Supabase: a API conecta direto no banco como dono das tabelas.
+A migração `20261214140000_supabase_sem_acesso_publico` tira as permissões das chaves públicas (`anon` e `authenticated`)
+e liga o RLS em todas as tabelas (sem regra = ninguém além do dono lê). Tabelas novas já nascem sem permissão para elas.
+Recomendado também: Supabase > Settings > API (Data API) > desligar, e conferir Advisors > Security sem alertas de "RLS disabled".
