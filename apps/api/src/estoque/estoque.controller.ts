@@ -74,6 +74,11 @@ export class EstoqueController {
     return this.stock.produce(t.tenantId, u.id, dto);
   }
 
+  @Get('producao/proporcao')
+  proportion(@CurrentTenant() t: TenantContext, @Query() q: StockReportQuery) {
+    return this.stock.proportion(t.tenantId, q.from, q.to);
+  }
+
   @Get('montar')
   buildable(@CurrentTenant() t: TenantContext) {
     return this.stock.buildable(t.tenantId);

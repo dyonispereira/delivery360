@@ -76,6 +76,7 @@ model Tenant {
   menuCategories      MenuCategory[]
   products            Product[]
   preps               Prep[]
+  prepProductions     PrepProduction[]
   stockItems          StockItem[]
   stockMoves          StockMove[]
   stockPurchases      StockPurchase[]
@@ -495,12 +496,39 @@ model Prep {
   inputs        Json     @default("[]")
   /// Custo de 1 unidade pronta, em centavos (calculado ao salvar).
   unitCostCents Int      @default(0) @map("unit_cost_cents")
+  /// Blend por percentual: peso cru de 1 unidade em gramas (ex.: 120). Vazio = receita em quantidades.
+  blendUnitGrams Int?    @map("blend_unit_grams")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, name])
   @@map("preps")
+}
+
+/// Produção registrada de um preparo: previsto pela receita x usado de verdade (relatório de proporção).
+model PrepProduction {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// Sem chave estrangeira: o histórico continua se o preparo for apagado.
+  prepId       String?  @map("prep_id") @db.Uuid
+  prepName     String   @map("prep_name")
+  qty          Int
+  /// Peso de 1 unidade que o blend pedia (gramas).
+  unitGrams    Int?     @map("unit_grams")
+  /// [{ name, unit, stockItemId?, priceCents, targetPct, plannedQty, usedQty }]
+  lines        Json     @default("[]")
+  plannedCents Int      @map("planned_cents")
+  realCents    Int      @map("real_cents")
+  hasActual    Boolean  @default(false) @map("has_actual")
+  /// Mesmo refKey dos movimentos de estoque desta produção.
+  refKey       String   @map("ref_key")
+  userId       String?  @map("user_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at")
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("prep_productions")
 }
 
 /// Item do estoque (carne, pão, queijo, refrigerante, hambúrguer pronto...). Saldo em milésimos da medida (1 kg = 1000).

@@ -45,10 +45,18 @@ export class AdjustDto {
   @IsOptional() @IsString() @MaxLength(200) note?: string;
 }
 
+/** Peso usado de verdade de uma matéria-prima (posição na receita), na medida dela. */
+export class ProductionUsedDto {
+  @IsInt() @Min(0) @Max(39) index: number;
+  @IsNumber(QTY, { message: 'Quantidade usada inválida.' }) @Min(0) @Max(1_000_000) qty: number;
+}
+
 export class ProductionDto {
   @IsUUID() prepId: string;
   /** Quantas unidades ficaram prontas (ex.: 100 hambúrgueres). */
   @IsInt({ message: 'Informe quantas unidades ficaram prontas.' }) @Min(1) @Max(1_000_000) qty: number;
+  /** Opcional: quanto foi usado de verdade. Sem valor = o previsto pela receita. */
+  @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => ProductionUsedDto) used?: ProductionUsedDto[];
 }
 
 

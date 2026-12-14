@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { prepSummary, type CostItem, type PrepInput } from '@delivery360/shared';
+import { applyBlend, blendProblem, prepSummary, type CostItem, type PrepInput } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { StockService } from '../estoque/stock.service';
@@ -77,9 +77,23 @@ export class PrepsService {
   }
 
   private async data(tenantId: string, dto: PrepDto, db: Db = this.prisma) {
-    const raw: PrepInput[] = dto.inputs.map((i) => ({ name: i.name.trim(), qty: i.qty, unit: i.unit, priceCents: i.priceCents, ...(i.stockItemId ? { stockItemId: i.stockItemId } : {}) }));
+    const blendUnitGrams = dto.blendUnitGrams ?? null;
+    const raw: PrepInput[] = dto.inputs.map((i) => ({
+      name: i.name.trim(),
+      qty: i.qty,
+      unit: i.unit,
+      priceCents: i.priceCents,
+      ...(i.stockItemId ? { stockItemId: i.stockItemId } : {}),
+      ...(blendUnitGrams && typeof i.pct === 'number' ? { pct: i.pct } : {}),
+    }));
     if (raw.some((i) => !i.name)) throw new BadRequestException('Dê um nome a cada matéria-prima.');
-    const inputs = await this.stock.resolvePrepInputs(tenantId, raw, db);
+    let inputs = await this.stock.resolvePrepInputs(tenantId, raw, db);
+    if (blendUnitGrams) {
+      // Blend: a medida do corte vem do estoque; a quantidade do lote é sempre recalculada pelo percentual.
+      const problem = blendProblem(inputs, blendUnitGrams);
+      if (problem) throw new BadRequestException(problem);
+      inputs = applyBlend(inputs, blendUnitGrams, dto.yieldQty);
+    }
     const { unitCostCents } = prepSummary(inputs, dto.yieldQty);
     return {
       name: dto.name.trim(),
@@ -87,6 +101,7 @@ export class PrepsService {
       yieldLabel: dto.yieldLabel?.trim() || 'unidade',
       inputs: inputs as unknown as Prisma.InputJsonValue,
       unitCostCents,
+      blendUnitGrams,
     };
   }
 }
