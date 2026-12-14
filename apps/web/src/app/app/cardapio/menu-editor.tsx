@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { activePromoPrice, CHANNEL_LABELS, costSheet, prepItemCost, type Prep, DEFAULT_RATES, discountPct, formatBRL, parseBRL, type ChannelPrices, type FinanceRates } from '@delivery360/shared';
+import { activePromoPrice, CHANNEL_LABELS, convertStockQty, costOfMilli, costSheet, prepItemCost, STOCK_UNIT_SHORT, stockMeasureOptions, stockUnitCost, toMilli, type CostItem, type Prep, type StockItem, type StockUnit, DEFAULT_RATES, discountPct, formatBRL, parseBRL, type ChannelPrices, type FinanceRates } from '@delivery360/shared';
 import { CostSheetEditor, type RatesInfo } from './cost-sheet';
 import { ComboEditor } from './combo-editor';
 import { Badge, ConfirmButton, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
-import type { Category, Group, Product } from './types';
+import type { Category, Group, Option, Product } from './types';
 import { ImageField } from '@/components/image-field';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
@@ -470,8 +470,11 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
   const [adding, setAdding] = useState<string | null>(null);
   const [editingOption, setEditingOption] = useState<string | null>(null);
   const [preps, setPreps] = useState<Prep[]>([]);
+  const [stock, setStock] = useState<StockItem[]>([]);
   useEffect(() => {
-    if (canEdit) api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch(() => undefined);
+    if (!canEdit) return;
+    api<Prep[]>('/cardapio/preparos', { tenant: true }).then(setPreps).catch(() => undefined);
+    api<StockItem[]>('/estoque/itens', { tenant: true }).then(setStock).catch(() => undefined);
   }, [canEdit]);
 
   const rule = (g: Group) =>
@@ -499,6 +502,7 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
                   <OptionForm
                     initial={o}
                     preps={preps}
+                    stock={stock}
                     submitLabel="Salvar"
                     onCancel={() => setEditingOption(null)}
                     onSubmit={(body) => run(() => api(`/cardapio/options/${o.id}`, { method: 'PATCH', body, tenant: true })).then((ok) => { if (ok) setEditingOption(null); return ok; })}
@@ -509,7 +513,7 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
                   <span className={`flex-1 ${o.available ? '' : 'text-zinc-400 line-through'}`}>{o.name}</span>
                   <span className="text-xs text-zinc-500">
                     {o.priceCents ? `+ ${formatBRL(o.priceCents)}` : 'grátis'}
-                    {canEdit && ` · custo ${formatBRL(o.costCents ?? 0)}`}
+                    {canEdit && <OptionCostLabel option={o} stock={stock} />}
                     {canEdit && (o.pdvCode ? ` · PDV ${o.pdvCode}` : '')}
                   </span>
                   {canEdit && (
@@ -532,6 +536,7 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
               <div className="mt-2">
                 <OptionForm
                   preps={preps}
+                  stock={stock}
                   submitLabel="Adicionar"
                   onCancel={() => setAdding(null)}
                   onSubmit={(body) => run(() => api(`/cardapio/groups/${g.id}/options`, { method: 'POST', body, tenant: true }))}
@@ -679,55 +684,119 @@ interface OptionBody {
   name: string;
   priceCents: number;
   costCents: number;
+  /** Porção ligada ao estoque ou a um preparo; vazio = custo digitado. */
+  costItems: CostItem[];
   pdvCode: string;
+}
+
+/** Na lista do grupo: o custo e de onde vem. Porção ligada sem custo aparece como pendente (não conta como zero). */
+function OptionCostLabel({ option, stock }: { option: Option; stock: StockItem[] }) {
+  const link = option.costItems?.find((i) => i.stockItemId || i.prepId);
+  if (!link) return <> · custo {formatBRL(option.costCents ?? 0)}</>;
+  const unit = stock.find((x) => x.id === link.stockItemId)?.unit;
+  const portion = link.stockItemId ? `${portionText(link.stockQty ?? 1, unit)} de ${link.name}` : `${(link.prepQty ?? 1).toLocaleString('pt-BR')} ${link.name}`;
+  if (!option.costCents) return <span className="text-amber-800"> · custo pendente ({portion} sem custo)</span>;
+  return <> · custo {formatBRL(option.costCents)} ({portion})</>;
+}
+
+type CostSource = 'MANUAL' | 'STOCK' | 'PREP';
+
+/** Porção para editar: 0,05 kg abre como 50 g. */
+function initialPortion(qty: number, unit: StockUnit): { stockQty: string; stockUnit: StockUnit } {
+  const small = (unit === 'KG' || unit === 'L') && qty < 1;
+  const value = small ? qty * 1000 : qty;
+  return { stockQty: value.toLocaleString('pt-BR', { maximumFractionDigits: 3 }), stockUnit: small ? (unit === 'KG' ? 'G' : 'ML') : unit };
+}
+
+/** Porção na medida mais natural: 0,05 kg vira "50 g", 0,2 L vira "200 ml". */
+function portionText(qty: number, unit?: StockUnit) {
+  const n = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  if ((unit === 'KG' || unit === 'L') && qty < 1) return `${n(qty * 1000)} ${unit === 'KG' ? 'g' : 'ml'}`;
+  return unit ? `${n(qty)} ${STOCK_UNIT_SHORT[unit]}` : n(qty);
 }
 
 /**
  * Formulário de uma opção de adicional, no próprio grupo (sem janelas do navegador).
- * O custo pode ser digitado ou puxado de um preparo da ficha técnica (custo de 1 unidade x quantidade).
+ * O custo pode ser digitado ou vir de uma porção do estoque (ex.: 50 g de bacon) ou de um preparo:
+ * aí ele acompanha o preço de compra e a venda baixa a porção do estoque.
  */
 function OptionForm({
   initial,
   preps,
+  stock,
   submitLabel,
   onSubmit,
   onCancel,
 }: {
-  initial?: { name: string; priceCents: number; costCents?: number; pdvCode?: string | null };
+  initial?: { name: string; priceCents: number; costCents?: number; costItems?: CostItem[]; pdvCode?: string | null };
   preps: Prep[];
+  stock: StockItem[];
   submitLabel: string;
   /** Devolve true quando gravou: aí o formulário limpa para a próxima opção. */
   onSubmit: (body: OptionBody) => Promise<boolean>;
   onCancel: () => void;
 }) {
-  const blank = { name: '', price: '', cost: '', pdvCode: '', prepId: '', prepQty: '1' };
+  const link = initial?.costItems?.find((i) => i.stockItemId || i.prepId);
+  const qtyText = (n?: number) => (n ?? 1).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  const blank = { name: '', price: '', cost: '', pdvCode: '', source: 'MANUAL' as CostSource, stockItemId: '', stockQty: '', stockUnit: 'UN' as StockUnit, prepId: '', prepQty: '1' };
   const [f, setF] = useState(() =>
     initial
-      ? { ...blank, name: initial.name, price: toMoney(initial.priceCents), cost: toMoney(initial.costCents ?? 0), pdvCode: initial.pdvCode ?? '' }
+      ? {
+          ...blank,
+          name: initial.name,
+          price: toMoney(initial.priceCents),
+          cost: toMoney(initial.costCents ?? 0),
+          pdvCode: initial.pdvCode ?? '',
+          ...(link?.stockItemId
+            ? { source: 'STOCK' as CostSource, stockItemId: link.stockItemId, ...initialPortion(link.stockQty ?? 1, stock.find((x) => x.id === link.stockItemId)?.unit ?? 'UN') }
+            : link?.prepId
+              ? { source: 'PREP' as CostSource, prepId: link.prepId, prepQty: qtyText(link.prepQty) }
+              : {}),
+        }
       : blank,
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  /** Preparo escolhido: o custo passa a ser o do preparo x quantidade. */
-  const pickPrep = (prepId: string, qtyText: string) => {
-    const prep = preps.find((p) => p.id === prepId);
-    const qty = Number(qtyText.replace(',', '.')) || 0;
-    setF((cur) => ({ ...cur, prepId, prepQty: qtyText, cost: prep ? toMoney(prepItemCost(prep.unitCostCents, qty)) : cur.cost }));
+  /** Aceita 1,5 ou 1.5 (e 1.000,5). */
+  const num = (t: string) => {
+    const v = t.trim();
+    return Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v);
   };
+
+  const item = stock.find((x) => x.id === f.stockItemId);
+  const prep = preps.find((p) => p.id === f.prepId);
+  /** Quantidade da porção na medida do item do estoque (ex.: 50 g num item em kg = 0,05). */
+  const stockQty = item ? convertStockQty(num(f.stockQty), f.stockUnit, item.unit) : NaN;
+  const linkedCost: number | null =
+    f.source === 'STOCK' ? (item && stockQty > 0 && stockUnitCost(item) ? costOfMilli(toMilli(stockQty), stockUnitCost(item)) : null)
+      : f.source === 'PREP' ? (prep && num(f.prepQty) > 0 && prep.unitCostCents ? prepItemCost(prep.unitCostCents, num(f.prepQty)) : null)
+        : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
     const name = f.name.trim();
     const priceCents = parseBRL(f.price || '0');
-    const costCents = parseBRL(f.cost || '0');
     if (!name) return setError('Informe o nome da opção.');
     if (priceCents === null) return setError('Preço inválido. Ex.: 4,50');
-    if (costCents === null) return setError('Custo inválido. Ex.: 1,50');
+    let costCents = 0;
+    let costItems: CostItem[] = [];
+    if (f.source === 'STOCK') {
+      if (!item) return setError('Escolha o item do estoque.');
+      if (!(stockQty > 0)) return setError('Informe a porção do adicional (ex.: 50 g).');
+      costItems = [{ name: item.name, kind: 'INGREDIENT', costCents: 0, stockItemId: item.id, stockQty: Math.round(stockQty * 1000) / 1000 }];
+    } else if (f.source === 'PREP') {
+      if (!prep) return setError('Escolha o preparo.');
+      if (!(num(f.prepQty) > 0)) return setError('Informe quantas unidades do preparo vão no adicional.');
+      costItems = [{ name: prep.name, kind: 'INGREDIENT', costCents: 0, prepId: prep.id, prepQty: num(f.prepQty) }];
+    } else {
+      const typed = parseBRL(f.cost || '0');
+      if (typed === null) return setError('Custo inválido. Ex.: 1,50');
+      costCents = typed;
+    }
     setError(null);
     setSaving(true);
-    const ok = await onSubmit({ name, priceCents, costCents, pdvCode: f.pdvCode.trim() });
+    const ok = await onSubmit({ name, priceCents, costCents, costItems, pdvCode: f.pdvCode.trim() });
     setSaving(false);
     if (ok && !initial) setF(blank);
   }
@@ -738,41 +807,65 @@ function OptionForm({
         <label className="text-xs text-zinc-500">Nome da opção</label>
         <input className="input" autoFocus placeholder="Ex.: Catupiry, Bacon extra" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <div>
           <label className="text-xs text-zinc-500">Preço (R$)</label>
           <input className="input" inputMode="decimal" placeholder="0 = grátis" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} />
-        </div>
-        <div>
-          <label className="text-xs text-zinc-500" title="Entra no CMV da venda">Custo (R$)</label>
-          <input className="input" inputMode="decimal" placeholder="0" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value, prepId: '' })} />
         </div>
         <div>
           <label className="text-xs text-zinc-500" title="O mesmo código usado nos apps (iFood, 99, Keeta)">Código PDV</label>
           <input className="input" placeholder="opcional" value={f.pdvCode} onChange={(e) => setF({ ...f, pdvCode: e.target.value })} />
         </div>
       </div>
-      {preps.length > 0 && (
-        <div className="grid grid-cols-[1fr_72px] gap-2">
-          <div>
-            <label className="text-xs text-zinc-500">Custo pelo preparo (opcional)</label>
-            <select className="input" value={f.prepId} onChange={(e) => pickPrep(e.target.value, f.prepQty)}>
-              <option value="">Digitar o custo</option>
+      <div className="space-y-1.5">
+        <label className="text-xs text-zinc-500" htmlFor="opt-cost-source">Custo (entra no CMV da venda)</label>
+        <select id="opt-cost-source" className="input" value={f.source} onChange={(e) => setF({ ...f, source: e.target.value as CostSource })}>
+          <option value="MANUAL">Digitar o custo</option>
+          {stock.length > 0 && <option value="STOCK">Porção do estoque (baixa na venda)</option>}
+          {preps.length > 0 && <option value="PREP">Preparo</option>}
+        </select>
+        {f.source === 'MANUAL' && (
+          <input className="input" aria-label="Custo (R$)" inputMode="decimal" placeholder="0,00" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} />
+        )}
+        {f.source === 'STOCK' && (
+          <div className="grid grid-cols-[1fr_4.5rem_4rem] gap-1.5">
+            <select className="input" aria-label="Item do estoque" value={f.stockItemId} onChange={(e) => setF({ ...f, stockItemId: e.target.value, stockUnit: (stock.find((x) => x.id === e.target.value)?.unit ?? 'UN') as StockUnit })}>
+              <option value="">Escolha o item</option>
+              {stock.map((x) => (
+                <option key={x.id} value={x.id}>{x.name}</option>
+              ))}
+            </select>
+            <input className="input text-right" aria-label="Porção" inputMode="decimal" placeholder="50" value={f.stockQty} onChange={(e) => setF({ ...f, stockQty: e.target.value })} />
+            <select className="input px-1" aria-label="Medida da porção" value={f.stockUnit} onChange={(e) => setF({ ...f, stockUnit: e.target.value as StockUnit })} disabled={!item}>
+              {stockMeasureOptions(item?.unit ?? 'UN').map((u) => (
+                <option key={u} value={u}>{STOCK_UNIT_SHORT[u]}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {f.source === 'PREP' && (
+          <div className="grid grid-cols-[1fr_4.5rem] gap-1.5">
+            <select className="input" aria-label="Preparo" value={f.prepId} onChange={(e) => setF({ ...f, prepId: e.target.value })}>
+              <option value="">Escolha o preparo</option>
               {preps.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({formatBRL(p.unitCostCents)} / {p.yieldLabel || 'unidade'})
                 </option>
               ))}
             </select>
+            <input className="input text-right" aria-label="Quantidade do preparo" inputMode="decimal" value={f.prepQty} onChange={(e) => setF({ ...f, prepQty: e.target.value })} />
           </div>
-          {f.prepId && (
-            <div>
-              <label className="text-xs text-zinc-500">Qtd.</label>
-              <input className="input" inputMode="decimal" value={f.prepQty} onChange={(e) => pickPrep(f.prepId, e.target.value)} />
-            </div>
-          )}
-        </div>
-      )}
+        )}
+        {f.source !== 'MANUAL' && (
+          <p className={`text-xs ${linkedCost === null ? 'text-amber-800' : 'text-zinc-600'}`} role="status">
+            {linkedCost !== null
+              ? `Custo do adicional: ${formatBRL(linkedCost)}. Acompanha o preço de compra${f.source === 'STOCK' ? ' e a venda baixa a porção do estoque' : ''}.`
+              : (f.source === 'STOCK' && item && !stockUnitCost(item)) || (f.source === 'PREP' && prep && !prep.unitCostCents)
+                ? 'Custo pendente: este item ainda não tem custo. Lance uma compra ou o custo de referência no estoque.'
+                : 'Escolha o item e a porção para calcular o custo.'}
+          </p>
+        )}
+      </div>
       <ErrorBox message={error} />
       <div className="flex gap-2">
         <button className="btn-primary px-3 py-1.5 text-sm" disabled={saving}>

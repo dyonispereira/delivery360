@@ -5,6 +5,8 @@ export interface Option {
   name: string;
   priceCents: number;
   costCents?: number;
+  /** Porção do estoque ou do preparo (ex.: 50 g de bacon): o custo acompanha e a venda baixa. */
+  costItems?: CostItem[];
   pdvCode?: string | null;
   available: boolean;
   position: number;

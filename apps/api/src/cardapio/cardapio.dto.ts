@@ -217,6 +217,8 @@ export class OptionDto {
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   @IsOptional() @IsBoolean() available?: boolean;
   @IsOptional() @IsInt() position?: number;
+  /** Porção do estoque ou do preparo (ex.: 50 g de bacon). O custo é calculado e a venda baixa do estoque. Vazio = custo digitado. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
 }
 export class UpdateOptionDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;
@@ -225,6 +227,8 @@ export class UpdateOptionDto {
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   @IsOptional() @IsBoolean() available?: boolean;
   @IsOptional() @IsInt() position?: number;
+  /** Porção do estoque ou do preparo (ex.: 50 g de bacon). O custo é calculado e a venda baixa do estoque. Vazio = custo digitado. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
 }
 
 // ---------- Pedido público (loja online) ----------

@@ -240,4 +240,40 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     expect(report.status).toBe(200);
     expect(report.body.totals).toContainEqual({ kind: 'SAIDA_AVULSA', count: 1, inCents: 0, outCents: 2000 });
   });
+
+  it('adicional com porção do estoque: custo calculado, acompanha a compra e a venda baixa a porção', async () => {
+    const compra = await owner()
+      .post('/estoque/compras')
+      .send({ date: '2026-12-14', accountCode: '3.1', paid: true, items: [{ name: 'Bacon', unit: 'KG', qty: 1, totalCents: 2000 }] });
+    expect(compra.status).toBe(201);
+    const bacon = (await item('Bacon')).id;
+    const lanche = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'X-Bacon', priceCents: 3000 })).body.id;
+    const grupo = (await owner().post(`/cardapio/products/${lanche}/groups`).send({ name: 'Extras', minSelect: 0, maxSelect: 3 })).body.id;
+    // R$ 20/kg × 50 g = R$ 1,00 (o custo digitado é ignorado quando há porção)
+    const extra = await owner()
+      .post(`/cardapio/groups/${grupo}/options`)
+      .send({ name: 'Bacon extra', priceCents: 600, costCents: 999, costItems: [{ name: 'Bacon', kind: 'INGREDIENT', costCents: 0, stockItemId: bacon, stockQty: 0.05 }] });
+    expect(extra.status).toBe(201);
+    expect(extra.body).toMatchObject({ costCents: 100 });
+    expect(extra.body.costItems[0]).toMatchObject({ stockItemId: bacon, stockQty: 0.05, costCents: 100 });
+
+    // compra mais cara: 1 kg a R$ 20 + 1 kg a R$ 40 = R$ 30/kg → porção de 50 g = R$ 1,50
+    await owner().post('/estoque/compras').send({ date: '2026-12-14', accountCode: '3.1', paid: true, items: [{ itemId: bacon, qty: 1, totalCents: 4000 }] });
+    expect((await prisma.option.findUniqueOrThrow({ where: { id: extra.body.id } })).costCents).toBe(150);
+
+    // venda com 2 lanches e o adicional: baixa 100 g de bacon e o custo do pedido inclui o adicional
+    const sale = await owner()
+      .post('/cardapio/pdv/vendas')
+      .send({ items: [{ productId: lanche, quantity: 2, optionIds: [extra.body.id] }], payments: [{ key: 'PIX', amountCents: 7200 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(sale.status).toBe(201);
+    await sync();
+    await sync();
+    expect(await item('Bacon')).toMatchObject({ qtyMilli: 1900 });
+    const orderItem = await prisma.orderItem.findFirstOrThrow({ where: { orderId: sale.body.orderId } });
+    expect(orderItem.unitCostCents).toBe(150);
+
+    // voltar para o custo digitado: a porção sai e a venda não baixa mais
+    const manual = await owner().patch(`/cardapio/options/${extra.body.id}`).send({ costCents: 120, costItems: [] });
+    expect(manual.body).toMatchObject({ costCents: 120, costItems: [] });
+  });
 });

@@ -597,8 +597,11 @@ model Option {
   groupId         String      @map("group_id") @db.Uuid
   name            String
   priceCents      Int         @default(0) @map("price_cents")
-  /// Custo do adicional (ex.: bacon extra R$ 1,50), soma no CMV da venda.
+  /// Custo do adicional (ex.: bacon extra R$ 1,50), soma no CMV da venda. Com costItems, é calculado por eles.
   costCents       Int         @default(0) @map("cost_cents")
+  /// Porção do adicional: [{ name, kind, costCents, stockItemId?, stockQty?, prepId?, prepQty? }] (como a ficha técnica).
+  /// O custo acompanha o estoque/preparo e a venda baixa a porção. Vazio = custo digitado.
+  costItems       Json        @default("[]") @map("cost_items")
   /// Código PDV do adicional (pode repetir em produtos diferentes).
   pdvCode         String?     @map("pdv_code")
   available       Boolean     @default(true)
