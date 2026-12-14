@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, printerProfile, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel, type ProductionStation } from '@delivery360/shared';
 import { api } from '@/lib/api';
+import { playSound, readSoundPrefs, type AlertSoundPrefs } from './alert-sounds';
 
 export interface BoardOrder {
   id: string;
@@ -119,21 +120,10 @@ export async function unlockSound() {
 export function soundUnlocked() {
   return audioCtx?.state === 'running';
 }
-export function playAlert() {
+/** Toca o aviso com o som, volume e repetição escolhidos neste aparelho (`alert-sounds.ts`). */
+export function playAlert(prefs: AlertSoundPrefs = readSoundPrefs()) {
   if (!audioCtx || audioCtx.state !== 'running') return;
-  const t0 = audioCtx.currentTime;
-  [0, 0.25, 0.5].forEach((offset, i) => {
-    const osc = audioCtx!.createOscillator();
-    const gain = audioCtx!.createGain();
-    osc.type = 'square';
-    osc.frequency.value = i === 2 ? 1320 : 880;
-    gain.gain.setValueAtTime(0.0001, t0 + offset);
-    gain.gain.exponentialRampToValueAtTime(0.25, t0 + offset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + 0.2);
-    osc.connect(gain).connect(audioCtx!.destination);
-    osc.start(t0 + offset);
-    osc.stop(t0 + offset + 0.22);
-  });
+  playSound(audioCtx, prefs);
 }
 
 /**

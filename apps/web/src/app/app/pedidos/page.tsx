@@ -23,6 +23,7 @@ import {
 } from './board';
 import { OrderDetailModal, Stars } from './order-detail';
 import { api } from '@/lib/api';
+import { SoundSettings } from './sound-settings';
 
 const COLUMNS: { title: string; statuses: OrderStatus[]; tone: string }[] = [
   { title: 'Novos', statuses: ['PAID'], tone: 'border-t-red-500' },
@@ -91,11 +92,12 @@ export default function PainelPedidosPage() {
               onChange={(v) => {
                 setSound(v);
                 writePref('sound', v);
-                if (v) void unlockSound().then(playAlert);
+                if (v) void unlockSound().then(() => playAlert());
               }}
             />
             Alerta sonoro
           </label>
+          {sound && <SoundSettings />}
           <label className="flex items-center gap-2">
             <Toggle checked={auto} onChange={(v) => { setAuto(v); writePref('autoprint', v); }} />
             Imprimir automaticamente
@@ -104,7 +106,7 @@ export default function PainelPedidosPage() {
       </div>
 
       {needsUnlock && (
-        <button className="w-full rounded-lg bg-amber-100 px-3 py-2 text-left text-sm text-amber-900" onClick={() => void unlockSound().then(playAlert)}>
+        <button className="w-full rounded-lg bg-amber-100 px-3 py-2 text-left text-sm text-amber-900" onClick={() => void unlockSound().then(() => playAlert())}>
           🔔 Toque aqui para ativar o som dos pedidos novos (o navegador exige um clique).
         </button>
       )}
