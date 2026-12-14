@@ -10,12 +10,20 @@ export class StockItemDto {
   @IsIn(UNITS, { message: 'Escolha a medida (kg, g, litro, ml ou unidade).' }) unit: (typeof UNITS)[number];
   /** Avisar quando o saldo ficar abaixo de (na medida do item). Vazio = sem aviso. */
   @IsOptional() @IsNumber(QTY) @Min(0) @Max(1_000_000) minQty?: number | null;
+  /** Embalagem padrão da compra (ex.: Caixa com 15 un). */
+  @IsOptional() @IsString() @MaxLength(30) packName?: string | null;
+  @IsOptional() @IsNumber(QTY, { message: 'Conteúdo da embalagem inválido.' }) @Min(0.001, { message: 'O conteúdo da embalagem precisa ser maior que zero.' }) @Max(1_000_000) packSize?: number | null;
+  /** Medida do conteúdo (ex.: ml num item em litros). Vazio = a medida do item. */
+  @IsOptional() @IsIn(UNITS) packUnit?: (typeof UNITS)[number];
 }
 
 export class UpdateStockItemDto {
   @IsOptional() @IsInt() @Min(1) @Max(100_000_000) referenceCostCents?: number | null;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;
   @IsOptional() @IsNumber(QTY) @Min(0) @Max(1_000_000) minQty?: number | null;
+  @IsOptional() @IsString() @MaxLength(30) packName?: string | null;
+  @IsOptional() @IsNumber(QTY, { message: 'Conteúdo da embalagem inválido.' }) @Min(0.001, { message: 'O conteúdo da embalagem precisa ser maior que zero.' }) @Max(1_000_000) packSize?: number | null;
+  @IsOptional() @IsIn(UNITS) packUnit?: (typeof UNITS)[number];
 }
 
 export class PurchaseLineDto {
@@ -23,7 +31,15 @@ export class PurchaseLineDto {
   @IsOptional() @IsUUID() itemId?: string;
   @IsOptional() @IsString() @MaxLength(80) name?: string;
   @IsOptional() @IsIn(UNITS) unit?: (typeof UNITS)[number];
-  @IsNumber(QTY, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(1_000_000) qty: number;
+  /** Quantidade na medida do item (a granel). Com embalagens, vem de packs × packSize. */
+  @IsOptional() @IsNumber(QTY, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(1_000_000) qty?: number;
+  /** Compra por embalagem: quantas embalagens (ex.: 2 caixas)... */
+  @IsOptional() @IsNumber(QTY, { message: 'Número de embalagens inválido.' }) @Min(0.001, { message: 'Informe quantas embalagens.' }) @Max(100_000) packs?: number;
+  /** ...e o conteúdo de cada uma (ex.: 15 un, 900 ml). Nunca zero. */
+  @IsOptional() @IsNumber(QTY, { message: 'Conteúdo da embalagem inválido.' }) @Min(0.001, { message: 'O conteúdo da embalagem precisa ser maior que zero.' }) @Max(1_000_000) packSize?: number;
+  /** Medida do conteúdo. Vazio = a medida do item. */
+  @IsOptional() @IsIn(UNITS) packUnit?: (typeof UNITS)[number];
+  @IsOptional() @IsString() @MaxLength(30) packName?: string;
   /** Valor total pago pela linha (como está na nota), em centavos. */
   @IsInt() @Min(0) @Max(100_000_000) totalCents: number;
 }

@@ -131,7 +131,8 @@ export class PrepInputDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada matéria-prima.' }) @MaxLength(80) name: string;
   @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
   @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
-  @IsInt() @Min(0) @Max(MAX_CENTS) priceCents: number;
+  /** Preço de 1 medida. Do estoque pode ter fração de centavo (custo por g/ml). */
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_CENTS) priceCents: number;
   /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
   @IsOptional() @IsUUID() stockItemId?: string;
 }

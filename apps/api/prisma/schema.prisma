@@ -513,7 +513,11 @@ model StockItem {
   qtyMilli           Int         @default(0) @map("qty_milli")
   /// Custo médio de 1 medida (ex.: 1 kg), em centavos.
   referenceCostCents Int?        @map("reference_cost_cents")
-  avgCostCents       Int         @default(0) @map("avg_cost_cents")
+  /// Custo médio de 1 medida em centavos, com até 4 casas (em g/ml é fração de centavo; ver roundUnitCost no shared).
+  avgCostCents       Float       @default(0) @map("avg_cost_cents")
+  /// Embalagem padrão da compra (ex.: "Caixa" com 15 un, "Garrafa" com 900 ml), conteúdo em milésimos da medida do item.
+  packName           String?     @map("pack_name")
+  packSizeMilli      Int?        @map("pack_size_milli")
   /// Avisa quando o saldo ficar abaixo deste valor (milésimos).
   minQtyMilli        Int?        @map("min_qty_milli")
   /// Preparo que produz este item (hambúrguer da casa): a produção soma aqui.
@@ -536,7 +540,8 @@ model StockMove {
   kind              String
   /// Positivo entra, negativo sai (milésimos).
   qtyMilli          Int       @map("qty_milli")
-  unitCostCents     Int       @default(0) @map("unit_cost_cents")
+  /// Custo de 1 medida no movimento, em centavos com até 4 casas.
+  unitCostCents     Float     @default(0) @map("unit_cost_cents")
   balanceAfterMilli Int?      @map("balance_after_milli")
   alert             String?
   refKey            String?   @map("ref_key")
