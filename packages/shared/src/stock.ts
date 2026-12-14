@@ -140,6 +140,14 @@ export function convertStockQty(qty: number, from: StockUnit, to: StockUnit): nu
   return to === 'L' || to === 'KG' ? qty / 1000 : qty * 1000;
 }
 
+/**
+ * Troca da medida de um item do estoque: quanto multiplicar as quantidades (kg → g = 1000, g → kg = 0,001).
+ * O custo de 1 medida divide pelo mesmo fator. NaN = medidas que não se convertem (kg ↔ un).
+ */
+export function unitChangeFactor(from: StockUnit, to: StockUnit): number {
+  return convertStockQty(1, from, to);
+}
+
 /** Medida pequena (g, ml): o custo aparece por kg ou litro, que é como o dono compra e compara preço. */
 export function unitCostLabel(unitCents: number, unit: StockUnit, format: (cents: number) => string): string {
   if (unit === 'G') return `${format(unitCents * 1000)}/kg`;

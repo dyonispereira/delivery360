@@ -295,4 +295,34 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
       expect(r.status).toBe(400);
     }
   });
+  it('editar item: nome e medida; ml → L converte saldo, custo, embalagem, fichas, preparos, movimentos e compras', async () => {
+    const oleo = await item('Óleo de soja');
+    // prévia: o que muda e o que não dá
+    const plan = await owner().get(`/estoque/itens/${oleo.id}/troca-medida?para=L`);
+    expect(plan.body).toMatchObject({ canChange: true, converts: true, factor: 0.001, products: ['Batata + cerveja'], preps: ['Molho frito'] });
+    const bad = await owner().get(`/estoque/itens/${oleo.id}/troca-medida?para=UN`);
+    expect(bad.body).toMatchObject({ canChange: false });
+    expect(bad.body.reason).toContain('Crie um item novo');
+    expect((await owner().patch(`/estoque/itens/${oleo.id}`).send({ unit: 'UN' })).status).toBe(400);
+
+    const res = await owner().patch(`/estoque/itens/${oleo.id}`).send({ name: 'Óleo de soja (L)', unit: 'L' });
+    expect(res.status).toBe(200);
+    expect(await item('Óleo de soja (L)')).toMatchObject({ unit: 'L', qtyMilli: 900, packSizeMilli: 900, avgCostCents: 887.8 });
+    const product = await prisma.product.findFirstOrThrow({ where: { tenantId, name: 'Batata + cerveja' } });
+    expect((product.costItems as { stockItemId?: string; stockQty?: number; costCents: number }[]).find((c) => c.stockItemId === oleo.id)).toMatchObject({ stockQty: 0.1, costCents: 89 });
+    const prep = await prisma.prep.findFirstOrThrow({ where: { tenantId, name: 'Molho frito' } });
+    expect(prep.inputs).toEqual([expect.objectContaining({ qty: 1, unit: 'L', priceCents: 887.8 })]);
+    expect(prep.unitCostCents).toBe(89);
+    const moves = (await owner().get(`/estoque/itens/${oleo.id}/movimentos`)).body;
+    expect(moves[0]).toMatchObject({ qtyMilli: 900, balanceAfterMilli: 900 });
+    expect(moves[0].unitCostCents).toBeCloseTo(887.8, 4);
+
+    // a compra foi convertida: cancelar tira 0,9 L (e não 900 L)
+    const purchase = await prisma.stockPurchase.findFirstOrThrow({ where: { tenantId, items: { array_contains: [{ itemId: oleo.id }] } } });
+    expect((purchase.items as { itemId: string; unit: string; qtyMilli: number }[]).find((l) => l.itemId === oleo.id)).toMatchObject({ unit: 'L', qtyMilli: 900 });
+
+    // item sem uso nem movimento pode trocar para qualquer medida
+    const novo = await owner().post('/estoque/itens').send({ name: 'Guardanapo', unit: 'KG' });
+    expect((await owner().patch(`/estoque/itens/${novo.body.id}`).send({ unit: 'UN' })).body).toMatchObject({ unit: 'UN' });
+  });
 });
