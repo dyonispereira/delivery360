@@ -163,7 +163,7 @@ export class ProductDto {
   @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
   /** Outras despesas variáveis do produto, em pontos-base (100 = 1%). */
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
@@ -185,7 +185,7 @@ export class UpdateProductDto {
   @IsOptional() @IsBoolean() available?: boolean;
   @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
