@@ -71,6 +71,11 @@ export function checkEnv(env: Env = process.env): EnvCheck {
     if (w) problem(`IFOOD_WEBHOOK_SECRET ${w}.`);
   }
 
+  // Atrás do Render, TRUST_PROXY=true sozinho deixa o cliente escolher o próprio IP (X-Forwarded-For) e furar o limite de tentativas.
+  if (prod && env.TRUST_PROXY === 'true' && !env.CLIENT_IP_HEADER?.trim()) {
+    warnings.push('TRUST_PROXY=true sem CLIENT_IP_HEADER: o limite de tentativas por IP pode ser burlado. Use CLIENT_IP_HEADER=cf-connecting-ip,true-client-ip no Render.');
+  }
+
   if (prod) {
     // Simuladores abrem atalhos (ex.: marcar um pedido como pago sem pagar). Nunca em produção.
     if (env.PAYMENTS_FAKE_ENABLED === 'true') errors.push('PAYMENTS_FAKE_ENABLED=true em produção: qualquer pessoa poderia marcar pedido como pago.');
