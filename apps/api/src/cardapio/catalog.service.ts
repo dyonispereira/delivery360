@@ -279,6 +279,39 @@ export class CatalogService {
     });
   }
 
+  /**
+   * Copia um grupo (com todos os adicionais) de outro produto para este produto, no fim da lista.
+   * É uma cópia independente: editar depois um dos dois não muda o outro.
+   * Grupo de combo só vai para combo (as opções apontam para produtos do cardápio).
+   */
+  async copyGroup(tenantId: string, productId: string, groupId: string) {
+    const target = await this.prisma.product.findFirst({ where: { id: productId, tenantId }, select: { id: true, isCombo: true } });
+    if (!target) throw new NotFoundException('Produto não encontrado.');
+    const source = await this.prisma.optionGroup.findFirst({
+      where: { id: groupId, tenantId },
+      include: { options: { orderBy: { position: 'asc' } }, product: { select: { isCombo: true } } },
+    });
+    if (!source) throw new NotFoundException('Grupo de adicionais não encontrado.');
+    if (source.productId === productId) throw new BadRequestException('Esse grupo já é deste produto.');
+    if (source.product.isCombo !== target.isCombo) {
+      throw new BadRequestException(source.product.isCombo ? 'Etapa de combo só pode ser copiada para outro combo.' : 'Em combo, copie etapas de outro combo.');
+    }
+    const position = await this.prisma.optionGroup.count({ where: { productId } });
+    return this.prisma.$transaction(async (tx) => {
+      const group = await tx.optionGroup.create({
+        data: { tenantId, productId, name: source.name, minSelect: source.minSelect, maxSelect: source.maxSelect, position },
+      });
+      for (const o of source.options) {
+        // Copia todos os campos do adicional (preço, custo, código PDV, foto, porção...), menos os do grupo antigo.
+        // Campos vazios ficam de fora: o banco usa o padrão (Json vazio não aceita null direto).
+        const { id: _id, groupId: _g, tenantId: _t, ...fields } = o;
+        const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
+        await tx.option.create({ data: { ...data, tenantId, groupId: group.id } as Prisma.OptionUncheckedCreateInput });
+      }
+      return tx.optionGroup.findUniqueOrThrow({ where: { id: group.id }, include: { options: { orderBy: { position: 'asc' } } } });
+    });
+  }
+
   async updateGroup(tenantId: string, id: string, dto: UpdateOptionGroupDto) {
     const g = await this.prisma.optionGroup.findFirst({ where: { id, tenantId } });
     if (!g) throw new NotFoundException('Grupo de adicionais não encontrado.');

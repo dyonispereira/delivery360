@@ -11,6 +11,7 @@ import {
   UpdateCouponDto,
   OptionDto,
   OptionGroupDto,
+  CopyOptionGroupDto,
   PrepDto,
   ProductDto,
   UpdateCategoryDto,
@@ -144,6 +145,13 @@ export class CardapioManageController {
   @Post('products/:id/groups')
   createGroup(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: OptionGroupDto) {
     return this.catalog.createGroup(t.tenantId, id, dto);
+  }
+
+  /** Copia um grupo de adicionais de outro produto para este (cópia independente: mudar um não muda o outro). */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('products/:id/groups/copy')
+  copyGroup(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: CopyOptionGroupDto) {
+    return this.catalog.copyGroup(t.tenantId, id, dto.groupId);
   }
 
   @TenantRoles('OWNER', 'MANAGER')
