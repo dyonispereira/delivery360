@@ -606,6 +606,8 @@ model Option {
   pdvCode         String?     @map("pdv_code")
   available       Boolean     @default(true)
   position        Int         @default(0)
+  /// Foto do adicional na loja online (ex.: borda recheada). Vazio = sem foto.
+  imageUrl        String?     @map("image_url")
   /// No combo: o produto do cardápio que esta opção representa (segue a disponibilidade e o custo dele).
   linkedProductId String?     @map("linked_product_id") @db.Uuid
   linkedProduct   Product?    @relation("ComboOptionProduct", fields: [linkedProductId], references: [id], onDelete: Cascade)

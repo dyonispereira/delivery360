@@ -297,7 +297,7 @@ export class CatalogService {
     const position = dto.position ?? (await this.prisma.option.count({ where: { groupId } }));
     const cost = await this.optionCost(tenantId, dto);
     return this.prisma.option.create({
-      data: { tenantId, groupId, name: dto.name.trim(), priceCents: dto.priceCents, costCents: cost.costCents ?? 0, costItems: toJson(cost.costItems ?? []), pdvCode: pdv(dto.pdvCode) ?? null, available: dto.available ?? true, position },
+      data: { tenantId, groupId, name: dto.name.trim(), priceCents: dto.priceCents, costCents: cost.costCents ?? 0, costItems: toJson(cost.costItems ?? []), pdvCode: pdv(dto.pdvCode) ?? null, imageUrl: dto.imageUrl || null, available: dto.available ?? true, position },
     });
   }
 
@@ -307,7 +307,7 @@ export class CatalogService {
     const cost = await this.optionCost(tenantId, dto);
     return this.prisma.option.update({
       where: { id },
-      data: { ...rest, ...(cost.costCents !== undefined ? { costCents: cost.costCents } : {}), ...(cost.costItems ? { costItems: toJson(cost.costItems) } : {}), pdvCode: pdv(dto.pdvCode), name: dto.name?.trim() },
+      data: { ...rest, ...(cost.costCents !== undefined ? { costCents: cost.costCents } : {}), ...(cost.costItems ? { costItems: toJson(cost.costItems) } : {}), pdvCode: pdv(dto.pdvCode), name: dto.name?.trim(), imageUrl: dto.imageUrl === undefined ? undefined : dto.imageUrl || null },
     });
   }
 

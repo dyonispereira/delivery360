@@ -1095,4 +1095,16 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await http().put(`/admin/tenants/${tenantId}/modules/cardapio`).set('Authorization', `Bearer ${adminToken}`).send({ active: true });
     expect((await http().get(`/public/stores/${slug}`)).status).toBe(200);
   });
+  it('foto do adicional: aparece na loja online; link inválido é recusado; null apaga', async () => {
+    const res = await owner().patch(`/cardapio/options/${ids.catupiry}`).send({ imageUrl: 'https://cdn.exemplo.com/borda-catupiry.webp' });
+    expect(res.status).toBe(200);
+    const opt = () =>
+      http()
+        .get(`/public/stores/${slug}`)
+        .then((r) => r.body.categories.flatMap((c: { products: { optionGroups: { options: { id: string; imageUrl: string | null }[] }[] }[] }) => c.products.flatMap((p) => p.optionGroups.flatMap((g) => g.options))).find((o: { id: string }) => o.id === ids.catupiry));
+    expect((await opt()).imageUrl).toBe('https://cdn.exemplo.com/borda-catupiry.webp');
+    expect((await owner().patch(`/cardapio/options/${ids.catupiry}`).send({ imageUrl: 'javascript:alert(1)' })).status).toBe(400);
+    expect((await owner().patch(`/cardapio/options/${ids.catupiry}`).send({ imageUrl: null })).status).toBe(200);
+    expect((await opt()).imageUrl).toBeNull();
+  });
 });

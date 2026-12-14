@@ -656,6 +656,12 @@ function ComboCover({ product, lookup }: { product: PublicProduct; lookup: (id: 
   );
 }
 
+function OptionThumb({ url }: { url?: string | null }) {
+  if (!url) return <span className="h-10 w-10 shrink-0 rounded-lg bg-zinc-100" aria-hidden />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded-lg object-cover" />;
+}
+
 function ComboThumb({ product }: { product: PublicProduct | undefined }) {
   if (!product?.imageUrl) return <span className="h-10 w-10 shrink-0 rounded-lg bg-zinc-100" aria-hidden />;
   // eslint-disable-next-line @next/next/no-img-element
@@ -1001,11 +1007,13 @@ function ProductModal({
               </span>
             </legend>
             {g.options.map((o) => {
+              // Grupo com alguma foto: quem não tem ganha um quadrado neutro, para a lista não ficar torta.
+              const withPhotos = g.options.some((x) => x.imageUrl);
               const on = cur.includes(o.id);
               const off = !o.available || (!on && full);
               return (
                 <label key={o.id} className={`flex cursor-pointer items-center justify-between gap-3 border-b border-zinc-100 px-4 py-3 text-sm ${off ? 'opacity-45' : ''}`}>
-                  {o.productId && <ComboThumb product={lookup?.(o.productId)} />}
+                  {o.productId ? <ComboThumb product={lookup?.(o.productId)} /> : withPhotos && <OptionThumb url={o.imageUrl} />}
                   <span className="flex-1">
                     <span className="font-medium">{o.name}</span>
                     {!o.available && <span className="text-zinc-500"> · esgotado</span>}
