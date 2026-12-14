@@ -268,6 +268,13 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
   it('impostos e taxas: venda gera imposto e taxa; PIX entra já recebido; custo fica gravado na venda', async () => {
     await owner().put('/gestao/settings').send({ salesTaxBps: 600, pixFeeBps: 100, cardOnDeliveryFeeBps: 250, taxDueDay: 20 });
     expect((await owner().get('/cardapio/cost-rates')).body).toMatchObject({ salesTaxBps: 600, configured: true });
+    // CMV-alvo e aceitável: padrão 30/40, alerta não pode ficar abaixo do alvo
+    expect((await owner().get('/cardapio/cost-rates')).body).toMatchObject({ cmvTargetBps: 3000, cmvAlertBps: 4000 });
+    const wrong = await owner().put('/gestao/settings').send({ cmvTargetBps: 3500, cmvAlertBps: 3000 });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.message).toContain('CMV aceitável');
+    expect((await owner().put('/gestao/settings').send({ cmvTargetBps: 3200, cmvAlertBps: 4500 })).status).toBe(200);
+    expect((await owner().get('/cardapio/cost-rates')).body).toMatchObject({ cmvTargetBps: 3200, cmvAlertBps: 4500 });
     const pix = await http()
       .post(`/public/stores/${slug}/orders`)
       .send({ type: 'PICKUP', customer: { name: 'Cliente Pix', phone: '11944443333' }, items: [{ productId: ids.product, quantity: 2, optionIds: [ids.bacon] }], paymentMethod: 'PIX' });

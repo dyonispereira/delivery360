@@ -1483,6 +1483,10 @@ model FinanceSettings {
   creditFeeBps         Int      @default(0) @map("credit_fee_bps")
   cardOnDeliveryFeeBps Int      @default(0) @map("card_on_delivery_fee_bps")
   targetMarginBps      Int      @default(2000) @map("target_margin_bps")
+  /// CMV-alvo da loja (ex.: 30%): faixa "saudável" e preço sugerido pelo CMV (custo ÷ alvo).
+  cmvTargetBps         Int      @default(3000) @map("cmv_target_bps")
+  /// CMV aceitável (ex.: 40% ou 45%): acima disso a ficha avisa "CMV alto". Entre o alvo e este = "no limite".
+  cmvAlertBps          Int      @default(4000) @map("cmv_alert_bps")
   /// Dia do mês em que o imposto vence (mês seguinte à venda).
   taxDueDay            Int      @default(20) @map("tax_due_day")
   /// Encargos sobre a folha CLT pagos pelo restaurante: FGTS (8%) e INSS patronal (0% no Simples, anexos I a III).

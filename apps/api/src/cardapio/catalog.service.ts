@@ -192,6 +192,8 @@ export class CatalogService {
       creditFeeBps: s?.creditFeeBps ?? 0,
       cardOnDeliveryFeeBps: s?.cardOnDeliveryFeeBps ?? 0,
       targetMarginBps: s?.targetMarginBps ?? 2000,
+      cmvTargetBps: s?.cmvTargetBps ?? 3000,
+      cmvAlertBps: s?.cmvAlertBps ?? 4000,
       configured: !!s,
       channels: await this.channelConfigs(tenantId),
     };

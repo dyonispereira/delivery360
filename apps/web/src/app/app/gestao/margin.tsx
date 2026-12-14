@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CHANNEL_LABELS, formatBRL, SALES_CHANNELS, type SalesChannel } from '@delivery360/shared';
+import { CHANNEL_LABELS, cmvHealthOf, formatBRL, SALES_CHANNELS, type SalesChannel } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { monthEnd, monthLabel, monthStart, shiftMonth } from './shared';
@@ -23,10 +23,14 @@ interface Result {
   rows: Row[];
   total: Omit<Row, 'productId' | 'name' | 'withoutCost'>;
   missingCost: string[];
+  cmvTargetBps?: number;
+  cmvAlertBps?: number;
 }
 
 const pct = (n: number | null) => (n === null ? '—' : `${n.toLocaleString('pt-BR')}%`);
-const cmvTone = (n: number | null) => (n === null ? '' : n <= 30 ? 'text-emerald-700' : n <= 40 ? 'text-amber-700' : 'text-red-600');
+/** Cor do CMV pelas faixas da loja (CMV-alvo e aceitável, em Impostos e taxas). */
+const cmvTone = (n: number | null, limits: { cmvTargetBps?: number; cmvAlertBps?: number }) =>
+  ({ good: 'text-emerald-700', attention: 'text-amber-700', high: 'text-red-600', none: '' })[cmvHealthOf(n, limits)];
 
 /** Quanto cada produto vendido deixou de lucro no mês, pela ficha técnica gravada em cada venda. */
 export function Margin() {
@@ -92,7 +96,7 @@ export function Margin() {
                     <td className="px-3 py-2 text-right">{r.quantity}</td>
                     <td className="px-3 py-2 text-right">{formatBRL(r.revenueCents)}</td>
                     <td className="px-3 py-2 text-right">{formatBRL(r.cmvCents)}</td>
-                    <td className={`px-3 py-2 text-right font-medium ${cmvTone(r.cmvPct)}`}>{pct(r.cmvPct)}</td>
+                    <td className={`px-3 py-2 text-right font-medium ${cmvTone(r.cmvPct, data)}`}>{pct(r.cmvPct)}</td>
                     <td className="px-3 py-2 text-right">{formatBRL(r.variableCents)}</td>
                     <td className={`px-3 py-2 text-right font-semibold ${r.profitCents < 0 ? 'text-red-600' : ''}`}>{formatBRL(r.profitCents)}</td>
                     <td className={`px-3 py-2 text-right ${r.profitCents < 0 ? 'text-red-600' : ''}`}>{pct(r.resultPct)}</td>
@@ -105,7 +109,7 @@ export function Margin() {
                   <td className="px-3 py-2 text-right">{data.total.quantity}</td>
                   <td className="px-3 py-2 text-right">{formatBRL(data.total.revenueCents)}</td>
                   <td className="px-3 py-2 text-right">{formatBRL(data.total.cmvCents)}</td>
-                  <td className={`px-3 py-2 text-right ${cmvTone(data.total.cmvPct)}`}>{pct(data.total.cmvPct)}</td>
+                  <td className={`px-3 py-2 text-right ${cmvTone(data.total.cmvPct, data)}`}>{pct(data.total.cmvPct)}</td>
                   <td className="px-3 py-2 text-right">{formatBRL(data.total.variableCents)}</td>
                   <td className="px-3 py-2 text-right">{formatBRL(data.total.profitCents)}</td>
                   <td className="px-3 py-2 text-right">{pct(data.total.resultPct)}</td>

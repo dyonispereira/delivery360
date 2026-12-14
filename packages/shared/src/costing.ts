@@ -39,9 +39,37 @@ export interface FinanceRates {
   cardOnDeliveryFeeBps: number;
   /** Meta de resultado por produto, usada no preço sugerido. */
   targetMarginBps: number;
+  /** CMV-alvo da loja (padrão 30%): até ele o CMV é "saudável"; também dá o preço sugerido pelo CMV. */
+  cmvTargetBps?: number;
+  /** CMV aceitável (padrão 40%): acima dele a ficha avisa "CMV alto". */
+  cmvAlertBps?: number;
 }
 
-export const DEFAULT_RATES: FinanceRates = { salesTaxBps: 0, pixFeeBps: 0, creditFeeBps: 0, cardOnDeliveryFeeBps: 0, targetMarginBps: 2000 };
+export const DEFAULT_CMV_TARGET_BPS = 3000;
+export const DEFAULT_CMV_ALERT_BPS = 4000;
+
+export const DEFAULT_RATES: FinanceRates = {
+  salesTaxBps: 0,
+  pixFeeBps: 0,
+  creditFeeBps: 0,
+  cardOnDeliveryFeeBps: 0,
+  targetMarginBps: 2000,
+  cmvTargetBps: DEFAULT_CMV_TARGET_BPS,
+  cmvAlertBps: DEFAULT_CMV_ALERT_BPS,
+};
+
+/** Faixas do CMV da loja, em %: alvo (saudável até aqui) e aceitável (acima = alto). */
+export function cmvLimits(r: Pick<FinanceRates, 'cmvTargetBps' | 'cmvAlertBps'>): { targetPct: number; alertPct: number } {
+  const targetPct = (r.cmvTargetBps || DEFAULT_CMV_TARGET_BPS) / 100;
+  return { targetPct, alertPct: Math.max(targetPct, (r.cmvAlertBps || DEFAULT_CMV_ALERT_BPS) / 100) };
+}
+
+/** Situação do CMV pelas faixas da loja. */
+export function cmvHealthOf(cmvPct: number | null, r: Pick<FinanceRates, 'cmvTargetBps' | 'cmvAlertBps'>): 'good' | 'attention' | 'high' | 'none' {
+  if (cmvPct === null) return 'none';
+  const { targetPct, alertPct } = cmvLimits(r);
+  return cmvPct <= targetPct ? 'good' : cmvPct <= alertPct ? 'attention' : 'high';
+}
 
 /** Taxa da forma de pagamento (dinheiro não tem). */
 export function paymentFeeBps(rates: FinanceRates, method: string): number {
@@ -70,7 +98,9 @@ export interface CostSheet {
   resultPct: number | null;
   /** Preço para atingir a meta de resultado (null se a meta for impossível). */
   suggestedPriceCents: number | null;
-  /** Situação do CMV pelo padrão de mercado em food service. */
+  /** Preço para o CMV ficar no alvo da loja: custo ÷ CMV-alvo (ex.: R$ 9,00 ÷ 30% = R$ 30,00). */
+  cmvTargetPriceCents: number | null;
+  /** Situação do CMV pelas faixas da loja (padrão: até 30% saudável, acima de 40% alto). */
   cmvHealth: 'good' | 'attention' | 'high' | 'none';
 }
 
@@ -100,8 +130,8 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
     profitCents,
     resultPct: pct(profitCents, priceCents),
     suggestedPriceCents,
-    // Referência de mercado: CMV até 30% do preço é saudável; acima de 40% come a margem.
-    cmvHealth: cmvCents === 0 || cmvPct === null ? 'none' : cmvPct <= 30 ? 'good' : cmvPct <= 40 ? 'attention' : 'high',
+    cmvTargetPriceCents: cmvCents > 0 ? Math.ceil((cmvCents * 10_000) / (rates.cmvTargetBps || DEFAULT_CMV_TARGET_BPS) / 10) * 10 : null,
+    cmvHealth: cmvCents === 0 ? 'none' : cmvHealthOf(cmvPct, rates),
   };
 }
 

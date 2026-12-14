@@ -206,6 +206,9 @@ export class GestaoService {
 
   async updateSettings(tenantId: string, userId: string, dto: FinanceSettingsDto) {
     const before = await this.sync.rates(this.prisma, tenantId);
+    const target = dto.cmvTargetBps ?? before.cmvTargetBps;
+    const alert = dto.cmvAlertBps ?? before.cmvAlertBps;
+    if (alert < target) throw new BadRequestException('O CMV aceitável (alerta) precisa ser igual ou maior que o CMV-alvo.');
     const after = await this.prisma.financeSettings.upsert({ where: { tenantId }, create: { tenantId, ...dto }, update: dto });
     await this.audit.log({ tenantId, userId, action: 'finance_settings.update', entity: 'finance_settings', entityId: tenantId, before, after });
     return after;
@@ -235,7 +238,7 @@ export class GestaoService {
 
   async productsMargin(tenantId: string, from: string, to: string, channel?: SalesChannel) {
     if (from > to) throw new BadRequestException('A data inicial é depois da final.');
-    const [items, bpsOf] = await Promise.all([this.soldItems(tenantId, from, to, channel), this.variableBps(tenantId)]);
+    const [items, bpsOf, rates] = await Promise.all([this.soldItems(tenantId, from, to, channel), this.variableBps(tenantId), this.sync.rates(this.prisma, tenantId)]);
     const map = new Map<string, { productId: string | null; name: string; quantity: number; revenueCents: number; cmvCents: number; variableCents: number; withoutCost: number }>();
     for (const i of items) {
       const key = i.productId ?? i.name;
@@ -271,6 +274,9 @@ export class GestaoService {
       to,
       rows,
       total: { ...total, cmvPct: pct(total.cmvCents, total.revenueCents), resultPct: pct(total.profitCents, total.revenueCents) },
+      // Faixas do CMV da loja (cores da coluna CMV %).
+      cmvTargetBps: rates.cmvTargetBps,
+      cmvAlertBps: rates.cmvAlertBps,
       // Produtos vendidos sem ficha técnica: o CMV deles aparece como zero.
       missingCost: rows.filter((r) => r.withoutCost > 0).map((r) => r.name),
     };

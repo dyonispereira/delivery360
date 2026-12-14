@@ -1,4 +1,4 @@
-import { channelSheets, costSheet, DEFAULT_RATES, paymentFeeBps, unitCost, type CostItem } from '@delivery360/shared';
+import { channelSheets, cmvHealthOf, cmvLimits, costSheet, DEFAULT_RATES, paymentFeeBps, unitCost, type CostItem, type FinanceRates } from '@delivery360/shared';
 
 const burger: CostItem[] = [
   { name: 'Pão', kind: 'INGREDIENT', costCents: 300 },
@@ -74,5 +74,32 @@ describe('channelSheets (resultado do produto por canal)', () => {
 
   it('sem preço do app usa o preço da loja', () => {
     expect(channelSheets(3000, items, rates, 0, [ifood])[1].sheet.priceCents).toBe(3000);
+  });
+});
+
+describe('CMV-alvo e CMV aceitável da loja', () => {
+  const base: FinanceRates = { salesTaxBps: 0, pixFeeBps: 0, creditFeeBps: 0, cardOnDeliveryFeeBps: 0, targetMarginBps: 2000 };
+
+  it('sem configuração usa 30% e 40%', () => {
+    expect(cmvLimits(base)).toEqual({ targetPct: 30, alertPct: 40 });
+    expect(cmvHealthOf(30, base)).toBe('good');
+    expect(cmvHealthOf(35, base)).toBe('attention');
+    expect(cmvHealthOf(41, base)).toBe('high');
+    expect(cmvHealthOf(null, base)).toBe('none');
+  });
+
+  it('usa as faixas salvas pela loja', () => {
+    const r = { ...base, cmvTargetBps: 3200, cmvAlertBps: 4500 };
+    expect(cmvHealthOf(32, r)).toBe('good');
+    expect(cmvHealthOf(44, r)).toBe('attention');
+    expect(cmvHealthOf(46, r)).toBe('high');
+  });
+
+  it('preço pelo CMV-alvo: R$ 9,00 de custo com alvo de 30% dá R$ 30,00', () => {
+    const items = [{ name: 'Insumos', kind: 'INGREDIENT' as const, costCents: 900 }];
+    expect(costSheet(2500, items, { ...base, cmvTargetBps: 3000 }).cmvTargetPriceCents).toBe(3000);
+    // 9,00 ÷ 35% = 25,714... arredonda para cima em 10 centavos
+    expect(costSheet(2500, items, { ...base, cmvTargetBps: 3500 }).cmvTargetPriceCents).toBe(2580);
+    expect(costSheet(2500, [], base).cmvTargetPriceCents).toBeNull();
   });
 });

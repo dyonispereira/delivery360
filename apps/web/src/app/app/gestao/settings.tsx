@@ -10,6 +10,8 @@ interface Rates {
   creditFeeBps: number;
   cardOnDeliveryFeeBps: number;
   targetMarginBps: number;
+  cmvTargetBps: number;
+  cmvAlertBps: number;
   taxDueDay: number;
   fgtsBps: number;
   employerInssBps: number;
@@ -21,7 +23,9 @@ const FIELDS: { key: keyof Rates; label: string; hint: string; pct: boolean }[] 
   { key: 'pixFeeBps', label: 'Taxa do PIX (%)', hint: 'Cobrada pelo banco ou gateway.', pct: true },
   { key: 'creditFeeBps', label: 'Taxa do cartão online (%)', hint: 'Cartão pago pela loja online.', pct: true },
   { key: 'cardOnDeliveryFeeBps', label: 'Taxa da maquininha (%)', hint: 'Cartão na entrega ou no balcão.', pct: true },
-  { key: 'targetMarginBps', label: 'Meta de resultado por produto (%)', hint: 'Usada no preço sugerido da ficha técnica.', pct: true },
+  { key: 'targetMarginBps', label: 'Meta de resultado por produto (%)', hint: 'Lucro que sobra depois de custo, impostos e taxas. Dá o "preço para X% de resultado" na ficha técnica.', pct: true },
+  { key: 'cmvTargetBps', label: 'CMV-alvo (%)', hint: 'Até aqui o CMV é "saudável" (verde). Dá o "preço para CMV de X%" na ficha: custo ÷ CMV-alvo. Ex.: 30%.', pct: true },
+  { key: 'cmvAlertBps', label: 'CMV aceitável (alerta) (%)', hint: 'Acima disso a ficha avisa "CMV alto" (vermelho). Entre o alvo e este, "no limite" (amarelo). Ex.: 45%.', pct: true },
   { key: 'taxDueDay', label: 'Dia do vencimento do imposto', hint: 'No mês seguinte à venda (ex.: DAS no dia 20).', pct: false },
   { key: 'fgtsBps', label: 'FGTS sobre a folha CLT (%)', hint: 'Normalmente 8%.', pct: true },
   { key: 'employerInssBps', label: 'INSS patronal (%)', hint: 'No Simples Nacional (anexos I a III) é 0%. Fora do Simples, cerca de 20% + RAT/terceiros: confirme com o contador.', pct: true },
@@ -39,6 +43,7 @@ export function Settings() {
   const [form, setForm] = useState<Record<string, string> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api<Rates>('/gestao/settings', { tenant: true })
@@ -52,6 +57,7 @@ export function Settings() {
       className="card max-w-xl space-y-4"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (saving) return;
         setError(null);
         setSaved(false);
         const body: Record<string, number> = {};
@@ -60,11 +66,15 @@ export function Settings() {
           if (Number.isNaN(v)) return setError(`Valor inválido em "${f.label}".`);
           body[f.key] = v;
         }
+        if (body.cmvAlertBps < body.cmvTargetBps) return setError('O CMV aceitável (alerta) precisa ser igual ou maior que o CMV-alvo.');
+        setSaving(true);
         try {
           await api('/gestao/settings', { method: 'PUT', tenant: true, body });
           setSaved(true);
         } catch (err) {
           setError((err as Error).message);
+        } finally {
+          setSaving(false);
         }
       }}
     >
@@ -95,7 +105,7 @@ export function Settings() {
       ))}
       <ErrorBox message={error} />
       <div className="flex items-center gap-3">
-        <button className="btn-primary">Salvar</button>
+        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
         {saved && <span className="text-sm text-emerald-700">Salvo. Vale para as próximas vendas.</span>}
       </div>
     </form>
