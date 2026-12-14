@@ -209,6 +209,10 @@ export class GestaoService {
     const target = dto.cmvTargetBps ?? before.cmvTargetBps;
     const alert = dto.cmvAlertBps ?? before.cmvAlertBps;
     if (alert < target) throw new BadRequestException('O CMV aceitável (alerta) precisa ser igual ou maior que o CMV-alvo.');
+    const op = [dto.opMonthlyCents, dto.opWorkDays, dto.opUnitsPerDay].map((v, i) => (v !== undefined ? v : [before.opMonthlyCents, before.opWorkDays, before.opUnitsPerDay][i]));
+    if (op.some((v) => v == null) && op.some((v) => v != null)) {
+      throw new BadRequestException('Custo operacional: preencha despesas do mês, dias trabalhados e unidades por dia, ou deixe os três vazios.');
+    }
     const after = await this.prisma.financeSettings.upsert({ where: { tenantId }, create: { tenantId, ...dto }, update: dto });
     await this.audit.log({ tenantId, userId, action: 'finance_settings.update', entity: 'finance_settings', entityId: tenantId, before, after });
     return after;
@@ -411,6 +415,42 @@ export class GestaoService {
         actualPct: salesCents ? Math.round((actualCents / salesCents) * 1000) / 10 : null,
         missingCostItems: sold.filter((i) => i.unitCostCents === 0).reduce((s, i) => s + i.quantity, 0),
       },
+    };
+  }
+
+  /**
+   * Custo operacional apurado (CMV-01): despesas operacionais da DRE (grupos 4 a 8, sem CMV) de um mês
+   * e as unidades vendidas nele (pedidos concluídos). Padrão: o mês passado (Brasília).
+   * Serve para preencher o rateio com números reais; não lança nada.
+   */
+  async opCostFromDre(tenantId: string, month?: string) {
+    const today = localDate(new Date());
+    const ym = month ?? addMonths(`${today.slice(0, 8)}01`, -1).slice(0, 7);
+    if (ym > today.slice(0, 7)) throw new BadRequestException('Escolha um mês que já começou.');
+    const from = `${ym}-01`;
+    const [y, m] = ym.split('-').map(Number);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const to = `${ym}-${String(last).padStart(2, '0')}`;
+    const dre = await this.dre(tenantId, from, to);
+    const expensesCents = -dre.lines.filter((l) => ['g4', 'g5', 'g6', 'g7', 'g8'].includes(l.key)).reduce((s, l) => s + l.valueCents, 0);
+    const sold = await this.soldItems(tenantId, from, to);
+    const units = sold.reduce((s, i) => s + i.quantity, 0);
+    const days = await this.prisma.$queryRaw<{ n: number }[]>`
+      SELECT COUNT(DISTINCT (created_at - interval '3 hours')::date)::int AS n FROM orders
+      WHERE tenant_id = ${tenantId}::uuid AND status = 'COMPLETED'
+        AND created_at >= ${new Date(`${from}T03:00:00Z`)} AND created_at < ${new Date(new Date(`${to}T03:00:00Z`).getTime() + 86_400_000)}`;
+    const workDays = days[0]?.n ?? 0;
+    const unitsPerDay = workDays ? Math.max(1, Math.round(units / workDays)) : 0;
+    return {
+      month: ym,
+      from,
+      to,
+      expensesCents,
+      units,
+      workDays,
+      unitsPerDay,
+      // Direto: despesas ÷ unidades do mês (o rateio salvo usa dias × média por dia, que dá quase o mesmo).
+      unitCostCents: units > 0 && expensesCents > 0 ? Math.round(expensesCents / units) : null,
     };
   }
 
