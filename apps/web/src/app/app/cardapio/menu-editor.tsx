@@ -496,14 +496,34 @@ function ProductEditor({
         )}
       </form>
 
-      {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} />}
+      {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} categories={categories} isCombo={!!product.isCombo} />}
       {isNew && <p className="text-xs text-zinc-500">Salve o produto para cadastrar os adicionais (bordas, tamanhos, extras).</p>}
     </aside>
   );
 }
 
-function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: string; groups: Group[]; canEdit: boolean; onChanged: () => Promise<void> }) {
+function GroupsEditor({
+  productId,
+  groups,
+  canEdit,
+  onChanged,
+  categories,
+  isCombo,
+}: {
+  productId: string;
+  groups: Group[];
+  canEdit: boolean;
+  onChanged: () => Promise<void>;
+  categories: Category[];
+  isCombo: boolean;
+}) {
   const [error, setError] = useState<string | null>(null);
+  const [copyFrom, setCopyFrom] = useState('');
+  const [copying, setCopying] = useState(false);
+  // Grupos dos outros produtos (combo só copia de combo), para "Copiar grupo de outro produto".
+  const sources = categories
+    .flatMap((c) => c.products)
+    .filter((p) => p.id !== productId && !!p.isCombo === isCombo && (p.optionGroups ?? []).length > 0);
   const [newGroup, setNewGroup] = useState({ name: '', minSelect: '0', maxSelect: '1' });
 
   async function run(fn: () => Promise<unknown>) {
@@ -596,6 +616,41 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
             ))}
         </div>
       ))}
+      {canEdit && sources.length > 0 && (
+        <div className="rounded-lg bg-zinc-50 p-3">
+          <label className="text-xs text-zinc-500" htmlFor="copy-group">
+            Copiar grupo de outro produto
+          </label>
+          <div className="mt-1 flex gap-2">
+            <select id="copy-group" className="input flex-1" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+              <option value="">Escolha o grupo...</option>
+              {sources.map((p) => (
+                <optgroup key={p.id} label={p.name}>
+                  {(p.optionGroups ?? []).map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {p.name}: {g.name} ({g.options.length} {g.options.length === 1 ? 'opção' : 'opções'})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={!copyFrom || copying}
+              onClick={() => {
+                setCopying(true);
+                void run(() => api(`/cardapio/products/${productId}/groups/copy`, { method: 'POST', body: { groupId: copyFrom }, tenant: true }))
+                  .then((ok) => ok && setCopyFrom(''))
+                  .finally(() => setCopying(false));
+              }}
+            >
+              {copying ? 'Copiando...' : 'Copiar'}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">Vem com todas as opções, preços e custos. É uma cópia: mudar aqui não muda no outro produto.</p>
+        </div>
+      )}
       {canEdit && (
         <form
           className="grid grid-cols-[1fr_64px_64px_auto] items-end gap-2"

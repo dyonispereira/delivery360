@@ -104,6 +104,15 @@ export class AsaasClient {
     return this.call<{ name?: string; companyName?: string; tradingName?: string }>('GET', '/myAccount/commercialInfo/');
   }
 
+  /**
+   * Chaves Pix ativas da conta. Sem nenhuma, o Asaas cria a cobrança mas não gera o QR Code do Pix
+   * (o cliente só veria o link da fatura). Docs: GET /v3/pix/addressKeys.
+   */
+  async activePixKeys() {
+    const r = await this.call<{ data?: { id: string; type?: string; status?: string }[] }>('GET', '/pix/addressKeys?status=ACTIVE&limit=10', undefined, AbortSignal.timeout(8_000));
+    return (r.data ?? []).filter((k) => !k.status || k.status === 'ACTIVE');
+  }
+
   async findCustomerByDocument(cpfCnpj: string) {
     const r = await this.call<{ data: { id: string }[] }>('GET', `/customers?cpfCnpj=${encodeURIComponent(cpfCnpj)}&limit=1`);
     return r.data[0]?.id ?? null;
