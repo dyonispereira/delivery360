@@ -155,6 +155,18 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
   };
 }
 
+/**
+ * Cor do resultado (lucro): positivo verde, negativo vermelho, zero neutro.
+ * Independe da faixa do CMV: um produto com CMV alto ainda pode dar lucro.
+ */
+export function resultTone(profitCents: number | null | undefined): 'positive' | 'negative' | 'neutral' {
+  if (profitCents == null || profitCents === 0) return 'neutral';
+  return profitCents > 0 ? 'positive' : 'negative';
+}
+
+/** Teto das outras despesas % do produto (sobre o preço de venda). Acima disso não sobra preço para o custo. */
+export const MAX_EXTRA_COST_BPS = 9000;
+
 /** Custo de uma unidade vendida: ficha do produto + custo dos adicionais escolhidos. */
 export function unitCost(items: CostItem[], optionCosts: number[] = []): number {
   return items.reduce((s, i) => s + i.costCents, 0) + optionCosts.reduce((s, c) => s + c, 0);

@@ -13,7 +13,7 @@
 
 export const IFOOD_DEFAULT_URL = 'https://merchant-api.ifood.com.br';
 
-export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   status: number;
   ok: boolean;
   text(): Promise<string>;
@@ -75,6 +75,9 @@ function explain(status: number, body: string) {
   return `O iFood respondeu com erro ${status}${detail ? `: ${detail}` : ''}.`;
 }
 
+/** Tempo máximo de uma chamada ao iFood: a busca a cada 30 s não pode ficar presa. */
+export const IFOOD_TIMEOUT_MS = 15_000;
+
 export class IfoodApiClient {
   private token?: { value: string; expiresAt: number };
   private readonly baseUrl: string;
@@ -95,6 +98,7 @@ export class IfoodApiClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body,
+      signal: AbortSignal.timeout(IFOOD_TIMEOUT_MS),
     });
     const text = await res.text();
     if (!res.ok) throw new IfoodApiError(explain(res.status, text), res.status);
@@ -115,6 +119,7 @@ export class IfoodApiClient {
           ...opts.headers,
         },
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        signal: AbortSignal.timeout(IFOOD_TIMEOUT_MS),
       });
     let res = await send();
     if (res.status === 401) {

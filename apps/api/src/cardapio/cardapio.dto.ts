@@ -131,6 +131,11 @@ export class UpdateCategoryDto {
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
+/** Nova ordem: a lista completa de ids, do primeiro ao último. */
+export class ReorderDto {
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) ids: string[];
+}
+
 export class CostItemDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada item da ficha técnica.' }) @MaxLength(80) name: string;
   @IsIn(['INGREDIENT', 'PRODUCT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
@@ -147,7 +152,8 @@ export class PrepInputDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada matéria-prima.' }) @MaxLength(80) name: string;
   @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
   @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
-  @IsInt() @Min(0) @Max(MAX_CENTS) priceCents: number;
+  /** Preço de 1 medida. Do estoque pode ter fração de centavo (custo por g/ml). */
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_CENTS) priceCents: number;
   /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
   @IsOptional() @IsUUID() stockItemId?: string;
 }
@@ -179,7 +185,7 @@ export class ProductDto {
   @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
   /** Outras despesas variáveis do produto, em pontos-base (100 = 1%). */
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
@@ -201,7 +207,7 @@ export class UpdateProductDto {
   @IsOptional() @IsBoolean() available?: boolean;
   @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;

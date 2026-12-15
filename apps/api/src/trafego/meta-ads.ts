@@ -4,7 +4,7 @@
  * (META_ADS_ACCESS_TOKEN). Cada restaurante dá acesso à conta de anúncios dele para esse Business Manager.
  */
 
-export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+export type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 export const META_API_VERSION_DEFAULT = 'v26.0';
 
@@ -85,7 +85,7 @@ export class MetaAdsClient {
   private async get(url: string): Promise<{ data?: unknown; paging?: { next?: string } }> {
     let res;
     try {
-      res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}` } });
+      res = await this.fetchImpl(url, { headers: { Authorization: `Bearer ${this.token}` }, signal: AbortSignal.timeout(30_000) });
     } catch {
       throw new MetaAdsError('Não foi possível falar com a Meta agora. Tente de novo em instantes.', 503);
     }

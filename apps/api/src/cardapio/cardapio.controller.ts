@@ -22,6 +22,7 @@ import {
   UpdateStoreDto,
   UpdateZoneDto,
   ZoneDto,
+  ReorderDto,
 } from './cardapio.dto';
 import { OrdersService } from './orders.service';
 import { CouponsService } from './coupons.service';
@@ -102,6 +103,20 @@ export class CardapioManageController {
   @Post('categories')
   createCategory(@CurrentTenant() t: TenantContext, @Body() dto: CategoryDto) {
     return this.catalog.createCategory(t.tenantId, dto);
+  }
+
+  /** Ordem das categorias no cardápio e na loja online (setas ↑ ↓). */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('categories/order')
+  reorderCategories(@CurrentTenant() t: TenantContext, @Body() dto: ReorderDto) {
+    return this.catalog.reorderCategories(t.tenantId, dto.ids);
+  }
+
+  /** Ordem dos produtos dentro da categoria. */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('categories/:id/products/order')
+  reorderProducts(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: ReorderDto) {
+    return this.catalog.reorderProducts(t.tenantId, id, dto.ids);
   }
 
   @TenantRoles('OWNER', 'MANAGER')

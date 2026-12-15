@@ -36,11 +36,21 @@ export const STOCK_PURCHASE_ACCOUNTS = [
 export const toMilli = (qty: number) => Math.round(qty * 1000);
 export const fromMilli = (milli: number) => milli / 1000;
 
+/**
+ * Custo de 1 medida guardado com 4 casas depois do centavo: em itens de g ou ml o custo é fração de centavo
+ * (óleo de 900 ml por R$ 7,99 = 0,8878 centavo/ml). Arredondar para centavo inteiro errava até 50%.
+ * Só os totais em dinheiro (custo da ficha, valor do estoque) arredondam para centavos.
+ */
+export const roundUnitCost = (cents: number) => Math.round(cents * 10_000) / 10_000;
+
+/** Custo de 1 medida numa compra: valor pago ÷ quantidade (na medida do item). */
+export const purchaseUnitCost = (totalCents: number, qtyMilli: number) => (qtyMilli > 0 ? roundUnitCost((totalCents * 1000) / qtyMilli) : 0);
+
 /** Custo médio ponderado depois de uma entrada. Saldo zerado ou negativo: vale o custo da entrada. */
 export function weightedAvgCost(balanceMilli: number, avgCents: number, inMilli: number, inUnitCents: number): number {
   if (inMilli <= 0) return avgCents;
-  if (balanceMilli <= 0) return inUnitCents;
-  return Math.round((balanceMilli * avgCents + inMilli * inUnitCents) / (balanceMilli + inMilli));
+  if (balanceMilli <= 0) return roundUnitCost(inUnitCents);
+  return roundUnitCost((balanceMilli * avgCents + inMilli * inUnitCents) / (balanceMilli + inMilli));
 }
 
 /**
@@ -51,7 +61,7 @@ export function avgCostWithout(balanceMilli: number, avgCents: number, outMilli:
   if (outMilli <= 0) return avgCents;
   const remaining = balanceMilli - outMilli;
   if (remaining <= 0) return avgCents;
-  return Math.max(0, Math.round((balanceMilli * avgCents - outMilli * outUnitCents) / remaining));
+  return Math.max(0, roundUnitCost((balanceMilli * avgCents - outMilli * outUnitCents) / remaining));
 }
 
 /** Custo de uma quantidade (em milésimos) pelo custo de 1 medida. */
@@ -100,6 +110,9 @@ export interface StockItem {
   referenceCostCents?: number | null;
   /** Saldo mínimo para avisar (milésimos). */
   minQtyMilli: number | null;
+  /** Embalagem padrão da compra (ex.: "Caixa" com 15 un, "Garrafa" com 0,9 L): conteúdo em milésimos da medida do item. */
+  packName?: string | null;
+  packSizeMilli?: number | null;
   /** Preparo que produz este item (ex.: Hambúrguer da casa). */
   prepId: string | null;
 }
@@ -125,4 +138,30 @@ export function convertStockQty(qty: number, from: StockUnit, to: StockUnit): nu
   if (from === to) return qty;
   if (!stockMeasureOptions(to).includes(from)) return NaN;
   return to === 'L' || to === 'KG' ? qty / 1000 : qty * 1000;
+}
+
+/**
+ * Troca da medida de um item do estoque: quanto multiplicar as quantidades (kg → g = 1000, g → kg = 0,001).
+ * O custo de 1 medida divide pelo mesmo fator. NaN = medidas que não se convertem (kg ↔ un).
+ */
+export function unitChangeFactor(from: StockUnit, to: StockUnit): number {
+  return convertStockQty(1, from, to);
+}
+
+/** Medida pequena (g, ml): o custo aparece por kg ou litro, que é como o dono compra e compara preço. */
+export function unitCostLabel(unitCents: number, unit: StockUnit, format: (cents: number) => string): string {
+  if (unit === 'G') return `${format(unitCents * 1000)}/kg`;
+  if (unit === 'ML') return `${format(unitCents * 1000)}/L`;
+  return `${format(unitCents)}/${STOCK_UNIT_SHORT[unit]}`;
+}
+
+/**
+ * Compra por embalagem: quantas embalagens × conteúdo de cada uma, convertido para a medida do item.
+ * Ex.: 1 garrafa de 900 ml num item em litros = 0,9 L; 2 caixas de 15 un = 30 un.
+ * NaN quando a medida do conteúdo não combina com a do item (ex.: ml num item em kg) ou os números não servem.
+ */
+export function packQty(packs: number, size: number, sizeUnit: StockUnit, itemUnit: StockUnit): number {
+  if (!(packs > 0) || !(size > 0)) return NaN;
+  const each = convertStockQty(size, sizeUnit, itemUnit);
+  return Number.isFinite(each) ? Math.round(packs * each * 1000) / 1000 : NaN;
 }
