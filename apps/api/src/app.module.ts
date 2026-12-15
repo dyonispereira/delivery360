@@ -3,7 +3,8 @@ import { VendasModule } from './vendas/vendas.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard } from './core/client-ip-throttler.guard';
 import { ConfigModule } from '@nestjs/config';
 import { AccessModule } from './access/access.module';
 import { AdminModule } from './admin/admin.module';
@@ -45,6 +46,6 @@ import { TrafegoModule } from './trafego/trafego.module';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: process.env.NODE_ENV === 'test' ? 10_000 : 300 }]),
   ],
   controllers: [HealthController],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [{ provide: APP_GUARD, useClass: ClientIpThrottlerGuard }],
 })
 export class AppModule {}
