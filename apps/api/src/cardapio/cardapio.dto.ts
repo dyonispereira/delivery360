@@ -131,6 +131,11 @@ export class UpdateCategoryDto {
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
+/** Nova ordem: a lista completa de ids, do primeiro ao último. */
+export class ReorderDto {
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) ids: string[];
+}
+
 export class CostItemDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada item da ficha técnica.' }) @MaxLength(80) name: string;
   @IsIn(['INGREDIENT', 'PRODUCT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
