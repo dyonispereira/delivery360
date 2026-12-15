@@ -3,7 +3,7 @@ import { EntryStatus, EntryType } from '@prisma/client';
 import { MODULES } from '@delivery360/shared';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { AccountDto, EntryDto, FinanceSettingsDto, MarginQuery, PayDto, PayManyDto, PayoutDto, PeriodQuery, UpdateAccountDto, UpdateEntryDto } from './gestao.dto';
+import { AccountDto, EntryDto, FinanceSettingsDto, MarginQuery, OpMonthQuery, PayDto, PayManyDto, PayoutDto, PeriodQuery, UpdateAccountDto, UpdateEntryDto } from './gestao.dto';
 import { GestaoService } from './gestao.service';
 import { IndicadoresService } from './indicadores.service';
 import { PromocoesService } from './promocoes.service';
@@ -87,6 +87,12 @@ export class GestaoController {
   @Get('settings')
   settings(@CurrentTenant() t: TenantContext) {
     return this.gestao.settings(t.tenantId);
+  }
+
+  /** Despesas e vendas de um mês (padrão: o passado) para preencher o custo operacional. */
+  @Get('custo-operacional/apurado')
+  opCost(@CurrentTenant() t: TenantContext, @Query() q: OpMonthQuery) {
+    return this.gestao.opCostFromDre(t.tenantId, q.mes);
   }
 
   @Put('settings')

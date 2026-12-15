@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { cleanExceptions, cleanIntervals, closeNowUntil, openState } from './opening-hours';
-import { cleanTiers, MARKETPLACES, printerProfile, type CostItem } from '@delivery360/shared';
+import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, type CostItem } from '@delivery360/shared';
 import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
 import {
@@ -272,6 +272,10 @@ export class CatalogService {
       creditFeeBps: s?.creditFeeBps ?? 0,
       cardOnDeliveryFeeBps: s?.cardOnDeliveryFeeBps ?? 0,
       targetMarginBps: s?.targetMarginBps ?? 2000,
+      cmvTargetBps: s?.cmvTargetBps ?? 3000,
+      cmvAlertBps: s?.cmvAlertBps ?? 4000,
+      // Rateio do custo operacional por unidade (CMV-01): só referência na ficha.
+      opUnitCostCents: opUnitCost(s?.opMonthlyCents, s?.opWorkDays, s?.opUnitsPerDay),
       configured: !!s,
       channels: await this.channelConfigs(tenantId),
     };

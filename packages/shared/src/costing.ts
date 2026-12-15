@@ -39,9 +39,48 @@ export interface FinanceRates {
   cardOnDeliveryFeeBps: number;
   /** Meta de resultado por produto, usada no preço sugerido. */
   targetMarginBps: number;
+  /** CMV-alvo da loja (padrão 30%): até ele o CMV é "saudável"; também dá o preço sugerido pelo CMV. */
+  cmvTargetBps?: number;
+  /** CMV aceitável (padrão 40%): acima dele a ficha avisa "CMV alto". */
+  cmvAlertBps?: number;
+  /** Custo operacional por unidade vendida (aluguel, pessoal, luz... rateados). Só referência: não entra no CMV. */
+  opUnitCostCents?: number | null;
 }
 
-export const DEFAULT_RATES: FinanceRates = { salesTaxBps: 0, pixFeeBps: 0, creditFeeBps: 0, cardOnDeliveryFeeBps: 0, targetMarginBps: 2000 };
+export const DEFAULT_CMV_TARGET_BPS = 3000;
+export const DEFAULT_CMV_ALERT_BPS = 4000;
+
+export const DEFAULT_RATES: FinanceRates = {
+  salesTaxBps: 0,
+  pixFeeBps: 0,
+  creditFeeBps: 0,
+  cardOnDeliveryFeeBps: 0,
+  targetMarginBps: 2000,
+  cmvTargetBps: DEFAULT_CMV_TARGET_BPS,
+  cmvAlertBps: DEFAULT_CMV_ALERT_BPS,
+};
+
+/** Faixas do CMV da loja, em %: alvo (saudável até aqui) e aceitável (acima = alto). */
+export function cmvLimits(r: Pick<FinanceRates, 'cmvTargetBps' | 'cmvAlertBps'>): { targetPct: number; alertPct: number } {
+  const targetPct = (r.cmvTargetBps || DEFAULT_CMV_TARGET_BPS) / 100;
+  return { targetPct, alertPct: Math.max(targetPct, (r.cmvAlertBps || DEFAULT_CMV_ALERT_BPS) / 100) };
+}
+
+/**
+ * Custo operacional por unidade (rateio): despesas do mês ÷ dias trabalhados ÷ unidades vendidas por dia.
+ * Ex.: R$ 6.000 ÷ 25 ÷ 100 = R$ 2,40. Sem os três números (ou com zero) não há rateio.
+ */
+export function opUnitCost(monthlyCents: number | null | undefined, workDays: number | null | undefined, unitsPerDay: number | null | undefined): number | null {
+  if (!monthlyCents || !workDays || !unitsPerDay || monthlyCents <= 0 || workDays <= 0 || unitsPerDay <= 0) return null;
+  return Math.round(monthlyCents / workDays / unitsPerDay);
+}
+
+/** Situação do CMV pelas faixas da loja. */
+export function cmvHealthOf(cmvPct: number | null, r: Pick<FinanceRates, 'cmvTargetBps' | 'cmvAlertBps'>): 'good' | 'attention' | 'high' | 'none' {
+  if (cmvPct === null) return 'none';
+  const { targetPct, alertPct } = cmvLimits(r);
+  return cmvPct <= targetPct ? 'good' : cmvPct <= alertPct ? 'attention' : 'high';
+}
 
 /** Taxa da forma de pagamento (dinheiro não tem). */
 export function paymentFeeBps(rates: FinanceRates, method: string): number {
@@ -70,8 +109,16 @@ export interface CostSheet {
   resultPct: number | null;
   /** Preço para atingir a meta de resultado (null se a meta for impossível). */
   suggestedPriceCents: number | null;
-  /** Situação do CMV pelo padrão de mercado em food service. */
+  /** Preço para o CMV ficar no alvo da loja: custo ÷ CMV-alvo (ex.: R$ 9,00 ÷ 30% = R$ 30,00). */
+  cmvTargetPriceCents: number | null;
+  /** Situação do CMV pelas faixas da loja (padrão: até 30% saudável, acima de 40% alto). */
   cmvHealth: 'good' | 'attention' | 'high' | 'none';
+  /** Custo operacional rateado por unidade (0 = loja não configurou). Não entra no CMV. */
+  opCostCents: number;
+  /** CMV + custo operacional: "custo total estimado" da unidade. */
+  totalCostCents: number;
+  /** Lucro depois de tirar também o custo operacional (null sem rateio configurado). */
+  profitAfterOpCents: number | null;
 }
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
@@ -100,8 +147,11 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
     profitCents,
     resultPct: pct(profitCents, priceCents),
     suggestedPriceCents,
-    // Referência de mercado: CMV até 30% do preço é saudável; acima de 40% come a margem.
-    cmvHealth: cmvCents === 0 || cmvPct === null ? 'none' : cmvPct <= 30 ? 'good' : cmvPct <= 40 ? 'attention' : 'high',
+    cmvTargetPriceCents: cmvCents > 0 ? Math.ceil((cmvCents * 10_000) / (rates.cmvTargetBps || DEFAULT_CMV_TARGET_BPS) / 10) * 10 : null,
+    cmvHealth: cmvCents === 0 ? 'none' : cmvHealthOf(cmvPct, rates),
+    opCostCents: rates.opUnitCostCents ?? 0,
+    totalCostCents: cmvCents + (rates.opUnitCostCents ?? 0),
+    profitAfterOpCents: rates.opUnitCostCents ? profitCents - rates.opUnitCostCents : null,
   };
 }
 

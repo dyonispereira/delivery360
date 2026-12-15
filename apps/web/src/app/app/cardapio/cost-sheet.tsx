@@ -6,6 +6,7 @@ import {
   CHANNEL_LABELS,
   channelSheets,
   COST_KIND_LABELS,
+  cmvLimits,
   costSheet,
   DEFAULT_RATES,
   formatBRL,
@@ -117,10 +118,13 @@ export function CostSheetEditor({
   // No resumo, cada item aparece pelo próprio nome (ex.: "Coca-Cola lata"), não pelo tipo.
   const named = parsed(rows).filter((x) => x.name.trim());
   const taxFee = r.salesTaxBps + Math.max(r.pixFeeBps, r.creditFeeBps, r.cardOnDeliveryFeeBps);
+  // Faixas da loja (Gestão > Impostos e taxas): o texto mostra os números salvos.
+  const { targetPct, alertPct } = cmvLimits(r);
+  const pctLabel = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
   const health = {
-    good: ['bg-emerald-50 text-emerald-800', 'CMV saudável (até 30% do preço)'],
-    attention: ['bg-amber-50 text-amber-900', 'CMV no limite (30% a 40%): acompanhe'],
-    high: ['bg-red-50 text-red-800', 'CMV alto (acima de 40%): reveja preço ou ficha'],
+    good: ['bg-emerald-50 text-emerald-800', `CMV saudável (até ${pctLabel(targetPct)} do preço, o alvo da loja)`],
+    attention: ['bg-amber-50 text-amber-900', `CMV no limite (entre ${pctLabel(targetPct)} e ${pctLabel(alertPct)}): acompanhe`],
+    high: ['bg-red-50 text-red-800', `CMV alto (acima de ${pctLabel(alertPct)}, o aceitável da loja): reveja preço ou ficha`],
     none: ['bg-zinc-100 text-zinc-600', 'Cadastre os itens para ver o custo'],
   }[s.cmvHealth];
 
@@ -308,7 +312,26 @@ export function CostSheetEditor({
         <div className="my-1 border-t border-zinc-200" />
         <Line label={s.profitCents < 0 ? 'Prejuízo por unidade' : 'Lucro por unidade'} value={formatBRL(s.profitCents)} strong tone={TONE[resultTone(s.profitCents)]} />
         <Line label="% de resultado" value={fmtPct(s.resultPct)} strong tone={TONE[resultTone(s.profitCents)]} />
+        {s.profitAfterOpCents !== null && (
+          <>
+            <div className="my-1 border-t border-dashed border-zinc-200" />
+            <Line label="Custo operacional (estimado, rateio)" value={`− ${formatBRL(s.opCostCents)}`} />
+            <Line label="Custo total estimado (CMV + operacional)" value={formatBRL(s.totalCostCents)} strong />
+            <Line
+              label={s.profitAfterOpCents < 0 ? 'Prejuízo depois do custo operacional' : 'Lucro depois do custo operacional'}
+              value={formatBRL(s.profitAfterOpCents)}
+              strong
+              tone={TONE[resultTone(s.profitAfterOpCents)]}
+            />
+          </>
+        )}
       </dl>
+      {s.profitAfterOpCents !== null && (
+        <p className="text-xs text-zinc-500">
+          O custo operacional é o rateio de aluguel, pessoal, luz etc. por unidade vendida (Gestão, Impostos e taxas). É uma estimativa: não entra no CMV nem na DRE.
+          {extraBps > 0 && <span className="font-medium text-amber-700"> Atenção: com &quot;outras despesas&quot; e rateio juntos, confira se o mesmo custo não está sendo contado duas vezes.</span>}
+        </p>
+      )}
 
       <p className={`rounded-lg px-3 py-2 text-xs font-medium ${health[0]}`}>{health[1]}</p>
       {s.suggestedPriceCents === null && s.cmvCents > 0 && (
@@ -316,13 +339,23 @@ export function CostSheetEditor({
           Sem preço sugerido: impostos, taxas, outras despesas ({fmtPct(s.variablePct)}) e a meta de resultado ({fmtPct(r.targetMarginBps / 100)}) somam 100% ou mais do preço.
         </p>
       )}
+      {s.cmvTargetPriceCents !== null && (
+        <p className="text-xs text-zinc-600">
+          Preço para CMV de {pctLabel(targetPct)}: <b>{formatBRL(s.cmvTargetPriceCents)}</b>
+          <span className="text-zinc-400"> (custo {formatBRL(s.cmvCents)} ÷ {pctLabel(targetPct)}; só a ficha, sem impostos e taxas)</span>
+        </p>
+      )}
       {s.suggestedPriceCents !== null && (
         <p className="text-xs text-zinc-600">
-          Preço sugerido para {fmtPct(r.targetMarginBps / 100)} de resultado: <b>{formatBRL(s.suggestedPriceCents)}</b>
-          {s.suggestedPriceCents > priceCents ? ' (acima do preço atual)' : ''}
+          Preço para {fmtPct(r.targetMarginBps / 100)} de resultado: <b>{formatBRL(s.suggestedPriceCents)}</b>
+          <span className="text-zinc-400"> (lucro depois de custo, impostos, taxas e outras despesas)</span>
+          {s.suggestedPriceCents > priceCents ? ' · acima do preço atual' : ''}
         </p>
       )}
       <ChannelResults priceCents={priceCents} items={parsed(rows)} rates={r} extraBps={extraBps} prices={channelPrices} />
+      <p className="text-[11px] text-zinc-500">
+        CMV-alvo, CMV aceitável e meta de resultado: <Link href="/app/gestao?aba=impostos" className="underline">Gestão, Impostos e taxas</Link>.
+      </p>
       {!r.configured && (
         <p className="text-xs text-amber-800">
           Impostos e taxas ainda não configurados (contando 0%).{' '}

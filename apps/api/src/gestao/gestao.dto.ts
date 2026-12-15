@@ -65,10 +65,21 @@ export class FinanceSettingsDto {
   @IsOptional() @IsInt() @Min(0) @Max(2000) creditFeeBps?: number;
   @IsOptional() @IsInt() @Min(0) @Max(2000) cardOnDeliveryFeeBps?: number;
   @IsOptional() @IsInt() @Min(0) @Max(8000) targetMarginBps?: number;
+  @IsOptional() @IsInt() @Min(500, { message: 'O CMV-alvo vai de 5% a 90%.' }) @Max(9000, { message: 'O CMV-alvo vai de 5% a 90%.' }) cmvTargetBps?: number;
+  @IsOptional() @IsInt() @Min(500, { message: 'O CMV aceitável vai de 5% a 95%.' }) @Max(9500, { message: 'O CMV aceitável vai de 5% a 95%.' }) cmvAlertBps?: number;
   @IsOptional() @IsInt() @Min(1) @Max(28) taxDueDay?: number;
   @IsOptional() @IsInt() @Min(0) @Max(2000) fgtsBps?: number;
   @IsOptional() @IsInt() @Min(0) @Max(3000) employerInssBps?: number;
   @IsOptional() @IsInt() @Min(1) @Max(28) payDay?: number;
+  /** Custo operacional (rateio). null = desligado. */
+  @IsOptional() @IsInt() @Min(1, { message: 'As despesas do mês precisam ser maiores que zero.' }) @Max(100_000_000) opMonthlyCents?: number | null;
+  @IsOptional() @IsInt() @Min(1, { message: 'Os dias trabalhados vão de 1 a 31.' }) @Max(31, { message: 'Os dias trabalhados vão de 1 a 31.' }) opWorkDays?: number | null;
+  @IsOptional() @IsInt() @Min(1, { message: 'As unidades vendidas por dia precisam ser maiores que zero.' }) @Max(100_000) opUnitsPerDay?: number | null;
+  @IsOptional() @Matches(/^\d{4}-\d{2}$/) opSourceMonth?: string | null;
+}
+
+export class OpMonthQuery {
+  @IsOptional() @Matches(/^\d{4}-\d{2}$/, { message: 'Mês inválido (AAAA-MM).' }) mes?: string;
 }
 
 // ---------- Gestão de pessoas ----------
