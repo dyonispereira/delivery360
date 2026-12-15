@@ -288,6 +288,23 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     expect((await prisma.deliveryBatch.findUniqueOrThrow({ where: { id: batch.id } })).status).toBe('CANCELLED');
   });
 
+  it('redistribuído e finalizado pelo painel: um único custo, para o último motoboy', async () => {
+    const e = await readyOrder();
+    await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [e.id] }).expect(201);
+    await staff().post(`/entregas/orders/${e.id}/remove-from-batch`).expect(200);
+    const julia = (await owner().post('/entregas/couriers').send({ name: 'Júlia Moto', phone: '(11) 93333-4444', feeCents: 900 })).body;
+    await staff().post('/entregas/batches').send({ courierId: julia.id, orderIds: [e.id] }).expect(201);
+    await staff().patch(`/cardapio/orders/${e.id}/status`).send({ status: 'COMPLETED' }).expect(200);
+    const evs = await prisma.domainEvent.findMany({ where: { tenantId, type: 'entrega.concluida' } });
+    const mine = evs.filter((ev: { payload: { orderId: string } }) => ev.payload.orderId === e.id);
+    expect(mine).toHaveLength(1);
+    expect(mine[0].payload).toMatchObject({ courierId: julia.id, courierFeeCents: 900 });
+    await owner().get('/gestao/summary').expect(200);
+    const costs = await prisma.financialEntry.findMany({ where: { tenantId, source: 'entregas', externalKey: { startsWith: `delivery:${e.id}` } } });
+    expect(costs).toHaveLength(1);
+    expect(costs[0]).toMatchObject({ amountCents: 900, counterparty: 'Júlia Moto' });
+  });
+
   it('motoboy de outro restaurante não confirma pedido daqui; link novo derruba o antigo', async () => {
     const d = await readyOrder();
     await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [d.id] });

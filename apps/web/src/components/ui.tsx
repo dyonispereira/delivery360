@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 export function Spinner({ label = 'Carregando...' }: { label?: string }) {
   return (
     <div className="flex items-center gap-2 p-6 text-sm text-zinc-500">
@@ -39,5 +41,46 @@ export function Toggle({ checked, onChange, disabled }: { checked: boolean; onCh
     >
       <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${checked ? 'left-[22px]' : 'left-0.5'}`} />
     </button>
+  );
+}
+
+/**
+ * Botão de apagar que pede confirmação no próprio lugar ("Apagar? Sim · Não"), sem a janela do navegador.
+ */
+export function ConfirmButton({
+  label = 'Apagar',
+  question,
+  onConfirm,
+  className = 'text-xs text-red-600 hover:underline',
+}: {
+  label?: React.ReactNode;
+  question?: string;
+  onConfirm: () => unknown;
+  className?: string;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking)
+    return (
+      <button type="button" className={className} onClick={() => setAsking(true)}>
+        {label}
+      </button>
+    );
+  return (
+    <span className="inline-flex items-center gap-2 text-xs">
+      <span className="text-zinc-600">{question ?? 'Apagar?'}</span>
+      <button
+        type="button"
+        className="font-semibold text-red-600 hover:underline"
+        onClick={() => {
+          setAsking(false);
+          void onConfirm();
+        }}
+      >
+        Sim
+      </button>
+      <button type="button" className="text-zinc-500 hover:underline" onClick={() => setAsking(false)}>
+        Não
+      </button>
+    </span>
   );
 }

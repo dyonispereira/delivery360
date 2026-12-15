@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { WhatsappService } from './whatsapp.service';
+import { applyConsent, PROMO_SOURCES } from '../cardapio/customer-consent';
+import { promotionAllowed } from '@delivery360/shared';
 import { publicWebUrl, whatsappNumber } from './order-messages';
 import {
   AUTOMATIONS,
@@ -89,6 +91,10 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
     const coupon = await this.prisma.coupon.findFirst({ where: { tenantId, code: c, fundedBy: 'RESTAURANT', active: true } });
     if (!coupon) throw new BadRequestException(`O cupom ${c} não existe ou está desligado. Crie em Cardápio > Cupons.`);
     if (coupon.endsAt && coupon.endsAt < new Date()) throw new BadRequestException(`O cupom ${c} já venceu.`);
+    if (coupon.maxUses != null) {
+      const used = await this.prisma.order.count({ where: { tenantId, couponId: coupon.id, status: { not: 'CANCELLED' } } });
+      if (used >= coupon.maxUses) throw new BadRequestException(`O cupom ${c} já foi todo usado. Aumente o limite ou escolha outro.`);
+    }
     return c;
   }
 
@@ -100,11 +106,11 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
     return { name: store?.displayName ?? 'loja', link: web && store ? `${web}/loja/${store.slug}` : null };
   }
 
-  /** Clientes com telefone, último pedido e quantos pedidos (sem quem saiu da lista). */
+  /** Clientes que autorizaram ofertas (e não saíram da lista), com último pedido e quantos pedidos. */
   private async customerStats(tenantId: string) {
     const customers = await this.prisma.customer.findMany({
-      where: { tenantId, marketingOptOut: false },
-      select: { id: true, name: true, phone: true, birthDay: true, birthMonth: true },
+      where: { tenantId, marketingOptOut: false, marketingConsent: 'GRANTED' },
+      select: { id: true, name: true, phone: true, birthDay: true, birthMonth: true, marketingConsentAt: true },
     });
     const stats = await this.prisma.order.groupBy({
       by: ['customerId'],
@@ -113,7 +119,7 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
       _count: { _all: true },
     });
     const byId = new Map(stats.map((s) => [s.customerId, { lastOrderAt: s._max.createdAt, orders: s._count._all }]));
-    return customers.map((c) => ({ ...c, ...(byId.get(c.id) ?? { lastOrderAt: null, orders: 0 }) }));
+    return customers.map((c) => ({ ...c, consentAt: c.marketingConsentAt, ...(byId.get(c.id) ?? { lastOrderAt: null, orders: 0 }) }));
   }
 
   private async audienceOf(tenantId: string, audience: Audience, days: number, now = new Date()) {
@@ -133,6 +139,20 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
       pending: tally(c.id, 'PENDING') + tally(c.id, 'SENDING'),
       skipped: tally(c.id, 'SKIPPED'),
     }));
+  }
+
+  /** Resumo para o painel: quantos clientes autorizaram ofertas, recusaram ou ainda não escolheram. */
+  async consentSummary(tenantId: string, now = new Date()) {
+    // Sem os clientes internos (balcão, salão, totem e pedidos de app sem telefone).
+    const real = { tenantId, NOT: [{ phone: { in: ['balcao', 'salao', 'totem'] } }, { phone: { contains: '-' } }] };
+    const [granted, revoked, unknown, birthdays, invite] = await Promise.all([
+      this.prisma.customer.count({ where: { ...real, marketingConsent: 'GRANTED', marketingOptOut: false } }),
+      this.prisma.customer.count({ where: { ...real, OR: [{ marketingConsent: 'REVOKED' }, { marketingOptOut: true }] } }),
+      this.prisma.customer.count({ where: { ...real, marketingConsent: null, marketingOptOut: false } }),
+      this.prisma.customer.count({ where: { ...real, marketingConsent: 'GRANTED', marketingOptOut: false, birthMonth: brtParts(now).month } }),
+      this.prisma.customer.count({ where: { ...real, marketingConsent: 'GRANTED', marketingConsentSource: 'CONVITE' } }),
+    ]);
+    return { granted, revoked, unknown, birthdaysThisMonth: birthdays, fromInvite: invite };
   }
 
   /** Quantos clientes recebem e como fica a mensagem para o primeiro. */
@@ -275,6 +295,11 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
     });
     let queued = 0;
     for (const a of autos) {
+      // Cupom venceu, foi desligado ou acabou: a mensagem que promete o cupom não sai.
+      if (a.kind !== 'FEEDBACK' && a.couponCode && /\{cupom\}/i.test(a.message)) {
+        const ok = await this.checkCoupon(a.tenantId, a.couponCode).then(() => true, () => false);
+        if (!ok) continue;
+      }
       const store = await this.storeInfo(a.tenantId);
       const rows: Prisma.WhatsappOutboxCreateManyInput[] = [];
       const push = (customer: { id: string; name: string; phone: string }, key: string, link: string | null) => {
@@ -300,7 +325,8 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
             if (lastId) push(p, dedupeKey.winback(p.id, lastId), store.link);
           }
         } else {
-          for (const p of people.filter((x) => x.orders > 0 && birthdayToday(x.birthDay, x.birthMonth, now))) {
+          // Vale também para quem se cadastrou pelo convite e ainda não pediu (já autorizou ofertas).
+          for (const p of people.filter((x) => birthdayToday(x.birthDay, x.birthMonth, now))) {
             push(p, dedupeKey.birthday(p.id, brtParts(now).year), store.link);
           }
         }
@@ -361,13 +387,19 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
       const next = await this.prisma.whatsappOutbox.findFirst({
         where: { tenantId: account.tenantId, status: 'PENDING' },
         orderBy: { createdAt: 'asc' },
-        include: { customer: { select: { marketingOptOut: true } } },
+        include: { customer: { select: { marketingOptOut: true, marketingConsent: true } } },
       });
       if (!next) continue;
       const claimed = await this.prisma.whatsappOutbox.updateMany({ where: { id: next.id, status: 'PENDING' }, data: { status: 'SENDING' } });
       if (!claimed.count) continue;
       if (next.customer.marketingOptOut) {
         await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: 'Cliente saiu da lista' } });
+        continue;
+      }
+      // Oferta (campanha, aniversário, cliente sumido): confere a autorização de novo na hora de mandar.
+      if ((PROMO_SOURCES as readonly string[]).includes(next.source) && !promotionAllowed(next.customer)) {
+        await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: 'Cliente não autorizou ofertas' } });
+        if (next.campaignId) await this.finishCampaign(next.campaignId);
         continue;
       }
       try {
@@ -402,8 +434,14 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
   async setOptOut(token: string, optOut: boolean) {
     const id = readOptOutToken(token, this.secret());
     if (!id) throw new NotFoundException('Link inválido.');
-    await this.prisma.customer.update({ where: { id }, data: { marketingOptOut: optOut } });
-    if (optOut) await this.prisma.whatsappOutbox.updateMany({ where: { customerId: id, status: 'PENDING' }, data: { status: 'SKIPPED', error: 'Cliente saiu da lista' } });
+    await this.prisma.$transaction(async (tx) => {
+      const c = await tx.customer.findUnique({ where: { id }, select: { id: true, tenantId: true, marketingConsent: true } });
+      if (!c) throw new NotFoundException('Link inválido.');
+      // Voltar a receber pelo link é a ação explícita do cliente: autoriza de novo.
+      await applyConsent(tx, c, !optOut, 'LINK_SAIR');
+      await tx.customer.update({ where: { id }, data: { marketingOptOut: optOut } });
+      if (optOut) await tx.whatsappOutbox.updateMany({ where: { customerId: id, status: 'PENDING' }, data: { status: 'SKIPPED', error: 'Cliente saiu da lista' } });
+    });
     return this.optOutInfo(token);
   }
 }

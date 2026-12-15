@@ -16,6 +16,10 @@ const { setupApp } = require('../src/setup-app');
 const { PrismaService } = require('../src/prisma/prisma.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { PaymentAccountsService } = require('../src/payments/payment-accounts.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { OrdersService: Orders } = require('../src/cardapio/orders.service');
 
 describe('Cardápio, loja online e pedidos (e2e)', () => {
   let app: INestApplication;
@@ -105,6 +109,30 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
   it('grupo com mínimo maior que o máximo é recusado', async () => {
     const res = await owner().post(`/cardapio/products/${ids.pizza}/groups`).send({ name: 'X', minSelect: 3, maxSelect: 1 });
     expect(res.status).toBe(400);
+  });
+
+  it('copiar grupo de outro produto: cópia independente, com todos os adicionais', async () => {
+    const outra = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Portuguesa', priceCents: 4800 })).body.id;
+    await owner().patch(`/cardapio/options/${ids.bacon}`).send({ costCents: 150, pdvCode: 'BAC' });
+    // Funcionário não copia; mesmo produto é recusado.
+    expect((await as(staffToken).post(`/cardapio/products/${outra}/groups/copy`).send({ groupId: ids.extras })).status).toBe(403);
+    expect((await owner().post(`/cardapio/products/${ids.pizza}/groups/copy`).send({ groupId: ids.extras })).status).toBe(400);
+
+    const res = await owner().post(`/cardapio/products/${outra}/groups/copy`).send({ groupId: ids.extras });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ name: 'Extras', minSelect: 0, maxSelect: 3, productId: outra });
+    expect(res.body.id).not.toBe(ids.extras);
+    expect(res.body.options).toHaveLength(1);
+    expect(res.body.options[0]).toMatchObject({ name: 'Bacon', priceCents: 500, costCents: 150, pdvCode: 'BAC', available: true });
+    expect(res.body.options[0].id).not.toBe(ids.bacon);
+
+    // Mudar a cópia não mexe no original.
+    await owner().patch(`/cardapio/options/${res.body.options[0].id}`).send({ priceCents: 700 });
+    const original = await prisma.option.findUnique({ where: { id: ids.bacon } });
+    expect(original.priceCents).toBe(500);
+
+    await owner().patch(`/cardapio/options/${ids.bacon}`).send({ costCents: 0, pdvCode: '' });
+    await owner().delete(`/cardapio/products/${outra}`);
   });
 
   it('funcionário não altera o cardápio, mas pode marcar esgotado', async () => {
@@ -206,8 +234,112 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect((await http().post(`/public/orders/${res.body.trackingCode}/simulate-payment`)).status).toBe(404);
   });
 
+  describe('Pix vencido: confere no Asaas antes de cancelar', () => {
+    // Gateway de mentira no lugar do Asaas da loja: diz se a cobrança foi paga e registra os cancelamentos.
+    let charge: { paid: boolean; pending?: boolean; fail?: boolean; cancelFails?: boolean; payOnCancel?: boolean };
+    const cancelled: string[] = [];
+    const gateway = {
+      name: 'asaas',
+      requiresDocument: false,
+      chargeStatus: async () => {
+        if (charge.fail) throw new Error('Asaas fora do ar');
+        return { paid: charge.paid, pending: charge.pending, feeCents: charge.paid ? 99 : undefined };
+      },
+      cancelCharge: async (id: string) => {
+        if (charge.payOnCancel) charge.paid = true; // o cliente pagou no meio do caminho
+        if (charge.cancelFails || charge.payOnCancel) throw new Error('Asaas recusou o cancelamento');
+        cancelled.push(id);
+      },
+    };
+    let spy: jest.SpyInstance;
+    let stub = false;
+    beforeAll(() => {
+      const accounts = app.get(PaymentAccountsService);
+      const real = accounts.gatewayFor.bind(accounts);
+      // O pedido nasce com o Pix de teste; a conferência do vencido fala com o gateway de mentira.
+      spy = jest.spyOn(accounts, 'gatewayFor').mockImplementation(async (...args: unknown[]) => (stub ? gateway : real(args[0] as string)));
+    });
+    afterAll(() => spy.mockRestore());
+
+    /** Pedido Pix com a cobrança "no Asaas", vencida há `ago` ms. */
+    const stalePix = async (externalId: string, ago = 1000) => {
+      stub = false;
+      const res = await http().post(`/public/stores/${slug}/orders`).send(orderBody());
+      expect(res.status).toBe(201);
+      stub = true;
+      await prisma.payment.updateMany({
+        where: { order: { trackingCode: res.body.trackingCode } },
+        data: { provider: 'asaas', externalId, expiresAt: new Date(Date.now() - ago) },
+      });
+      return res.body.trackingCode as string;
+    };
+    const track = async (code: string) => (await http().get(`/public/orders/${code}`)).body;
+
+    it('cliente pagou e o aviso não chegou: o pedido entra como pago, sem cancelar a cobrança', async () => {
+      charge = { paid: true };
+      const code = await stalePix('pay_pago_sem_aviso');
+      const t = await track(code);
+      expect(t.status).toBe('PAID');
+      expect(t.payment.status).toBe('PAID');
+      expect(cancelled).not.toContain('pay_pago_sem_aviso');
+      const pay = await prisma.payment.findFirstOrThrow({ where: { externalId: 'pay_pago_sem_aviso' } });
+      expect(pay.feeCents).toBe(99);
+    });
+
+    it('não pagou: cancela a cobrança no Asaas e depois o pedido', async () => {
+      charge = { paid: false };
+      const code = await stalePix('pay_nao_pago');
+      const t = await track(code);
+      expect(t.status).toBe('CANCELLED');
+      expect(t.payment.status).toBe('EXPIRED');
+      expect(cancelled).toContain('pay_nao_pago');
+    });
+
+    it('pagou entre a consulta e o cancelamento: o pedido entra como pago', async () => {
+      charge = { paid: false, payOnCancel: true };
+      const code = await stalePix('pay_no_meio');
+      expect((await track(code)).status).toBe('PAID');
+    });
+
+    it('Asaas fora do ar ou cartão em análise: espera; depois de 24 h sem resposta, cancela', async () => {
+      charge = { paid: false, fail: true };
+      const code = await stalePix('pay_asaas_fora');
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      charge = { paid: false, pending: true };
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      charge = { paid: false, cancelFails: true };
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      // A rotina do minuto também espera.
+      expect(await app.get(Orders).expireStale()).toBe(0);
+      expect((await track(code)).status).toBe('AWAITING_PAYMENT');
+
+      await prisma.payment.updateMany({ where: { externalId: 'pay_asaas_fora' }, data: { expiresAt: new Date(Date.now() - 25 * 3_600_000) } });
+      charge = { paid: false, fail: true };
+      expect((await track(code)).status).toBe('CANCELLED');
+    });
+  });
+
   it('código de acompanhamento errado não revela nada', async () => {
     expect((await http().get('/public/orders/naoexiste123')).status).toBe(404);
+  });
+
+  it('pedido repetido pelo checkout (resposta perdida, toque duplo) devolve o mesmo pedido e o mesmo Pix', async () => {
+    const body = orderBody({ requestKey: 'checkout-repetido-0001' });
+    const a = await http().post(`/public/stores/${slug}/orders`).send(body);
+    const b = await http().post(`/public/stores/${slug}/orders`).send(body);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body.trackingCode).toBe(a.body.trackingCode);
+    expect(b.body.payment.pixCopyPaste).toBe(a.body.payment.pixCopyPaste);
+    const together = await Promise.all([1, 2, 3].map(() => http().post(`/public/stores/${slug}/orders`).send(orderBody({ requestKey: 'checkout-junto-0002' }))));
+    expect(together.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(new Set(together.map((r) => r.body.trackingCode)).size).toBe(1);
+    // A chave vale para o mesmo telefone: outra pessoa com a mesma chave faz o próprio pedido.
+    const other = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ requestKey: 'checkout-repetido-0001', customer: { name: 'Outra Pessoa', phone: '(11) 91234-0000' } }));
+    expect(other.status).toBe(201);
+    expect(other.body.trackingCode).not.toBe(a.body.trackingCode);
   });
 
   it('painel: pedido segue o fluxo de status e o cliente acompanha', async () => {
@@ -405,6 +537,21 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(off.body.message).toContain('não está mais valendo');
   });
 
+  it('cupom com limite de uso: pedidos enviados ao mesmo tempo não passam do limite', async () => {
+    expect((await owner().post('/cardapio/coupons').send({ code: 'UNICO15', type: 'FIXED', value: 1500, maxUses: 1, maxUsesPerCustomer: null })).status).toBe(201);
+    const body = (i: number) =>
+      orderBody({ type: 'PICKUP', address: undefined, paymentMethod: 'CASH_ON_DELIVERY', couponCode: 'UNICO15', customer: { name: `Cliente ${i}`, phone: `(11) 97000-000${i}` }, items: [{ productId: ids.pizza, quantity: 1, optionIds: [ids.tradicional] }] });
+    const all = await Promise.all([1, 2, 3, 4, 5].map((i) => http().post(`/public/stores/${slug}/orders`).send(body(i))));
+    const ok = all.filter((r) => r.status === 201);
+    expect(ok).toHaveLength(1);
+    for (const r of all.filter((x) => x.status !== 201)) {
+      expect(r.status).toBe(409);
+      expect(r.body.message).toContain('limite de uso');
+    }
+    const coupon = await prisma.coupon.findFirstOrThrow({ where: { code: 'UNICO15' } });
+    expect(await prisma.order.count({ where: { couponId: coupon.id } })).toBe(1);
+  });
+
   it('campanhas da rede: banner da Restora360 em todas as lojas, cupom com custo dividido e saída só do que custa', async () => {
     const staff = as(adminToken);
     const suffix = crypto.randomUUID().slice(0, 6).toUpperCase();
@@ -481,6 +628,49 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await prisma.campaign.deleteMany({ where: { id: store.body.id } });
   });
 
+  it('preparos: blend do hambúrguer dá o custo por unidade e a ficha técnica do lanche acompanha', async () => {
+    const blend = {
+      name: 'Hambúrguer da casa',
+      yieldQty: 100,
+      yieldLabel: 'hambúrguer de 100 g',
+      inputs: [
+        { name: 'Coxão duro', qty: 6, unit: 'KG', priceCents: 4299 },
+        { name: 'Ponta de peito', qty: 4, unit: 'KG', priceCents: 3799 },
+      ],
+    };
+    expect((await as(staffToken).post('/cardapio/preparos').send(blend)).status).toBe(403);
+    expect((await owner().post('/cardapio/preparos').send({ ...blend, yieldQty: 0 })).status).toBe(400);
+    const prep = await owner().post('/cardapio/preparos').send(blend);
+    expect(prep.status).toBe(201);
+    expect(prep.body.unitCostCents).toBe(410);
+
+    const cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
+    const lanche = await owner()
+      .post('/cardapio/products')
+      .send({
+        categoryId: cat,
+        name: 'X-Duplo',
+        priceCents: 3500,
+        // o custo enviado é ignorado: vale o do preparo (2 × R$ 4,10)
+        costItems: [{ name: 'Hambúrguer da casa', kind: 'INGREDIENT', costCents: 1, prepId: prep.body.id, prepQty: 2 }, { name: 'Pão', kind: 'INGREDIENT', costCents: 150 }],
+      });
+    expect(lanche.status).toBe(201);
+    expect(lanche.body.costItems[0]).toMatchObject({ costCents: 820, prepId: prep.body.id, prepQty: 2 });
+
+    // carne subiu: o lanche acompanha
+    const caro = { ...blend, inputs: [{ ...blend.inputs[0], priceCents: 5000 }, blend.inputs[1]] };
+    expect((await owner().put(`/cardapio/preparos/${prep.body.id}`).send(caro)).body.unitCostCents).toBe(452);
+    const list = (await owner().get('/cardapio/preparos')).body;
+    expect(list.find((p: { id: string }) => p.id === prep.body.id).usedBy).toBe(1);
+    let saved = await prisma.product.findUnique({ where: { id: lanche.body.id } });
+    expect((saved!.costItems as { costCents: number }[])[0].costCents).toBe(904);
+
+    // apagar o preparo: o lanche fica com o último custo, como item comum
+    expect((await owner().delete(`/cardapio/preparos/${prep.body.id}`)).status).toBe(204);
+    saved = await prisma.product.findUnique({ where: { id: lanche.body.id } });
+    expect((saved!.costItems as { costCents: number; prepId?: string }[])[0]).toEqual({ name: 'Hambúrguer da casa', kind: 'INGREDIENT', costCents: 904 });
+  });
+
   it('combos: cria com produtos do cardápio e item só do combo, loja mostra a economia, pedido e CMV', async () => {
     const combosCat = (await owner().post('/cardapio/categories').send({ name: 'Combos' })).body.id;
     const coca = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Coca 2L', priceCents: 1400, costItems: [{ name: 'Coca', kind: 'INGREDIENT', costCents: 700 }] })).body.id;
@@ -511,6 +701,19 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     // Combo dentro de combo é recusado.
     const nested = await owner().post('/cardapio/combos').send({ categoryId: combosCat, name: 'Y', priceCents: 100, steps: [{ name: 'Combo', minSelect: 1, maxSelect: 1, options: [{ productId: created.body.id }] }] });
     expect(nested.status).toBe(400);
+
+    // Combo novo não pode "pegar" etapa ou opção de outro combo (nem de outro restaurante) pelo id.
+    const stolenStep = await owner().post('/cardapio/combos').send({ categoryId: combosCat, name: 'Z', priceCents: 100, steps: [{ id: drinkStep.id, name: 'Roubada', minSelect: 1, maxSelect: 1, options: [{ name: 'Nada' }] }] });
+    expect(stolenStep.status).toBe(400);
+    const stolenOption = await owner().post('/cardapio/combos').send({ categoryId: combosCat, name: 'Z', priceCents: 100, steps: [{ name: 'Etapa', minSelect: 1, maxSelect: 1, options: [{ id: drinkStep.options[0].id, name: 'Preço novo', priceCents: 1 }] }] });
+    expect(stolenOption.status).toBe(400);
+    const untouched = await prisma.optionGroup.findUniqueOrThrow({ where: { id: drinkStep.id }, include: { options: true } });
+    expect(untouched.name).toBe('Bebida');
+    expect(untouched.options).toHaveLength(2);
+    // Opção de uma etapa mandada em outra etapa do mesmo combo: recusada (seria apagada da etapa de origem).
+    const moved = await owner().put(`/cardapio/combos/${created.body.id}`).send({ categoryId: combosCat, name: 'Combo Família', priceCents: 5200, steps: [{ id: dessertStep.id, name: 'Sobremesa', minSelect: 1, maxSelect: 1, options: [{ id: drinkStep.options[0].id, name: 'Movida' }] }] });
+    expect(moved.status).toBe(400);
+    expect((await prisma.option.findUniqueOrThrow({ where: { id: drinkStep.options[0].id } })).groupId).toBe(drinkStep.id);
 
     // Loja: separado sairia pizza 45,00 + guaraná 12,00 (o mais barato) = 57,00 > 52,00.
     let menu = (await http().get(`/public/stores/${slug}`)).body;
@@ -575,6 +778,8 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
 
     // Asaas de mentira (a API real não é chamada nos testes).
     const calls: { method: string; path: string; body?: Record<string, unknown>; key: string }[] = [];
+    const paidCharges = new Set<string>();
+    let qrDown = false;
     let n = 0;
     const accounts = app.get(PaymentAccountsService);
     accounts.fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -584,12 +789,19 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
       if (init.headers.access_token.startsWith('$aact_ruim')) return reply(401, {});
       if (path === '/myAccount/commercialInfo/') return reply(200, { name: 'Bella Napoli LTDA', tradingName: 'Pizzaria Bella Napoli' });
+      if (path.startsWith('/pix/addressKeys')) return reply(200, { data: init.headers.access_token.startsWith('$aact_sem_pix') ? [] : [{ id: 'chave_1', type: 'EVP', status: 'ACTIVE' }] });
+      if (path.endsWith('/pixQrCode') && qrDown) return reply(400, { errors: [{ description: 'Não existe chave Pix cadastrada.' }] });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
+      if (init.method === 'PUT' && path.startsWith('/webhooks/')) return reply(200, { id: path.split('/')[2] });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [] });
       if (init.method === 'POST' && path === '/customers') return reply(200, { id: `cus_${++n}` });
-      if (init.method === 'POST' && path === '/payments') return reply(200, { id: `pay_${++n}`, status: 'PENDING', value: body.value, billingType: 'PIX' });
+      if (init.method === 'POST' && path === '/payments') { const id = `pay_${++n}`; return reply(200, { id, status: 'PENDING', value: body.value, billingType: 'PIX', invoiceUrl: `https://sandbox.asaas.com/i/${id}` }); }
       if (path.endsWith('/pixQrCode')) return reply(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126pix${path}` });
+      if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) {
+        const id = path.split('/')[2];
+        return reply(200, { id, status: paidCharges.has(id) ? 'RECEIVED' : 'PENDING', value: 5, netValue: 5 });
+      }
       return reply(404, { errors: [{ description: 'rota desconhecida' }] });
     };
     const key = '$aact_FALSA_SO_PARA_TESTE_0000000000000000000000ZTk1';
@@ -600,12 +812,19 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(bad.status).toBe(400);
     expect(bad.body.message).toContain('Chave da API do Asaas inválida');
 
+    // Conta sem chave Pix ativa: não conecta (o cliente ficaria sem QR Code).
+    const noPix = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: '$aact_sem_pix_000000000000000000000', sandbox: true });
+    expect(noPix.status).toBe(400);
+    expect(noPix.body.message).toContain('não tem chave Pix ativa');
+    expect(await prisma.paymentAccount.findUnique({ where: { tenantId } })).toBeNull();
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/webhooks')).toBe(false);
+
     const connected = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: key, sandbox: true });
     expect(connected.status).toBe(200);
     expect(connected.body).toMatchObject({ connected: true, provider: 'asaas', sandbox: true, apiKeyLast4: 'ZTk1', accountName: 'Pizzaria Bella Napoli', webhookActive: true });
     expect(JSON.stringify(connected.body)).not.toContain(key);
     const hook = calls.find((c) => c.method === 'POST' && c.path === '/webhooks')!;
-    expect(hook.body).toMatchObject({ url: `https://loja.delivery360.test/api/public/webhooks/asaas/${tenantId}`, email: 'dono@bella.test', events: ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'] });
+    expect(hook.body).toMatchObject({ url: `https://loja.delivery360.test/api/public/webhooks/asaas/${tenantId}`, email: 'dono@bella.test', events: expect.arrayContaining(['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED']) });
     const stored = await prisma.paymentAccount.findUniqueOrThrow({ where: { tenantId } });
     expect(stored.apiKeyEncrypted).not.toContain('FALSA');
     expect(stored.webhookToken).toBe(hook.body!.authToken);
@@ -639,6 +858,35 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(await prisma.payment.findUniqueOrThrow({ where: { id: pay.id } })).toMatchObject({ status: 'PAID', feeCents: 99 });
     expect(await prisma.customer.findFirstOrThrow({ where: { tenantId, phone: '11977770000' } })).toMatchObject({ document: '52998224725' });
 
+    // Gorjeta: gerar um Pix novo cancela o anterior no Asaas (senão o cliente ainda poderia pagar o antigo).
+    const paidId = pay.orderId;
+    const courier = await prisma.courier.create({ data: { tenantId, name: 'Beto', phone: '11900000000', accessToken: `tk-${crypto.randomUUID()}` } });
+    await prisma.deliveryAttempt.create({ data: { tenantId, orderId: paidId, courierId: courier.id, outcome: 'DELIVERED', courierName: 'Beto' } });
+    await prisma.order.update({ where: { id: paidId }, data: { status: 'COMPLETED', deliveredAt: new Date() } });
+    const tip1 = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 500 });
+    expect(tip1.status).toBe(200);
+    const firstTip = await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } });
+    expect((await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 800 })).status).toBe(200);
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: `/payments/${firstTip.externalId}` }));
+    expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ amountCents: 800, status: 'PENDING' });
+    // O Pix de R$ 8 já foi pago no Asaas (o aviso ainda não chegou): pedir outro dá a baixa nele em vez de trocar o registro.
+    const secondTip = await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } });
+    paidCharges.add(secondTip.externalId!);
+    const again = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 1000 });
+    expect(again.status).toBe(409);
+    expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ externalId: secondTip.externalId, amountCents: 800, status: 'PAID' });
+
+    // Pix que saiu sem QR (chave Pix sumiu no Asaas): mostra a fatura e, ao atualizar a página, busca o QR de novo.
+    qrDown = true;
+    const noQr = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
+    expect(noQr.status).toBe(201);
+    expect(noQr.body.payment).toMatchObject({ status: 'PENDING', pixCopyPaste: null });
+    qrDown = false;
+    app.get(OrdersService).pixRefillAt.clear(); // a página tenta no máximo a cada 20 s
+    const refilled = (await http().get(`/public/orders/${noQr.body.trackingCode}`)).body;
+    expect(refilled.payment.pixCopyPaste).toMatch(/^00020126pix/);
+    expect(await prisma.payment.findFirstOrThrow({ where: { order: { trackingCode: noQr.body.trackingCode } } })).toMatchObject({ pixQrImage: 'iVBORw0KGgo=' });
+
     // Mesmo cliente de novo: não cadastra no Asaas outra vez. Pix vencido: pedido cancelado e cobrança apagada no Asaas.
     const before = calls.filter((c) => c.method === 'POST' && c.path === '/customers').length;
     const late = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
@@ -649,6 +897,76 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await app.get(OrdersService).expireStale();
     expect((await http().get(`/public/orders/${late.body.trackingCode}`)).body.status).toBe('CANCELLED');
     expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: `/payments/${latePay.externalId}` }));
+
+    // Pago mesmo assim (antes de a cobrança sumir): o Asaas avisa "recebido" e "confirmado"; a nota para devolver sai uma vez só.
+    const lateEvent = { event: 'PAYMENT_RECEIVED', payment: { id: latePay.externalId, value: late.body.totalCents / 100, netValue: late.body.totalCents / 100 } };
+    for (const ev of ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED', 'PAYMENT_RECEIVED']) {
+      expect((await http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...lateEvent, event: ev })).status).toBe(200);
+    }
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: latePay.orderId, note: { contains: 'depois do prazo' } } })).toBe(1);
+    // A loja devolveu esse Pix pelo Asaas: só anota (não havia venda lançada).
+    expect((await http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...lateEvent, event: 'PAYMENT_REFUNDED' })).status).toBe(200);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: latePay.id } })).toMatchObject({ status: 'REFUNDED' });
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: latePay.orderId, note: 'Devolvido ao cliente pelo Asaas' } })).toBe(1);
+
+    // Estorno e chargeback: a venda paga deixa de contar como receita (devolução 2.5, já paga).
+    const sync = app.get(GestaoSyncService);
+    const paidOrder = async () => {
+      const o = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
+      expect(o.status).toBe(201);
+      const pp = await prisma.payment.findFirstOrThrow({ where: { order: { trackingCode: o.body.trackingCode } } });
+      const ev = { payment: { id: pp.externalId, value: o.body.totalCents / 100, netValue: o.body.totalCents / 100 } };
+      const send = (event: string) => http().post(hookUrl).set('asaas-access-token', stored.webhookToken).send({ ...ev, event });
+      expect((await send('PAYMENT_RECEIVED')).status).toBe(200);
+      await sync.processPending(tenantId);
+      return { pp, send, total: o.body.totalCents as number };
+    };
+    const entry = (orderId: string, k: string) => prisma.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId, externalKey: `order:${orderId}:${k}` } }, include: { account: true } });
+
+    const r = await paidOrder();
+    for (let i = 0; i < 2; i++) expect((await r.send('PAYMENT_REFUNDED')).status).toBe(200); // aviso repetido não duplica
+    await sync.processPending(tenantId);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: r.pp.id } })).toMatchObject({ status: 'REFUNDED' });
+    expect(await entry(r.pp.orderId, 'sale')).toMatchObject({ status: 'PAID', amountCents: r.total });
+    const refund = await entry(r.pp.orderId, 'refund');
+    expect(refund).toMatchObject({ type: 'PAYABLE', status: 'PAID', amountCents: r.total, account: { code: '2.5' } });
+    expect(refund!.description).toContain('Estorno ao cliente pelo Asaas');
+    expect(await prisma.domainEvent.count({ where: { tenantId, type: 'pedido.estornado', payload: { path: ['orderId'], equals: r.pp.orderId } } })).toBe(1);
+    // A loja cancela o pedido depois: não lança uma segunda devolução.
+    await owner().patch(`/cardapio/orders/${r.pp.orderId}/status`).send({ status: 'CANCELLED' });
+    await sync.processPending(tenantId);
+    expect(await prisma.financialEntry.count({ where: { tenantId, externalKey: { startsWith: `order:${r.pp.orderId}:` }, account: { code: '2.5' } } })).toBe(1);
+
+    // Pedido cancelado antes (devolução em aberto) e depois estornado no Asaas: a devolução fica paga.
+    const c = await paidOrder();
+    await owner().patch(`/cardapio/orders/${c.pp.orderId}/status`).send({ status: 'CANCELLED' });
+    await sync.processPending(tenantId);
+    expect(await entry(c.pp.orderId, 'refund')).toMatchObject({ status: 'OPEN' });
+    await c.send('PAYMENT_REFUNDED');
+    await sync.processPending(tenantId);
+    expect(await entry(c.pp.orderId, 'refund')).toMatchObject({ status: 'PAID', amountCents: c.total });
+
+    // Chargeback: entra como devolução; se a loja ganha a disputa, o dinheiro volta e a devolução some.
+    const cb = await paidOrder();
+    await cb.send('PAYMENT_CHARGEBACK_REQUESTED');
+    await cb.send('PAYMENT_CHARGEBACK_DISPUTE');
+    await sync.processPending(tenantId);
+    expect(await entry(cb.pp.orderId, 'chargeback')).toMatchObject({ status: 'PAID', amountCents: cb.total, account: { code: '2.5' } });
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: cb.pp.orderId, note: 'Chargeback em disputa no Asaas' } })).toBe(1);
+    await cb.send('PAYMENT_AWAITING_CHARGEBACK_REVERSAL');
+    await sync.processPending(tenantId);
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: cb.pp.id } })).toMatchObject({ status: 'PAID' });
+    expect(await entry(cb.pp.orderId, 'chargeback')).toMatchObject({ status: 'CANCELLED' });
+
+    // Estorno parcial: só anota (a loja confere o valor).
+    const part = await paidOrder();
+    await part.send('PAYMENT_PARTIALLY_REFUNDED');
+    expect(await prisma.payment.findUniqueOrThrow({ where: { id: part.pp.id } })).toMatchObject({ status: 'PAID' });
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: part.pp.orderId, note: { contains: 'Estorno parcial' } } })).toBe(1);
+
+    // Contas conectadas antes: os avisos de estorno entram no webhook que já existe.
+    expect(await accounts.upgradeWebhooks()).toEqual({ total: 1, ok: 1 });
+    expect(calls).toContainEqual(expect.objectContaining({ method: 'PUT', path: '/webhooks/wh_1', body: { events: expect.arrayContaining(['PAYMENT_REFUNDED', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL']) } }));
 
     // Desconectar: tira o webhook do Asaas e a loja volta ao Pix de teste.
     const off = await owner().delete('/cardapio/payments/account');
@@ -700,6 +1018,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       calls.push({ method: init.method, path, body });
       const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
       if (path === '/myAccount/commercialInfo/') return reply(200, { tradingName: 'Bella' });
+      if (path.startsWith('/pix/addressKeys')) return reply(200, { data: [{ id: 'chave_1', status: 'ACTIVE' }] });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [{ id: 'cus_card' }] });
@@ -707,6 +1026,8 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
         const id = `pay_${++n}`;
         return reply(200, { id, status: 'PENDING', value: body.value, billingType: body.billingType, invoiceUrl: `https://sandbox.asaas.com/i/${id}` });
       }
+      // Conferência antes de expirar: cobrança ainda não paga.
+      if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) return reply(200, { id: path.split('/')[2], status: 'PENDING', value: 50 });
       const payCard = path.match(/^\/payments\/([^/]+)\/payWithCreditCard$/);
       if (init.method === 'POST' && payCard) {
         if (body.creditCard.number === '5184019740373151') return reply(400, { errors: [{ description: 'Transação não autorizada.' }] });
@@ -819,5 +1140,72 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect((await owner().get('/cardapio/menu')).status).toBe(403);
     await http().put(`/admin/tenants/${tenantId}/modules/cardapio`).set('Authorization', `Bearer ${adminToken}`).send({ active: true });
     expect((await http().get(`/public/stores/${slug}`)).status).toBe(200);
+  });
+  it('ordem do cardápio: setas gravam a ordem de categorias e produtos de uma vez; a loja online segue', async () => {
+    const bebidas = (await owner().post('/cardapio/categories').send({ name: 'Bebidas da ordem' })).body.id;
+    const prod = async (name: string) => (await owner().post('/cardapio/products').send({ categoryId: bebidas, name, priceCents: 800 })).body.id;
+    const agua = await prod('Água');
+    const suco = await prod('Suco');
+    const refri = await prod('Refri');
+
+    // produtos: Refri, Água, Suco
+    const res = await owner().put(`/cardapio/categories/${bebidas}/products/order`).send({ ids: [refri, agua, suco] });
+    expect(res.status).toBe(200);
+    const cat = res.body.find((x: { id: string }) => x.id === bebidas);
+    expect(cat.products.map((p: { name: string }) => p.name)).toEqual(['Refri', 'Água', 'Suco']);
+
+    // categorias: Bebidas antes de todas
+    const all = (await owner().get('/cardapio/menu')).body.map((x: { id: string }) => x.id);
+    const order = [bebidas, ...all.filter((id: string) => id !== bebidas)];
+    expect((await owner().put('/cardapio/categories/order').send({ ids: order })).status).toBe(200);
+    const store = (await http().get(`/public/stores/${slug}`)).body;
+    const cats = store.categories;
+    expect(cats[0].name).toBe('Bebidas da ordem');
+    expect(cats[0].products.map((p: { name: string }) => p.name)).toEqual(['Refri', 'Água', 'Suco']);
+
+    // lista incompleta ou com produto de outra categoria: pede para recarregar
+    expect((await owner().put(`/cardapio/categories/${bebidas}/products/order`).send({ ids: [refri, agua] })).status).toBe(409);
+    expect((await owner().put(`/cardapio/categories/${bebidas}/products/order`).send({ ids: [refri, agua, ids.pizza] })).status).toBe(409);
+    expect((await owner().put('/cardapio/categories/order').send({ ids: order.slice(1) })).status).toBe(409);
+    // funcionário não muda a ordem
+    expect((await as(staffToken).put('/cardapio/categories/order').send({ ids: order })).status).toBe(403);
+
+    // volta a ordem original para os outros testes
+    await owner().put('/cardapio/categories/order').send({ ids: [...all.filter((id: string) => id !== bebidas), bebidas] });
+  });
+
+  it('horário automático: abre e fecha pelo relógio; fechar agora vale até o fim do turno; feriado fecha', async () => {
+    const allDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: '00:00', closes: '23:59' }));
+    const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const minute = new Date(Date.now() - 3 * 3600_000).toISOString().slice(11, 16);
+    // perto da virada do dia o teste pularia o turno: ignora esse minuto
+    if (minute >= '23:58') return;
+
+    expect((await owner().put('/cardapio/store').send({ hoursEnabled: true })).status).toBe(400); // sem horário cadastrado
+    expect((await owner().put('/cardapio/store').send({ openingHours: [{ weekday: 1, opens: '10:00', closes: '10:00' }] })).status).toBe(400);
+    const on = await owner().put('/cardapio/store').send({ hoursEnabled: true, isOpen: false, openingHours: allDay });
+    expect(on.status).toBe(200);
+    // ligou o automático e já está no horário: "fechar agora" fechou até 23:59
+    expect(on.body.hours).toMatchObject({ auto: true, open: false, closedEarly: true });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(false);
+
+    // reabrir dentro do horário
+    const reopen = await owner().put('/cardapio/store').send({ isOpen: true });
+    expect(reopen.body.hours).toMatchObject({ open: true, closedEarly: false });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
+    expect((await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }))).status).toBe(201);
+
+    // feriado hoje: fechado e não aceita pedido; abrir no botão é recusado
+    const holiday = await owner().put('/cardapio/store').send({ hoursExceptions: [{ date: today, closed: true }] });
+    expect(holiday.body.hours).toMatchObject({ open: false, closedEarly: false });
+    expect(holiday.body.hours.opensAt).not.toBeNull();
+    const pub = (await http().get(`/public/stores/${slug}`)).body.store;
+    expect(pub).toMatchObject({ isOpen: false, opensAt: holiday.body.hours.opensAt });
+    expect((await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }))).status).toBe(400);
+    expect((await owner().put('/cardapio/store').send({ isOpen: true })).status).toBe(400);
+
+    // desligar o automático volta ao botão
+    await owner().put('/cardapio/store').send({ hoursEnabled: false, hoursExceptions: [], isOpen: true });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
   });
 });

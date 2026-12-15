@@ -62,6 +62,8 @@ export default function TenantsPage() {
         </div>
       </section>
 
+      {isSuper && <StuckFinance />}
+
       <div className="flex flex-wrap items-center gap-3">
         <input className="input max-w-xs" placeholder="Buscar por nome ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
         {isSuper && (
@@ -193,5 +195,49 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
         <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Cadastrar restaurante'}</button>
       </div>
     </form>
+  );
+}
+
+type StuckTenant = {
+  tenantId: string;
+  tenantName: string;
+  slug: string | null;
+  pendingEvents: number;
+  event: { id: string; type: string; createdAt: string; attempts: number; lastError: string | null; failedAt: string | null };
+};
+
+/**
+ * Aviso para o super admin: loja com um lançamento automático que deu erro. Os lançamentos seguintes dela
+ * (vendas, compras, taxas) ficam esperando, então a Gestão da loja fica desatualizada até alguém resolver.
+ */
+function StuckFinance() {
+  const [list, setList] = useState<StuckTenant[]>([]);
+  useEffect(() => {
+    api<StuckTenant[]>('/admin/financeiro-travado').then(setList).catch(() => setList([]));
+  }, []);
+  if (!list.length) return null;
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '-');
+  return (
+    <section className="card border-red-200 bg-red-50 p-4">
+      <h2 className="font-bold text-red-700">Financeiro travado em {list.length} {list.length === 1 ? 'loja' : 'lojas'}</h2>
+      <p className="mt-1 text-sm text-red-700/80">
+        Um lançamento automático deu erro e os seguintes da loja estão esperando. A Gestão dessas lojas está desatualizada.
+        O sistema tenta de novo a cada 30 segundos; se continuar, passe o erro abaixo para o time técnico.
+      </p>
+      <ul className="mt-3 space-y-2 text-sm">
+        {list.map((t) => (
+          <li key={t.tenantId} className="rounded-xl bg-white p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Link href={`/admin/restaurantes/${t.tenantId}`} className="font-semibold hover:underline">{t.tenantName}</Link>
+              <Badge tone="red">{t.pendingEvents} {t.pendingEvents === 1 ? 'lançamento esperando' : 'lançamentos esperando'}</Badge>
+            </div>
+            <div className="mt-1 text-xs text-zinc-600">
+              Evento <code>{t.event.type}</code> de {when(t.event.createdAt)} · {t.event.attempts} {t.event.attempts === 1 ? 'tentativa' : 'tentativas'} · última em {when(t.event.failedAt)}
+            </div>
+            {t.event.lastError && <div className="mt-1 break-words font-mono text-xs text-red-700">{t.event.lastError}</div>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

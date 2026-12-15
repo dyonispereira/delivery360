@@ -3,10 +3,12 @@
  * na venda (custo gravado no pedido) e nos relatórios da Gestão.
  */
 
-export type CostItemKind = 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+/** PRODUCT = produto pronto de revenda (ex.: refrigerante lata); entra no CMV como ingrediente. */
+export type CostItemKind = 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
 
 export const COST_KIND_LABELS: Record<CostItemKind, string> = {
   INGREDIENT: 'Ingrediente',
+  PRODUCT: 'Produto pronto',
   PACKAGING: 'Embalagem',
   OTHER: 'Outro custo direto',
 };
@@ -16,6 +18,14 @@ export interface CostItem {
   kind: CostItemKind;
   /** Custo deste item em uma unidade do produto (ex.: pão R$ 3,00). */
   costCents: number;
+  /** Item que vem de um preparo (ex.: hambúrguer da casa): o custo acompanha o preparo. */
+  prepId?: string;
+  /** Quantas unidades do preparo vão no produto (ex.: 2 hambúrgueres). */
+  prepQty?: number;
+  /** Item do estoque (ex.: Pão brioche): o custo acompanha o custo médio e a venda dá baixa. */
+  stockItemId?: string;
+  /** Quanto do item vai em 1 produto, na medida do item (ex.: 1 un, 0,02 kg). */
+  stockQty?: number;
 }
 
 /** Percentuais em pontos-base (100 = 1%). */
@@ -68,7 +78,7 @@ const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / who
 
 export function costSheet(priceCents: number, items: CostItem[], rates: FinanceRates, extraCostBps = 0): CostSheet {
   const sum = (k: CostItemKind) => items.filter((i) => i.kind === k).reduce((s, i) => s + i.costCents, 0);
-  const ingredientsCents = sum('INGREDIENT');
+  const ingredientsCents = sum('INGREDIENT') + sum('PRODUCT');
   const packagingCents = sum('PACKAGING');
   const otherDirectCents = sum('OTHER');
   const cmvCents = ingredientsCents + packagingCents + otherDirectCents;
@@ -94,6 +104,18 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
     cmvHealth: cmvCents === 0 || cmvPct === null ? 'none' : cmvPct <= 30 ? 'good' : cmvPct <= 40 ? 'attention' : 'high',
   };
 }
+
+/**
+ * Cor do resultado (lucro): positivo verde, negativo vermelho, zero neutro.
+ * Independe da faixa do CMV: um produto com CMV alto ainda pode dar lucro.
+ */
+export function resultTone(profitCents: number | null | undefined): 'positive' | 'negative' | 'neutral' {
+  if (profitCents == null || profitCents === 0) return 'neutral';
+  return profitCents > 0 ? 'positive' : 'negative';
+}
+
+/** Teto das outras despesas % do produto (sobre o preço de venda). Acima disso não sobra preço para o custo. */
+export const MAX_EXTRA_COST_BPS = 9000;
 
 /** Custo de uma unidade vendida: ficha do produto + custo dos adicionais escolhidos. */
 export function unitCost(items: CostItem[], optionCosts: number[] = []): number {

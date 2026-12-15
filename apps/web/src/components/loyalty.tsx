@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatBRL, type OrderTracking, type PublicLoyalty, type QuoteLoyalty } from '@delivery360/shared';
 
 type Program = NonNullable<PublicLoyalty['program']>;
@@ -150,6 +150,7 @@ export function LoyaltyCheckout({
   error,
   useCashback,
   onCashback,
+  confirm,
 }: {
   program: Program;
   quote: QuoteLoyalty | undefined;
@@ -159,9 +160,40 @@ export function LoyaltyCheckout({
   error: string | null;
   useCashback: boolean;
   onCashback: (on: boolean) => void;
+  /** Confirmação do WhatsApp por código: aparece quando o número ainda não foi confirmado. */
+  confirm?: ReactNode;
 }) {
+  const [confirming, setConfirming] = useState(false);
   const points = quote?.points ?? 0;
   const cb = quote?.cashback;
+  // Pontos e cashback são do cliente: sem confirmar o WhatsApp, não mostra saldo nem deixa usar.
+  if (phoneOk && quote?.confirmNeeded && (program.pointsEnabled || program.cashback)) {
+    return (
+      <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm">
+        <p className="font-semibold">{program.cashback && program.pointsEnabled ? '★ Seus pontos e cashback' : program.cashback ? '💰 Seu cashback' : '★ Seus pontos'}</p>
+        {confirming && confirm ? (
+          confirm
+        ) : (
+          <>
+            <p className="text-zinc-600">Para ver e usar seu saldo, confirme seu WhatsApp com um código. É rápido e protege seus pontos.</p>
+            {confirm && (
+              <button type="button" className="btn-ghost w-full border border-amber-300 bg-white py-2" onClick={() => setConfirming(true)}>
+                Confirmar meu WhatsApp
+              </button>
+            )}
+          </>
+        )}
+        {quote.level && (
+          <p className={quote.clubBlockedByCoupon ? 'text-zinc-500' : 'text-emerald-800'}>
+            Clube <b>{quote.level.name}</b>: {levelPerks(quote.level)}
+            {quote.clubBlockedByCoupon ? ' (não soma com cupom: vale o cupom)' : ''}
+          </p>
+        )}
+        {quote.referralDiscountCents > 0 && <p className="text-emerald-800">Indicação de amigo: {formatBRL(quote.referralDiscountCents)} de desconto no primeiro pedido.</p>}
+        {quote.referralNote && <p className="text-zinc-500">{quote.referralNote}</p>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm">
       {program.cashback && (
@@ -243,7 +275,9 @@ export function LoyaltyOrderCard({ order }: { order: OrderTracking }) {
           <div>
             <p className="font-semibold">{l.orderPointsEarned ? `Você ganhou ${l.orderPoints} pontos!` : `Você vai ganhar ${l.orderPoints} pontos`}</p>
             <p className="text-sm text-zinc-600">
-              {l.orderPointsEarned ? `Seu saldo agora é ${l.balance} pontos.` : `Eles entram quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}. Saldo atual: ${l.balance} pontos.`}
+              {l.orderPointsEarned
+                ? l.balance === null ? 'Já estão no seu saldo.' : `Seu saldo agora é ${l.balance} pontos.`
+                : `Eles entram quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}.${l.balance === null ? '' : ` Saldo atual: ${l.balance} pontos.`}`}
             </p>
           </div>
         </div>
@@ -259,8 +293,8 @@ export function LoyaltyOrderCard({ order }: { order: OrderTracking }) {
             </p>
             <p className="text-sm text-zinc-600">
               {l.cashback.earned
-                ? `Seu saldo agora é ${formatBRL(l.cashback.balanceCents)}. Use no próximo pedido.`
-                : `Entra quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}. Saldo atual: ${formatBRL(l.cashback.balanceCents)}.`}
+                ? l.cashback.balanceCents === null ? 'Já está no seu saldo. Use no próximo pedido.' : `Seu saldo agora é ${formatBRL(l.cashback.balanceCents)}. Use no próximo pedido.`
+                : `Entra quando o pedido for ${order.type === 'PICKUP' ? 'retirado' : 'entregue'}.${l.cashback.balanceCents === null ? '' : ` Saldo atual: ${formatBRL(l.cashback.balanceCents)}.`}`}
             </p>
           </div>
         </div>

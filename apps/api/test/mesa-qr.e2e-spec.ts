@@ -108,18 +108,18 @@ describe('Salão: pedido pelo QR Code da mesa e chamar o garçom (e2e)', () => {
     expect(garcom.body.tab.subtotalCents).toBe(7100);
   });
 
-  it('chamar o garçom e pedir a conta: aparece para o garçom até ele atender', async () => {
-    await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'WAITER' });
-    const again = await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'WAITER' });
-    expect(again.body.pendingCalls).toEqual(['WAITER']);
-    expect((await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'DANCE' })).status).toBe(400);
-    await http().post(`/public/mesa/${ids.qr1}/call`).send({ reason: 'BILL' });
-
-    const calls = (await waiter().get('/cardapio/salao/calls')).body;
-    expect(calls.map((c: { reason: string; tableName: string }) => `${c.tableName}:${c.reason}`)).toEqual(['Mesa 1:WAITER', 'Mesa 1:BILL']);
-    const left = (await waiter().post(`/cardapio/salao/calls/${calls[0].id}/done`)).body;
-    expect(left).toHaveLength(1);
-    expect((await http().get(`/public/mesa/${ids.qr1}`)).body.pendingCalls).toEqual(['BILL']);
+  it('rodada repetida pela tela (resposta perdida, toque duplo) não vai duas vezes para a cozinha', async () => {
+    const body = { items: [{ productId: ids.refri, quantity: 1 }], requestKey: 'rodada-mesa-0001' };
+    const before = await prisma.order.count({ where: { tenantId } });
+    const a = await http().post(`/public/mesa/${ids.qr1}/orders`).send(body);
+    const b = await http().post(`/public/mesa/${ids.qr1}/orders`).send(body);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(b.body.number).toBe(a.body.number);
+    const mesa1 = (await waiter().get('/cardapio/salao/tables')).body.tables.find((t: { name: string }) => t.name === 'Mesa 1');
+    const together = await Promise.all([1, 2, 3].map(() => waiter().post(`/cardapio/salao/tables/${mesa1.id}/orders`).send({ ...body, requestKey: 'rodada-garcom-0002' })));
+    expect(together.map((r) => r.status)).toEqual([201, 201, 201]);
+    expect(new Set(together.map((r) => r.body.number)).size).toBe(1);
+    expect(await prisma.order.count({ where: { tenantId } })).toBe(before + 2);
   });
 
   it('trocar o código: o QR antigo para de funcionar', async () => {

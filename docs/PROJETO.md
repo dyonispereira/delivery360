@@ -1,7 +1,7 @@
 # Restora360 (repo delivery360): panorama do projeto
 
 Documento para passar a qualquer chat (Claude, ChatGPT etc.) e ele entender o projeto sem ler o código.
-Atualizado em 28/11/2026. Repositório: github.com/dyonispereira/delivery360.
+Atualizado em 05/12/2026 (até o PR #91). Versão curta para anexar em outro chat: `docs/PROJETO-resumo.md`. Repositório: github.com/dyonispereira/delivery360.
 
 ---
 
@@ -52,9 +52,9 @@ Referências de mercado:
 | Site e painel | Next.js 16 + Tailwind 4 (`apps/web`) |
 | Código comum | `packages/shared` (tipos e regras puras) |
 | Pagamento | Asaas (conta de cada restaurante), Pix e cartão com checkout transparente |
-| WhatsApp | Evolution API (número da loja via QR Code) |
+| WhatsApp | Evolution API (número da loja via QR Code), Private Service `restora360-whatsapp` no Render com Postgres próprio (`docs/whatsapp-servidor.md`) |
 | NFC-e | **Focus NFe** (conta GestorPec, PR #86) ou simulado; homologação primeiro. Ver `docs/nfce-focus.md` |
-| Hospedagem de teste | Render, plano grátis: https://delivery360-wgi4.onrender.com (deploy manual) |
+| Hospedagem | Render, serviço `delivery360` (plano grátis, auto deploy da main): sistema em app.restora360.com.br, site em restora360.com.br. Piloto exige plano Starter (o grátis dorme e para o polling do iFood) |
 | Testes | Jest: cerca de 110 unitários e 119 e2e; o CI roda em todo PR |
 
 Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em português simples.
@@ -101,23 +101,51 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 ### 3.2 Painel do restaurante: `/app`
 - **Painel de pedidos:** colunas por status, alerta sonoro, impressão automática e detalhe do pedido.
 - **Cozinha (KDS):** tela grande com os pedidos em preparo.
+- **Cozinha e bar (PR #119):** Cardápio > **Produção e impressão**: "Tudo para a cozinha" (padrão) ou "Separar cozinha e bar";
+  estação por categoria com exceção por produto (ordem: modo da loja → produto → categoria → cozinha; regra pura em
+  `shared/production.ts`); cada estação usa monitor, impressora ou os dois. A estação de cada item é decidida quando o pedido
+  entra na produção (`GET /cardapio/orders/board` chama `ProductionService.assignPending`) e fica gravada em
+  `OrderItem.station` / `OrderItemOption.station` (componente de combo com produto de outra estação vai para ela; item de app
+  sem produto = cozinha). Cada pedido/rodada ganha uma `OrderStation` por estação com itens (sem comanda vazia): preparo,
+  pronto, comanda impressa (`printedAt` idempotente, `printCount`, `printError`) e aviso de cancelamento. O KDS tem Cozinha,
+  Bar e Todas; o pedido só fica "pronto" quando todas as estações terminam. Comanda por estação sem preço, com origem e
+  mesa/senha; reimpressão marcada "REIMPRESSÃO (2ª via)"; "Não saiu" deixa pendente e a tela da estação imprime de novo.
+  **Impressão pelo navegador:** cada impressora precisa de uma tela Cozinha ligada com "Imprimir aqui: Cozinha/Bar" (o
+  navegador usa a impressora padrão do aparelho; para sair sem janela, Chrome com `--kiosk-printing`). A tela manda sinal
+  (`?impressora=BAR`) e a configuração mostra "tela da impressora ligada/desligada"; comanda que não saiu em 90 s vira alerta
+  com "Imprimir aqui". Itens não mudam depois de enviados: mudança vira nova rodada (só a estação afetada recebe) e
+  cancelamento avisa só quem já tinha a comanda. Total, pagamento, estoque e NFC-e não mudam.
 - **PDV (balcão):** veja a seção 4.
 - **Salão (garçom):**
   - pensado para o celular: mesas, rodadas para a cozinha, "pronto para servir";
   - conta da mesa com taxa de serviço opcional, divisão e vários pagamentos;
   - o garçom só vê as mesas dele;
   - QR Code na mesa (liga em "Mesas e taxa de serviço", imprime a folha): o cliente abre `/mesa/<código>`, pede direto
-    para a cozinha (entra na conta da mesa, rodada "Cliente (QR)"), chama o garçom ou pede a conta; o salão mostra
-    "Mesas chamando" com som e botão "Atendido". Trocar código invalida o QR antigo. API em `salao.service.ts`.
+    para a cozinha (entra na conta da mesa, rodada "Cliente (QR)") e vê a conta; a conta é pedida ao garçom. Trocar código invalida o QR antigo. API em `salao.service.ts`.
+  - painel (PR #126): grade verde (livre, com lugares) e vermelho suave (em atendimento: pessoas, tempo, saldo
+    `total − pago`); topo com ocupação, a receber e filtros Todas/Livres/Em atendimento/Precisam de ação; ordem por
+    prioridade (pronto para servir → paga para liberar, empate = espera mais antiga; "chamar garçom" e "pedir a conta" saíram do QR a pedido do Dyonis: o cliente pede ao garçom) ou
+    número; filtro por garçom. O botão do cartão é Fechar conta (mesa paga: Liberar mesa); no fechamento, "Recebimento externo" (maquininha por fora, `POST tabs/:id/close { external: true }`) registra o que falta como cartão e libera a mesa, deixando a cozinha terminar; "Na cozinha" conta **rodadas**. Regra pura em
+    `shared/salao-panel.ts`. `DiningTable.capacity` opcional (nunca inventado); pessoas com +/− na abertura e corrigidas
+    na mesa (`PATCH tabs/:id { people }`). Liberar a mesa encerra os chamados dela. Atualiza pelo polling de 6 s.
 - **Fidelidade:** programa, prêmios, níveis, clientes e extrato.
 - **Cardápio e pedidos:** cardápio, loja online, horários de agendamento, bairros, cupons, canais (iFood, 99Food, Keeta),
   pagamento online (Asaas) e WhatsApp.
-  A conta Asaas do restaurante (aba Loja online) também é conectada pela nossa equipe em Admin > Restaurantes > (restaurante) > "Conta Asaas do restaurante", com passo a passo: implantação entrega a conta pronta (PR #72).
+  A conta Asaas do restaurante (aba Loja online) também é conectada pela nossa equipe em Admin > Restaurantes > (restaurante) > "Conta Asaas do restaurante", com passo a passo: implantação entrega a conta pronta (PR #72). Ao conectar, o sistema confere no Asaas se a conta tem **chave Pix ativa** (`GET /pix/addressKeys`); sem ela, não conecta e avisa para cadastrar a chave. Pix que saiu sem QR Code mostra a fatura do Asaas e a página do pedido busca o QR de novo (no máximo a cada 20 s).
 - **WhatsApp marketing** (Cardápio > WhatsApp marketing; `whatsapp/marketing.service.ts`, regras em `marketing-rules.ts`): pelo número da loja (Evolution).
   Automáticas: cliente sumido (N dias, uma vez por "sumiço"), aniversário (o carrinho pergunta dia/mês só com ela ligada) e pedir avaliação
   (X min depois de concluído). Campanhas para todos, ativos ou sumidos, com cupom do restaurante e prévia. Fila `whatsapp_outbox` (sem repetir por
   `dedupeKey`): uma mensagem a cada 20 a 40 s por loja, só 9h às 21h de Brasília, até 250 por dia, só quem pediu no último ano. Toda mensagem
   leva o link `/sair/<token>` (assinado) para o cliente sair da lista (`Customer.marketingOptOut`).
+  **Cadastro e autorização (PR #120):** campanha, aniversário e cliente sumido vão só para quem autorizou
+  (`Customer.marketingConsent = GRANTED`, com data, origem CHECKOUT/CONVITE/PERFIL/LINK_SAIR e versão do texto; histórico em
+  `customer_consent_log`). Clientes antigos sem escolha ficam fora até aceitar. A autorização é conferida ao montar o público,
+  ao enfileirar e de novo antes de cada envio; revogar tira as ofertas pendentes da fila. Avisos do pedido e pedido de avaliação
+  não dependem dela. No cardápio: convite discreto com "Agora não" (some por 30 dias), checkout pede aniversário (opcional, 29/02 vale
+  e comemora em 28/02 nos anos sem 29) e a opção de ofertas, desmarcada; sem tocar nela, a escolha anterior continua. Número que já tem
+  cadastro só muda nome/aniversário/autorização com o WhatsApp confirmado por código de 6 números (`/public/stores/:slug/cliente`,
+  `cardapio/customer-session.ts`; chave assinada por loja e número, 90 dias); sem confirmar, o pedido sai e a tela pede o código.
+  Painel mostra só contagens (autorizaram, sem escolha, não querem, aniversariantes do mês).
 - **Entregas:** motoboys (link secreto `/entregador/<token>`), lotes, código de 4 dígitos, ocorrências, histórico e mapa ao vivo.
 - **Gestão (dono e gerente):**
   - **Indicadores** (PR #45, aba da Gestão, API `GET /gestao/indicadores?from&to`): faturamento pelo valor pago, pedidos, ticket
@@ -147,6 +175,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     (A4, duas vias para assinar, valor por extenso em `gestao/extenso.ts`; `?funcionario=` para um só). Relatórios
     `relatorio.pdf` e `relatorio.xlsx` com `?tipo=analitico|detalhado` (folha aberta sai como prévia). Geração em
     `gestao/payroll-docs.ts` (pdfkit + exceljs).
+- **Informe diário pelo WhatsApp**: a API envia o PNG com faturamento, quantidade de vendas, resultado líquido da DRE e rankings por unidades do dia anterior. Os menos vendidos incluem itens ativos e disponíveis no catálogo atual com zero venda. Os indicadores seguem as mesmas regras da Gestão, incluindo o agrupamento das comandas de salão. Fonte Inter embutida em `apps/api/assets/fonts`. Um registro por loja e dia evita envio em dobro; recusa do servidor (4xx) tenta de novo em 10 min até 3 vezes, sem resposta fica "incerto" e não repete sozinho. A equipe vê a prévia (`GET /admin/informe-diario/:tenantId/previa.png?data=`) e pode enviar na hora (`POST …/enviar`). Variáveis: `WHATSAPP_DAILY_REPORT_RECIPIENTS` e `WHATSAPP_DAILY_REPORT_HOUR_BRT` (padrão 9 = 8h de Cuiabá). Além do resumo, vai uma segunda imagem de gráficos: últimos 7 dias (faturamento, pedidos e entregas, dia mais fraco em vermelho), dias da semana mais fracos (média das últimas 4 semanas), vendas por hora (pico) e por canal; o resumo ganhou o cartão Entregas. Para reenviar um dia como teste, use `WHATSAPP_DAILY_REPORT_RESEND=AAAA-MM-DD@AAAA-MM-DDTHH:MMZ` (só libera envios anteriores ao horário-limite, então não repete a cada deploy) e apague a variável depois.
+  Configure `WHATSAPP_DAILY_REPORT_RECIPIENTS` como um objeto JSON de slug para número autorizado e mantenha o WhatsApp da loja conectado.
+  O processamento começa às 09h de Brasília (08h em Cuiabá) por padrão. Ajuste com `WHATSAPP_DAILY_REPORT_HOUR_BRT`. Uma reserva por conta e data evita duplicidade.
+  Se a imagem não chegar, confira a conexão e o registro em `whatsapp_daily_reports`. Status `UNCERTAIN` exige conferir no celular se chegou; para reenviar, apague a linha do dia.
 - **Tráfego (dono e gerente, módulo `trafego`)** (PR #54, `/app/trafego`): "Resultado das campanhas". A equipe Restora360
   roda os anúncios (Meta/Google); o dono só vê investimento, pedidos e faturamento das campanhas, clientes novos, custo
   por pedido, ROAS, alcance e cliques, com gráfico por dia/semana/mês e **relatório mensal em PDF**
@@ -157,6 +189,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Admin > Tráfego pago** (`/admin/trafego`, PR #54): por restaurante, cadastra campanhas (código do link, cupom, datas),
   copia o link do anúncio, lança números por dia à mão ou por planilha CSV (`data;campanha;investimento;impressoes;alcance;cliques`,
   `POST /admin/trafego/:tenantId/importar`, nada grava se houver erro) e vê o mesmo painel/PDF do dono.
+  Campanhas novas têm destino WhatsApp e aceitam mídia por URL HTTPS para Feed, Stories e Reels. O criativo pode ser avulso ou reutilizar um banner ou produto autorizado para a loja.
+  O link gerado inclui o marcador da campanha na mensagem preenchida. O webhook Evolution existente usa esse marcador para enviar o cardápio com UTM e contar respostas enviadas.
+  Para ativar, configure `WHATSAPP_ADS_ENABLED=true`, o token `WHATSAPP_PILOT_WEBHOOK_TOKEN`, a URL pública e o evento `MESSAGES_UPSERT` para cada instância vinculada.
+  Valide com um clique, uma mensagem e um pedido de teste antes da publicação. O painel destaca maior e menor ROAS e mantém os lançamentos manuais e CSV. A veiculação ocorre no gerenciador de anúncios.
+  Números da Meta automáticos: a equipe informa a conta de anúncios (`act_...`) da loja e liga cada campanha do painel à campanha da Meta. O sistema puxa investimento, impressões, alcance e cliques por dia a cada 3 horas (últimos 7 dias) e no botão "Sincronizar agora"; o dia vindo da Meta substitui o lançado à mão. Precisa do token `META_ADS_ACCESS_TOKEN` (usuário do sistema do Business Manager da GestorPec, `ads_read`). Passo a passo: `docs/meta-ads.md`.
 - **Portal de vendas** (PR #64, guia `docs/portal-vendas.md`): vendedor em `/vendas` cadastra leads (funil), monta o pacote
   (plano ou módulos avulsos, preços do cadastro de planos, desconto até o limite) e manda o link `/proposta/<token>` no WhatsApp.
   O vendedor coleta os dados, a senha e a **assinatura presencial** no celular (PDF salvo e enviado por e-mail, PR #67); o cliente paga implantação + 1ª mensalidade (Pix ou cartão, Asaas da GestorPec).
@@ -165,6 +202,11 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   **Anual à vista** (PR #69): 12 × mensalidade do pacote com desconto (padrão 35%, vendedor até 40%, super admin até 45%,
   em Admin → Vendas), implantação fora da base, uma cobrança só no Asaas. Pago: `prepaidUntil` e `billingStartsAt` 12 meses
   depois; a fatura mensal não cobra o pacote pago (`prepaidModuleCodes`) até lá. Regra pura `annualQuote` em `@delivery360/shared`.
+  **Proposta inicial e visitas** (PR #118): `/vendas` abre na aba Proposta, com o montador no centro e o resumo fixo ao lado (no celular, total e
+  "Continuar para cadastro" no rodapé). Etapas: plano e valores → cliente (procura lead pelo WhatsApp/nome antes de cadastrar) → confirmar
+  (servidor recalcula; preço mudou = nova confirmação) → assinatura presencial e cobrança. Aba Visitas: registrar visita com 15 resultados
+  (retorno agendado exige data/hora; recusa, concorrente e aceite exigem observação), filtros, histórico de alterações e de outras visitas.
+  Visita → Gerar/Continuar proposta, Ir para pagamento ou Acompanhar pagamento; origem Visita fica na proposta e no painel do admin.
 
 ### 3.3 Papéis
 - Dono (OWNER).
@@ -187,7 +229,10 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Pagamento:**
   - Dinheiro (com troco), Pix, Débito ou Crédito;
   - **vários cartões** na mesma venda;
-  - **rateio entre clientes** (divide o total por N pessoas, cada uma com a sua forma e o seu nome).
+  - **rateio entre clientes** (divide o total por N pessoas, cada uma com a sua forma e o seu nome);
+  - padrão é **pagamento único** na forma escolhida; dividir/ratear só abre no link "Dividir pagamento";
+  - **Pix com QR Code** (loja com Asaas conectado): o caixa gera o QR na tela (`PdvPixCharge`, conta Asaas da loja, **sem split**: a comissão vai na fatura mensal), confere pelo webhook e por consulta a cada 5 s, e a venda fecha sozinha quando o Pix cai. "Já recebi por fora" registra sem QR. Sem Asaas, o Pix só é registrado.
+- **Depois de finalizar:** volta direto para nova venda; aviso no topo com troco, Imprimir cupom e Ver PDF. Impressão automática é opcional (Configurações > Impressoras, desligada por padrão).
 - **Cupom:** em cada venda, **não fiscal ou NFC-e**. Sai na térmica (58 ou 80 mm, com vias e rodapé) e em **PDF**.
 - **Origem em todo cupom:** PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta.
 - **Impressoras (PR #84):** o dono escolhe o modelo do caixa e da cozinha numa lista pronta (`shared/printers.ts`: Epson TM-T20, Elgin i9/i8, Bematech MP-4200 TH/MP-100S TH, Daruma DR800, Tanca TP-650, Sweda SI-300, Control iD Print iD, Knup KP-IM607 58 mm + genéricas). O perfil traz papel, colunas, guilhotina, gaveta, acentos (CP850/CP860) e dica de driver; botão "Imprimir página de teste". Impressão hoje: janela do navegador (driver do fabricante); comandos ESC/POS já prontos (`escposDocument`) para a futura impressão direta sem janela (programinha no caixa), que também vai abrir a gaveta.
@@ -275,6 +320,9 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #45 | Indicadores: vendas por origem, horários, dias, resultado da DRE e curva ABC |
 | #54 | Tráfego pago: campanhas lançadas pela equipe (manual/CSV), resultado por link UTM ou cupom, painel do dono e PDF mensal |
 | #65 | Planos e módulos com preço, PDV e Salão como módulos próprios, mensalidade na fatura mensal, `/admin/planos`, `GET /public/catalog`, preços no site |
+| #118 | Portal de vendas abre na Proposta (montador central em etapas); aba Visitas com resultados e observações; visita → proposta → cobrança, idempotente |
+| #126 | Painel do salão: sinais por mesa, filtros, prioridade, lugares e pessoas |
+| #120 | Cadastro do cliente no cardápio (convite, código pelo WhatsApp, aniversário) e campanhas só para quem autorizou ofertas |
 | #70 | Argumento de venda ao lado do plano na tela do vendedor (texto padrão sem prometer número, editável em Admin → Vendas) |
 | #69 | Plano anual à vista no portal de vendas: cards anual × mensal, limites 35/40/45%, cobrança única (Pix/cartão), 12 meses pagos sem fatura mensal |
 | #64 | Portal de vendas: leads, proposta, contrato Autentique, cobrança no fechamento (Asaas GestorPec), restaurante "aguardando implantação", `/vendas`, `/proposta/<token>`, `/admin/vendas` |
@@ -283,6 +331,17 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #59 | Site institucional Restora360 em `site/` (estático, GSAP + Lenis, prints reais), serviço `restora360-site` no `render.yaml`, guia `docs/site-institucional.md` |
 | #84 | Impressoras térmicas: 10 modelos pré-configurados, página de teste, ESC/POS pronto |
 | #34 | Hub iFood (1º PR, simulado): webhook `POST /public/webhooks/ifood` assinado (`IFOOD_WEBHOOK_SECRET`), restaurante pelo merchantId, eventos com estado e reprocessamento, vínculo com situação do iFood, cancelamento, comissão/taxa/desconto do iFood no financeiro |
+| #88 | Ficha técnica: "Produto pronto" (revenda), resumo item por item e **Preparos** (aba em Cardápio: matéria-prima + rendimento = custo por unidade; "+ Preparo" na ficha do lanche, custo acompanha a receita). Sem estoque ainda |
+| #89 | **Estoque** (aba em Cardápio): compra do mercado entra no estoque com custo médio e vira UMA conta a pagar (3.1/3.2/3.3); produção de preparo tira a matéria-prima e soma o pronto; venda (todos os canais) baixa pela ficha técnica e o cancelamento devolve; contagem/perda; "quanto dá para montar" |
+| #95 | Relatório de testes 05/12: caixa do PDV atualiza ao cancelar; compra já usada não cancela; opção "Parar de vender sem insumo" (padrão avisa); horários no fuso de Brasília; lucro gerencial com CMV da ficha; custo do motoboy na baixa pelo painel; PDF de tráfego segue o mês; desconto do PDV validado; carga do motoboy no despacho |
+| #73 a #77 | Gaps dos concorrentes: taxa por km, Meta Pixel/GA4 por loja, WhatsApp marketing, QR Code na mesa, cashback |
+| #78 | Alerta de promoção com prejuízo e simulador de promoção dos apps |
+| #79 a #83 | iFood real: login, polling, confirmar/despachar, item sem código PDV entra no painel, "Trazer pedido" pelo ID (testado em produção, pausado) |
+| #85 | Loja fixa de teste Lobão Burger |
+| #86 | NFC-e real pela Focus NFe (homologação validada em 02/12) |
+| #90 | Cardápio: adicionais sem janelas do navegador |
+| #91 | PDV: pagamento único por padrão, volta para nova venda, Pix com QR Code no caixa (Asaas da loja, sem split) |
+| #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
 
 ---
 
@@ -291,20 +350,21 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 Lista de diferenças para a degusta.ai, um item por vez:
 1. ~~Fidelidade~~ (feito)
 2. ~~Pedido agendado~~ (feito)
-3. ~~PDV e NFC-e~~ (PR #32; emissor real Focus NFe no PR #86: falta o 1º teste em homologação com CNPJ e certificado reais)
-4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real pronta para teste (login, polling, pedido, confirmar/despachar; `docs/ifood-teste-real.md`), falta testar na loja de teste do iFood, ligar as ações aos botões do painel e o catálogo real
+3. ~~PDV e NFC-e~~ (PR #32; emissor real Focus NFe no PR #86: homologação validada em 02/12; nota real fica para o piloto, com o CSC de cada loja)
+4. **Hub iFood**: 1º PR (#34, simulado) feito; importação do cardápio simulada (PR #38: Cardápio > Canais de venda, prévia + confirmação, tabela `ifood_catalog_links`, reimportar não duplica, preço novo só em `channelPrices.IFOOD`); ligação real feita (PRs #79-#83, testada em produção com a loja de teste; `docs/ifood-teste-real.md`); pausado pelo Dyonis. Falta o catálogo real e a homologação (CNAE de software na GestorPec)
 5. **Tráfego pago:** feito o painel de resultado com lançamento manual/CSV (PR #54); falta puxar números pela API do Meta Ads e Google Ads.
-6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; falta impressão direta ESC/POS e mais de uma impressora por setor)
+6. **Marketing extra:** site institucional em restora360.com.br (PR #59; falta WhatsApp, preços e publicar), domínio próprio, Meta Pixel e Google Analytics, mapa de calor, várias impressoras (lista de modelos feita no PR #84; cozinha e bar com impressora por estação no PR #119; falta impressão direta ESC/POS sem janela do navegador)
 7. **Robô de WhatsApp com IA** (por último, a pedido do Dyonis)
 
 Divisão de trabalho: o Dyonis alterna entre esta thread e outro chat. Se o outro chat não conseguir dar push, ele manda um `.patch` (`git format-patch`), que aplicamos com `git am` e viramos PR. O estado de cada item fica na descrição do PR e neste arquivo.
 
 Outras pendências:
+- **Piloto real** (ainda sem restaurante em 05/12): plano Starter no Render, conta Asaas da loja, CSC da NFC-e, tela "Trocar minha senha".
+- Keeta: conector no PR #87 (aberto), falta cadastro de desenvolvedor e chaves. 99Food: precisa contato comercial.
 - Servidor Evolution (WhatsApp) no ar.
 - App nativo do entregador (contas Apple e Google).
 - NFC-e do salão.
 - Transferir mesa.
-- Pedido por QR Code na mesa.
 - Teste real de entrega.
 
 ---
@@ -315,7 +375,7 @@ Outras pendências:
   `dono@pizzacerrado.local` / `franquia123` (ou `SEED_FRANQUIA_PASSWORD`). Criada sob demanda: `simulation/franquia-run.js`
   ou `SEED_FRANQUIA=true` no Render (veja `docs/deploy-teste.md`).
 
-- Link: https://delivery360-wgi4.onrender.com (dorme após 15 min; o 1º acesso demora cerca de 1 min).
+- Link: https://app.restora360.com.br (plano grátis dorme após 15 min; o 1º acesso demora cerca de 1 min).
 - Loja modelo: `/loja/fornalha`. Dono `dono@fornalha.local` (senha na variável `SEED_DEMO_PASSWORD` do Render).
 - Loja fixa de teste: `/loja/lobao-burger` (Lobão Burger, Várzea Grande - MT, hambúrgueres, X-lanches, porções, bebidas e 2 combos). Dono `dono@lobaoburger.local` (senha em `SEED_LOBAO_PASSWORD`). Independe da Fornalha e do `SEED_DEMO`.
   A Fornalha já vem com NFC-e em homologação para testar o PDV.
@@ -333,3 +393,12 @@ Outras pendências:
 - Para ideias, estratégia, preço e textos de venda, use um chat comum com este arquivo anexado.
   Deixe o projeto de código só para construir.
 - Ao começar um assunto novo, abra uma conversa nova: ela lê o `CLAUDE.md` e a memória em vez de carregar o histórico inteiro.
+
+
+### Operação de estoque
+
+- Em **Cardápio > Estoque**, compras integram contas a pagar. Entradas e saídas avulsas exigem motivo e movimentam apenas o estoque. A contagem continua disponível para acertar o saldo físico.
+- Em **Produtos**, Gerenciar estoque dá baixa pelos itens vinculados à ficha técnica na venda. A disponibilidade manual do produto continua valendo. A falta de saldo gera aviso, inclusive para lojas que tinham ativado o bloqueio por insumo em uma versão anterior.
+- Itens podem ter custo por medida de referência. O custo médio positivo tem prioridade. O custo de referência alimenta produtos e preparos enquanto não houver custo médio positivo. A ficha converte g/kg e mL/L para a medida cadastrada.
+- O relatório mostra saldos valorizados atuais e entradas/saídas pelo custo registrado no movimento, com filtro por data da movimentação. O saldo negativo aparece em separado. As vendas anteriores mantêm os custos salvos no pedido.
+- Os alertas de saldo baixo ou zerado ficam no painel e no histórico dos movimentos de saída. Produtos ativos gerenciados e sem insumo para montar aparecem nos alertas. O informe diário por WhatsApp inclui uma prévia das faltas para o número autorizado de cada loja; a relação completa fica no painel.

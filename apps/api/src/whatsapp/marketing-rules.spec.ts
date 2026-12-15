@@ -77,3 +77,23 @@ describe('WhatsApp marketing: regras', () => {
     expect(dedupeKey.birthday('c', 2026)).toBe('aniversario:c:2026');
   });
 });
+
+describe('público com cadastro pelo convite', () => {
+  const now = new Date('2026-12-09T15:00:00Z');
+  const daysAgo = (d: number) => new Date(now.getTime() - d * 86_400_000);
+  it('quem autorizou e ainda não pediu entra só em "todos"', () => {
+    const c = { lastOrderAt: null, orders: 0, consentAt: daysAgo(10) };
+    expect(inAudience(c, 'ALL', 30, now)).toBe(true);
+    expect(inAudience(c, 'ACTIVE', 30, now)).toBe(false);
+    expect(inAudience(c, 'INACTIVE', 30, now)).toBe(false);
+    expect(inAudience({ ...c, consentAt: daysAgo(400) }, 'ALL', 30, now)).toBe(false);
+    expect(inAudience({ lastOrderAt: null, orders: 0 }, 'ALL', 30, now)).toBe(false);
+  });
+
+  it('29/02 comemora em 28/02 em ano sem 29 e em 29/02 no bissexto', () => {
+    expect(birthdayToday(29, 2, new Date('2027-02-28T15:00:00Z'))).toBe(true);
+    expect(birthdayToday(29, 2, new Date('2027-03-01T15:00:00Z'))).toBe(false);
+    expect(birthdayToday(29, 2, new Date('2028-02-28T15:00:00Z'))).toBe(false);
+    expect(birthdayToday(29, 2, new Date('2028-02-29T15:00:00Z'))).toBe(true);
+  });
+});

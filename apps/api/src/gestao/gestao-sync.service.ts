@@ -2,7 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod } from '@delivery360/shared';
-import { DEFAULT_ACCOUNTS, GROUPS, localDate, toDbDate } from './chart';
+import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
+import { StockService } from '../estoque/stock.service';
 
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, unknown>;
@@ -26,6 +27,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
  * - gorjeta.recebida  → entrada 11.1 + a pagar 11.2 ao motoboy (fora da DRE)
  * - gorjeta.repassada → baixa do 11.2
+ * - estoque.compra    → conta a pagar 3.1/3.2/3.3 da compra; estoque.compra_cancelada cancela
+ * - pedido.recebido/pedido.cancelado também baixam/devolvem o estoque pela ficha técnica
  */
 @Injectable()
 export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
@@ -33,7 +36,10 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: StockService,
+  ) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
@@ -65,24 +71,43 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     if (this.running && !tenantId) return 0;
     this.running = !tenantId || this.running;
     let done = 0;
+    // Restaurantes com um evento que deu erro nesta rodada: os eventos seguintes deles esperam
+    // (a ordem importa), mas os outros restaurantes continuam. Antes, um único evento com erro
+    // parava o financeiro de todos. O evento com erro é tentado de novo na próxima rodada.
+    const failed = new Set<string>();
     try {
       for (;;) {
         const events = await this.prisma.domainEvent.findMany({
-          where: { processedAt: null, ...(tenantId ? { tenantId } : {}) },
+          where: {
+            processedAt: null,
+            ...(tenantId ? { tenantId } : failed.size ? { tenantId: { notIn: [...failed] } } : {}),
+          },
           orderBy: { createdAt: 'asc' },
           take: 100,
         });
         if (events.length === 0) break;
         for (const ev of events) {
-          await this.prisma.$transaction(async (tx) => {
-            // Marca primeiro: se outra chamada já pegou este evento, não processa de novo.
-            const { count } = await tx.domainEvent.updateMany({ where: { id: ev.id, processedAt: null }, data: { processedAt: new Date() } });
-            if (count === 0) return;
-            await this.handle(tx, ev);
-          });
-          done++;
+          if (failed.has(ev.tenantId)) continue;
+          try {
+            await this.prisma.$transaction(async (tx) => {
+              // Marca primeiro: se outra chamada já pegou este evento, não processa de novo.
+              const { count } = await tx.domainEvent.updateMany({ where: { id: ev.id, processedAt: null }, data: { processedAt: new Date() } });
+              if (count === 0) return;
+              await this.handle(tx, ev);
+            });
+            done++;
+          } catch (e) {
+            failed.add(ev.tenantId);
+            const message = (e as Error).message ?? String(e);
+            this.log.error(`Evento ${ev.type} (${ev.id}) do restaurante ${ev.tenantId} não entrou no financeiro: ${message}`);
+            // Guarda o erro para o admin ver (Restaurantes > aviso de financeiro travado). Falha aqui não pode
+            // derrubar a rodada: o evento continua pendente e é tentado de novo.
+            await this.prisma.domainEvent
+              .update({ where: { id: ev.id }, data: { attempts: { increment: 1 }, lastError: message.slice(0, 500), failedAt: new Date() } })
+              .catch(() => undefined);
+          }
         }
-        if (events.length < 100) break;
+        if (events.length < 100 || (tenantId && failed.size)) break;
       }
     } finally {
       if (!tenantId) this.running = false;
@@ -90,11 +115,72 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     return done;
   }
 
+  /**
+   * Lojas com o financeiro travado: o evento pendente mais antigo deu erro. Os lançamentos automáticos
+   * dessa loja (vendas, compras, taxas) esperam até ele passar. Para o aviso no admin.
+   */
+  async stuck() {
+    const failing = await this.prisma.domainEvent.findMany({
+      where: { processedAt: null, failedAt: { not: null } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, tenantId: true, type: true, createdAt: true, attempts: true, lastError: true, failedAt: true },
+    });
+    const first = new Map<string, (typeof failing)[number]>();
+    for (const ev of failing) if (!first.has(ev.tenantId)) first.set(ev.tenantId, ev);
+    if (!first.size) return [];
+    const ids = [...first.keys()];
+    const [tenants, waiting] = await Promise.all([
+      this.prisma.tenant.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, store: { select: { slug: true } } } }),
+      this.prisma.domainEvent.groupBy({ by: ['tenantId'], where: { tenantId: { in: ids }, processedAt: null }, _count: { _all: true } }),
+    ]);
+    const name = new Map(tenants.map((t) => [t.id, t]));
+    const count = new Map(waiting.map((w) => [w.tenantId, w._count._all]));
+    return ids.map((tenantId) => {
+      const ev = first.get(tenantId)!;
+      return {
+        tenantId,
+        tenantName: name.get(tenantId)?.name ?? '?',
+        slug: name.get(tenantId)?.store?.slug ?? null,
+        pendingEvents: count.get(tenantId) ?? 1,
+        event: { id: ev.id, type: ev.type, createdAt: ev.createdAt, attempts: ev.attempts, lastError: ev.lastError, failedAt: ev.failedAt },
+      };
+    });
+  }
+
   private async handle(tx: Tx, ev: DomainEvent) {
     const p = ev.payload as Payload;
     const day = localDate(ev.createdAt);
     const t = ev.tenantId;
+    // Estoque: a venda tira pela ficha técnica; o cancelamento devolve.
+    if (ev.type === 'pedido.recebido') await this.stock.consumeOrder(tx, t, String(p.orderId));
+    if (ev.type === 'pedido.cancelado') await this.stock.returnOrder(tx, t, String(p.orderId));
     switch (ev.type) {
+      case 'estoque.compra': {
+        // A compra do estoque vira UMA conta a pagar (3.1/3.2/3.3): é o dinheiro que sai, sem lançar de novo.
+        const c = await tx.stockPurchase.findUnique({ where: { id: String(p.purchaseId) } });
+        if (!c) return;
+        const items = (c.items as unknown as { name: string }[]) ?? [];
+        const names = items.map((i) => i.name);
+        await this.upsert(tx, t, `estoque:compra:${c.id}`, {
+          type: 'PAYABLE',
+          code: c.accountCode,
+          description: `Compra de estoque: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` e mais ${names.length - 3}` : ''}`,
+          counterparty: c.supplier,
+          amountCents: c.totalCents,
+          day: fromDbDate(c.date),
+          dueDay: fromDbDate(c.dueDate),
+          status: c.paid ? 'PAID' : 'OPEN',
+          source: 'estoque',
+        });
+        return;
+      }
+      case 'estoque.compra_cancelada': {
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `estoque:compra:${String(p.purchaseId)}`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Compra de estoque cancelada' },
+        });
+        return;
+      }
       case 'pedido.recebido': {
         const order = await this.order(tx, String(p.orderId));
         if (!order) return;
@@ -294,6 +380,9 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           return;
         }
         // Já recebido (PIX/cartão): fica a devolução ao cliente como conta a pagar, do que ele pagou de fato.
+        // Se o cliente já recebeu de volta por chargeback no Asaas, não lança outra devolução.
+        const chargeback = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${String(p.orderId)}:chargeback` } } });
+        if (chargeback && chargeback.status !== 'CANCELLED') return;
         const paidByCustomer = sale.amountCents;
         await this.upsert(tx, t, `order:${String(p.orderId)}:refund`, {
           type: 'PAYABLE',
@@ -305,6 +394,44 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           status: 'OPEN',
           source: 'cardapio',
           channel: sale.channel ?? undefined,
+        });
+        return;
+      }
+      case 'pedido.estornado': {
+        // Estorno ou chargeback no Asaas: o dinheiro já saiu da conta. Se o pedido foi cancelado antes, a devolução
+        // já estava como conta a pagar (fica paga); se não, entra agora como devolução paga (2.5), e a venda deixa
+        // de contar como receita líquida. A comissão da Restora360 volta junto (o Asaas desfaz o split).
+        const orderId = String(p.orderId);
+        const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:sale` } } });
+        if (!sale || sale.status === 'CANCELLED') return;
+        const chargeback = p.kind === 'CHARGEBACK';
+        const pending = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:refund` } } });
+        if (pending && pending.status === 'OPEN') {
+          await tx.financialEntry.update({ where: { id: pending.id }, data: { status: 'PAID', paidAt: toDbDate(day), notes: chargeback ? 'Chargeback no Asaas' : 'Devolvido pelo Asaas' } });
+        } else if (!pending) {
+          await this.upsert(tx, t, `order:${orderId}:${chargeback ? 'chargeback' : 'refund'}`, {
+            type: 'PAYABLE',
+            code: '2.5',
+            description: `${chargeback ? 'Chargeback (contestação no cartão)' : 'Estorno ao cliente pelo Asaas'} · ${sale.description}`,
+            counterparty: sale.counterparty,
+            amountCents: Number(p.amountCents) || sale.amountCents,
+            day,
+            status: 'PAID',
+            source: 'cardapio',
+            channel: sale.channel ?? undefined,
+          });
+        }
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${orderId}:platform`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: chargeback ? 'Chargeback: comissão estornada' : 'Estorno: comissão estornada' },
+        });
+        return;
+      }
+      case 'pedido.estorno_revertido': {
+        // Chargeback ganho pela loja: o dinheiro volta, a devolução some.
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${String(p.orderId)}:chargeback`, status: { not: 'CANCELLED' } },
+          data: { status: 'CANCELLED', notes: 'Chargeback revertido: o dinheiro voltou' },
         });
         return;
       }

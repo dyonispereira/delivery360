@@ -121,6 +121,17 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     return this.status(tenantId);
   }
 
+  /** Mensagem avulsa pelo WhatsApp da loja (ex.: código de confirmação do cadastro). Erro claro se a loja não está conectada. */
+  async sendFromStore(tenantId: string, number: string, text: string) {
+    const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
+    if (!this.provider || a?.status !== 'CONNECTED') {
+      throw new BadRequestException('A loja não consegue mandar o código pelo WhatsApp agora. Faça o pedido normalmente.');
+    }
+    await this.provider.sendText(a.instanceName, number, text).catch(() => {
+      throw new BadRequestException('Não conseguimos mandar o código agora. Tente de novo em instantes.');
+    });
+  }
+
   /** Manda uma mensagem de teste para o próprio WhatsApp da loja. */
   async sendTest(tenantId: string) {
     const provider = this.need();

@@ -8,6 +8,20 @@ export class AsaasError extends Error {
   }
 }
 
+/**
+ * Avisos de cobrança que a conta do restaurante manda: pagamento (confirmado/recebido), estorno e chargeback
+ * (contestação no cartão). Sem os de estorno, venda devolvida continuava como receita.
+ */
+export const PAYMENT_WEBHOOK_EVENTS = [
+  'PAYMENT_RECEIVED',
+  'PAYMENT_CONFIRMED',
+  'PAYMENT_REFUNDED',
+  'PAYMENT_PARTIALLY_REFUNDED',
+  'PAYMENT_CHARGEBACK_REQUESTED',
+  'PAYMENT_CHARGEBACK_DISPUTE',
+  'PAYMENT_AWAITING_CHARGEBACK_REVERSAL',
+];
+
 export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   ok: boolean;
   status: number;
@@ -90,6 +104,15 @@ export class AsaasClient {
     return this.call<{ name?: string; companyName?: string; tradingName?: string }>('GET', '/myAccount/commercialInfo/');
   }
 
+  /**
+   * Chaves Pix ativas da conta. Sem nenhuma, o Asaas cria a cobrança mas não gera o QR Code do Pix
+   * (o cliente só veria o link da fatura). Docs: GET /v3/pix/addressKeys.
+   */
+  async activePixKeys() {
+    const r = await this.call<{ data?: { id: string; type?: string; status?: string }[] }>('GET', '/pix/addressKeys?status=ACTIVE&limit=10', undefined, AbortSignal.timeout(8_000));
+    return (r.data ?? []).filter((k) => !k.status || k.status === 'ACTIVE');
+  }
+
   async findCustomerByDocument(cpfCnpj: string) {
     const r = await this.call<{ data: { id: string }[] }>('GET', `/customers?cpfCnpj=${encodeURIComponent(cpfCnpj)}&limit=1`);
     return r.data[0]?.id ?? null;
@@ -132,7 +155,8 @@ export class AsaasClient {
   }
 
   getPayment(id: string) {
-    return this.call<AsaasPayment>('GET', `/payments/${encodeURIComponent(id)}`);
+    // Tempo limite: a rotina que expira pedidos consulta várias cobranças seguidas e não pode travar.
+    return this.call<AsaasPayment>('GET', `/payments/${encodeURIComponent(id)}`, undefined, AbortSignal.timeout(8_000));
   }
 
   pixQrCode(id: string) {
@@ -140,7 +164,7 @@ export class AsaasClient {
   }
 
   deletePayment(id: string) {
-    return this.call<{ deleted: boolean }>('DELETE', `/payments/${encodeURIComponent(id)}`);
+    return this.call<{ deleted: boolean }>('DELETE', `/payments/${encodeURIComponent(id)}`, undefined, AbortSignal.timeout(8_000));
   }
 
   async createWebhook(input: { url: string; email: string; authToken: string }) {
@@ -153,9 +177,14 @@ export class AsaasClient {
       interrupted: false,
       apiVersion: 3,
       sendType: 'SEQUENTIALLY',
-      events: ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'],
+      events: PAYMENT_WEBHOOK_EVENTS,
     });
     return r.id;
+  }
+
+  /** Atualiza os avisos de um webhook que já existe (os outros campos ficam como estão). */
+  async updateWebhookEvents(id: string) {
+    await this.call<{ id: string }>('PUT', `/webhooks/${encodeURIComponent(id)}`, { events: PAYMENT_WEBHOOK_EVENTS }, AbortSignal.timeout(8_000));
   }
 
   deleteWebhook(id: string) {

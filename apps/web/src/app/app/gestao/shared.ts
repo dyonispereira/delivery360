@@ -29,6 +29,10 @@ export interface Entry {
   dueDate: string;
   status: EntryStatus;
   paidAt: string | null;
+  /** Baixa: forma, conta e quem deu a baixa. */
+  settleMethod?: string | null;
+  settleAccount?: string | null;
+  paidByName?: string | null;
   notes: string | null;
   source: string;
   account: { id: string; code: string; name: string; group: number };

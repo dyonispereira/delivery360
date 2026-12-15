@@ -12,12 +12,14 @@ import {
 import { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { openState } from './opening-hours';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
 import { CommissionService } from '../payments/commission.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { PdvPixService } from './pdv-pix.service';
 import { AsaasError } from '../payments/asaas.client';
 import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
@@ -26,24 +28,50 @@ import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } fro
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, unitCost, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
-import { validBirthday } from '../whatsapp/marketing-rules';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
+import { applyConsent, birthdayData } from './customer-consent';
+import { customerSecret, readCustomerToken } from './customer-session';
+import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
+import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
+
+/** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
+const ADDRESS_TOLERANCE_METERS = 1000;
+
+/** Pontos e cashback são do cliente: só o telefone digitado não basta para usar. */
+const CONFIRM_TO_USE = 'Confirme seu WhatsApp com o código para usar seus pontos e seu cashback.';
 
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
+
+/** Cobrança vencida que não deu para conferir no gateway: depois deste tempo, o pedido é cancelado mesmo assim. */
+const EXPIRE_GRACE_MS = 24 * 3_600_000;
 
 /** Até quantos dias depois de receber o cliente ainda pode avaliar e dar gorjeta. */
 const FEEDBACK_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Avisos do Asaas de dinheiro devolvido (estorno) ou contestado (chargeback). */
+const REVERSAL_EVENTS = ['PAYMENT_REFUNDED', 'PAYMENT_PARTIALLY_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE', 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL'];
+
 /** Opção indisponível se ela ou o produto do cardápio que ela representa (no combo) está em falta ou fora do cardápio. */
 function optionAvailable(o: { available: boolean; linkedProduct?: { active: boolean; available: boolean } | null }) {
   return o.available && (!o.linkedProduct || (o.linkedProduct.active && o.linkedProduct.available));
+}
+
+/** Erro de chave repetida no pedido (a tela mandou o mesmo pedido duas vezes ao mesmo tempo). */
+export function isRequestKeyConflict(e: unknown) {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' && /request_?key/i.test(JSON.stringify(e.meta?.target ?? ''));
+}
+
+/** Para `.catch`: pedido repetido vira null (quem chamou devolve o que já existe); outro erro segue. */
+export function nullIfRepeated(e: unknown): null {
+  if (isRequestKeyConflict(e)) return null;
+  throw e;
 }
 
 interface PublicMenuProduct {
@@ -82,6 +110,8 @@ export function trackingCode(): string {
 export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(OrdersService.name);
   private timer?: NodeJS.Timeout;
+  /** Uma rodada de expiração por vez (cada uma pode consultar o Asaas várias vezes). */
+  private expiring = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -91,6 +121,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly campaigns: CampaignsService,
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
+    private readonly pdvPix: PdvPixService,
+    private readonly fiscal: FiscalService,
   ) {}
 
   onModuleInit() {
@@ -122,13 +154,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!store || store.tenant.status !== 'ACTIVE' || !activeModuleCodes(store.tenant.modules).includes('cardapio')) {
       throw new NotFoundException('Loja não encontrada.');
     }
-    return store;
+    // Horário automático: aberta ou fechada pelo relógio (Brasília), não pelo botão.
+    const hours = openState(store);
+    return { ...store, isOpen: hours.open, opensAt: hours.opensAt };
   }
 
   async getPublicMenu(slug: string) {
     const store = await this.findPublicStore(slug);
     const tenantId = store.tenantId;
     const now = new Date();
+    // Loja com "Parar de vender sem insumo": o que acabou aparece como esgotado.
     const [categories, zones, ratings, top, coupons, banners, gateway] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { tenantId, active: true },
@@ -224,6 +259,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
+        /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
+        opensAt: store.opensAt,
         acceptsDelivery: store.acceptsDelivery,
         acceptsPickup: store.acceptsPickup,
         minOrderCents: store.minOrderCents,
@@ -304,12 +341,52 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return { meters, feeCents: tier.feeCents, location: { lat: location.lat, lng: location.lng } };
   }
 
+  /**
+   * Taxa por distância: o ponto vem do navegador e pode ser forjado (ex.: as coordenadas da própria loja).
+   * Com o mapa ligado (DELIVERY_GEOCODING_URL), o servidor localiza o endereço escrito; se o ponto enviado
+   * estiver a mais de 1 km dele, vale o endereço escrito, que é para onde o motoboy vai.
+   * A busca é exata (rua, número e CEP). Para um CEP errado ou um "100A" não escaparem da conferência,
+   * tenta de novo sem o CEP e só com os números do número da casa.
+   * Sem mapa: segue o ponto enviado. Endereço não encontrado: segue o ponto, mas `unverified` avisa a loja.
+   */
+  private async checkedLocation(
+    store: { deliveryFeeMode: string; storeLat: number | null; storeLng: number | null; deliveryDistanceTiers: unknown; city: string | null },
+    address: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string },
+  ): Promise<{ point: Partial<GeoPoint>; unverified: boolean }> {
+    const sent = { lat: address.lat, lng: address.lng };
+    const endpoint = configuredGeocoder();
+    if (!isGeoPoint(sent) || !endpoint || !store.city || !this.publicDistance(store)) return { point: sent, unverified: false };
+    const base = {
+      street: address.street ?? '', neighborhood: address.neighborhood?.trim() || null, city: store.city,
+    };
+    const number = address.number ?? '';
+    const postalCode = address.postalCode?.replace(/\D/g, '') || null;
+    const digits = number.match(/\d+/)?.[0] ?? '';
+    const tries = [
+      { number, postalCode },
+      ...(postalCode ? [{ number, postalCode: null }] : []),
+      ...(digits && digits !== number.trim() ? [{ number: digits, postalCode: null }] : []),
+    ];
+    for (const t of tries) {
+      const found = await geocodeAddress(endpoint, { ...base, ...t });
+      if (found.kind === 'FOUND') {
+        return { point: distanceMeters(sent, found.point) > ADDRESS_TOLERANCE_METERS ? found.point : sent, unverified: false };
+      }
+    }
+    return { point: sent, unverified: true };
+  }
+
   /** Cliente pede a taxa por distância: pela localização do celular ou pelo endereço (se o mapa estiver ligado). */
   async deliveryFee(slug: string, dto: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string }) {
     const store = await this.findPublicStore(slug);
     if (!this.publicDistance(store)) throw new BadRequestException('Esta loja cobra a entrega por bairro.');
-    let point: GeoPoint | null = isGeoPoint(dto) ? { lat: dto.lat!, lng: dto.lng! } : null;
-    if (!point) {
+    let point: GeoPoint | null = null;
+    const hasAddress = !!(dto.street?.trim() && dto.number?.trim());
+    if (isGeoPoint({ lat: dto.lat, lng: dto.lng })) {
+      // Mesma conferência do pedido: com o endereço junto, a prévia mostra a taxa que vai ser cobrada.
+      const checked = hasAddress ? (await this.checkedLocation(store, dto)).point : dto;
+      point = { lat: checked.lat!, lng: checked.lng! };
+    } else {
       const endpoint = configuredGeocoder();
       if (!endpoint || !store.city) throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
       const found = await geocodeAddress(endpoint, {
@@ -374,8 +451,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Cardápio de hoje (promoções e disponibilidade) dos produtos pedidos, e o custo pela ficha técnica. */
-  private async loadMenu(tenantId: string, ids: string[]) {
-    const productIds = [...new Set(ids)];
+  private async loadMenu(tenantId: string, lines: SaleLine[]) {
+    const productIds = [...new Set(lines.map((l) => l.productId).filter((x): x is string => !!x))];
     const products = await this.prisma.product.findMany({
       where: { tenantId, id: { in: productIds } },
       include: {
@@ -429,7 +506,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * mas sem as regras da loja (aberta, pedido mínimo, forma de pagamento): a conta fecha depois, na mesa.
    */
   async priceStaffItems(tenantId: string, items: { productId: string; quantity: number; optionIds?: string[]; notes?: string }[]) {
-    const { menu, costOf } = await this.loadMenu(tenantId, items.map((i) => i.productId));
+    const { menu, costOf } = await this.loadMenu(tenantId, items);
     try {
       const priced = priceOrder(
         { type: 'PICKUP', paymentMethod: 'CASH_ON_DELIVERY', items },
@@ -463,6 +540,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       referralCode?: string;
       scheduledFor?: string;
       useCashback?: boolean;
+      /** O cliente confirmou este número pelo código do WhatsApp (só assim usa e vê pontos e cashback). */
+      confirmed?: boolean;
     },
     phone: string | null,
     /** Entrega sem bairro escolhido ainda: calcula sem taxa (só na prévia). */
@@ -470,7 +549,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   ) {
     const tenantId = store.tenantId;
     const [{ menu, costOf }, zones] = await Promise.all([
-      this.loadMenu(tenantId, input.items.map((i) => i.productId)),
+      this.loadMenu(tenantId, input.items),
       this.prisma.deliveryZone.findMany({ where: { tenantId } }),
     ]);
     const now = new Date();
@@ -597,7 +676,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (input.paymentMethod === 'CASH_ON_DELIVERY' && input.changeForCents != null && input.changeForCents < totalCents) {
       throw new BadRequestException(`O troco precisa ser para um valor maior que o total (R$ ${(totalCents / 100).toFixed(2).replace('.', ',')}).`);
     }
-    return { priced, costOf, coupon, boost, loyalty: fid, totalCents, scheduledFor, distance };
+    const fidQuote = { ...fid, confirmNeeded: !!phone && !input.confirmed };
+    return { priced, costOf, coupon, boost, loyalty: fidQuote, totalCents, scheduledFor, distance };
   }
 
   /**
@@ -606,7 +686,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    */
   private async cashbackQuote(
     tenantId: string,
-    input: { useCashback?: boolean; paymentMethod?: PaymentMethod },
+    input: { useCashback?: boolean; paymentMethod?: PaymentMethod; confirmed?: boolean },
     phone: string | null,
     subtotalCents: number,
     leftCents: number,
@@ -615,6 +695,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const off = { enabled: false, balanceCents: 0, usedCents: 0, bps: 0, minOrderCents: 0, note: null as string | null };
     if (!program.cashbackEnabled) return off;
     const info = { ...off, enabled: true, bps: program.cashbackBps, minOrderCents: program.cashbackMinOrderCents };
+    // Saldo de cashback só para quem confirmou o número pelo WhatsApp.
+    if (phone && !input.confirmed) return { ...info, note: input.useCashback ? CONFIRM_TO_USE : null };
     const customer = phone ? await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } }) : null;
     if (!customer) return info;
     const balanceCents = await cashbackBalance(this.prisma, tenantId, customer.id, program.cashbackExpireDays);
@@ -633,7 +715,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    */
   private async loyaltyFor(
     tenantId: string,
-    input: { rewardId?: string; referralCode?: string },
+    input: { rewardId?: string; referralCode?: string; confirmed?: boolean },
     phone: string | null,
     priced: ReturnType<typeof priceOrder>,
     couponCents: number,
@@ -644,7 +726,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : null;
     const [balance, earned, levels] = customer
       ? await Promise.all([
-          program.enabled ? pointsBalance(this.prisma, tenantId, customer.id, program.expireDays) : 0,
+          // Saldo de pontos só para quem confirmou o número: só o telefone não basta para ver ou gastar.
+          program.enabled && input.confirmed ? pointsBalance(this.prisma, tenantId, customer.id, program.expireDays) : 0,
           program.clubEnabled ? earnedLastYear(this.prisma, tenantId, customer.id) : 0,
           program.clubEnabled ? this.prisma.clubLevel.findMany({ where: { tenantId } }) : [],
         ])
@@ -655,6 +738,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (input.rewardId) {
       if (!program.enabled) throw new BadRequestException('Esta loja não está trocando pontos no momento.');
       if (!phone) throw new BadRequestException('Informe seu telefone para usar seus pontos.');
+      if (!input.confirmed) throw new BadRequestException(CONFIRM_TO_USE);
       reward = await this.prisma.loyaltyReward.findFirst({ where: { id: input.rewardId, tenantId } });
       if (!reward) throw new BadRequestException('Prêmio não encontrado.');
     }
@@ -708,6 +792,51 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /**
+   * Os usos do cupom são contados antes da transação do pedido. Sem trava, vários pedidos enviados ao mesmo tempo
+   * passavam todos pelo limite (ex.: cupom de 1 uso aceito em 5 pedidos). Aqui a linha do cupom (ou da campanha)
+   * fica travada até o pedido ser gravado, e os usos são contados de novo: o segundo pedido espera e vê o primeiro.
+   */
+  private async recheckCouponLimits(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    phone: string | null,
+    coupon: { id: string | null; campaignId: string | null } | null,
+    boost: { id: string } | null,
+  ) {
+    type Limits = { max_uses: number | null; max_uses_per_customer: number | null; first_order_only: boolean };
+    const checks: { limits: Limits | undefined; where: Prisma.OrderWhereInput; boost: boolean }[] = [];
+    const notCancelled = { status: { not: 'CANCELLED' as const } };
+    if (coupon?.id) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM coupons WHERE id = ${coupon.id}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { tenantId, couponId: coupon.id, ...notCancelled }, boost: false });
+    }
+    if (coupon?.campaignId) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM campaigns WHERE id = ${coupon.campaignId}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { campaignId: coupon.campaignId, ...notCancelled }, boost: false });
+    }
+    if (boost) {
+      const [l] = await tx.$queryRaw<Limits[]>`SELECT max_uses, max_uses_per_customer, first_order_only FROM coupons WHERE id = ${boost.id}::uuid FOR UPDATE`;
+      checks.push({ limits: l, where: { tenantId, platformCouponId: boost.id, ...notCancelled }, boost: true });
+    }
+    for (const { limits, where, boost: isBoost } of checks) {
+      if (!limits) continue;
+      const tooMany = async () => {
+        if (limits.max_uses != null && (await tx.order.count({ where })) >= limits.max_uses) return true;
+        if (phone && limits.max_uses_per_customer != null && (await tx.order.count({ where: { ...where, customerPhone: phone } })) >= limits.max_uses_per_customer) return true;
+        if (phone && limits.first_order_only && (await tx.order.count({ where: { tenantId, customerPhone: phone, ...notCancelled } })) > 0) return true;
+        return false;
+      };
+      if (await tooMany()) {
+        throw new ConflictException(
+          isBoost
+            ? 'O desconto da Restora360 acabou de esgotar. Confira o pedido e tente de novo.'
+            : 'Este cupom acabou de atingir o limite de uso. Confira o pedido e tente de novo sem ele.',
+        );
+      }
+    }
+  }
+
   /** Usos do cupom (ou do impulso) em pedidos não cancelados: no total, por este telefone e se o cliente já pediu. */
   private async couponUses(tenantId: string, c: { id: string; firstOrderOnly: boolean }, field: 'couponId' | 'platformCouponId', phone: string | null) {
     const used = { tenantId, [field]: c.id, status: { not: 'CANCELLED' as const } };
@@ -727,13 +856,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Conta do carrinho antes de fechar: subtotal, taxa, promoções e cupom, calculados pelo servidor. */
-  async quotePublicOrder(slug: string, dto: QuoteOrderDto) {
+  async quotePublicOrder(slug: string, dto: QuoteOrderDto, customerToken?: string) {
     const store = await this.findPublicStore(slug);
     const phone = dto.phone ? normalizePhone(dto.phone) : null;
+    const confirmed = !!phone && readCustomerToken(customerToken, store.tenantId, customerSecret()) === phone;
     // Antes de escolher o bairro a taxa ainda não existe: calcula sem ela.
     const location = { lat: dto.lat, lng: dto.lng };
     const zoneless = dto.type === 'DELIVERY' && !dto.zoneId && !(isGeoPoint(location) && this.publicDistance(store));
-    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location }, phone, zoneless);
+    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location, confirmed }, phone, zoneless);
     return {
       subtotalCents: priced.subtotalCents,
       promoDiscountCents: priced.promoDiscountCents,
@@ -752,6 +882,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         referralNote: loyalty.referralNote,
         cashback: loyalty.cashback,
         totalCents: loyalty.totalCents,
+        /** Tem telefone, mas não confirmou o WhatsApp: pontos e cashback ficam escondidos até confirmar. */
+        confirmNeeded: loyalty.confirmNeeded,
       },
       totalCents,
       zonePending: zoneless,
@@ -767,11 +899,20 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
+    // Mesmo pedido mandado de novo (a resposta se perdeu, toque duplo): devolve o que já foi criado, sem outro Pix.
+    const requestKey = dto.requestKey ? `loja:${phone}:${dto.requestKey}` : null;
+    const repeated = await this.orderByRequestKey(tenantId, requestKey);
+    if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
+    const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);
 
+    const checked = dto.type === 'DELIVERY' && dto.address ? await this.checkedLocation(store, dto.address) : null;
+    const location = checked?.point ?? null;
+    // Número confirmado pelo WhatsApp: só assim usa pontos e cashback (e muda um cadastro que já existe).
+    const verified = readCustomerToken(dto.customer.token, tenantId, customerSecret()) === phone;
     const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor, distance } = await this.quoteFor(
       store,
-      { ...dto, zoneId: dto.address?.zoneId, location: dto.address ? { lat: dto.address.lat, lng: dto.address.lng } : null },
+      { ...dto, zoneId: dto.address?.zoneId, location, confirmed: verified },
       phone,
     );
 
@@ -799,21 +940,25 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         })
       : null;
 
+    let preferencesPending = false;
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
-      const birthday =
-        dto.customer.birthDay && dto.customer.birthMonth && validBirthday(dto.customer.birthDay, dto.customer.birthMonth)
-          ? { birthDay: dto.customer.birthDay, birthMonth: dto.customer.birthMonth }
-          : {};
+      // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
+      await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
+      // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda
+      // com o WhatsApp confirmado (digitar o número de outra pessoa não altera o cadastro dela).
+      const existing = await tx.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true } });
+      const canEdit = !existing || verified;
+      const payment = {
+        ...(document ? { document } : {}),
+        ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
+      };
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone } },
-        update: {
-          ...birthday,
-          name: dto.customer.name.trim(),
-          ...(document ? { document } : {}),
-          ...(charge?.gatewayCustomerId ? { gatewayCustomerId: charge.gatewayCustomerId } : {}),
-        },
+        update: canEdit ? { ...birthday, name: dto.customer.name.trim(), ...payment } : payment,
         create: { tenantId, phone, name: dto.customer.name.trim(), document, gatewayCustomerId: charge?.gatewayCustomerId ?? null, ...birthday },
       });
+      if (canEdit) await applyConsent(tx, customer, dto.customer.marketingOptIn, 'CHECKOUT');
+      else preferencesPending = dto.customer.marketingOptIn === true || 'birthDay' in birthday;
       // Prêmio e cashback: confere o saldo de novo com o cliente travado (dois pedidos ao mesmo tempo não gastam o mesmo saldo).
       if (loyalty.pointsSpent > 0 || loyalty.cashbackCents > 0) {
         await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id}::uuid FOR UPDATE`;
@@ -836,11 +981,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           tenantId,
           number,
           trackingCode: trackingCode(),
+          requestKey,
           customerId: customer.id,
           type: dto.type,
           status,
           customerName: dto.customer.name.trim(),
           customerPhone: phone,
+          customerVerified: verified,
           addressStreet: dto.type === 'DELIVERY' ? dto.address!.street.trim() : null,
           addressNumber: dto.type === 'DELIVERY' ? dto.address!.number.trim() : null,
           addressComplement: dto.type === 'DELIVERY' ? dto.address!.complement?.trim() || null : null,
@@ -896,7 +1043,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           statusHistory: {
             create: {
               status,
-              note: [online ? 'Aguardando pagamento' : 'Pagamento na entrega', scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor)}` : null].filter(Boolean).join(' · '),
+              note: [
+                online ? 'Aguardando pagamento' : 'Pagamento na entrega',
+                scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor)}` : null,
+                checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
+              ].filter(Boolean).join(' · '),
             },
           },
           payments: {
@@ -926,14 +1077,32 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       }
       if (!online) await this.publishReceived(tx, created.id, tenantId, totalCents, dto.paymentMethod);
       return created;
-    });
+    }).catch(nullIfRepeated);
 
-    return this.getTracking(order.trackingCode);
+    if (!order) {
+      // A mesma chave chegou duas vezes ao mesmo tempo: fica o pedido que gravou primeiro; o Pix desta tentativa é cancelado.
+      if (gateway && charge?.externalId) await gateway.cancelCharge(charge.externalId).catch((e) => this.log.warn(`Cobrança repetida ${charge.externalId} não cancelada: ${(e as Error).message}`));
+      return { ...(await this.getTracking((await this.firstByRequestKey(tenantId, requestKey)).trackingCode)), preferencesPending: false };
+    }
+    return { ...(await this.getTracking(order.trackingCode)), preferencesPending };
+  }
+
+  /** Pedido já criado com esta chave (pedido repetido pela tela). */
+  orderByRequestKey(tenantId: string, requestKey: string | null) {
+    if (!requestKey) return Promise.resolve(null);
+    return this.prisma.order.findUnique({ where: { tenantId_requestKey: { tenantId, requestKey } }, select: { id: true, trackingCode: true, number: true, tabId: true } });
+  }
+
+  /** O pedido que venceu a corrida da mesma chave. */
+  async firstByRequestKey(tenantId: string, requestKey: string | null) {
+    const first = await this.orderByRequestKey(tenantId, requestKey);
+    if (!first) throw new ConflictException('Tente novamente.');
+    return first;
   }
 
   /** Página de acompanhamento: só quem tem o código vê. Não expõe dados de outros pedidos. */
   async getTracking(code: string) {
-    await this.expireStale();
+    await this.expireStale(new Date(), code);
     const order = await this.prisma.order.findUnique({
       where: { trackingCode: code },
       include: {
@@ -949,7 +1118,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
     const loyalty = await this.trackingLoyalty(order);
-    const payment = order.payments[0];
+    const payment = order.payments[0] ? await this.refillPixCode(order.payments[0]) : undefined;
     const delivered = order.deliveryAttempts[0];
     const feedbackOpen = this.feedbackOpen(order);
     const tip = order.tip;
@@ -1044,11 +1213,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     status: OrderStatus;
     totalCents: number;
     deliveryFeeCents: number;
+    customerVerified: boolean;
     customer: { id: string; referralCode: string | null };
   }) {
     if (order.channel !== 'LOJA' || order.type === 'DINE_IN' || order.type === 'COUNTER') return null;
     const program = await loyaltyProgram(this.prisma, order.tenantId);
     if (!program.enabled && !program.referralEnabled && !program.cashbackEnabled) return null;
+    // Saldo e código de indicação são do dono do número: só aparecem se o pedido foi feito com o WhatsApp confirmado.
+    const verified = order.customerVerified;
     const cbEarned = program.cashbackEnabled
       ? await this.prisma.cashbackTransaction.findUnique({ where: { orderId_kind: { orderId: order.id, kind: 'EARN' } }, select: { cents: true } })
       : null;
@@ -1056,7 +1228,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       ? {
           orderCents: order.status === 'CANCELLED' ? 0 : (cbEarned?.cents ?? cashbackFor(order.totalCents, order.deliveryFeeCents, program.cashbackBps)),
           earned: !!cbEarned,
-          balanceCents: await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays),
+          balanceCents: verified ? await cashbackBalance(this.prisma, order.tenantId, order.customer.id, program.cashbackExpireDays) : null,
           expireDays: program.cashbackExpireDays,
         }
       : null;
@@ -1066,8 +1238,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       pointsEnabled: program.enabled,
       orderPoints: points,
       orderPointsEarned: !!earned,
-      balance: program.enabled ? await pointsBalance(this.prisma, order.tenantId, order.customer.id, program.expireDays) : 0,
-      referral: program.referralEnabled && order.customer.referralCode
+      balance: !verified ? null : program.enabled ? await pointsBalance(this.prisma, order.tenantId, order.customer.id, program.expireDays) : 0,
+      referral: verified && program.referralEnabled && order.customer.referralCode
         ? { code: order.customer.referralCode, friendCents: program.referralFriendCents, referrerPoints: program.referralReferrerPoints, minOrderCents: program.referralMinOrderCents }
         : null,
       cashback,
@@ -1123,6 +1295,24 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const gateway = await this.payments.gatewayFor(order.tenantId);
     if (!gateway) throw new ConflictException('Esta loja ainda não recebe Pix pelo site.');
+    // Um Pix novo substitui o anterior. Antes de gerar, confere o antigo no gateway: se já foi pago, dá a baixa
+    // (o registro dele não pode ser trocado); se não, cancela. Sem conseguir cancelar, não gera outro: o cliente
+    // ainda poderia pagar o antigo e o dinheiro cairia sem nenhum registro de gorjeta para conferir.
+    const previous = order.tip;
+    if (previous?.status === 'PENDING' && previous.externalId && previous.provider !== 'fake' && previous.provider === gateway.name) {
+      let paid = false;
+      try {
+        paid = (await gateway.chargeStatus(previous.externalId)).paid;
+        if (!paid) await gateway.cancelCharge(previous.externalId);
+      } catch (e) {
+        this.log.warn(`Não consegui conferir/cancelar o Pix antigo da gorjeta ${previous.externalId}: ${(e as Error).message}`);
+        throw new ConflictException('Não deu para trocar o Pix da gorjeta agora. Tente de novo em instantes.');
+      }
+      if (paid) {
+        await this.markTipPaid(previous.provider, previous.externalId);
+        throw new ConflictException('A gorjeta deste pedido já foi paga. Obrigado!');
+      }
+    }
     const customer = order.customerId ? await this.prisma.customer.findUnique({ where: { id: order.customerId } }) : null;
     const document = normalizeDocument(dto.document) ?? customer?.document ?? null;
     if (gateway.requiresDocument && !document) throw new BadRequestException('Informe um CPF válido para pagar a gorjeta com Pix.');
@@ -1215,7 +1405,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Os dados do cartão não são gravados nem logados; só o resultado fica no pedido.
    */
   async payWithCard(code: string, dto: PayCardDto, remoteIp: string) {
-    await this.expireStale();
+    await this.expireStale(new Date(), code);
     const order = await this.prisma.order.findUnique({
       where: { trackingCode: code },
       include: { payments: { where: { status: 'PENDING', method: 'CREDIT_CARD' }, take: 1 }, customer: true },
@@ -1271,13 +1461,35 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Pix ou cartão vencido: cancela o pedido que nunca foi pago. */
-  async expireStale(now = new Date()) {
+  /**
+   * Pix e cartão não pagos no prazo cancelam o pedido. Antes de cancelar, confere no Asaas: se o cliente já pagou
+   * (aviso atrasado ou perdido), o pedido entra como pago; se o cartão está em análise ou o Asaas não respondeu,
+   * espera a próxima rodada. A cobrança é cancelada no Asaas ANTES do pedido, para o cliente não conseguir pagar
+   * um pedido já cancelado. `trackingCode`: só o pedido da página de acompanhamento (não varre todas as lojas).
+   */
+  async expireStale(now = new Date(), trackingCode?: string) {
+    if (!trackingCode) {
+      if (this.expiring) return 0;
+      this.expiring = true;
+    }
+    try {
+      return await this.expireStaleRun(now, trackingCode);
+    } finally {
+      if (!trackingCode) this.expiring = false;
+    }
+  }
+
+  private async expireStaleRun(now: Date, trackingCode?: string) {
     const stale = await this.prisma.payment.findMany({
-      where: { status: 'PENDING', expiresAt: { lt: now }, order: { status: 'AWAITING_PAYMENT' } },
-      select: { id: true, orderId: true, tenantId: true, provider: true, externalId: true, method: true },
+      where: { status: 'PENDING', expiresAt: { lt: now }, order: { status: 'AWAITING_PAYMENT', ...(trackingCode ? { trackingCode } : {}) } },
+      select: { id: true, orderId: true, tenantId: true, provider: true, externalId: true, method: true, expiresAt: true },
+      orderBy: { expiresAt: 'asc' },
       take: 200,
     });
+    let expired = 0;
     for (const p of stale) {
+      if ((await this.gatewayVerdict(p, now)) !== 'expire') continue;
+      expired++;
       await this.prisma.$transaction(async (tx) => {
         const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
         if (res.count === 0) return;
@@ -1285,16 +1497,48 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         await refundOrderPoints(tx, p.orderId);
         await tx.orderStatusHistory.create({ data: { orderId: p.orderId, status: 'CANCELLED', note: p.method === 'CREDIT_CARD' ? 'Cartão não pago no prazo' : 'PIX não pago no prazo' } });
       });
-      // Cancela a cobrança no gateway para o cliente não pagar um pedido que já foi cancelado.
-      if (p.provider !== 'fake' && p.externalId) {
-        try {
-          await (await this.payments.gatewayFor(p.tenantId))?.cancelCharge(p.externalId);
-        } catch (e) {
-          this.log.warn(`Não consegui cancelar a cobrança ${p.externalId} no gateway: ${(e as Error).message}`);
-        }
-      }
     }
-    return stale.length;
+    return expired;
+  }
+
+  /**
+   * O que fazer com uma cobrança vencida: 'paid' (o cliente pagou: pedido confirmado), 'wait' (não deu para
+   * conferir agora, ou cartão em análise: tenta na próxima rodada) ou 'expire' (cobrança cancelada no gateway:
+   * pode cancelar o pedido). Depois de 24 h sem conseguir conferir, cancela mesmo assim.
+   */
+  private async gatewayVerdict(
+    p: { tenantId: string; provider: string; externalId: string | null; expiresAt: Date | null },
+    now: Date,
+  ): Promise<'paid' | 'wait' | 'expire'> {
+    if (p.provider === 'fake' || !p.externalId) return 'expire';
+    const externalId = p.externalId;
+    const giveUp = !!p.expiresAt && now.getTime() - p.expiresAt.getTime() > EXPIRE_GRACE_MS;
+    const gateway = await this.payments.gatewayFor(p.tenantId).catch(() => null);
+    if (!gateway || gateway.name !== p.provider) {
+      this.log.warn(`Cobrança ${externalId} vencida, mas a loja ${p.tenantId} não tem mais a conta ${p.provider} para conferir.`);
+      return giveUp ? 'expire' : 'wait';
+    }
+    const paidNow = async () => {
+      const s = await gateway.chargeStatus(externalId);
+      if (s.paid) await this.markPaid(p.provider, externalId, s.feeCents ?? 0);
+      return s;
+    };
+    try {
+      const s = await paidNow();
+      if (s.paid) {
+        this.log.warn(`Cobrança ${externalId} estava paga no gateway sem o aviso: pedido confirmado na conferência.`);
+        return 'paid';
+      }
+      if (s.pending && !giveUp) return 'wait';
+      await gateway.cancelCharge(externalId);
+      return 'expire';
+    } catch (e) {
+      // O cancelamento falha se o cliente pagou entre a consulta e o cancelamento: confere de novo.
+      const again = await paidNow().catch(() => null);
+      if (again?.paid) return 'paid';
+      this.log.warn(`Não consegui conferir/cancelar a cobrança vencida ${externalId}: ${(e as Error).message}`);
+      return giveUp ? 'expire' : 'wait';
+    }
   }
 
   // ---------- Restaurante ----------
@@ -1339,6 +1583,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       include: {
         items: { include: { options: true } },
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
+        // Partes da produção (cozinha/bar): preparo, pronto e comanda de cada estação.
+        stations: { select: { station: true, startedAt: true, readyAt: true, printedAt: true, printCount: true, printError: true, cancelNoticeAt: true } },
       },
     });
   }
@@ -1351,11 +1597,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!canTransition(order.type, order.status, to)) {
       throw new ConflictException(`Não é possível passar o pedido #${order.number} para este status agora.`);
     }
+    // Pedido com NFC-e autorizada: cancela a nota primeiro (como no PDV). Motivo curto ou recusa da SEFAZ:
+    // o pedido continua de pé e o erro explica. Passado o prazo de cancelamento da nota, o pedido cancela
+    // assim mesmo (ex.: entrega devolvida) e o histórico avisa que a nota continua valendo.
+    const nfce = to === 'CANCELLED' ? await this.fiscal.cancelForOrder(tenantId, userId, orderId, note ?? '') : 'NONE';
+    const historyNote = [
+      note?.trim() || null,
+      nfce === 'EXPIRED' ? `A NFC-e continua valendo (passou de ${CANCEL_WINDOW_MIN} min para cancelar): fale com o contador para fazer a devolução` : null,
+    ].filter(Boolean).join(' · ') || null;
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
-      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: note?.trim() || null } });
+      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
       await this.audit.log(
         { tenantId, userId, action: 'order.status', entity: 'order', entityId: orderId, before: { status: order.status }, after: { status: to, note } },
         tx,
@@ -1364,6 +1618,20 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (to === 'COMPLETED') {
         await tx.order.update({ where: { id: orderId }, data: { deliveredAt: new Date() } });
         await awardOrderPoints(tx, orderId);
+        // Baixa pelo painel ("Finalizar (entregue)") de um pedido que saiu com motoboy: o custo da entrega
+        // vai para quem está com o lote agora (o último, se foi redistribuído). A chave do financeiro
+        // é por pedido + motoboy, então não duplica se o app do entregador também concluir.
+        if (order.status === 'OUT_FOR_DELIVERY' && order.batchId) {
+          const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true, courier: { select: { feeCents: true } } } });
+          if (batch) {
+            await this.events.publish(
+              tenantId,
+              'entrega.concluida',
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              tx,
+            );
+          }
+        }
       }
       if (to === 'CANCELLED') await refundOrderPoints(tx, orderId);
       await closeBatchIfDone(tx, order.batchId);
@@ -1423,7 +1691,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   async asaasWebhook(tenantId: string, token: string | undefined, body: { event?: string; payment?: { id?: string; value?: number; netValue?: number } }) {
     if (!(await this.payments.checkWebhookToken(tenantId, token))) throw new UnauthorizedException('Token do webhook inválido.');
     const id = body.payment?.id;
-    if (!id || !['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
+    if (!id) return { received: true };
+    if (REVERSAL_EVENTS.includes(body.event ?? '')) {
+      await this.asaasReversal(tenantId, id, body.event!);
+      return { received: true };
+    }
+    if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
     const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
     if (payment && payment.tenantId === tenantId) {
       try {
@@ -1432,13 +1705,75 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         // Pago depois de cancelado (raro: a cobrança é apagada no Asaas quando o prazo vence). Fica registrado para devolver.
         if (!(e instanceof ConflictException)) throw e;
         this.log.warn(`Pagamento ${id} feito depois de o pedido ${payment.orderId} ser cancelado: devolver pelo Asaas.`);
-        await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note: payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas' } });
+        const note = payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas';
+        // O Asaas manda mais de um aviso para o mesmo pagamento (confirmado e recebido): anota uma vez só.
+        const noted = await this.prisma.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note }, select: { id: true } });
+        if (!noted) await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note } });
       }
       return { received: true };
     }
     const tip = await this.prisma.tip.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
-    if (tip && tip.tenantId === tenantId) await this.markTipPaid('asaas', id);
+    if (tip && tip.tenantId === tenantId) {
+      await this.markTipPaid('asaas', id);
+      return { received: true };
+    }
+    // Pix gerado no caixa do PDV.
+    const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
+    if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid('asaas', id, PaymentAccountsService.feeCents(body.payment ?? {}));
     return { received: true };
+  }
+
+  /**
+   * Estorno e chargeback avisados pelo Asaas (pedido do cardápio). Idempotente: o Asaas reenvia avisos.
+   * - Estorno total ou chargeback de pedido pago: o pagamento vira "estornado" e a Gestão lança a devolução
+   *   (2.5, já paga: o dinheiro saiu da conta), para a venda não continuar como receita.
+   * - Chargeback vencido pela loja (o dinheiro volta): desfaz a devolução e o pagamento volta a "pago".
+   * - Estorno parcial e disputa: só anotam no pedido (o valor parcial a loja confere na Gestão).
+   */
+  private async asaasReversal(tenantId: string, externalId: string, event: string) {
+    const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId } } });
+    if (!payment || payment.tenantId !== tenantId) {
+      // Gorjeta e Pix do balcão: por enquanto só fica no registro.
+      this.log.warn(`Aviso ${event} do Asaas para a cobrança ${externalId}, que não é de pedido do cardápio: conferir à mão.`);
+      return;
+    }
+    const note = (text: string, status?: OrderStatus) =>
+      this.prisma.$transaction(async (tx) => {
+        // O Asaas pode mandar o mesmo aviso mais de uma vez: anota uma vez só.
+        if (await tx.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note: text }, select: { id: true } })) return false;
+        const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
+        await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: status ?? order.status, note: text } });
+        return true;
+      });
+
+    if (event === 'PAYMENT_PARTIALLY_REFUNDED') return void (await note('Estorno parcial no Asaas: confira o valor e lance na Gestão'));
+    if (event === 'PAYMENT_CHARGEBACK_DISPUTE') return void (await note('Chargeback em disputa no Asaas'));
+
+    const kind = event === 'PAYMENT_REFUNDED' ? 'REFUND' : 'CHARGEBACK';
+    if (event === 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL') {
+      await this.prisma.$transaction(async (tx) => {
+        const back = await tx.payment.updateMany({ where: { id: payment.id, status: 'REFUNDED' }, data: { status: 'PAID' } });
+        if (!back.count) return;
+        const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
+        await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: order.status, note: 'Chargeback revertido: o dinheiro volta para a loja' } });
+        await this.events.publish(tenantId, 'pedido.estorno_revertido', { orderId: payment.orderId }, tx);
+      });
+      return;
+    }
+    // Pix pago depois do prazo (pedido já cancelado, sem venda lançada): a devolução só fica anotada.
+    if (payment.status !== 'PAID') {
+      if (kind === 'REFUND') await this.prisma.payment.updateMany({ where: { id: payment.id, status: { not: 'REFUNDED' } }, data: { status: 'REFUNDED' } });
+      return void (await note(kind === 'REFUND' ? 'Devolvido ao cliente pelo Asaas' : 'Chargeback no Asaas'));
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const done = await tx.payment.updateMany({ where: { id: payment.id, status: 'PAID' }, data: { status: 'REFUNDED' } });
+      if (!done.count) return;
+      const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
+      await tx.orderStatusHistory.create({
+        data: { orderId: payment.orderId, status: order.status, note: kind === 'REFUND' ? 'Estornado ao cliente pelo Asaas' : 'Chargeback: o cliente contestou no cartão' },
+      });
+      await this.events.publish(tenantId, 'pedido.estornado', { orderId: payment.orderId, amountCents: payment.amountCents, kind }, tx);
+    });
   }
 
   /** Cria a cobrança no gateway, traduzindo os erros dele para o cliente. */
@@ -1455,6 +1790,33 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ---------- Auxiliares ----------
+
+  /** Última tentativa de buscar o QR que faltou, por pagamento (a página do pedido atualiza sozinha; não chama o Asaas a cada vez). */
+  private readonly pixRefillAt = new Map<string, number>();
+
+  /**
+   * Pix que saiu sem QR Code (ex.: a conta do Asaas ainda não tinha chave Pix): tenta buscar o código de novo
+   * quando o cliente abre ou atualiza a página do pedido, no máximo a cada 20 segundos. Falha não atrapalha a página.
+   */
+  private async refillPixCode<P extends { id: string; tenantId: string; provider: string; method: string; status: string; externalId: string | null; pixCopyPaste: string | null; pixQrImage: string | null; expiresAt: Date | null }>(payment: P): Promise<P> {
+    if (payment.provider !== 'asaas' || payment.method !== 'PIX' || payment.status !== 'PENDING' || payment.pixCopyPaste || !payment.externalId) return payment;
+    if (payment.expiresAt && payment.expiresAt < new Date()) return payment;
+    const now = Date.now();
+    if (now - (this.pixRefillAt.get(payment.id) ?? 0) < 20_000) return payment;
+    this.pixRefillAt.set(payment.id, now);
+    if (this.pixRefillAt.size > 1000) this.pixRefillAt.clear();
+    try {
+      const gateway = await this.payments.gatewayFor(payment.tenantId);
+      const code = gateway?.name === 'asaas' && gateway.pixCode ? await gateway.pixCode(payment.externalId) : null;
+      if (!code) return payment;
+      await this.prisma.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { pixCopyPaste: code.pixCopyPaste, pixQrImage: code.pixQrImage } });
+      this.pixRefillAt.delete(payment.id);
+      return { ...payment, pixCopyPaste: code.pixCopyPaste, pixQrImage: code.pixQrImage };
+    } catch (e) {
+      this.log.warn(`Pix ${payment.id} ainda sem QR Code no Asaas: ${(e as Error).message}`);
+      return payment;
+    }
+  }
 
   private fakeEnabled() {
     return process.env.PAYMENTS_FAKE_ENABLED === 'true';
@@ -1474,7 +1836,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           return fn(tx, (last._max.number ?? 0) + 1);
         });
       } catch (err) {
-        const retry = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+        const retry = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' && !isRequestKeyConflict(err);
         if (!retry || attempt === 4) throw err;
       }
     }

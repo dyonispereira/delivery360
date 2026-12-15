@@ -11,6 +11,8 @@ import {
   UpdateCouponDto,
   OptionDto,
   OptionGroupDto,
+  CopyOptionGroupDto,
+  PrepDto,
   ProductDto,
   UpdateCategoryDto,
   UpdateOptionDto,
@@ -20,11 +22,15 @@ import {
   UpdateStoreDto,
   UpdateZoneDto,
   ZoneDto,
+  ReorderDto,
 } from './cardapio.dto';
 import { OrdersService } from './orders.service';
 import { CouponsService } from './coupons.service';
 import { CombosService } from './combos.service';
+import { PrepsService } from './preps.service';
 import { CampaignsService } from './campaigns.service';
+import { ProductionService } from './production.service';
+import { isStation } from '@delivery360/shared';
 
 const UUID = new ParseUUIDPipe();
 
@@ -40,12 +46,14 @@ export class CardapioManageController {
     private readonly orders: OrdersService,
     private readonly coupons: CouponsService,
     private readonly combos: CombosService,
+    private readonly preps: PrepsService,
     private readonly campaigns: CampaignsService,
+    private readonly production: ProductionService,
   ) {}
 
   @Get('store')
   getStore(@CurrentTenant() t: TenantContext) {
-    return this.catalog.getStore(t.tenantId);
+    return this.catalog.getStore(t.tenantId).then((s) => this.catalog.withHours(s));
   }
 
   @TenantRoles('OWNER', 'MANAGER')
@@ -97,6 +105,20 @@ export class CardapioManageController {
     return this.catalog.createCategory(t.tenantId, dto);
   }
 
+  /** Ordem das categorias no cardápio e na loja online (setas ↑ ↓). */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('categories/order')
+  reorderCategories(@CurrentTenant() t: TenantContext, @Body() dto: ReorderDto) {
+    return this.catalog.reorderCategories(t.tenantId, dto.ids);
+  }
+
+  /** Ordem dos produtos dentro da categoria. */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('categories/:id/products/order')
+  reorderProducts(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: ReorderDto) {
+    return this.catalog.reorderProducts(t.tenantId, id, dto.ids);
+  }
+
   @TenantRoles('OWNER', 'MANAGER')
   @Patch('categories/:id')
   updateCategory(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: UpdateCategoryDto) {
@@ -140,6 +162,13 @@ export class CardapioManageController {
     return this.catalog.createGroup(t.tenantId, id, dto);
   }
 
+  /** Copia um grupo de adicionais de outro produto para este (cópia independente: mudar um não muda o outro). */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('products/:id/groups/copy')
+  copyGroup(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: CopyOptionGroupDto) {
+    return this.catalog.copyGroup(t.tenantId, id, dto.groupId);
+  }
+
   @TenantRoles('OWNER', 'MANAGER')
   @Patch('groups/:id')
   updateGroup(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: UpdateOptionGroupDto) {
@@ -171,8 +200,15 @@ export class CardapioManageController {
   }
 
   /** Painel e cozinha: pedidos em andamento e os finalizados recentes. */
+  /**
+   * Antes de listar, decide a estação (cozinha/bar) dos pedidos recém-liberados para produção.
+   * `?impressora=KITCHEN,BAR`: esta tela imprime para essas estações (sinal de impressora ligada).
+   */
   @Get('orders/board')
-  board(@CurrentTenant() t: TenantContext) {
+  async board(@CurrentTenant() t: TenantContext, @Query('impressora') printer?: string) {
+    await this.production.assignPending(t.tenantId);
+    const stations = (printer ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(isStation);
+    if (stations.length) await this.production.heartbeat(t.tenantId, stations);
     return this.orders.listBoard(t.tenantId);
   }
 
@@ -264,5 +300,32 @@ export class CardapioManageController {
   @Put('combos/:id')
   updateCombo(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: ComboDto) {
     return this.combos.update(t.tenantId, u.id, id, dto);
+  }
+
+  // ---------- Preparos (hambúrguer, molho...) ----------
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Get('preparos')
+  listPreps(@CurrentTenant() t: TenantContext) {
+    return this.preps.list(t.tenantId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('preparos')
+  createPrep(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PrepDto) {
+    return this.preps.create(t.tenantId, u.id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('preparos/:id')
+  updatePrep(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: PrepDto) {
+    return this.preps.update(t.tenantId, u.id, id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Delete('preparos/:id')
+  @HttpCode(204)
+  async removePrep(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    await this.preps.remove(t.tenantId, u.id, id);
   }
 }

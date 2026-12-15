@@ -274,11 +274,11 @@ async function seedDemoCosts(tenantId: string) {
     create: { tenantId, salesTaxBps: 600, pixFeeBps: 99, creditFeeBps: 400, cardOnDeliveryFeeBps: 250, targetMarginBps: 2000 },
     update: {},
   });
-  const sheets: Record<string, [string, 'INGREDIENT' | 'PACKAGING' | 'OTHER', number][]> = {
+  const sheets: Record<string, [string, 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER', number][]> = {
     Calabresa: [['Massa', 'INGREDIENT', 350], ['Molho de tomate', 'INGREDIENT', 150], ['Mussarela', 'INGREDIENT', 900], ['Calabresa', 'INGREDIENT', 600], ['Cebola e azeitona', 'INGREDIENT', 120], ['Caixa de pizza', 'PACKAGING', 250]],
     Margherita: [['Massa', 'INGREDIENT', 350], ['Molho de tomate', 'INGREDIENT', 150], ['Mussarela', 'INGREDIENT', 900], ['Tomate e manjericão', 'INGREDIENT', 250], ['Caixa de pizza', 'PACKAGING', 250]],
     'Frango com Catupiry': [['Massa', 'INGREDIENT', 350], ['Molho de tomate', 'INGREDIENT', 150], ['Frango desfiado', 'INGREDIENT', 700], ['Catupiry', 'INGREDIENT', 650], ['Caixa de pizza', 'PACKAGING', 250]],
-    'Refrigerante 2L': [['Refrigerante 2L', 'INGREDIENT', 700]],
+    'Refrigerante 2L': [['Refrigerante 2L', 'PRODUCT', 700]],
     'Suco natural 500ml': [['Frutas', 'INGREDIENT', 250], ['Copo e tampa', 'PACKAGING', 60]],
   };
   const products = await prisma.product.findMany({ where: { tenantId } });

@@ -114,6 +114,7 @@ export interface ReportInput {
   orders: OrderFact[];
   /** Clientes cujo primeiro pedido na loja está entre os pedidos da lista (cliente novo). */
   firstOrderIds: Set<string>;
+  whatsappReplies?: ReadonlyMap<string | null, number>;
 }
 
 type Daily = { day: string; spendCents: number; impressions: number; reach: number; clicks: number; orders: number; revenueCents: number; newCustomers: number };
@@ -177,12 +178,13 @@ export function report(input: ReportInput) {
     from,
     to,
     total,
+    whatsappReplies: [...(input.whatsappReplies?.values() ?? [])].reduce((sum, count) => sum + count, 0),
     campaigns: input.campaigns
       .map((c) => {
         const { day: _day, ...s } = per.get(c.id)!;
-        return { id: c.id, name: c.name, platform: c.platform, platformLabel: PLATFORM_LABEL[c.platform], utmCampaign: c.utmCampaign, couponCode: c.couponCode, ...kpis(s) };
+        return { id: c.id, name: c.name, platform: c.platform, platformLabel: PLATFORM_LABEL[c.platform], utmCampaign: c.utmCampaign, couponCode: c.couponCode, whatsappReplies: input.whatsappReplies?.get(c.id) ?? 0, ...kpis(s) };
       })
-      .filter((c) => c.spendCents > 0 || c.orders > 0)
+      .filter((c) => c.spendCents > 0 || c.orders > 0 || c.whatsappReplies > 0)
       .sort((a, b) => b.revenueCents - a.revenueCents || b.spendCents - a.spendCents),
     byDay: days.map((d) => ({ key: d.day, label: `${d.day.slice(8)}/${d.day.slice(5, 7)}`, from: d.day, to: d.day, spendCents: d.spendCents, orders: d.orders, revenueCents: d.revenueCents, roas: d.spendCents > 0 ? Math.round((d.revenueCents / d.spendCents) * 100) / 100 : null })),
     byWeek: series('week'),

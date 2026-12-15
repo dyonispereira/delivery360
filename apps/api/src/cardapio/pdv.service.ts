@@ -7,8 +7,15 @@ import { EventsService } from '../core/events.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { normalizeDocument } from './document';
 import { CashMovementDto, CloseCashDto, OpenCashDto, PdvSaleDto } from './cardapio.dto';
-import { OrdersService, trackingCode } from './orders.service';
+import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
 import { refundOrderPoints } from './loyalty.service';
+import { attachPdvPix } from './pdv-pix.service';
+
+/** Dia (AAAA-MM-DD) em Brasília. */
+const brDate = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+const brDay = (d: Date) => brDate(d).split('-').reverse().join('/');
+/** Caixa aberto num dia anterior ao de hoje (Brasília). */
+export const isStaleCash = (openedAt: Date, now = new Date()) => brDate(openedAt) < brDate(now);
 
 type Db = Prisma.TransactionClient | PrismaService;
 const BALCAO_CUSTOMER_KEY = 'balcao';
@@ -62,10 +69,18 @@ export class PdvService {
     }
   }
 
-  async lockOpen(tx: Prisma.TransactionClient, tenantId: string) {
+  /**
+   * Trava o caixa aberto para a operação. Para vender (`sale`), o caixa tem que ser de hoje (Brasília):
+   * caixa que virou o dia aberto bloqueia a venda até alguém fechar e abrir o de hoje.
+   */
+  async lockOpen(tx: Prisma.TransactionClient, tenantId: string, opts: { sale?: boolean } = {}) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
     if (!rows.length) throw new ConflictException('Abra o caixa antes.');
-    return tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
+    const s = await tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
+    if (opts.sale && isStaleCash(s.openedAt)) {
+      throw new ConflictException(`O caixa aberto é de ${brDay(s.openedAt)}. Feche esse caixa (aba Caixa) e abra o de hoje para continuar vendendo.`);
+    }
+    return s;
   }
 
   /** Sangria (tirar dinheiro da gaveta) ou suprimento (colocar troco). */
@@ -135,6 +150,7 @@ export class PdvService {
       id: s.id,
       status: s.status,
       openedAt: s.openedAt.toISOString(),
+      stale: s.status === 'OPEN' && isStaleCash(s.openedAt),
       openedByName: s.openedByName,
       closedAt: s.closedAt?.toISOString() ?? null,
       closedByName: s.closedByName,
@@ -195,6 +211,10 @@ export class PdvService {
     if (!dto.items.length) throw new BadRequestException('Adicione pelo menos um item.');
     const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { tenantId: true } });
     if (!store) throw new BadRequestException('Configure a loja em Cardápio e pedidos antes de usar o PDV.');
+    // Venda mandada de novo (resposta perdida, duplo clique): devolve a mesma, sem gravar outra no caixa.
+    const requestKey = dto.requestKey ? `pdv:${dto.requestKey}` : null;
+    const repeated = await this.orders.orderByRequestKey(tenantId, requestKey);
+    if (repeated) return this.saleResult(tenantId, repeated.id);
     if (dto.receipt === 'NFCE' && !(await this.fiscal.canEmit(tenantId))) {
       throw new BadRequestException('A NFC-e não está configurada. Complete os Dados fiscais ou use o cupom não fiscal.');
     }
@@ -222,7 +242,7 @@ export class PdvService {
     const now = new Date();
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
-      const session = await this.lockOpen(tx, tenantId);
+      const session = await this.lockOpen(tx, tenantId, { sale: true });
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone: BALCAO_CUSTOMER_KEY } },
         update: {},
@@ -233,6 +253,7 @@ export class PdvService {
           tenantId,
           number,
           trackingCode: trackingCode(),
+          requestKey,
           customerId: customer.id,
           type: 'COUNTER',
           status,
@@ -273,12 +294,15 @@ export class PdvService {
           },
         },
       });
+      await attachPdvPix(tx, tenantId, created.id, dto.pixChargeIds ?? [], settled.filter((p) => p.key === 'PIX').reduce((s, p) => s + p.amountCents, 0));
       await this.orders.publishReceived(tx, created.id, tenantId, totalCents, main);
       await this.events.publish(tenantId, 'pdv.venda_paga', { orderId: created.id }, tx);
       if (!dto.kitchen) await this.events.publish(tenantId, 'pedido.status', { orderId: created.id, from: 'PAID', to: 'COMPLETED', totalCents }, tx);
       await this.audit.log({ tenantId, userId, action: 'pdv.sale', entity: 'order', entityId: created.id, after: { number, totalCents, discountCents, payments: settled.map((p) => [p.key, p.amountCents, p.changeCents]) } }, tx);
       return created;
-    });
+    }).catch(nullIfRepeated);
+    // A mesma venda chegou duas vezes ao mesmo tempo: devolve a que gravou primeiro (sem emitir outra nota).
+    if (!order) return this.saleResult(tenantId, (await this.orders.firstByRequestKey(tenantId, requestKey)).id);
 
     let fiscalError: string | null = null;
     if (dto.receipt === 'NFCE') {
@@ -292,6 +316,19 @@ export class PdvService {
     }
     const change = settled.reduce((s, p) => s + p.changeCents, 0);
     return { orderId: order.id, number: order.number, totalCents, changeCents: change, fiscalError, receipt: await this.fiscal.receipt(tenantId, order.id) };
+  }
+
+  /** Resposta de uma venda já gravada (venda repetida pela tela). */
+  private async saleResult(tenantId: string, orderId: string) {
+    const o = await this.prisma.order.findUniqueOrThrow({ where: { id: orderId }, select: { id: true, number: true, totalCents: true, counterPayments: { select: { changeCents: true } } } });
+    return {
+      orderId: o.id,
+      number: o.number,
+      totalCents: o.totalCents,
+      changeCents: o.counterPayments.reduce((s, p) => s + p.changeCents, 0),
+      fiscalError: null as string | null,
+      receipt: await this.fiscal.receipt(tenantId, o.id),
+    };
   }
 
   /** Vendas do caixa aberto (ou das últimas 16 horas). */

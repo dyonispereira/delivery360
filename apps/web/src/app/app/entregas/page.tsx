@@ -148,6 +148,11 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
 
   if (!data) return <Spinner />;
   const out = data.batches.filter((b) => b.status === 'OUT');
+  /** Carga de cada motoboy: entregas ainda na rua e em quais lotes (para não sobrepor sem saber). */
+  const onStreet = (id: string) => {
+    const mine = out.filter((b) => b.courier.id === id);
+    return { orders: mine.reduce((t, b) => t + b.orders.filter((o) => o.status === 'OUT_FOR_DELIVERY').length, 0), batches: mine.map((b) => b.number) };
+  };
   const done = data.batches.filter((b) => b.status === 'DONE');
 
   return (
@@ -208,10 +213,20 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
           <div className="flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
             <select className="input flex-1" value={courierId} onChange={(e) => setCourierId(e.target.value)} aria-label="Motoboy">
               <option value="">{active.length ? 'Escolha o motoboy' : 'Cadastre um motoboy primeiro'}</option>
-              {active.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
+              {active.map((c) => {
+                const load = onStreet(c.id);
+                return (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {load.orders ? `${load.orders} na rua (lote ${load.batches.join(', ')})` : 'livre'}
+                  </option>
+                );
+              })}
             </select>
+            {courierId && onStreet(courierId).orders > 0 && (
+              <p className="w-full text-xs text-amber-700">
+                Este motoboy ainda tem {onStreet(courierId).orders} entrega(s) em aberto. Se despachar agora, o novo lote sai junto com o que ele já leva.
+              </p>
+            )}
             <button
               className="btn-primary"
               disabled={busy || !courierId || selected.size === 0}
@@ -239,7 +254,7 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
               <header className="flex items-center justify-between gap-2">
                 <div>
                   <b>Lote {b.number}</b> · 🛵 {b.courier.name}
-                  <div className="text-xs text-zinc-500">Saiu às {new Date(b.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
+                  <div className="text-xs text-zinc-500">Saiu às {new Date(b.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}</div>
                 </div>
                 <Badge tone={delivered === b.orders.length ? 'green' : 'amber'}>{delivered} de {b.orders.length} entregues</Badge>
               </header>
@@ -282,8 +297,8 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                     Lote {b.number} · {b.courier.name} · {b.orders.length} pedido{b.orders.length > 1 ? 's' : ''}
                   </span>
                   <span className="text-zinc-500">
-                    {new Date(b.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} →{' '}
-                    {b.finishedAt && new Date(b.finishedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    {new Date(b.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} →{' '}
+                    {b.finishedAt && new Date(b.finishedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </li>
               ))}

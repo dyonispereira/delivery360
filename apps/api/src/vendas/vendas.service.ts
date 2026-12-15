@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { annualQuote, BRAND_NAME, isModuleCode, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, resolvePitch } from '@delivery360/shared';
+import { annualQuote, BRAND_NAME, formatBRL, isModuleCode, phoneKey, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, resolvePitch } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import type { AuthUser } from '../access/access.types';
@@ -15,7 +15,7 @@ import {
 } from './sales-rules';
 import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
-import type { CustomerDataDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import type { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 /** Trava curta (criar a cobrança no Asaas ou pagar com cartão). */
@@ -237,11 +237,49 @@ export class VendasService implements OnModuleInit {
   // ---------- Propostas ----------
 
   async createProposal(actor: AuthUser, leadId: string, dto: ProposalDto) {
-    const lead = await this.lead(actor, leadId);
-    if (lead.status === 'WON') throw new BadRequestException('Este lead já fechou.');
+    return this.newProposal(actor, { leadId, origin: 'LEAD' }, dto);
+  }
+
+  /** Montador central: cliente escolhido ou cadastrado agora, numa operação só (sem lead duplicado em clique repetido). */
+  async directProposal(actor: AuthUser, dto: DirectProposalDto) {
+    if (!dto.leadId && !dto.lead) throw new BadRequestException('Escolha ou cadastre o cliente.');
+    return this.newProposal(actor, { leadId: dto.leadId, newLead: dto.leadId ? undefined : dto.lead, origin: 'DIRECT' }, dto);
+  }
+
+  /** Visita no escopo do usuário (vendedor só as próprias). */
+  async visitInScope(actor: AuthUser, id: string) {
+    const visit = await this.prisma.salesVisit.findFirst({ where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) } });
+    if (!visit) throw new NotFoundException('Visita não encontrada.');
+    return visit;
+  }
+
+  /**
+   * Cria a proposta com os preços do servidor (congelados).
+   * - `requestKey`: repetir o mesmo pedido (duplo clique, nova tentativa) devolve a proposta já criada.
+   * - `expectedClosingCents`: se o total mudou desde que a tela calculou, recusa e pede nova confirmação.
+   * - `visitId`: liga a proposta à visita (origem Visita) e, se a visita não tinha cliente, ao lead escolhido/criado.
+   */
+  private async newProposal(actor: AuthUser, who: { leadId?: string; newLead?: LeadDto; origin: 'LEAD' | 'DIRECT' }, dto: ProposalDto) {
+    const isSuper = actor.staffRole === 'SUPER_ADMIN';
+    const repeated = async () => {
+      const done = dto.requestKey ? await this.prisma.proposal.findUnique({ where: { requestKey: dto.requestKey } }) : null;
+      if (done && !isSuper && done.sellerId !== actor.id) throw new NotFoundException('Proposta não encontrada.');
+      return done ? this.proposalView(done) : null;
+    };
+    const again = await repeated();
+    if (again) return again;
+
+    const lead = who.leadId ? await this.lead(actor, who.leadId) : null;
+    if (lead?.status === 'WON') throw new BadRequestException('Este lead já fechou.');
+    const visit = dto.visitId ? await this.visitInScope(actor, dto.visitId) : null;
+    if (visit && lead && visit.leadId && visit.leadId !== lead.id) throw new BadRequestException('Esta visita está ligada a outro cliente.');
+    if (visit) {
+      const signed = await this.prisma.proposal.findFirst({ where: { visitId: visit.id, status: { in: ['SIGNING', 'SIGNED'] } }, select: { id: true } });
+      if (signed) throw new ConflictException('Esta visita já tem proposta assinada. Continue por ela.');
+    }
+
     const [catalog, settings] = await Promise.all([this.catalog(), this.settings()]);
     const built = rule(() => buildProposal(catalog, { planId: dto.planId, moduleCodes: dto.moduleCodes }));
-    const isSuper = actor.staffRole === 'SUPER_ADMIN';
     const billingMode = dto.billingMode ?? 'MONTHLY';
     const discount = { monthlyCents: dto.discountMonthlyCents, setupCents: dto.discountSetupCents };
     // Anual: o desconto é só o percentual anual sobre 12 × mensalidade (não soma com desconto mensal na mesma base).
@@ -258,41 +296,119 @@ export class VendasService implements OnModuleInit {
       annualListCents: quote?.listCents ?? 0,
       annualTotalCents: quote?.totalCents ?? 0,
     };
-    if (closingFor({ ...built, ...frozen, discountMonthlyCents: discount.monthlyCents, discountSetupCents: discount.setupCents }) < 500) {
-      throw new BadRequestException('O fechamento precisa ser de pelo menos R$ 5,00 (mínimo do Asaas).');
+    const closing = closingFor({ ...built, ...frozen, discountMonthlyCents: discount.monthlyCents, discountSetupCents: discount.setupCents });
+    if (closing < 500) throw new BadRequestException('O fechamento precisa ser de pelo menos R$ 5,00 (mínimo do Asaas).');
+    if (dto.expectedClosingCents !== undefined && dto.expectedClosingCents !== closing) {
+      throw new ConflictException({
+        statusCode: 409, code: 'PRICE_CHANGED', closingCents: closing,
+        message: `Os preços foram atualizados: o total agora é ${formatBRL(closing)}. Confira os valores e confirme de novo.`,
+      });
     }
     const plan = catalog.plans.find((p) => p.id === dto.planId);
     const validUntil = new Date(`${dueDay(settings.proposalValidDays)}T00:00:00Z`);
+    const origin = visit ? 'VISIT' : who.origin;
 
-    const proposal = await this.prisma.$transaction(async (tx) => {
-      // Proposta nova substitui as abertas do mesmo lead (só vale a última).
-      await tx.proposal.updateMany({ where: { leadId, status: { in: ['DRAFT', 'SENT'] } }, data: { status: 'CANCELLED' } });
-      const p = await tx.proposal.create({
-        data: {
-          leadId,
-          sellerId: lead.sellerId,
-          planId: plan?.id ?? null,
-          planName: plan?.name ?? null,
-          items: built.items as unknown as Prisma.InputJsonValue,
-          moduleCodes: built.moduleCodes,
-          monthlyCents: built.monthlyCents,
-          setupCents: built.setupCents,
-          discountMonthlyCents: discount.monthlyCents,
-          discountSetupCents: discount.setupCents,
-          ...frozen,
-          status: 'SENT',
-          publicToken: randomBytes(18).toString('base64url'),
-          validUntil,
-          responsibleName: lead.contactName,
-          responsibleEmail: lead.email,
-          responsiblePhone: lead.phone,
-        },
+    try {
+      const proposal = await this.prisma.$transaction(async (tx) => {
+        const target = lead ?? (await tx.lead.create({
+          data: { ...this.leadData(who.newLead!), source: who.newLead!.source?.trim() || (visit ? 'Visita' : null), sellerId: visit?.sellerId ?? actor.id },
+        }));
+        if (!lead) await this.audit.log({ userId: actor.id, action: 'sales.lead_create', entity: 'lead', entityId: target.id, after: target }, tx);
+        // Proposta nova substitui as abertas do mesmo lead (só vale a última).
+        await tx.proposal.updateMany({ where: { leadId: target.id, status: { in: ['DRAFT', 'SENT'] } }, data: { status: 'CANCELLED' } });
+        const p = await tx.proposal.create({
+          data: {
+            leadId: target.id,
+            sellerId: target.sellerId,
+            planId: plan?.id ?? null,
+            planName: plan?.name ?? null,
+            items: built.items as unknown as Prisma.InputJsonValue,
+            moduleCodes: built.moduleCodes,
+            monthlyCents: built.monthlyCents,
+            setupCents: built.setupCents,
+            discountMonthlyCents: discount.monthlyCents,
+            discountSetupCents: discount.setupCents,
+            ...frozen,
+            status: 'SENT',
+            origin,
+            visitId: visit?.id ?? null,
+            requestKey: dto.requestKey ?? null,
+            publicToken: randomBytes(18).toString('base64url'),
+            validUntil,
+            responsibleName: target.contactName,
+            responsibleEmail: target.email,
+            responsiblePhone: target.phone,
+          },
+        });
+        if (visit && !visit.leadId) await tx.salesVisit.update({ where: { id: visit.id }, data: { leadId: target.id } });
+        if (['NEW', 'CONTACT', 'LOST'].includes(target.status)) await tx.lead.update({ where: { id: target.id }, data: { status: 'PROPOSAL', lostReason: null } });
+        await this.audit.log({ userId: actor.id, action: 'sales.proposal_create', entity: 'proposal', entityId: p.id, after: { ...built, discount, ...frozen, origin, visitId: visit?.id ?? null } }, tx);
+        return p;
       });
-      if (['NEW', 'CONTACT', 'LOST'].includes(lead.status)) await tx.lead.update({ where: { id: leadId }, data: { status: 'PROPOSAL', lostReason: null } });
-      await this.audit.log({ userId: actor.id, action: 'sales.proposal_create', entity: 'proposal', entityId: p.id, after: { ...built, discount, ...frozen } }, tx);
-      return p;
+      return this.proposalView(proposal);
+    } catch (e) {
+      // Dois pedidos iguais ao mesmo tempo: o segundo bate na chave única e devolve o primeiro.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const done = await repeated();
+        if (done) return done;
+      }
+      throw e;
+    }
+  }
+
+  /** Proposta para retomar no montador (seleção, cliente, contrato e cobrança). */
+  async getProposal(actor: AuthUser, id: string) {
+    const p = await this.prisma.proposal.findFirst({
+      where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) },
+      include: {
+        lead: { select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, city: true, status: true } },
+        contract: { select: { status: true, signedAt: true, provider: true, emailSentAt: true } },
+        charges: { orderBy: { createdAt: 'desc' } },
+      },
     });
-    return this.proposalView(proposal);
+    if (!p) throw new NotFoundException('Proposta não encontrada.');
+    return { ...this.proposalView(p), charges: p.charges.map((c) => this.chargeView(c)) };
+  }
+
+  private chargeView(c: { id: string; status: string; valueCents: number; invoiceUrl: string | null; paidAt: Date | null; asaasPaymentId: string | null; createdAt: Date }) {
+    return { id: c.id, status: c.status, valueCents: c.valueCents, invoiceUrl: c.invoiceUrl, paidAt: c.paidAt, simulated: !c.asaasPaymentId, createdAt: c.createdAt };
+  }
+
+  /**
+   * Vendedor gera (ou recupera) a cobrança da proposta assinada. Idempotente: a mesma proposta tem uma cobrança ativa só;
+   * se a criação no Asaas ficou incerta, a referência `venda:<id>` é consultada antes de criar outra.
+   */
+  async sellerCharge(actor: AuthUser, id: string) {
+    const p = await this.sellerProposal(actor, id);
+    if (p.status === 'CANCELLED') throw new BadRequestException('Proposta cancelada.');
+    if (!['SIGNED', 'PAID'].includes(p.status)) throw new BadRequestException('Assine o contrato com o cliente antes de gerar a cobrança.');
+    const charge = await this.createCharge(p.id);
+    // Confere no Asaas se já caiu (webhook atrasado).
+    if (charge.asaasPaymentId && charge.status !== 'PAID') await this.onAsaasPayment(charge.asaasPaymentId).catch(() => undefined);
+    return this.getProposal(actor, id);
+  }
+
+  sellers(actor: AuthUser) {
+    return this.prisma.user.findMany({
+      where: actor.staffRole === 'SUPER_ADMIN' ? { staffRole: { in: ['SELLER', 'SUPER_ADMIN'] }, active: true } : { id: actor.id },
+      select: { id: true, name: true }, orderBy: { name: 'asc' },
+    });
+  }
+
+  /** Clientes parecidos (mesmo WhatsApp ou nome) no escopo do vendedor, para não cadastrar duas vezes. */
+  async matchLeads(actor: AuthUser, phone?: string, name?: string) {
+    const digits = phoneKey(phone ?? '').slice(-8);
+    const n = name?.trim() ?? '';
+    const or: Prisma.LeadWhereInput[] = [];
+    if (digits.length === 8) or.push({ phone: { endsWith: digits } });
+    if (n.length >= 3) or.push({ restaurantName: { contains: n, mode: 'insensitive' } });
+    if (!or.length) return [];
+    return this.prisma.lead.findMany({
+      where: { ...this.scope(actor), OR: or },
+      select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, city: true, status: true, seller: { select: { name: true } } },
+      orderBy: { updatedAt: 'desc' },
+      take: 8,
+    });
   }
 
   async cancelProposal(actor: AuthUser, id: string) {
@@ -711,7 +827,7 @@ export class VendasService implements OnModuleInit {
       this.prisma.lead.groupBy({ by: ['sellerId', 'status'], _count: true }),
       this.prisma.salesCharge.findMany({
         where: { status: 'PAID', paidAt: { gte: from, lt: to } },
-        include: { proposal: { select: { id: true, sellerId: true, planName: true, monthlyCents: true, discountMonthlyCents: true, billingMode: true, annualTotalCents: true, lead: { select: { restaurantName: true, tenantId: true } } } } },
+        include: { proposal: { select: { id: true, sellerId: true, origin: true, planName: true, monthlyCents: true, discountMonthlyCents: true, billingMode: true, annualTotalCents: true, lead: { select: { restaurantName: true, tenantId: true } } } } },
         orderBy: { paidAt: 'desc' },
       }),
       this.prisma.tenant.findMany({ where: { status: 'ONBOARDING' }, select: { id: true, name: true, createdAt: true, salesLead: { select: { seller: { select: { name: true } } } } }, orderBy: { createdAt: 'asc' } }),
@@ -735,7 +851,7 @@ export class VendasService implements OnModuleInit {
       sellers: bySeller,
       closed: paid.map((c) => ({
         id: c.id, paidAt: c.paidAt, valueCents: c.valueCents, restaurantName: c.proposal.lead.restaurantName, tenantId: c.proposal.lead.tenantId,
-        planName: c.proposal.planName, billingMode: c.proposal.billingMode,
+        planName: c.proposal.planName, billingMode: c.proposal.billingMode, origin: c.proposal.origin,
         // Anual: equivalente mensal do que foi pago (total ÷ 12), para o MRR não inflar.
         monthlyNetCents: c.proposal.billingMode === 'ANNUAL' ? Math.round(c.proposal.annualTotalCents / 12) : c.proposal.monthlyCents - c.proposal.discountMonthlyCents,
         seller: sellers.find((s) => s.id === c.proposal.sellerId)?.name ?? '',

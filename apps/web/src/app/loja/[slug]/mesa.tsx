@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
 import { api, type ApiError } from '@/lib/api';
+import { useRequestKey } from '@/lib/request-key';
 
 /** O que a loja sabe da mesa do QR Code (GET /public/mesa/:token). */
 export interface MesaInfo {
@@ -24,25 +25,9 @@ export interface MesaCartItem {
   notes: string;
 }
 
-/** Faixa da mesa: chamar o garçom, pedir a conta e ver o que já foi pedido. */
-export function MesaBar({ token, info, onInfo }: { token: string; info: MesaInfo; onInfo: (i: MesaInfo) => void }) {
-  const [busy, setBusy] = useState<string | null>(null);
+/** Faixa da mesa: ver o que já foi pedido. A conta é pedida ao garçom, que passa na mesa (sem botão de chamar). */
+export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: MesaInfo) => void }) {
   const [open, setOpen] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  async function call(reason: 'WAITER' | 'BILL') {
-    setBusy(reason);
-    setMsg(null);
-    try {
-      onInfo(await api<MesaInfo>(`/public/mesa/${encodeURIComponent(token)}/call`, { method: 'POST', body: { reason } }));
-      setMsg(reason === 'WAITER' ? 'Pronto! O garçom já foi avisado.' : 'Pronto! O garçom vai trazer a conta.');
-    } catch (e) {
-      setMsg((e as ApiError).message);
-    } finally {
-      setBusy(null);
-    }
-  }
-  const waiting = (r: 'WAITER' | 'BILL') => info.pendingCalls.includes(r);
 
   return (
     <section className="sticky top-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-3" aria-label="Sua mesa">
@@ -51,19 +36,12 @@ export function MesaBar({ token, info, onInfo }: { token: string; info: MesaInfo
           <b>🍽️ {info.tableName}</b>
           <span className="block text-xs text-zinc-600">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
         </p>
-        <button className="btn-ghost bg-white px-3 py-1.5 text-sm" disabled={!!busy || waiting('WAITER')} onClick={() => void call('WAITER')}>
-          {waiting('WAITER') ? '🙋 Garçom a caminho' : '🙋 Chamar garçom'}
-        </button>
-        <button className="btn-ghost bg-white px-3 py-1.5 text-sm" disabled={!!busy || waiting('BILL') || !info.tab} onClick={() => void call('BILL')}>
-          {waiting('BILL') ? '🧾 Conta pedida' : '🧾 Pedir a conta'}
-        </button>
         {info.tab && (
           <button className="text-sm font-medium text-[var(--brand)] underline" onClick={() => setOpen(!open)}>
             Minha conta: {formatBRL(info.tab.totalCents)}
           </button>
         )}
       </div>
-      {msg && <p className="mt-2 text-sm text-emerald-800">{msg}</p>}
       {open && info.tab && (
         <div className="mt-3 rounded-xl bg-white p-3 text-sm shadow-sm">
           <ul className="space-y-1">
@@ -101,6 +79,7 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const subtotal = cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
+  const requestKey = useRequestKey(JSON.stringify(cart.map((i) => [i.productId, i.quantity, i.optionIds, i.notes])));
   const setQty = (key: string, q: number) => {
     const next = q <= 0 ? cart.filter((i) => i.key !== key) : cart.map((i) => (i.key === key ? { ...i, quantity: Math.min(50, q) } : i));
     onCart(next);
@@ -117,6 +96,7 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
         body: {
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           notes: notes.trim() || undefined,
+          requestKey,
         },
       });
       onSent(r.table, r.number);

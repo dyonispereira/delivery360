@@ -66,3 +66,22 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 2. Desconto máximo sem aprovação (hoje 0: só o admin dá desconto).
 3. Texto do contrato: o modelo padrão é RASCUNHO, precisa de revisão do jurídico (fidelidade, multa, foro marcados "A CONFIRMAR").
 4. Verificar o domínio no Resend e configurar `RESEND_API_KEY` no Render.
+
+## Proposta como tela inicial e Visitas (PR #118)
+- `/vendas` abre na aba **Proposta**: planos, módulos avulsos, argumento de venda, modalidade e descontos no centro; resumo fixo à direita
+  (no celular, total e **Continuar para cadastro** no rodapé). Já abre com o plano em destaque escolhido.
+- Etapas: **Plano e valores → Cliente → Confirmar → Assinatura e pagamento**. Voltar não perde nada.
+  No cadastro, o sistema procura lead do mesmo vendedor pelo WhatsApp ou nome (`GET /sales/leads/match`); se achar, o vendedor escolhe
+  "Usar este" ou marca "cadastrar como cliente novo".
+- Confirmar = `POST /sales/proposals` (lead escolhido ou cadastrado na mesma operação). `requestKey` faz o duplo clique devolver a mesma proposta;
+  `expectedClosingCents` diferente do cálculo do servidor devolve 409 (`PRICE_CHANGED`) e a tela pede nova confirmação com o total novo.
+- Depois de assinar, **Gerar cobrança** (`POST /sales/proposals/:id/charge`) cria ou recupera a cobrança única no Asaas (consulta a referência
+  `venda:<id>` antes de criar de novo) e confere se já foi paga.
+- Aba **Visitas**: registrar (estabelecimento, contato, WhatsApp, cidade, data/hora, vendedor, resultado, próximo retorno, observações internas),
+  busca, filtros por período, resultado e vendedor (super admin). 15 resultados em `shared/sales-visits.ts`. Retorno agendado exige data e hora;
+  recusa, concorrente e "Cliente fechou com o Restora360" exigem observação. Edição registra autor e horário (AuditLog `sales_visit`).
+- Visita → proposta: **Gerar proposta** abre o montador ligado à visita (cliente já ligado ou dados da visita para conferir). Se já houver
+  proposta: **Continuar proposta**, **Ir para pagamento** (assinada sem cobrança) ou **Acompanhar pagamento**. A situação comercial
+  (Aguardando pagamento, Cobrança vencida, Pago · Ganho) vem da proposta/cobrança, independente do resultado da visita.
+- A proposta guarda `origin` (LEAD antigas, DIRECT, VISIT) e `visitId`; o painel do admin mostra a origem nas vendas fechadas.
+- Links antigos `/vendas?lead=<id>` abrem o lead na aba Leads.

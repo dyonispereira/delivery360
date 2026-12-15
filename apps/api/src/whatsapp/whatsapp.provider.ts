@@ -3,6 +3,8 @@ export class WhatsappError extends Error {
   constructor(
     message: string,
     readonly status = 502,
+    /** true = nem chegou resposta do servidor (não dá para saber se a mensagem saiu). */
+    readonly network = false,
   ) {
     super(message);
   }
@@ -29,10 +31,11 @@ export interface WhatsappProvider {
   state(instance: string): Promise<WaState | null>;
   ownerPhone(instance: string): Promise<string | null>;
   sendText(instance: string, number: string, text: string): Promise<void>;
+  sendImage?(instance: string, number: string, png: Buffer, caption: string): Promise<void>;
   remove(instance: string): Promise<void>;
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   ok: boolean;
   status: number;
   text(): Promise<string>;
@@ -42,6 +45,9 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
  * Evolution API (código aberto, roda num servidor próprio): WHATSAPP_API_URL + WHATSAPP_API_KEY.
  * Rotas da v2: /instance/create, /instance/connect/:i, /instance/connectionState/:i, /message/sendText/:i.
  */
+/** Tempo máximo de uma chamada ao servidor de WhatsApp (o envio de imagem do informe é o mais lento). */
+export const EVOLUTION_TIMEOUT_MS = 20_000;
+
 export class EvolutionProvider implements WhatsappProvider {
   readonly name = 'evolution';
   private readonly base: string;
@@ -50,6 +56,7 @@ export class EvolutionProvider implements WhatsappProvider {
     baseUrl: string,
     private readonly apiKey: string,
     private readonly fetchImpl: FetchLike = fetch as unknown as FetchLike,
+    private readonly timeoutMs = EVOLUTION_TIMEOUT_MS,
   ) {
     this.base = baseUrl.replace(/\/+$/, '');
   }
@@ -61,9 +68,11 @@ export class EvolutionProvider implements WhatsappProvider {
         method,
         headers: { 'Content-Type': 'application/json', apikey: this.apiKey },
         body: body === undefined ? undefined : JSON.stringify(body),
+        // Servidor do WhatsApp travado não pode segurar os avisos de todas as lojas.
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch {
-      throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503);
+      throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503, true);
     }
     const text = await res.text();
     let json: unknown = {};
@@ -119,6 +128,18 @@ export class EvolutionProvider implements WhatsappProvider {
   async sendText(instance: string, number: string, text: string) {
     const r = await this.call('POST', `/message/sendText/${this.enc(instance)}`, { number, text });
     if (r.status === 404) throw new WhatsappError('WhatsApp da loja não encontrado no servidor.', 404);
+  }
+
+  async sendImage(instance: string, number: string, png: Buffer, caption: string) {
+    const result = await this.call('POST', `/message/sendMedia/${this.enc(instance)}`, {
+      number,
+      mediatype: 'image',
+      mimetype: 'image/png',
+      media: png.toString('base64'),
+      fileName: 'restora360-informe-diario.png',
+      caption,
+    });
+    if (result.status >= 300) throw new WhatsappError('O servidor de WhatsApp não aceitou o informe diário.', result.status);
   }
 
   async remove(instance: string) {

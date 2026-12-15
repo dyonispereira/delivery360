@@ -1,4 +1,4 @@
-import { channelSheets, costSheet, DEFAULT_RATES, paymentFeeBps, unitCost, type CostItem } from '@delivery360/shared';
+import { channelSheets, costSheet, DEFAULT_RATES, MAX_EXTRA_COST_BPS, paymentFeeBps, resultTone, unitCost, type CostItem } from '@delivery360/shared';
 
 const burger: CostItem[] = [
   { name: 'Pão', kind: 'INGREDIENT', costCents: 300 },
@@ -21,6 +21,12 @@ describe('Ficha técnica (CMV)', () => {
     expect(s.profitCents).toBe(3000 - 930 - 300);
     expect(s.resultPct).toBe(59);
     expect(s.cmvHealth).toBe('attention');
+  });
+
+  it('produto pronto (revenda) entra no CMV como ingrediente', () => {
+    const s = costSheet(800, [{ name: 'Coca-Cola lata', kind: 'PRODUCT', costCents: 350 }], rates);
+    expect(s.ingredientsCents).toBe(350);
+    expect(s.cmvCents).toBe(350);
   });
 
   it('outras despesas do produto somam aos impostos e taxas', () => {
@@ -68,5 +74,25 @@ describe('channelSheets (resultado do produto por canal)', () => {
 
   it('sem preço do app usa o preço da loja', () => {
     expect(channelSheets(3000, items, rates, 0, [ifood])[1].sheet.priceCents).toBe(3000);
+  });
+
+  it('cor do lucro segue o sinal, mesmo com CMV alto', () => {
+    // CMV de 45% (alto) e ainda assim lucro positivo: o lucro é verde, não vermelho
+    const s = costSheet(10_000, [{ name: 'Carne', kind: 'INGREDIENT', costCents: 4500 }], { ...DEFAULT_RATES, targetMarginBps: 2000 });
+    expect(s.cmvHealth).toBe('high');
+    expect(resultTone(s.profitCents)).toBe('positive');
+    expect(resultTone(-1)).toBe('negative');
+    expect(resultTone(0)).toBe('neutral');
+  });
+
+  it('outras despesas de 60% (acima do antigo teto de 50%) entram no lucro e no preço sugerido', () => {
+    const rates = { ...DEFAULT_RATES, targetMarginBps: 1000 };
+    const s = costSheet(10_000, [{ name: 'Carne', kind: 'INGREDIENT', costCents: 2000 }], rates, 6000);
+    expect(s.variableCents).toBe(6000);
+    expect(s.profitCents).toBe(2000);
+    // 2000 ÷ (1 − 60% − 10%) = R$ 66,67, arredondado para cima de 10 em 10 centavos
+    expect(s.suggestedPriceCents).toBe(6670);
+    // 90% de despesas + 10% de meta = 100%: sem preço sugerido (nunca divide por zero ou negativo)
+    expect(costSheet(10_000, [{ name: 'Carne', kind: 'INGREDIENT', costCents: 2000 }], rates, MAX_EXTRA_COST_BPS).suggestedPriceCents).toBeNull();
   });
 });

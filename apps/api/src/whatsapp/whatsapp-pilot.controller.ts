@@ -1,4 +1,5 @@
 import { Body, Controller, Headers, HttpCode, NotFoundException, Post, UnauthorizedException } from '@nestjs/common';
+import { parseWhatsappAdCode } from '@delivery360/shared';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Public } from '../access/access.decorators';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,7 +28,8 @@ export class WhatsappPilotController {
     const tester = whatsappNumber(process.env.WHATSAPP_PILOT_TESTER_PHONE ?? '');
     const web = publicWebUrl();
     const provider = this.whatsapp.provider;
-    if (!secret || !storeSlug || !tester || !web || !provider) throw new NotFoundException();
+    const adsEnabled = process.env.WHATSAPP_ADS_ENABLED === 'true';
+    if (!secret || (!adsEnabled && (!storeSlug || !tester)) || !web || !provider) throw new NotFoundException();
 
     const hash = (value: string) => createHash('sha256').update(value).digest();
     if (!token || !timingSafeEqual(hash(token), hash(secret))) throw new UnauthorizedException();
@@ -46,7 +48,10 @@ export class WhatsappPilotController {
     const from = key.remoteJid;
     if (typeof from !== 'string' || !/@(?:s\.whatsapp\.net|lid)$/.test(from)) return { accepted: false };
     const phoneJid = from.endsWith('@lid') ? key.remoteJidAlt : from;
-    if (phoneJid !== `${tester}@s.whatsapp.net`) return { accepted: false };
+    const recipient = typeof phoneJid === 'string' ? /^(55\d{10,11})@s\.whatsapp\.net$/.exec(phoneJid)?.[1] : undefined;
+    const pilot = !!tester && recipient === tester && !!storeSlug;
+    const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
+    if (!recipient || (!pilot && !code)) return { accepted: false };
 
     const account = await this.prisma.whatsappAccount.findUnique({
       where: { instanceName },
@@ -56,17 +61,38 @@ export class WhatsappPilotController {
       },
     });
     const store = account?.tenant.store;
-    if (!account || account.status !== 'CONNECTED' || store?.slug !== storeSlug) return { accepted: false };
+    if (!account || account.status !== 'CONNECTED' || !store || (!code && store.slug !== storeSlug)) return { accepted: false };
+
+    const now = new Date();
+    const date = new Date(`${new Date(now.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10)}T00:00:00Z`);
+    const campaign = code ? await this.prisma.adCampaign.findFirst({
+      where: {
+        tenant: { whatsappAccount: { id: account.id } }, utmCampaign: code, destination: 'WHATSAPP', active: true,
+        AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: date } }] }, { OR: [{ endsAt: null }, { endsAt: { gte: date } }] }],
+      },
+      select: { id: true, platform: true },
+    }) : null;
+    if (code && !campaign) return { accepted: false };
 
     const claim = await this.prisma.whatsappPilotReceipt.createMany({
-      data: { accountId: account.id, messageId: id },
+      data: { accountId: account.id, messageId: id, ...(campaign && { adCampaignId: campaign.id }) },
       skipDuplicates: true,
     });
     if (!claim.count) return { accepted: false };
 
     // A resposta pode ter sido entregue mesmo se o servidor cair durante o envio.
     // Uma nova mensagem de teste permite tentar novamente sem duplicar esta.
-    await provider.sendText(instanceName, tester, `Olá! Aqui é o atendimento automático de ${store.displayName}. Veja o cardápio e faça seu pedido: ${web}/loja/${encodeURIComponent(store.slug)}`);
+    const menu = new URL(`${web}/loja/${encodeURIComponent(store.slug)}`);
+    if (campaign && code) {
+      menu.searchParams.set('utm_source', campaign.platform.toLowerCase());
+      menu.searchParams.set('utm_campaign', code);
+      menu.searchParams.set('utm_medium', 'whatsapp');
+    }
+    await provider.sendText(instanceName, recipient, `Olá! Aqui é o atendimento automático de ${store.displayName}. Veja o cardápio e faça seu pedido: ${menu.href}`);
+    if (campaign) await this.prisma.whatsappPilotReceipt.update({
+      where: { accountId_messageId: { accountId: account.id, messageId: id } },
+      data: { repliedAt: new Date() },
+    });
     return { accepted: true };
   }
 }

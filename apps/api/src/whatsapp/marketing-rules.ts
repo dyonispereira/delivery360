@@ -68,11 +68,18 @@ export function withOptOut(text: string, optOutUrl: string | null): string {
 export interface CustomerStats {
   lastOrderAt: Date | null;
   orders: number;
+  /** Quando autorizou ofertas (cadastro pelo convite, sem pedido ainda). */
+  consentAt?: Date | null;
 }
 
-/** Quem entra numa campanha: todos, ativos (pediram em N dias) ou sumidos (não pedem há N dias). */
+/**
+ * Quem entra numa campanha: todos, ativos (pediram em N dias) ou sumidos (não pedem há N dias).
+ * "Todos" inclui quem se cadastrou pelo convite e ainda não pediu (autorizou há até 365 dias).
+ */
 export function inAudience(c: CustomerStats, audience: Audience, days: number, now: Date): boolean {
-  if (!c.lastOrderAt || c.orders < 1) return false;
+  if (!c.lastOrderAt || c.orders < 1) {
+    return audience === 'ALL' && !!c.consentAt && now.getTime() - c.consentAt.getTime() <= MAX_CONTACT_AGE_DAYS * DAY;
+  }
   const age = now.getTime() - c.lastOrderAt.getTime();
   if (age > MAX_CONTACT_AGE_DAYS * DAY) return false;
   if (audience === 'ACTIVE') return age <= days * DAY;
@@ -97,11 +104,8 @@ export function birthdayToday(day: number | null, month: number | null, now: Dat
   return day === 29 && month === 2 && !leap && t.day === 28;
 }
 
-/** Dia e mês válidos (aniversário sem o ano). */
-export function validBirthday(day: number, month: number): boolean {
-  if (!Number.isInteger(day) || !Number.isInteger(month) || month < 1 || month > 12 || day < 1) return false;
-  return day <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-}
+/** Dia e mês válidos (aniversário sem o ano): regra única em @delivery360/shared. */
+export { validBirthday } from '@delivery360/shared';
 
 /** Chave que impede a mesma mensagem duas vezes. */
 export const dedupeKey = {

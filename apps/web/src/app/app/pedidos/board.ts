@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, printerProfile, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
+import { BRAND_SIGNATURE, CHANNEL_LABELS, formatBRL, orderOrigin, PAYMENT_METHOD_LABELS, printerProfile, totemTicketLine, type DeliveryFailReason, type TotemConsumption, type OrderStatus, type PaymentMethod, type SalesChannel, type ProductionStation } from '@delivery360/shared';
 import { api } from '@/lib/api';
+import { playSound, readSoundPrefs, type AlertSoundPrefs } from './alert-sounds';
 
 export interface BoardOrder {
   id: string;
@@ -45,8 +46,21 @@ export interface BoardOrder {
   deliveryIssue: DeliveryFailReason | null;
   ratingStore: number | null;
   ratingDelivery: number | null;
-  items: { id: string; name: string; quantity: number; totalCents: number; notes: string | null; options: { name: string }[] }[];
+  /** Estação (cozinha/bar) decidida quando o pedido foi liberado para produção. */
+  items: { id: string; name: string; quantity: number; totalCents: number; notes: string | null; station?: string | null; options: { name: string; station?: string | null }[] }[];
   statusHistory: { status: OrderStatus; createdAt: string }[];
+  /** Partes da produção por estação: preparo, pronto e comanda. */
+  stations?: OrderStationPart[];
+}
+
+export interface OrderStationPart {
+  station: ProductionStation;
+  startedAt: string | null;
+  readyAt: string | null;
+  printedAt: string | null;
+  printCount: number;
+  printError: string | null;
+  cancelNoticeAt: string | null;
 }
 
 /** Próximo passo principal de cada status (o botão grande do cartão). */
@@ -106,37 +120,28 @@ export async function unlockSound() {
 export function soundUnlocked() {
   return audioCtx?.state === 'running';
 }
-export function playAlert() {
+/** Toca o aviso com o som, volume e repetição escolhidos neste aparelho (`alert-sounds.ts`). */
+export function playAlert(prefs: AlertSoundPrefs = readSoundPrefs()) {
   if (!audioCtx || audioCtx.state !== 'running') return;
-  const t0 = audioCtx.currentTime;
-  [0, 0.25, 0.5].forEach((offset, i) => {
-    const osc = audioCtx!.createOscillator();
-    const gain = audioCtx!.createGain();
-    osc.type = 'square';
-    osc.frequency.value = i === 2 ? 1320 : 880;
-    gain.gain.setValueAtTime(0.0001, t0 + offset);
-    gain.gain.exponentialRampToValueAtTime(0.25, t0 + offset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + offset + 0.2);
-    osc.connect(gain).connect(audioCtx!.destination);
-    osc.start(t0 + offset);
-    osc.stop(t0 + offset + 0.22);
-  });
+  playSound(audioCtx, prefs);
 }
 
 /**
  * Lê os pedidos a cada `intervalMs` e avisa quando chega pedido novo (status Pago que ainda não tinha sido visto).
  * Na primeira leitura não avisa: o que já estava lá não é novidade.
  */
-export function useBoard(intervalMs: number, onNew?: (orders: BoardOrder[]) => void) {
+export function useBoard(intervalMs: number, onNew?: (orders: BoardOrder[]) => void, query = '') {
   const [orders, setOrders] = useState<BoardOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seen = useRef<Set<string> | null>(null);
   const onNewRef = useRef(onNew);
   onNewRef.current = onNew;
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
   const load = useCallback(async () => {
     try {
-      const list = await api<BoardOrder[]>('/cardapio/orders/board', { tenant: true });
+      const list = await api<BoardOrder[]>(`/cardapio/orders/board${queryRef.current}`, { tenant: true });
       // Agendado avisa duas vezes: quando chega e quando é hora de começar (sai de "Agendados").
       const key = (o: BoardOrder) => `${o.id}:${o.held ? 'held' : 'live'}`;
       const fresh = seen.current ? list.filter((o) => o.status === 'PAID' && !seen.current!.has(key(o))) : [];
@@ -183,7 +188,7 @@ export function setKitchenPrinter(mm: number | undefined, model?: string | null)
 
 /** Comanda para impressora térmica (58 ou 80 mm, como configurado). Abre a janela de impressão do navegador. */
 export function printOrder(o: BoardOrder, storeName: string, markPrinted = true) {
-  const when = new Date(o.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const when = new Date(o.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const items = o.items
     .map(
       (i) => `<div class="row"><b>${i.quantity}x ${esc(i.name)}</b><span>${formatBRL(i.totalCents)}</span></div>
@@ -199,7 +204,7 @@ export function printOrder(o: BoardOrder, storeName: string, markPrinted = true)
         : o.type === 'COUNTER'
           ? `<div><b>BALCÃO (PDV)</b></div>`
           : '<div><b>RETIRADA NO BALCÃO</b></div>';
-  const payment = `${PAYMENT_METHOD_LABELS[o.paymentMethod]}${o.paymentMethod === 'PIX' || o.paymentMethod === 'APP_ONLINE' ? ' (PAGO)' : ''}${o.changeForCents ? ` - troco p/ ${formatBRL(o.changeForCents)}` : ''}`;
+  const payment = `${PAYMENT_METHOD_LABELS[o.paymentMethod]}${o.paymentMethod === 'PIX' || o.paymentMethod === 'CREDIT_CARD' || o.paymentMethod === 'APP_ONLINE' ? ' (PAGO)' : ''}${o.changeForCents ? ` - troco p/ ${formatBRL(o.changeForCents)}` : ''}`;
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${o.number}</title><style>
     @page { size: ${kitchenWidthMm}mm auto; margin: 2mm; }

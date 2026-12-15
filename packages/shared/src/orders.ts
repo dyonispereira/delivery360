@@ -33,11 +33,19 @@ export function formatBRL(cents: number): string {
   return (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
-/** "12,50" ou "12.50" ou "12" -> 1250. Retorna null se inválido. */
+/**
+ * Valor digitado em reais -> centavos. Retorna null se inválido.
+ * "12,50", "12.50" e "12" -> 1250; "1.250,50" -> 125050.
+ * Sem vírgula, ponto seguido de grupos de 3 números é milhar (jeito brasileiro): "1.000" -> 100000, "1.250" -> 125000.
+ */
 export function parseBRL(input: string): number | null {
   const clean = input.replace(/[^\d,.-]/g, '').trim();
   if (!clean) return null;
-  const normalized = clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : clean;
+  const normalized = clean.includes(',')
+    ? clean.replace(/\./g, '').replace(',', '.')
+    : /^\d{1,3}(\.\d{3})+$/.test(clean)
+      ? clean.replace(/\./g, '')
+      : clean;
   const value = Number(normalized);
   if (!Number.isFinite(value) || value < 0) return null;
   return Math.round(value * 100);
@@ -85,6 +93,8 @@ export interface PublicStore {
     coverUrl: string | null;
     whatsapp: string | null;
     isOpen: boolean;
+    /** Fechada pelo horário automático: quando abre (ISO). */
+    opensAt?: string | null;
     acceptsDelivery: boolean;
     acceptsPickup: boolean;
     minOrderCents: number;
@@ -195,6 +205,8 @@ export interface QuoteLoyalty {
   /** Cashback: saldo do cliente e quanto entra neste pedido (se ele marcou para usar). */
   cashback?: { enabled: boolean; balanceCents: number; usedCents: number; bps: number; minOrderCents: number; note: string | null };
   totalCents: number;
+  /** Tem telefone, mas o WhatsApp não foi confirmado: pontos e cashback só aparecem depois do código. */
+  confirmNeeded?: boolean;
 }
 
 export type RewardType = 'FIXED' | 'FREE_DELIVERY' | 'PRODUCT';
@@ -218,10 +230,14 @@ export interface PublicLoyalty {
     next: { name: string; missing: number } | null;
     known: boolean;
   } | null;
+  /** Veio telefone sem a confirmação do WhatsApp: o saldo só aparece depois do código. */
+  confirmNeeded?: boolean;
 }
 
 export interface OrderTracking {
   trackingCode: string;
+  /** Só na criação: o número já tinha cadastro e o aniversário/ofertas só salvam depois de confirmar o WhatsApp. */
+  preferencesPending?: boolean;
   number: number;
   status: OrderStatus;
   type: OrderType;
@@ -262,10 +278,11 @@ export interface OrderTracking {
     /** Pontos deste pedido (ganhos, ou a ganhar quando for entregue). */
     orderPoints: number;
     orderPointsEarned: boolean;
-    balance: number;
+    /** Saldo do cliente; null quando o pedido não foi feito com o WhatsApp confirmado. */
+    balance: number | null;
     referral: { code: string; friendCents: number; referrerPoints: number; minOrderCents: number } | null;
     /** Cashback deste pedido (ganho, ou a ganhar quando for entregue) e o saldo. */
-    cashback?: { orderCents: number; earned: boolean; balanceCents: number; expireDays: number } | null;
+    cashback?: { orderCents: number; earned: boolean; balanceCents: number | null; expireDays: number } | null;
   } | null;
   deliveryFeeCents: number;
   totalCents: number;

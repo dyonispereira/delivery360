@@ -32,6 +32,19 @@ const PDV_MSG = { message: 'Código PDV: use até 40 letras, números, ponto, h�
 const MAX_CENTS = 10_000_000; // R$ 100 mil
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+export class OpeningIntervalDto {
+  @IsInt() @Min(0) @Max(6) weekday: number;
+  @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 18:00).' }) opens: string;
+  @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 23:00).' }) closes: string;
+}
+
+export class HoursExceptionDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Data inválida.' }) date: string;
+  @IsOptional() @IsBoolean() closed?: boolean;
+  @IsOptional() @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 10:00).' }) opens?: string;
+  @IsOptional() @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 16:00).' }) closes?: string;
+}
+
 export class UpdateStoreDto {
   @IsOptional() @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { message: 'Link da loja: use só letras minúsculas, números e hífen (ex.: pizzaria-do-ze).' }) @MinLength(3, { message: 'Link da loja: use pelo menos 3 caracteres.' }) @MaxLength(60, { message: 'Link da loja: use no máximo 60 caracteres.' })
   slug?: string;
@@ -42,6 +55,11 @@ export class UpdateStoreDto {
   @IsOptional() @Matches(/^\d{10,13}$/, { message: 'WhatsApp: só números, com DDD.' }) whatsapp?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsBoolean() isOpen?: boolean;
+  @IsOptional() @IsBoolean() hoursEnabled?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(28) @ValidateNested({ each: true }) @Type(() => OpeningIntervalDto) openingHours?: OpeningIntervalDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => HoursExceptionDto) hoursExceptions?: HoursExceptionDto[];
+  /** Estoque: parar de vender o que não tem insumo (desligado = vende e avisa). */
+  @IsOptional() @IsBoolean() blockOutOfStock?: boolean;
   @IsOptional() @IsBoolean() acceptsDelivery?: boolean;
   @IsOptional() @IsBoolean() acceptsPickup?: boolean;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) minOrderCents?: number;
@@ -113,10 +131,39 @@ export class UpdateCategoryDto {
   @IsOptional() @IsBoolean() active?: boolean;
 }
 
+/** Nova ordem: a lista completa de ids, do primeiro ao último. */
+export class ReorderDto {
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) ids: string[];
+}
+
 export class CostItemDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada item da ficha técnica.' }) @MaxLength(80) name: string;
-  @IsIn(['INGREDIENT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PACKAGING' | 'OTHER';
+  @IsIn(['INGREDIENT', 'PRODUCT', 'PACKAGING', 'OTHER']) kind: 'INGREDIENT' | 'PRODUCT' | 'PACKAGING' | 'OTHER';
   @IsInt() @Min(0) @Max(MAX_CENTS) costCents: number;
+  /** Item que vem de um preparo: o custo é recalculado pelo preparo. */
+  @IsOptional() @IsUUID() prepId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(1000) prepQty?: number;
+  /** Item do estoque: o custo é o custo médio × quantidade, e a venda dá baixa. */
+  @IsOptional() @IsUUID() stockItemId?: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(100_000) stockQty?: number;
+}
+
+export class PrepInputDto {
+  @IsString() @MinLength(1, { message: 'Dê um nome a cada matéria-prima.' }) @MaxLength(80) name: string;
+  @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
+  @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
+  /** Preço de 1 medida. Do estoque pode ter fração de centavo (custo por g/ml). */
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_CENTS) priceCents: number;
+  /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
+  @IsOptional() @IsUUID() stockItemId?: string;
+}
+
+/** Preparo (hambúrguer, molho...): matéria-prima de uma receita e quantas unidades ela rende. */
+export class PrepDto {
+  @IsString() @MinLength(1, { message: 'Dê um nome ao preparo.' }) @MaxLength(80) name: string;
+  @IsInt({ message: 'O rendimento é um número inteiro (ex.: 100).' }) @Min(1, { message: 'O rendimento precisa ser pelo menos 1.' }) @Max(1_000_000) yieldQty: number;
+  @IsOptional() @IsString() @MaxLength(60) yieldLabel?: string;
+  @IsArray() @ArrayMinSize(1, { message: 'Cadastre pelo menos uma matéria-prima.' }) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => PrepInputDto) inputs: PrepInputDto[];
 }
 
 /** Preço em cada app, em centavos. Sem valor = mesmo preço da loja. */
@@ -135,9 +182,10 @@ export class ProductDto {
   @IsOptional() @IsInt() position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsBoolean() available?: boolean;
+  @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
   /** Outras despesas variáveis do produto, em pontos-base (100 = 1%). */
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
@@ -157,8 +205,9 @@ export class UpdateProductDto {
   @IsOptional() @IsInt() position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsBoolean() available?: boolean;
+  @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
@@ -175,6 +224,10 @@ export class OptionGroupDto {
   @IsInt() @Min(0) @Max(50) minSelect: number;
   @IsInt() @Min(1) @Max(50) maxSelect: number;
   @IsOptional() @IsInt() position?: number;
+}
+/** Copiar um grupo de adicionais de outro produto (cópia independente). */
+export class CopyOptionGroupDto {
+  @IsUUID() groupId: string;
 }
 export class UpdateOptionGroupDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;
@@ -217,6 +270,10 @@ export class CustomerInputDto {
   /** Aniversário sem o ano (para a mensagem de parabéns no WhatsApp). */
   @IsOptional() @IsInt() @Min(1) @Max(31) birthDay?: number;
   @IsOptional() @IsInt() @Min(1) @Max(12) birthMonth?: number;
+  /** Marcou "Quero receber ofertas...". Vazio = não tocou (mantém a escolha anterior). */
+  @IsOptional() @IsBoolean() marketingOptIn?: boolean;
+  /** Chave do cliente que confirmou o WhatsApp (sem ela, um cadastro que já existe não muda). */
+  @IsOptional() @IsString() @MaxLength(400) token?: string;
 }
 
 export class AddressInputDto {
@@ -235,6 +292,8 @@ export class AddressInputDto {
 
 export class CreateOrderDto {
   @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
+  /** Chave do checkout para este pedido: mandar de novo (resposta perdida, duplo toque) devolve o mesmo pedido e o mesmo Pix. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
   @ValidateNested() @Type(() => CustomerInputDto) customer: CustomerInputDto;
   @IsOptional() @ValidateNested() @Type(() => AddressInputDto) address?: AddressInputDto;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
@@ -489,12 +548,16 @@ export class CampaignParticipationDto {
 export class TableDto {
   @IsString() @MinLength(1) @MaxLength(40) name: string;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) position?: number;
+  /** Lugares da mesa (referência). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) capacity?: number | null;
 }
 
 export class UpdateTableDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(40) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(10_000) position?: number;
   @IsOptional() @IsBoolean() active?: boolean;
+  /** Lugares da mesa; null apaga (volta a "não informado"). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) capacity?: number | null;
 }
 
 /** Cria várias mesas de uma vez: "Mesa 1" até "Mesa N" (as que já existem ficam como estão). */
@@ -513,6 +576,8 @@ export class TabItemDto {
 /** Uma rodada lançada pelo garçom: vai direto para a cozinha e soma na conta da mesa. */
 export class TableOrderDto {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TabItemDto) items: TabItemDto[];
+  /** Chave da tela para esta rodada: mandar de novo (resposta perdida, duplo toque) devolve a mesma rodada. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
   @IsOptional() @IsString() @MaxLength(300) notes?: string;
   @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
@@ -520,9 +585,9 @@ export class TableOrderDto {
 export class TableQrDto {
   @IsBoolean() enabled: boolean;
 }
-/** Cliente na mesa: chamar o garçom (WAITER) ou pedir a conta (BILL). */
+/** Cliente na mesa: pedir a conta (BILL). "Chamar garçom" saiu (13/12): o garçom passa na mesa e o pedido vai pelo QR/totem. */
 export class TableCallDto {
-  @IsIn(['WAITER', 'BILL']) reason: 'WAITER' | 'BILL';
+  @IsIn(['BILL']) reason: 'BILL';
 }
 
 const TAB_METHODS = ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as const;
@@ -533,6 +598,13 @@ export class CloseTabDto {
   @IsOptional() @IsIn(TAB_METHODS) paymentMethod?: TabMethod;
   /** Cobrar a taxa de serviço da loja (o cliente pode recusar). */
   @IsOptional() @IsBoolean() serviceFee?: boolean;
+  /**
+   * Pedido ainda na cozinha ao liberar a mesa: FINISH finaliza junto (cliente foi embora);
+   * KEEP deixa a cozinha terminar (sai como viagem ou entrega depois). Sem escolher, a API pergunta.
+   */
+  @IsOptional() @IsIn(['FINISH', 'KEEP']) kitchen?: 'FINISH' | 'KEEP';
+  /** Recebimento externo (maquininha fora do sistema): registra o que falta como cartão e libera a mesa. */
+  @IsOptional() @IsBoolean() external?: boolean;
 }
 
 /** Um pagamento da conta da mesa (um cartão, um Pix, dinheiro). */
@@ -543,7 +615,9 @@ export class TabPaymentDto {
 }
 
 export class UpdateTabDto {
-  @IsBoolean() serviceFee: boolean;
+  @IsOptional() @IsBoolean() serviceFee?: boolean;
+  /** Quantidade real de pessoas na mesa (corrige a do início do atendimento). */
+  @IsOptional() @IsInt() @Min(1) @Max(99) people?: number;
 }
 
 export class ServiceFeeDto {
@@ -618,6 +692,8 @@ export class PdvPaymentDto {
 
 export class PdvSaleDto {
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => TabItemDto) items: TabItemDto[];
+  /** Chave da tela para esta venda: mandar de novo (resposta perdida, duplo clique) devolve a mesma venda. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
   @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
   @IsOptional() @IsString() @MaxLength(60) customerName?: string;
   /** CPF ou CNPJ na nota. */
@@ -629,6 +705,14 @@ export class PdvSaleDto {
   @IsBoolean() kitchen: boolean;
   /** Cupom não fiscal ou NFC-e. */
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
+  /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+}
+
+/** Pix do balcão: valor a cobrar e, se o cliente quiser, o CPF/CNPJ dele. */
+export class PdvPixDto {
+  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
 export class CancelSaleDto {
@@ -694,4 +778,6 @@ export class TotemPayDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
 }

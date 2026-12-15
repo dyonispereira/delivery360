@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   discountPct,
   formatBRL,
+  parseBirthday,
   formatDistance,
   parseBRL,
   rebuildOrder,
@@ -22,7 +23,9 @@ import {
 } from '@delivery360/shared';
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
+import { useRequestKey } from '@/lib/request-key';
 import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
+import { BirthdayField, ConfirmAfterOrder, ConsentField, PhoneConfirm, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -121,8 +124,11 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     const ref = new URLSearchParams(window.location.search).get('indicacao')?.trim().toUpperCase();
     if (ref) save(referralKey(slug), ref);
     setReferral(ref || load<string | null>(referralKey(slug), null));
-    const phone = load<{ phone?: string }>(customerKey, {}).phone?.replace(/\D/g, '') ?? '';
-    api<PublicLoyalty>(`/public/stores/${encodeURIComponent(slug)}/fidelidade${phone.length >= 10 ? `?telefone=${phone}` : ''}`)
+    // Saldo de pontos e cashback só para o número confirmado pelo WhatsApp neste aparelho.
+    const confirmed = loadCustomerSession(slug);
+    api<PublicLoyalty>(`/public/stores/${encodeURIComponent(slug)}/fidelidade${confirmed ? `?telefone=${confirmed.phone}` : ''}`, {
+      headers: confirmed ? { 'x-customer-token': confirmed.token } : undefined,
+    })
       .then(setLoyalty)
       .catch(() => setLoyalty(null));
     api<PublicStore>(`/public/stores/${encodeURIComponent(slug)}`)
@@ -279,6 +285,8 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
           )}
 
           {loyalty?.program && <LoyaltyCard data={loyalty} referral={referral} />}
+
+          {!mesa && <SignupInvite slug={slug} storeName={store.displayName} onToast={setToast} />}
 
           <div className="px-4 pt-4">
             <label className="sr-only" htmlFor="busca">Buscar no cardápio</label>
@@ -662,7 +670,7 @@ function OffBadge({ product, className = '' }: { product: PublicProduct; classNa
 }
 
 const untilLabel = (iso: string | null) =>
-  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
+  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
 
 function ProductImage({ product, className }: { product: PublicProduct; className: string }) {
   if (product.imageUrl) {
@@ -733,7 +741,7 @@ function StoreHeader({ store }: { store: PublicStore['store'] }) {
           className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${store.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
         >
           <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
-          {store.isOpen ? 'Aberto agora' : 'Fechado no momento'}
+          {store.isOpen ? 'Aberto agora' : store.opensAt ? `Fechado · abre ${opensLabel(store.opensAt)}` : 'Fechado no momento'}
         </p>
         {!!store.schedule?.days.length && (
           <p className="ml-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700">
@@ -1069,8 +1077,30 @@ function Checkout({
   const [geoError, setGeoError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [doc, setDoc] = useState(saved.document ?? '');
-  // Aniversário (dia/mês), só quando a loja manda parabéns no WhatsApp.
+  // Cadastro: aniversário (dia/mês) e autorização de ofertas (desmarcada por padrão).
   const [birthday, setBirthday] = useState('');
+  const [optIn, setOptIn] = useState(false);
+  // Número confirmado neste aparelho: mostra o cadastro e permite mudar as preferências.
+  const [profile, setProfile] = useState<{ token: string; profile: CustomerProfile } | null>(null);
+  // Pedido feito com número que já tinha cadastro: confirma o WhatsApp antes de salvar as preferências.
+  const [confirmAfter, setConfirmAfter] = useState<{ url: string; birthday: { day: number; month: number } | null } | null>(null);
+  const phoneDigits = digits(phone);
+  // Chave do número confirmado neste aparelho: libera pontos e cashback na prévia e no pedido.
+  const [customerToken, setCustomerToken] = useState<string | null>(null);
+  useEffect(() => {
+    const s = loadCustomerSession(slug);
+    setCustomerToken(phoneDigits.length >= 10 && s?.phone === phoneDigits ? s.token : null);
+    if (phoneDigits.length < 10 || s?.phone !== phoneDigits) return setProfile(null);
+    let alive = true;
+    void fetchProfile(slug, phoneDigits).then((p) => {
+      if (!alive) return;
+      setProfile(p);
+      if (p?.profile.birthDay && p.profile.birthMonth) setBirthday((b) => b || `${String(p.profile.birthDay).padStart(2, '0')}/${String(p.profile.birthMonth).padStart(2, '0')}`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [slug, phoneDigits]);
   const methods = store.paymentMethods;
   const [method, setMethod] = useState<PaymentMethod | ''>(methods[0] ?? '');
   const [change, setChange] = useState('');
@@ -1107,7 +1137,9 @@ function Checkout({
     setLocating(true);
     setGeoError(null);
     navigator.geolocation.getCurrentPosition(
-      (pos) => void askFee({ lat: pos.coords.latitude, lng: pos.coords.longitude }, false),
+      (pos) =>
+        // Com rua e número já preenchidos, o servidor confere a localização com o endereço (a taxa mostrada é a cobrada).
+        void askFee({ lat: pos.coords.latitude, lng: pos.coords.longitude, ...(street.trim() && number.trim() ? { street: street.trim(), number: number.trim(), neighborhood: neighborhood.trim() || undefined, postalCode: /^\d{5}-?\d{3}$/.test(postalCode) ? postalCode : undefined } : {}) }, false),
       () => {
         setLocating(false);
         setGeoError('Não deu para pegar sua localização. Libere a localização no navegador' + (dist?.addressLookup ? ' ou calcule pelo endereço.' : zones.length ? ' ou escolha o bairro.' : '.'));
@@ -1138,6 +1170,8 @@ function Checkout({
   const [rewardError, setRewardError] = useState<string | null>(null);
   const phoneOk = phone.replace(/\D/g, '').length >= 10 ? phone : '';
   const cartSig = JSON.stringify(cart.map((i) => [i.productId, i.quantity, i.optionIds]));
+  // Mesmo carrinho mandado de novo (a resposta se perdeu): o servidor devolve o pedido que já existe, sem outro Pix.
+  const requestKey = useRequestKey(cartSig);
   // Com cupom ou com desconto especial na loja, quem calcula a conta é o servidor.
   const needsQuote = !!coupon || data.offers.length > 0 || !!loyalty || !!scheduledFor;
   useEffect(() => {
@@ -1164,6 +1198,7 @@ function Checkout({
           useCashback: useCashback || undefined,
           scheduledFor,
         },
+        headers: customerToken ? { 'x-customer-token': customerToken } : undefined,
       });
     const t = setTimeout(async () => {
       try {
@@ -1192,7 +1227,7 @@ function Checkout({
       alive = false;
       clearTimeout(t);
     };
-  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback]);
+  }, [needsQuote, coupon, type, zoneId, geo, phoneOk, method, cartSig, slug, rewardId, referral, scheduledFor, useCashback, customerToken]);
 
   const discount = quote?.coupon ? quote.discountCents : 0;
   const special = quote?.platformDiscountCents ?? 0;
@@ -1224,8 +1259,8 @@ function Checkout({
     if (type === 'DELIVERY' && postalCode && postalCode.length !== 8) return setError('Informe um CEP de oito números.');
     if (when === 'later' && !scheduledFor) return setError('Escolha o dia e o horário do agendamento.');
     if (!method) return setError('Escolha a forma de pagamento.');
-    const bm = birthday.match(/^(\d{1,2})\/(\d{1,2})$/);
-    if (store.askBirthday && birthday.trim() && !bm) return setError('Aniversário: use dia/mês (ex.: 25/03) ou deixe vazio.');
+    const bday = parseBirthday(birthday);
+    if (bday === 'invalid') return setError('Aniversário: essa data não existe. Use dia/mês (ex.: 25/03) ou deixe vazio.');
     const needsDoc = (method === 'PIX' || method === 'CREDIT_CARD') && !!store.pixNeedsDocument;
     if (needsDoc && ![11, 14].includes(doc.replace(/\D/g, '').length)) return setError(`Informe seu CPF para pagar com ${method === 'PIX' ? 'Pix' : 'cartão'}.`);
     if (method === 'CREDIT_CARD') {
@@ -1248,7 +1283,16 @@ function Checkout({
         method: 'POST',
         body: {
           type,
-          customer: { name: name.trim(), phone, ...(needsDoc ? { document: doc } : {}), ...(store.askBirthday && bm ? { birthDay: Number(bm[1]), birthMonth: Number(bm[2]) } : {}) },
+          requestKey,
+          customer: {
+            name: name.trim(),
+            phone,
+            ...(needsDoc ? { document: doc } : {}),
+            ...(bday ? { birthDay: bday.day, birthMonth: bday.month } : {}),
+            // Só manda quando marcou: sem tocar, a escolha anterior continua valendo.
+            ...(optIn ? { marketingOptIn: true } : {}),
+            ...(customerToken ? { token: customerToken } : {}),
+          },
           address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
@@ -1283,11 +1327,22 @@ function Checkout({
         orderId: order.trackingCode,
         items: order.items.map((i) => ({ id: i.productId ?? i.name, name: i.name, priceCents: i.unitPriceCents, quantity: i.quantity })),
       });
-      router.push(`/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`);
+      const url = `/pedido/${order.trackingCode}${cardFailure ? `?cartao=${encodeURIComponent(cardFailure)}` : ''}`;
+      if (order.preferencesPending) setConfirmAfter({ url, birthday: bday });
+      else router.push(url);
     } catch (e) {
-      setError((e as ApiError).message);
+      const uncertain = e instanceof ApiError && (e.status === 0 || e.status >= 500 || (e.status >= 200 && e.status < 300));
+      setError(uncertain
+        ? 'Não conseguimos confirmar o pedido. Se você já pagou, fale com a loja antes de fazer outro pedido.'
+        : (e as ApiError).message);
       setSending(false);
     }
+  }
+
+  if (confirmAfter) {
+    return (
+      <ConfirmAfterOrder slug={slug} phone={phone} name={name.trim()} birthday={confirmAfter.birthday} optIn={optIn} onFinish={() => router.push(confirmAfter.url)} />
+    );
   }
 
   return (
@@ -1352,14 +1407,8 @@ function Checkout({
           <label className="label" htmlFor="c-phone">Telefone (WhatsApp)</label>
           <input id="c-phone" className="input" type="tel" autoComplete="tel" placeholder="(11) 99999-9999" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
-        {store.askBirthday && (
-          <div>
-            <label className="label" htmlFor="c-bday">Aniversário (opcional) 🎁</label>
-            <input id="c-bday" className="input" inputMode="numeric" placeholder="dia/mês, ex.: 25/03" maxLength={5} value={birthday}
-              onChange={(e) => setBirthday(e.target.value.replace(/[^\d/]/g, '').replace(/^(\d{2})(\d)/, '$1/$2'))} />
-            <p className="mt-1 text-xs text-zinc-500">A loja manda um presente no seu WhatsApp no dia.</p>
-          </div>
-        )}
+        <BirthdayField id="c-bday" value={birthday} onChange={setBirthday} />
+        <ConsentField id="c-optin" checked={optIn} onChange={setOptIn} current={profile?.profile.marketing} />
 
         {type === 'DELIVERY' && (
           <>
@@ -1518,6 +1567,16 @@ function Checkout({
             error={rewardError}
             useCashback={useCashback}
             onCashback={setUseCashback}
+            confirm={
+              <PhoneConfirm
+                slug={slug}
+                phone={phone}
+                onConfirmed={(token, p) => {
+                  setCustomerToken(token);
+                  setProfile({ token, profile: p });
+                }}
+              />
+            }
           />
         )}
 
@@ -1566,6 +1625,14 @@ function Checkout({
       </div>
     </Sheet>
   );
+}
+
+/** "hoje às 18:00", "amanhã às 11:00" ou "sábado às 18:00" (Brasília). */
+function opensLabel(iso: string) {
+  const day = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  const d = new Date(iso);
+  const which = day(d) === day(new Date()) ? 'hoje' : day(d) === day(new Date(Date.now() + 86_400_000)) ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' });
+  return `${which} às ${hourLabel(iso)}`;
 }
 
 /** "20:30" no horário de Brasília. */

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { commissionCents, commissionLabel, formatBRL, MAX_COMMISSION_BPS, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
+import { commissionCents, commissionLabel, formatBRL, MAX_COMMISSION_BPS, parseBRL, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { MonthlyBilling } from './billing';
@@ -41,7 +41,7 @@ const monthStart = () => `${today().slice(0, 8)}01`;
 
 /** "2,5" → 250 pontos-base; "0,50" → 50 centavos. */
 const toBps = (v: string) => Math.round(Number(v.replace(',', '.') || 0) * 100);
-const toCents = (v: string) => Math.round(Number(v.replace(',', '.') || 0) * 100);
+const toCents = (v: string) => parseBRL(v) ?? 0;
 const fromHundredths = (n: number) => (n / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
 function RateForm({ initial, onSave, onReset, saving }: { initial: { bps: number; fixedCents: number }; onSave: (r: { bps: number; fixedCents: number }) => void; onReset?: () => void; saving: boolean }) {

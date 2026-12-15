@@ -326,6 +326,121 @@ describe('Portal de vendas (e2e)', () => {
       expect(p.billingMode).toBe('MONTHLY');
       expect(p.closingCents).toBe(p.monthlyCents + p.setupCents);
     });
+
+    describe('visitas e montador central', () => {
+      const visit = (over: Record<string, unknown> = {}) => ({
+        restaurantName: 'Bar do Visitado', contactName: 'Lia', phone: '(65) 98877-6655', city: 'Cuiabá',
+        visitedAt: '2026-12-09T15:00:00-03:00', result: 'DEMO_DONE', notes: 'Gostou do cardápio digital.', ...over,
+      });
+
+      it('registra visita com regras de resultado; outro vendedor não vê; edição fica no histórico', async () => {
+        expect((await as(sellerToken).post('/sales/visits').send(visit({ result: 'RETURN_SCHEDULED' }))).status).toBe(400);
+        expect((await as(sellerToken).post('/sales/visits').send(visit({ result: 'REFUSED', notes: '' }))).status).toBe(400);
+        const v = await as(sellerToken).post('/sales/visits').send(visit({ result: 'RETURN_SCHEDULED', returnAt: '2026-12-12T10:00:00-03:00' }));
+        expect(v.status).toBe(201);
+        expect(v.body).toMatchObject({ result: 'RETURN_SCHEDULED', leadId: null, commercial: null, next: { action: 'GENERATE' } });
+        expect((await as(otherToken).get(`/sales/visits/${v.body.id}`)).status).toBe(404);
+        expect((await as(otherToken).put(`/sales/visits/${v.body.id}`).send(visit())).status).toBe(404);
+        expect((await as(otherToken).get('/sales/visits')).body.find((x: { id: string }) => x.id === v.body.id)).toBeUndefined();
+        const edited = await as(sellerToken).put(`/sales/visits/${v.body.id}`).send(visit({ result: 'NEGOTIATING', notes: 'Quer o anual.' }));
+        expect(edited.status).toBe(200);
+        expect(edited.body.history.map((h: { action: string }) => h.action)).toEqual(['sales.visit_create', 'sales.visit_update']);
+        expect(edited.body.history[1]).toMatchObject({ by: 'bia', before: { result: 'RETURN_SCHEDULED' }, after: { result: 'NEGOTIATING' } });
+        // Busca e filtros.
+        expect((await as(sellerToken).get('/sales/visits?q=visitado&result=NEGOTIATING&from=2026-12-09&to=2026-12-09')).body).toHaveLength(1);
+        expect((await as(sellerToken).get('/sales/visits?q=visitado&from=2026-12-10')).body).toHaveLength(0);
+        // Outra visita ao mesmo lugar fica separada e aparece no histórico do cliente.
+        const second = (await as(sellerToken).post('/sales/visits').send(visit({ result: 'FIRST_CONTACT', visitedAt: '2026-12-02T10:00:00-03:00' }))).body;
+        expect((await as(sellerToken).get(`/sales/visits/${v.body.id}`)).body.otherVisits.map((o: { id: string }) => o.id)).toContain(second.id);
+      });
+
+      it('visita sem lead → proposta (cadastro na hora) → aceite → cobrança → pagamento confirmado; repetições não duplicam', async () => {
+        const { plan } = await catalogPick();
+        const v = (await as(sellerToken).post('/sales/visits').send(visit({ restaurantName: 'Pastel da Visita', phone: '65912340001' }))).body;
+        // Antes de cadastrar, o vendedor procura o cliente.
+        expect((await as(sellerToken).get('/sales/leads/match?phone=65912340001&name=Pastel')).body).toHaveLength(0);
+        const catalog = (await as(sellerToken).get('/sales/catalog')).body;
+        const expected = plan.setupCents + plan.monthlyCents;
+        expect(catalog.plans.find((p: { id: string }) => p.id === plan.id).monthlyCents).toBe(plan.monthlyCents);
+        const body = {
+          planId: plan.id, moduleCodes: [], discountMonthlyCents: 0, discountSetupCents: 0, billingMode: 'MONTHLY', visitId: v.id, requestKey: `conv-${v.id}`,
+          lead: { restaurantName: 'Pastel da Visita', contactName: 'Lia', phone: '65912340001', city: 'Cuiabá' },
+        };
+        // Preço diferente do que a tela mostrou: pede nova confirmação, nada é criado.
+        const stale = await as(sellerToken).post('/sales/proposals').send({ ...body, expectedClosingCents: expected + 100 });
+        expect(stale.status).toBe(409);
+        expect(stale.body).toMatchObject({ code: 'PRICE_CHANGED', closingCents: expected });
+        expect(await prisma.lead.count({ where: { restaurantName: 'Pastel da Visita' } })).toBe(0);
+        // Três cliques ao mesmo tempo: uma proposta e um lead.
+        const tries = await Promise.all([1, 2, 3].map(() => as(sellerToken).post('/sales/proposals').send({ ...body, expectedClosingCents: expected })));
+        tries.forEach((r) => expect(r.status).toBe(201));
+        expect(new Set(tries.map((r) => r.body.id)).size).toBe(1);
+        const p = tries[0].body;
+        expect(p).toMatchObject({ origin: 'VISIT', visitId: v.id, closingCents: expected });
+        expect(await prisma.lead.count({ where: { restaurantName: 'Pastel da Visita' } })).toBe(1);
+        const lead = await prisma.lead.findFirstOrThrow({ where: { restaurantName: 'Pastel da Visita' } });
+        expect(lead).toMatchObject({ source: 'Visita', status: 'PROPOSAL' });
+        expect((await as(sellerToken).get(`/sales/visits/${v.id}`)).body).toMatchObject({ leadId: lead.id, next: { action: 'CONTINUE', proposalId: p.id } });
+        // Outro vendedor não usa a visita nem a proposta.
+        expect((await as(otherToken).post('/sales/proposals').send({ ...body, requestKey: undefined, leadId: lead.id, lead: undefined })).status).toBe(404);
+        expect((await as(otherToken).get(`/sales/proposals/${p.id}`)).status).toBe(404);
+        expect((await as(otherToken).post(`/sales/proposals/${p.id}/charge`)).status).toBe(404);
+
+        // Cliente aceitou: registra o aceite (observação obrigatória). Ainda sem pagamento.
+        expect((await as(sellerToken).put(`/sales/visits/${v.id}`).send(visit({ restaurantName: 'Pastel da Visita', phone: '65912340001', result: 'ACCEPTED', notes: '' }))).status).toBe(400);
+        const acc = (await as(sellerToken).put(`/sales/visits/${v.id}`).send(visit({ restaurantName: 'Pastel da Visita', phone: '65912340001', result: 'ACCEPTED', notes: 'Fechou mensal; implantação na segunda.' }))).body;
+        expect(acc.acceptedAt).toBeTruthy();
+        expect(acc.commercial.code).toBe('PROPOSAL');
+
+        // Cobrança antes de assinar: não pode.
+        expect((await as(sellerToken).post(`/sales/proposals/${p.id}/charge`)).status).toBe(400);
+        await sign(p.id, person('visita'));
+        expect((await as(sellerToken).get(`/sales/visits/${v.id}`)).body.next.action).toBe('PAY');
+        // Vendedor gera a cobrança (cliques repetidos = uma no Asaas).
+        const charges = await Promise.all([1, 2, 3].map(() => as(sellerToken).post(`/sales/proposals/${p.id}/charge`)));
+        charges.forEach((r) => expect([200, 409]).toContain(r.status));
+        const ok = (await as(sellerToken).post(`/sales/proposals/${p.id}/charge`)).body;
+        expect(ok.charges[0]).toMatchObject({ status: 'PENDING', valueCents: expected, invoiceUrl: 'https://sandbox.asaas.com/i/x' });
+        expect(asaas.filter((c) => c.method === 'POST' && c.url.endsWith('/payments') && c.body?.externalReference === `venda:${p.id}`)).toHaveLength(1);
+        const waiting = (await as(sellerToken).get(`/sales/visits/${v.id}`)).body;
+        expect(waiting).toMatchObject({ result: 'ACCEPTED', commercial: { label: 'Aguardando pagamento' }, next: { action: 'TRACK' } });
+
+        // Asaas confirma (webhook repetido).
+        const charge = await prisma.salesCharge.findFirstOrThrow({ where: { proposalId: p.id } });
+        payments.get(charge.asaasPaymentId!)!.status = 'RECEIVED';
+        const hook = () => http().post('/public/webhooks/asaas-platform').set('asaas-access-token', 'w'.repeat(40)).send({ event: 'PAYMENT_RECEIVED', payment: { id: charge.asaasPaymentId } });
+        await Promise.all([hook(), hook()]);
+        const done = (await as(sellerToken).get(`/sales/visits/${v.id}`)).body;
+        expect(done).toMatchObject({ result: 'ACCEPTED', commercial: { code: 'PAID' }, next: { action: 'DONE' }, lead: { status: 'WON' } });
+        expect(await prisma.salesCharge.count({ where: { proposalId: p.id } })).toBe(1);
+        expect((await prisma.proposal.findUniqueOrThrow({ where: { id: p.id } })).origin).toBe('VISIT');
+        // Repetir a conversão depois de pago não cria nada novo.
+        expect((await as(sellerToken).post('/sales/proposals').send({ ...body, expectedClosingCents: expected })).body.id).toBe(p.id);
+        const ov = (await as(adminToken).get('/admin/sales/overview')).body;
+        expect(ov.closed.find((s: { restaurantName: string }) => s.restaurantName === 'Pastel da Visita')).toMatchObject({ origin: 'VISIT' });
+      });
+
+      it('visita com lead existente reaproveita o cliente; fluxo direto sem lead', async () => {
+        const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Lanche Existente', contactName: 'Edu', phone: '65912340002' })).body;
+        expect((await as(sellerToken).get('/sales/leads/match?phone=+55 65 91234-0002')).body.map((l: { id: string }) => l.id)).toEqual([lead.id]);
+        expect((await as(otherToken).get('/sales/leads/match?phone=65912340002')).body).toHaveLength(0);
+        // Lead de outro vendedor não pode ser vinculado.
+        expect((await as(otherToken).post('/sales/visits').send(visit({ leadId: lead.id }))).status).toBe(404);
+        const v = (await as(sellerToken).post('/sales/visits').send(visit({ restaurantName: 'Lanche Existente', phone: '65912340002', leadId: lead.id, result: 'QUOTE_REQUESTED' }))).body;
+        const p = (await as(sellerToken).post('/sales/proposals').send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0, visitId: v.id, leadId: lead.id })).body;
+        expect(p).toMatchObject({ leadId: lead.id, origin: 'VISIT', visitId: v.id });
+        expect(await prisma.lead.count({ where: { restaurantName: 'Lanche Existente' } })).toBe(1);
+        // Retomar: a proposta volta com a seleção.
+        const again = (await as(sellerToken).get(`/sales/proposals/${p.id}`)).body;
+        expect(again).toMatchObject({ moduleCodes: ['cardapio'], lead: { id: lead.id }, status: 'SENT' });
+
+        const direct = (await as(sellerToken).post('/sales/proposals').send({
+          moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0, lead: { restaurantName: 'Direto da Silva', contactName: 'Ana', phone: '65912340003' },
+        })).body;
+        expect(direct).toMatchObject({ origin: 'DIRECT', visitId: null });
+        expect((await as(sellerToken).post('/sales/proposals').send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).status).toBe(400);
+      });
+    });
   });
 
   it('argumento de venda: padrão no catálogo, admin edita, vazio volta ao padrão', async () => {

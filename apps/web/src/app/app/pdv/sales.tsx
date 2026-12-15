@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 const FISCAL_LABEL: Record<string, string> = { AUTHORIZED: 'NFC-e autorizada', CANCELLED: 'NFC-e cancelada', REJECTED: 'NFC-e recusada', PROCESSING: 'NFC-e em processamento' };
 
 /** Vendas do caixa aberto: reimprimir, ver o PDF, emitir a NFC-e depois e cancelar (dono/gerente). */
-export function SalesList({ canManage, nfceAvailable }: { canManage: boolean; nfceAvailable: boolean }) {
+export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: boolean; nfceAvailable: boolean; /** Avisa o PDV para atualizar cabeçalho e caixa. */ onChange?: () => void }) {
   const [rows, setRows] = useState<PdvSaleRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export function SalesList({ canManage, nfceAvailable }: { canManage: boolean; nf
                     {r.customerName !== 'Balcão' && <span className="font-normal text-zinc-500"> · {r.customerName}</span>}
                   </p>
                   <p className="text-xs text-zinc-500">
-                    {new Date(r.createdAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · {r.payments}
+                    {new Date(r.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · {r.payments}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -102,6 +102,8 @@ export function SalesList({ canManage, nfceAvailable }: { canManage: boolean; nf
           onDone={() => {
             setCancelling(null);
             void load();
+            // Cancelou: cabeçalho, total do caixa, canceladas e troco recalculam na hora (sem recarregar).
+            onChange?.();
           }}
         />
       )}

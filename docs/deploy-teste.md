@@ -58,7 +58,7 @@ O cliente recebe no WhatsApp cada etapa do pedido (aprovado, em preparo, aguarda
 
 Para isso o Restora360 usa um servidor [Evolution API](https://github.com/EvolutionAPI/evolution-api) (código aberto), que mantém o WhatsApp de cada loja conectado. Ele precisa ficar ligado o tempo todo, então **não** roda no plano grátis do Render (que dorme depois de 15 minutos).
 
-1. Suba a Evolution API v2 (imagem Docker oficial, veja o README do projeto) num serviço sempre ligado, por exemplo Render Starter ou uma VPS. Ela precisa de um Postgres próprio (`DATABASE_PROVIDER=postgresql` e `DATABASE_CONNECTION_URI`) e de uma chave (`AUTHENTICATION_API_KEY`).
+1. Suba a Evolution API v2 (imagem Docker oficial) num serviço sempre ligado. A produção usa um Private Service no Render: veja `docs/whatsapp-servidor.md`. Ela precisa de um Postgres próprio (`DATABASE_PROVIDER=postgresql` e `DATABASE_CONNECTION_URI`) e de uma chave (`AUTHENTICATION_API_KEY`).
 2. No serviço `delivery360` do Render, preencha `WHATSAPP_API_URL` (endereço da Evolution, por exemplo `https://evolution.suaempresa.com.br`) e `WHATSAPP_API_KEY` (a mesma `AUTHENTICATION_API_KEY`).
 3. Faça o deploy e, no painel da loja, clique em **Conectar WhatsApp** e leia o QR Code com o celular da loja.
 

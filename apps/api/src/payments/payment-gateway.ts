@@ -48,7 +48,14 @@ export interface PaymentGateway {
    * Os dados do cartão só passam pela memória do servidor a caminho do gateway: nunca são gravados nem logados.
    */
   payCard(externalId: string, input: PayCardInput): Promise<PayCardResult>;
+  /** Busca de novo o QR Code de um Pix que saiu sem ele (ex.: a conta não tinha chave Pix na hora). null = ainda sem código. */
+  pixCode?(externalId: string): Promise<{ pixCopyPaste: string; pixQrImage: string | null } | null>;
+  /** Consulta a cobrança no gateway (reserva para quando o aviso do webhook atrasa ou não chega). */
+  chargeStatus(externalId: string): Promise<ChargeStatus>;
 }
+
+/** paid: já caiu (feeCents = taxa do gateway, quando informada). pending: cartão ainda em análise antifraude. */
+export type ChargeStatus = { paid: boolean; feeCents?: number; pending?: boolean };
 
 export interface PayCardInput {
   card: CardData;
@@ -95,6 +102,11 @@ export class FakePaymentGateway implements PaymentGateway {
 
   async cancelCharge() {}
 
+  /** No teste o pagamento só cai pelo "simular pagamento". */
+  async chargeStatus(): Promise<ChargeStatus> {
+    return { paid: false };
+  }
+
   async payCard(_externalId: string, input: PayCardInput): Promise<PayCardResult> {
     if (TEST_DECLINED_CARDS.includes(input.card.number)) throw new AsaasError('Transação não autorizada. Verifique os dados do cartão ou use outro cartão.', 400);
     return { outcome: 'paid' };
@@ -140,7 +152,7 @@ export class AsaasGateway implements PaymentGateway {
     const document = input.customer.document;
     if (!document) throw new Error('CPF obrigatório para pagar pelo Asaas.');
     let customer = input.customer.gatewayCustomerId ?? (await this.client.findCustomerByDocument(document));
-    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone });
+    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone || undefined });
     const { payment, feeCents } = await this.createWithSplit(
       {
         customer,
@@ -169,8 +181,19 @@ export class AsaasGateway implements PaymentGateway {
     }
   }
 
+  async pixCode(externalId: string) {
+    const qr = await this.client.pixQrCode(externalId);
+    return qr?.payload ? { pixCopyPaste: qr.payload, pixQrImage: qr.encodedImage || null } : null;
+  }
+
   async cancelCharge(externalId: string) {
     await this.client.deletePayment(externalId);
+  }
+
+  async chargeStatus(externalId: string): Promise<ChargeStatus> {
+    const p = await this.client.getPayment(externalId);
+    if (!PAID_STATUSES.includes(p.status)) return { paid: false, pending: p.status === 'AWAITING_RISK_ANALYSIS' };
+    return { paid: true, feeCents: p.netValue != null ? Math.max(0, Math.round((p.value - p.netValue) * 100)) : 0 };
   }
 
   async payCard(externalId: string, input: PayCardInput): Promise<PayCardResult> {

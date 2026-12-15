@@ -48,7 +48,7 @@ describe('WhatsApp marketing: campanhas, automações e sair da lista (e2e)', ()
   const order = async (name: string, phone: string, extra: Record<string, unknown> = {}) => {
     const res = await http()
       .post(`/public/stores/${slug}/orders`)
-      .send({ type: 'PICKUP', customer: { name, phone, ...extra }, items: [{ productId: product, quantity: 1 }], paymentMethod: 'CASH_ON_DELIVERY' });
+      .send({ type: 'PICKUP', customer: { name, phone, marketingOptIn: true, ...extra }, items: [{ productId: product, quantity: 1 }], paymentMethod: 'CASH_ON_DELIVERY' });
     if (res.status !== 201) throw new Error(JSON.stringify(res.body));
     return prisma.order.findUniqueOrThrow({ where: { trackingCode: res.body.trackingCode } });
   };

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -49,6 +49,15 @@ export class ProposalDto {
 
   /** Anual à vista: desconto em pontos-base (3500 = 35%). Sem valor = oferta padrão do admin. */
   @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDiscountBps?: number;
+
+  /** Visita que originou a proposta (conversão). */
+  @IsOptional() @IsUUID() visitId?: string;
+
+  /** Chave gerada pela tela a cada confirmação: repetir o pedido devolve a mesma proposta. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) requestKey?: string;
+
+  /** Total que o vendedor viu na tela. Se o servidor calcular outro, pede nova confirmação. */
+  @IsOptional() @IsInt() @Min(0) expectedClosingCents?: number;
 }
 
 /** Dados do contratante, preenchidos pelo cliente na página da proposta. */
@@ -117,4 +126,34 @@ export class SalesPitchDto {
 
   @IsOptional() @IsString() @MaxLength(200)
   hook?: string | null;
+}
+
+export const VISIT_RESULT_VALUES = [
+  'SCHEDULED', 'PLACE_CLOSED', 'OWNER_ABSENT', 'FIRST_CONTACT', 'DEMO_DONE', 'QUOTE_REQUESTED', 'QUOTE_LEFT', 'WILL_ANALYZE',
+  'WAITING_PARTNER', 'RETURN_SCHEDULED', 'NEGOTIATING', 'POSTPONED', 'REFUSED', 'COMPETITOR', 'ACCEPTED',
+] as const;
+
+/** Visita ao estabelecimento. Pode vir ligada a um lead ou só com os dados do contato (vincula depois). */
+export class VisitDto {
+  @IsString() @Length(2, 120, { message: 'Informe o estabelecimento.' }) restaurantName: string;
+  @IsString() @Length(2, 120, { message: 'Informe o nome do contato.' }) contactName: string;
+  @IsString() @Matches(/^[\d\s()+-]{10,20}$/, { message: 'WhatsApp inválido.' }) phone: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsISO8601({}, { message: 'Informe a data e a hora da visita.' }) visitedAt: string;
+  @IsIn(VISIT_RESULT_VALUES, { message: 'Escolha o resultado da visita.' }) result: (typeof VISIT_RESULT_VALUES)[number];
+  @IsOptional() @IsString() @MaxLength(4000) notes?: string;
+  @IsOptional() @IsISO8601({}, { message: 'Data do retorno inválida.' }) returnAt?: string | null;
+  @IsOptional() @IsUUID() leadId?: string | null;
+  /** Só o super admin escolhe outro vendedor; o vendedor fica sempre como responsável. */
+  @IsOptional() @IsUUID() sellerId?: string;
+}
+
+/** Proposta pelo montador central: cliente escolhido (leadId) ou cadastrado agora (lead). */
+export class DirectProposalDto extends ProposalDto {
+  @IsOptional() @IsUUID() leadId?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LeadDto)
+  lead?: LeadDto;
 }

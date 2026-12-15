@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
@@ -7,6 +7,10 @@ import { AsaasGateway, FakePaymentGateway, type PaymentGateway } from './payment
 import { open, seal } from './secret-box';
 import { CommissionService, platformWalletId } from './commission.service';
 import { commissionLabel } from '@delivery360/shared';
+
+/** Sem chave Pix ativa o Asaas não gera o QR Code: o cliente só veria o link da fatura. */
+export const PIX_KEY_MISSING =
+  'Esta conta do Asaas ainda não tem chave Pix ativa. Cadastre uma chave Pix no Asaas (área Pix > Minhas chaves) e conecte de novo. Sem ela o cliente não recebe o QR Code do Pix.';
 
 /** Endereço que o Asaas chama a cada pagamento (precisa ser público). */
 export const asaasWebhookUrl = (tenantId: string) => {
@@ -19,7 +23,7 @@ export const asaasWebhookUrl = (tenantId: string) => {
  * (a Restora360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
  */
 @Injectable()
-export class PaymentAccountsService {
+export class PaymentAccountsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(PaymentAccountsService.name);
   /** Troca nos testes para não chamar o Asaas de verdade. */
   fetchImpl: FetchLike | undefined;
@@ -83,6 +87,8 @@ export class PaymentAccountsService {
     const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
     try {
       const info = await client.accountInfo();
+      // Confere antes de mexer no webhook: conta sem chave Pix não é conectada (nem troca a que já estava).
+      if (!(await client.activePixKeys()).length) throw new BadRequestException(PIX_KEY_MISSING);
       // Reconectar: tira o webhook antigo para o Asaas não avisar duas vezes.
       if (before?.webhookId) await this.dropWebhook(before.apiKeyEncrypted, before.sandbox, before.webhookId);
       const webhookToken = randomBytes(32).toString('base64url');
@@ -103,6 +109,30 @@ export class PaymentAccountsService {
     }
     await this.audit.log({ tenantId, userId, action: 'payments.connect', entity: 'payment_account', after: { provider: 'asaas', sandbox: dto.sandbox } });
     return this.status(tenantId);
+  }
+
+  onApplicationBootstrap() {
+    if (process.env.NODE_ENV === 'test') return;
+    // Sem segurar a subida da API.
+    setTimeout(() => void this.upgradeWebhooks().catch((e) => this.logger.error(e)), 30_000).unref();
+  }
+
+  /**
+   * Contas conectadas antes dos avisos de estorno: acrescenta esses avisos no webhook que já existe.
+   * Idempotente (manda a lista completa); roda ao ligar a API. Conta com erro fica para a próxima vez.
+   */
+  async upgradeWebhooks() {
+    const accounts = await this.prisma.paymentAccount.findMany({ where: { webhookId: { not: null } }, select: { tenantId: true, apiKeyEncrypted: true, sandbox: true, webhookId: true } });
+    let ok = 0;
+    for (const a of accounts) {
+      try {
+        await this.client(open(a.apiKeyEncrypted), a.sandbox).updateWebhookEvents(a.webhookId!);
+        ok++;
+      } catch (e) {
+        this.logger.warn(`Não consegui atualizar os avisos do webhook do Asaas da loja ${a.tenantId}: ${(e as Error).message}`);
+      }
+    }
+    return { total: accounts.length, ok };
   }
 
   async disconnect(tenantId: string, userId: string) {

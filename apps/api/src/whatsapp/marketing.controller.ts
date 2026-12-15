@@ -38,6 +38,12 @@ export class OptOutDto {
 export class MarketingController {
   constructor(private readonly marketing: MarketingService) {}
 
+  /** Quantos clientes autorizaram ofertas (sem nomes nem telefones). */
+  @Get('consent')
+  consent(@CurrentTenant() t: TenantContext) {
+    return this.marketing.consentSummary(t.tenantId);
+  }
+
   @Get('campaigns')
   list(@CurrentTenant() t: TenantContext) {
     return this.marketing.listCampaigns(t.tenantId);

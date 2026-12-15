@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { MODULES } from '@delivery360/shared';
 import { CurrentTenant, CurrentUser, RequireModule, StaffOnly, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { trafficReportPdf } from './report-pdf';
-import { AdCampaignDto, AdMetricsDto, ImportCsvDto, MonthQuery, ReportQuery } from './trafego.dto';
+import { AdCampaignDto, AdMetricsDto, ImportCsvDto, MetaAccountDto, MetaSyncDto, MonthQuery, ReportQuery } from './trafego.dto';
 import { monthRange, TrafegoService } from './trafego.service';
 
 const UUID = new ParseUUIDPipe();
@@ -56,6 +56,22 @@ export class AdminTrafegoController {
   @Post(':tenantId/campanhas')
   create(@CurrentUser() u: AuthUser, @Param('tenantId', UUID) tenantId: string, @Body() dto: AdCampaignDto) {
     return this.trafego.create(u, tenantId, dto);
+  }
+
+  @Put(':tenantId/meta')
+  metaAccount(@CurrentUser() u: AuthUser, @Param('tenantId', UUID) tenantId: string, @Body() dto: MetaAccountDto) {
+    return this.trafego.setMetaAccount(u, tenantId, dto.adAccountId);
+  }
+
+  @Get(':tenantId/meta/campanhas')
+  metaCampaigns(@CurrentUser() u: AuthUser, @Param('tenantId', UUID) tenantId: string) {
+    return this.trafego.metaCampaigns(u, tenantId);
+  }
+
+  @Post(':tenantId/meta/sincronizar')
+  metaSync(@CurrentUser() u: AuthUser, @Param('tenantId', UUID) tenantId: string, @Body() dto: MetaSyncDto) {
+    if (dto.from && dto.to && dto.from > dto.to) throw new BadRequestException('A data de início é depois do fim.');
+    return this.trafego.syncMetaFor(u, tenantId, dto.from, dto.to);
   }
 
   @Post(':tenantId/importar')

@@ -337,7 +337,7 @@ function PrinterForm() {
 const brands = [...new Set(PRINTER_PROFILES.map((x) => x.brand))];
 
 /** Escolha do modelo (lista pronta). Sem modelo, só a largura do papel. */
-function PrinterPick(props: { title: string; where: string; model: string | null; width: number; onModel: (m: string | null) => void; onWidth: (v: number) => void }) {
+export function PrinterPick(props: { title: string; where: string; model: string | null; width: number; onModel: (m: string | null) => void; onWidth: (v: number) => void }) {
   const profile = printerProfile(props.model);
   return (
     <div className="space-y-2 rounded-xl border border-zinc-200 p-3">

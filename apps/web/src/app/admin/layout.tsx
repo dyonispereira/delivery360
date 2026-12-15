@@ -25,7 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isSuper = user.staffRole === 'SUPER_ADMIN';
   const links = [
     { href: '/admin', label: 'Restaurantes', icon: 'store' as IconName, show: true },
-    { href: '/admin/campanhas', label: 'Campanhas', icon: 'megaphone' as IconName, show: true },
+    { href: '/admin/campanhas', label: 'Campanhas', icon: 'megaphone' as IconName, show: isSuper },
     { href: '/admin/trafego', label: 'Tráfego pago', icon: 'chart' as IconName, show: true },
     { href: '/admin/planos', label: 'Planos', icon: 'ticket' as IconName, show: isSuper },
     { href: '/admin/vendas', label: 'Vendas', icon: 'chart' as IconName, show: isSuper },

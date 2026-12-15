@@ -38,5 +38,5 @@ export function setupApp(app: INestApplication) {
       exceptionFactory: (errors) => new BadRequestException(collect(errors)),
     }));
   const origins = (process.env.CORS_ORIGIN ?? 'http://localhost:3000').split(',').map((o) => o.trim());
-  app.enableCors({ origin: origins, allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id'] });
+  app.enableCors({ origin: origins, allowedHeaders: ['Content-Type', 'Authorization', 'x-tenant-id', 'x-customer-token'] });
 }

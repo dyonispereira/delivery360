@@ -44,7 +44,7 @@ export function Dre() {
         <h2 className="min-w-44 text-center text-lg font-semibold">{monthLabel(month)}</h2>
         <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">›</button>
         {current && <span className="text-xs text-zinc-500">mês em andamento</span>}
-        {data && <span className="ml-auto text-sm text-zinc-600">{data.orders.count} pedidos entregues · ticket médio {formatBRL(data.orders.ticketCents)}</span>}
+        {data && <span className="ml-auto text-sm text-zinc-600">{data.orders.count} pedidos entregues · ticket médio {formatBRL(data.orders.ticketCents)} (valor pago, com taxa de entrega)</span>}
       </div>
       <ErrorBox message={error} />
       {!data ? (
@@ -98,12 +98,38 @@ export function Dre() {
           </table>
         </div>
       )}
+      {data && <ManagerialProfit data={data} />}
       {data && <CmvCompare cmv={data.cmv} />}
       <p className="text-xs text-zinc-500">
         A DRE conta pela competência (o mês a que a receita ou despesa pertence), mesmo que ainda não tenha sido paga. Investimentos, retiradas de sócios e
         gorjetas dos motoboys ficam fora do resultado. Clique em um grupo para ver as contas.
       </p>
     </div>
+  );
+}
+
+/**
+ * Lucro gerencial: o mesmo lucro da DRE, trocando o CMV das compras lançadas pelo custo da ficha técnica
+ * do que foi vendido (sem somar os dois). Mostra quanto sobraria se o estoque fosse reposto pela ficha.
+ */
+function ManagerialProfit({ data }: { data: DreResult }) {
+  const { theoreticalCents, actualCents } = data.cmv;
+  if (!theoreticalCents) return null;
+  const net = data.lines.find((l) => l.key === 'netProfit')?.valueCents ?? 0;
+  const managerial = net + actualCents - theoreticalCents;
+  const noPurchases = actualCents === 0;
+  return (
+    <section className={`card space-y-1 text-sm ${noPurchases ? 'border-amber-300 bg-amber-50' : ''}`}>
+      {noPurchases && (
+        <p className="font-medium text-amber-900">
+          Atenção: nenhuma compra de insumo lançada neste mês. O lucro líquido acima ainda não desconta o custo dos produtos vendidos ({formatBRL(theoreticalCents)} pela ficha técnica).
+        </p>
+      )}
+      <p>
+        <span className="text-zinc-600">Lucro gerencial (CMV pela ficha técnica, no lugar das compras): </span>
+        <b className={managerial < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatBRL(managerial)}</b>
+      </p>
+    </section>
   );
 }
 

@@ -173,9 +173,13 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     expect(res.body[1].description).toBe('Aluguel (2/3)');
     expect(res.body[1].competenceDate.slice(8)).toBe('01');
     const first = res.body[0].id;
-    expect((await owner().post(`/gestao/entries/${first}/pay`).send({ paidAt: today })).body).toEqual({ count: 1 });
+    expect((await owner().post(`/gestao/entries/${first}/pay`).send({ paidAt: '2099-01-01' })).status).toBe(400);
+    expect((await owner().post(`/gestao/entries/${first}/pay`).send({ paidAt: today, method: 'PIX', account: 'Banco do Brasil' })).body).toEqual({ count: 1 });
+    // Baixa registra forma, conta e quem deu a baixa; desfazer limpa tudo.
+    expect(await prisma.financialEntry.findUnique({ where: { id: first } })).toMatchObject({ settleMethod: 'PIX', settleAccount: 'Banco do Brasil', paidByName: expect.any(String) });
     expect((await owner().post(`/gestao/entries/${first}/pay`).send({})).status).toBe(409);
     expect((await owner().post(`/gestao/entries/${first}/reopen`)).status).toBe(200);
+    expect(await prisma.financialEntry.findUnique({ where: { id: first } })).toMatchObject({ status: 'OPEN', settleMethod: null, settleAccount: null, paidByName: null });
     expect((await owner().post('/gestao/entries/pay-many').send({ ids: [first] })).body).toEqual({ count: 1 });
     // automático não muda valor
     const auto = (await owner().get('/gestao/entries?search=Entrega do pedido')).body.items[0];
