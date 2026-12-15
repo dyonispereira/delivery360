@@ -8,6 +8,7 @@ import { Badge, ConfirmButton, ErrorBox, Spinner, Toggle } from '@/components/ui
 import { api } from '@/lib/api';
 import type { Category, Group, Product } from './types';
 import { ImageField } from '@/components/image-field';
+import { SidePanel } from '@/components/side-panel';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 /** ISO → valor do campo datetime-local (hora local). */
@@ -324,15 +325,26 @@ function ProductEditor({
   }
 
   return (
-    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{isNew ? 'Novo produto' : 'Editar produto'}</h2>
-        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
-      </div>
-      <form onSubmit={save} className="space-y-3">
+    <SidePanel
+      title={isNew ? 'Novo produto' : 'Editar produto'}
+      onClose={onClose}
+      footer={
+        canEdit && (
+          <div className="space-y-2">
+            <ErrorBox message={error} />
+            <div className="flex items-center gap-2">
+              <button type="submit" form="product-form" className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
+              <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+              {!isNew && <ConfirmButton question="Apagar? Pedidos antigos continuam no histórico." className="btn-ghost ml-auto text-red-600" onConfirm={remove} />}
+            </div>
+          </div>
+        )
+      }
+    >
+      <form id="product-form" onSubmit={save} className="space-y-3">
         <div>
-          <label className="label">Nome</label>
-          <input className="input" required disabled={!canEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <label className="label" htmlFor="product-name">Nome</label>
+          <input id="product-name" className="input" required autoFocus={isNew} disabled={!canEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </div>
         <div>
           <label className="label">Descrição</label>
@@ -435,18 +447,12 @@ function ProductEditor({
             }}
           />
         )}
-        <ErrorBox message={error} />
-        {canEdit && (
-          <div className="flex gap-2">
-            <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
-            {!isNew && <ConfirmButton question="Apagar? Pedidos antigos continuam no histórico." className="btn-ghost text-red-600" onConfirm={remove} />}
-          </div>
-        )}
+        {!canEdit && <ErrorBox message={error} />}
       </form>
 
       {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} categories={categories} isCombo={!!product.isCombo} />}
       {isNew && <p className="text-xs text-zinc-500">Salve o produto para cadastrar os adicionais (bordas, tamanhos, extras).</p>}
-    </aside>
+    </SidePanel>
   );
 }
 
