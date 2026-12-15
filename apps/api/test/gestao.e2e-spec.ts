@@ -275,6 +275,12 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     expect(wrong.body.message).toContain('CMV aceitável');
     expect((await owner().put('/gestao/settings').send({ cmvTargetBps: 3200, cmvAlertBps: 4500 })).status).toBe(200);
     expect((await owner().get('/cardapio/cost-rates')).body).toMatchObject({ cmvTargetBps: 3200, cmvAlertBps: 4500 });
+    // custo operacional: os três números ou nenhum; R$ 6.000 ÷ 25 ÷ 100 = R$ 2,40 na ficha
+    expect((await owner().put('/gestao/settings').send({ opMonthlyCents: 600_000 })).status).toBe(400);
+    expect((await owner().put('/gestao/settings').send({ opMonthlyCents: 600_000, opWorkDays: 25, opUnitsPerDay: 100 })).status).toBe(200);
+    expect((await owner().get('/cardapio/cost-rates')).body).toMatchObject({ opUnitCostCents: 240 });
+    expect((await owner().put('/gestao/settings').send({ opMonthlyCents: null, opWorkDays: null, opUnitsPerDay: null })).status).toBe(200);
+    expect((await owner().get('/cardapio/cost-rates')).body.opUnitCostCents).toBeNull();
     const pix = await http()
       .post(`/public/stores/${slug}/orders`)
       .send({ type: 'PICKUP', customer: { name: 'Cliente Pix', phone: '11944443333' }, items: [{ productId: ids.product, quantity: 2, optionIds: [ids.bacon] }], paymentMethod: 'PIX' });
@@ -303,6 +309,19 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     expect(m.missingCost).toEqual(['X-Burger']);
     const dre = (await owner().get(`/gestao/dre?from=${month}-01&to=${today}`)).body;
     expect(dre.cmv).toMatchObject({ theoreticalCents: 2160, missingCostItems: 1 });
+  });
+
+  it('custo operacional apurado: despesas da DRE (grupos 4 a 8) ÷ unidades vendidas no mês', async () => {
+    const mes = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
+    const res = await owner().get(`/gestao/custo-operacional/apurado?mes=${mes}`);
+    expect(res.status).toBe(200);
+    const dre = (await owner().get(`/gestao/dre?from=${res.body.from}&to=${res.body.to}`)).body;
+    const expenses = -dre.lines.filter((l: { key: string }) => ['g4', 'g5', 'g6', 'g7', 'g8'].includes(l.key)).reduce((s: number, l: { valueCents: number }) => s + l.valueCents, 0);
+    expect(res.body).toMatchObject({ month: mes, expensesCents: expenses });
+    expect(res.body.units).toBeGreaterThan(0);
+    expect(res.body.workDays).toBeGreaterThanOrEqual(1);
+    if (expenses > 0) expect(res.body.unitCostCents).toBe(Math.round(expenses / res.body.units));
+    expect((await owner().get('/gestao/custo-operacional/apurado?mes=2999-01')).status).toBe(400);
   });
 
   it('venda cancelada não paga imposto', async () => {

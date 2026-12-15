@@ -43,6 +43,8 @@ export interface FinanceRates {
   cmvTargetBps?: number;
   /** CMV aceitável (padrão 40%): acima dele a ficha avisa "CMV alto". */
   cmvAlertBps?: number;
+  /** Custo operacional por unidade vendida (aluguel, pessoal, luz... rateados). Só referência: não entra no CMV. */
+  opUnitCostCents?: number | null;
 }
 
 export const DEFAULT_CMV_TARGET_BPS = 3000;
@@ -62,6 +64,15 @@ export const DEFAULT_RATES: FinanceRates = {
 export function cmvLimits(r: Pick<FinanceRates, 'cmvTargetBps' | 'cmvAlertBps'>): { targetPct: number; alertPct: number } {
   const targetPct = (r.cmvTargetBps || DEFAULT_CMV_TARGET_BPS) / 100;
   return { targetPct, alertPct: Math.max(targetPct, (r.cmvAlertBps || DEFAULT_CMV_ALERT_BPS) / 100) };
+}
+
+/**
+ * Custo operacional por unidade (rateio): despesas do mês ÷ dias trabalhados ÷ unidades vendidas por dia.
+ * Ex.: R$ 6.000 ÷ 25 ÷ 100 = R$ 2,40. Sem os três números (ou com zero) não há rateio.
+ */
+export function opUnitCost(monthlyCents: number | null | undefined, workDays: number | null | undefined, unitsPerDay: number | null | undefined): number | null {
+  if (!monthlyCents || !workDays || !unitsPerDay || monthlyCents <= 0 || workDays <= 0 || unitsPerDay <= 0) return null;
+  return Math.round(monthlyCents / workDays / unitsPerDay);
 }
 
 /** Situação do CMV pelas faixas da loja. */
@@ -102,6 +113,12 @@ export interface CostSheet {
   cmvTargetPriceCents: number | null;
   /** Situação do CMV pelas faixas da loja (padrão: até 30% saudável, acima de 40% alto). */
   cmvHealth: 'good' | 'attention' | 'high' | 'none';
+  /** Custo operacional rateado por unidade (0 = loja não configurou). Não entra no CMV. */
+  opCostCents: number;
+  /** CMV + custo operacional: "custo total estimado" da unidade. */
+  totalCostCents: number;
+  /** Lucro depois de tirar também o custo operacional (null sem rateio configurado). */
+  profitAfterOpCents: number | null;
 }
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
@@ -132,6 +149,9 @@ export function costSheet(priceCents: number, items: CostItem[], rates: FinanceR
     suggestedPriceCents,
     cmvTargetPriceCents: cmvCents > 0 ? Math.ceil((cmvCents * 10_000) / (rates.cmvTargetBps || DEFAULT_CMV_TARGET_BPS) / 10) * 10 : null,
     cmvHealth: cmvCents === 0 ? 'none' : cmvHealthOf(cmvPct, rates),
+    opCostCents: rates.opUnitCostCents ?? 0,
+    totalCostCents: cmvCents + (rates.opUnitCostCents ?? 0),
+    profitAfterOpCents: rates.opUnitCostCents ? profitCents - rates.opUnitCostCents : null,
   };
 }
 

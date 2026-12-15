@@ -310,7 +310,26 @@ export function CostSheetEditor({
           tone={s.profitCents < 0 ? 'text-red-600' : 'text-emerald-700'}
         />
         <Line label="% de resultado" value={fmtPct(s.resultPct)} strong tone={s.profitCents < 0 ? 'text-red-600' : 'text-emerald-700'} />
+        {s.profitAfterOpCents !== null && (
+          <>
+            <div className="my-1 border-t border-dashed border-zinc-200" />
+            <Line label="Custo operacional (estimado, rateio)" value={`− ${formatBRL(s.opCostCents)}`} />
+            <Line label="Custo total estimado (CMV + operacional)" value={formatBRL(s.totalCostCents)} strong />
+            <Line
+              label="Lucro depois do custo operacional"
+              value={formatBRL(s.profitAfterOpCents)}
+              strong
+              tone={s.profitAfterOpCents < 0 ? 'text-red-600' : 'text-emerald-700'}
+            />
+          </>
+        )}
       </dl>
+      {s.profitAfterOpCents !== null && (
+        <p className="text-xs text-zinc-500">
+          O custo operacional é o rateio de aluguel, pessoal, luz etc. por unidade vendida (Gestão, Impostos e taxas). É uma estimativa: não entra no CMV nem na DRE.
+          {extraBps > 0 && <span className="font-medium text-amber-700"> Atenção: com &quot;outras despesas&quot; e rateio juntos, confira se o mesmo custo não está sendo contado duas vezes.</span>}
+        </p>
+      )}
 
       <p className={`rounded-lg px-3 py-2 text-xs font-medium ${health[0]}`}>{health[1]}</p>
       {s.cmvTargetPriceCents !== null && (

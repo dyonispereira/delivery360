@@ -1494,6 +1494,13 @@ model FinanceSettings {
   employerInssBps      Int      @default(0) @map("employer_inss_bps")
   /// Dia do pagamento do salário no mês seguinte (ex.: 5).
   payDay               Int      @default(5) @map("pay_day")
+  /// Custo operacional por unidade vendida (CMV-01): despesas do mês ÷ dias trabalhados ÷ unidades por dia.
+  /// Vazio = não mostra na ficha. Não lança nada no financeiro: é só referência de custo.
+  opMonthlyCents       Int?     @map("op_monthly_cents")
+  opWorkDays           Int?     @map("op_work_days")
+  opUnitsPerDay        Int?     @map("op_units_per_day")
+  /// Mês (AAAA-MM) de onde vieram os números quando o dono usou "o mês passado" da DRE.
+  opSourceMonth        String?  @map("op_source_month")
   updatedAt            DateTime @updatedAt @map("updated_at")
   tenant               Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 

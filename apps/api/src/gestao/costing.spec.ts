@@ -1,4 +1,4 @@
-import { channelSheets, cmvHealthOf, cmvLimits, costSheet, DEFAULT_RATES, paymentFeeBps, unitCost, type CostItem, type FinanceRates } from '@delivery360/shared';
+import { channelSheets, cmvHealthOf, cmvLimits, costSheet, opUnitCost, DEFAULT_RATES, paymentFeeBps, unitCost, type CostItem, type FinanceRates } from '@delivery360/shared';
 
 const burger: CostItem[] = [
   { name: 'Pão', kind: 'INGREDIENT', costCents: 300 },
@@ -101,5 +101,22 @@ describe('CMV-alvo e CMV aceitável da loja', () => {
     // 9,00 ÷ 35% = 25,714... arredonda para cima em 10 centavos
     expect(costSheet(2500, items, { ...base, cmvTargetBps: 3500 }).cmvTargetPriceCents).toBe(2580);
     expect(costSheet(2500, [], base).cmvTargetPriceCents).toBeNull();
+  });
+});
+
+describe('custo operacional por unidade (rateio)', () => {
+  const base: FinanceRates = { salesTaxBps: 0, pixFeeBps: 0, creditFeeBps: 0, cardOnDeliveryFeeBps: 0, targetMarginBps: 2000 };
+  const items = [{ name: 'Insumos', kind: 'INGREDIENT' as const, costCents: 800 }];
+
+  it('R$ 6.000 ÷ 25 dias ÷ 100 unidades = R$ 2,40; faltando número ou com zero não rateia', () => {
+    expect(opUnitCost(600_000, 25, 100)).toBe(240);
+    expect(opUnitCost(600_000, 0, 100)).toBeNull();
+    expect(opUnitCost(null, 25, 100)).toBeNull();
+  });
+
+  it('ficha mostra custo total estimado e lucro depois do rateio; CMV não muda', () => {
+    const s = costSheet(3000, items, { ...base, opUnitCostCents: 240 });
+    expect(s).toMatchObject({ cmvCents: 800, opCostCents: 240, totalCostCents: 1040, profitCents: 2200, profitAfterOpCents: 1960 });
+    expect(costSheet(3000, items, base)).toMatchObject({ opCostCents: 0, totalCostCents: 800, profitAfterOpCents: null });
   });
 });
