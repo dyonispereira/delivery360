@@ -30,6 +30,7 @@ import { useRequestKey } from '@/lib/request-key';
 import { useSession } from '@/lib/session-context';
 import { useCurrentTenant } from '../tenant-context';
 import { playAlert, soundUnlocked, unlockSound } from '../pedidos/board';
+import { SoundSettings } from '../pedidos/sound-settings';
 import { lineOptions, lineUnit, MenuPicker, type CartLine } from './menu-picker';
 import { TablesSetup } from './tables-setup';
 
@@ -327,6 +328,9 @@ function TablesGrid({
           </div>
         </div>
       )}
+      <div className="mb-3 flex justify-end">
+        <SoundSettings />
+      </div>
       {!soundOn && (
         <button className="mb-3 w-full rounded-xl bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900" onClick={onSound}>
           🔔 Ativar som dos avisos de prato pronto
