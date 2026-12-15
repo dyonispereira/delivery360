@@ -741,7 +741,7 @@ function StoreHeader({ store }: { store: PublicStore['store'] }) {
           className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${store.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
         >
           <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
-          {store.isOpen ? 'Aberto agora' : 'Fechado no momento'}
+          {store.isOpen ? 'Aberto agora' : store.opensAt ? `Fechado · abre ${opensLabel(store.opensAt)}` : 'Fechado no momento'}
         </p>
         {!!store.schedule?.days.length && (
           <p className="ml-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700">
@@ -1625,6 +1625,14 @@ function Checkout({
       </div>
     </Sheet>
   );
+}
+
+/** "hoje às 18:00", "amanhã às 11:00" ou "sábado às 18:00" (Brasília). */
+function opensLabel(iso: string) {
+  const day = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  const d = new Date(iso);
+  const which = day(d) === day(new Date()) ? 'hoje' : day(d) === day(new Date(Date.now() + 86_400_000)) ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' });
+  return `${which} às ${hourLabel(iso)}`;
 }
 
 /** "20:30" no horário de Brasília. */

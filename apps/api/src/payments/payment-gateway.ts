@@ -48,6 +48,8 @@ export interface PaymentGateway {
    * Os dados do cartão só passam pela memória do servidor a caminho do gateway: nunca são gravados nem logados.
    */
   payCard(externalId: string, input: PayCardInput): Promise<PayCardResult>;
+  /** Busca de novo o QR Code de um Pix que saiu sem ele (ex.: a conta não tinha chave Pix na hora). null = ainda sem código. */
+  pixCode?(externalId: string): Promise<{ pixCopyPaste: string; pixQrImage: string | null } | null>;
   /** Consulta a cobrança no gateway (reserva para quando o aviso do webhook atrasa ou não chega). */
   chargeStatus(externalId: string): Promise<ChargeStatus>;
 }
@@ -177,6 +179,11 @@ export class AsaasGateway implements PaymentGateway {
       if (!(error instanceof AsaasError) || !input.allowPixInvoiceFallback || !payment.invoiceUrl) throw error;
       return { ...charge, checkoutUrl: payment.invoiceUrl };
     }
+  }
+
+  async pixCode(externalId: string) {
+    const qr = await this.client.pixQrCode(externalId);
+    return qr?.payload ? { pixCopyPaste: qr.payload, pixQrImage: qr.encodedImage || null } : null;
   }
 
   async cancelCharge(externalId: string) {
