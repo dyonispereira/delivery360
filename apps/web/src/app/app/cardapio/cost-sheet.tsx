@@ -9,6 +9,8 @@ import {
   costSheet,
   DEFAULT_RATES,
   formatBRL,
+  MAX_EXTRA_COST_BPS,
+  resultTone,
   parseBRL,
   prepItemCost,
   type Prep,
@@ -45,6 +47,8 @@ interface Row {
 
 const toText = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
 const pctText = (bps: number) => (bps ? (bps / 100).toString().replace('.', ',') : '');
+/** Lucro pelo sinal: positivo verde, negativo vermelho, zero neutro. */
+const TONE = { positive: 'text-emerald-700', negative: 'text-red-600', neutral: 'text-zinc-600' } as const;
 const fmtPct = (n: number | null) => (n === null ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
 
 /**
@@ -271,8 +275,11 @@ export function CostSheetEditor({
 
       <div className="flex items-center gap-2 text-sm">
         <label htmlFor="extra-pct" className="flex-1 text-zinc-600">
-          Outras despesas deste produto (%)
-          <span className="block text-xs text-zinc-400">Ex.: comissão de garçom, gás do forno. Opcional.</span>
+          Outras despesas deste produto (% do preço de venda)
+          <span className="block text-xs text-zinc-400">
+            Ex.: comissão de garçom, gás do forno. Soma com impostos e taxas e reduz o lucro; não entra no CMV. De 0% a {MAX_EXTRA_COST_BPS / 100}%. Opcional.
+          </span>
+          {extraBps > MAX_EXTRA_COST_BPS && <span className="block text-xs text-red-600">Vai até {MAX_EXTRA_COST_BPS / 100}%. Acima disso não sobra preço para pagar o custo.</span>}
         </label>
         <input
           id="extra-pct"
@@ -299,16 +306,16 @@ export function CostSheetEditor({
           value={`− ${formatBRL(s.variableCents)}`}
         />
         <div className="my-1 border-t border-zinc-200" />
-        <Line
-          label="Lucro por unidade"
-          value={formatBRL(s.profitCents)}
-          strong
-          tone={s.profitCents < 0 ? 'text-red-600' : 'text-emerald-700'}
-        />
-        <Line label="% de resultado" value={fmtPct(s.resultPct)} strong tone={s.profitCents < 0 ? 'text-red-600' : 'text-emerald-700'} />
+        <Line label={s.profitCents < 0 ? 'Prejuízo por unidade' : 'Lucro por unidade'} value={formatBRL(s.profitCents)} strong tone={TONE[resultTone(s.profitCents)]} />
+        <Line label="% de resultado" value={fmtPct(s.resultPct)} strong tone={TONE[resultTone(s.profitCents)]} />
       </dl>
 
       <p className={`rounded-lg px-3 py-2 text-xs font-medium ${health[0]}`}>{health[1]}</p>
+      {s.suggestedPriceCents === null && s.cmvCents > 0 && (
+        <p className="text-xs text-amber-800">
+          Sem preço sugerido: impostos, taxas, outras despesas ({fmtPct(s.variablePct)}) e a meta de resultado ({fmtPct(r.targetMarginBps / 100)}) somam 100% ou mais do preço.
+        </p>
+      )}
       {s.suggestedPriceCents !== null && (
         <p className="text-xs text-zinc-600">
           Preço sugerido para {fmtPct(r.targetMarginBps / 100)} de resultado: <b>{formatBRL(s.suggestedPriceCents)}</b>
@@ -359,8 +366,8 @@ function ChannelResults({ priceCents, items, rates, extraBps, prices }: { priceC
               <td className="py-1">{CHANNEL_LABELS[channel]}</td>
               <td className="text-right">{formatBRL(sheet.priceCents)}</td>
               <td className="text-right text-zinc-500">{commissionCents ? `− ${formatBRL(commissionCents)}` : '—'}</td>
-              <td className={`text-right font-medium ${sheet.profitCents < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{formatBRL(sheet.profitCents)}</td>
-              <td className={`text-right ${sheet.profitCents < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{fmtPct(sheet.resultPct)}</td>
+              <td className={`text-right font-medium ${TONE[resultTone(sheet.profitCents)]}`}>{formatBRL(sheet.profitCents)}</td>
+              <td className={`text-right ${TONE[resultTone(sheet.profitCents)]}`}>{fmtPct(sheet.resultPct)}</td>
             </tr>
           ))}
         </tbody>

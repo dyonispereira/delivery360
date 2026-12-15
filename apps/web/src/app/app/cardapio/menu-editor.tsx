@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { activePromoPrice, CHANNEL_LABELS, costSheet, prepItemCost, type Prep, DEFAULT_RATES, discountPct, formatBRL, parseBRL, type ChannelPrices, type FinanceRates } from '@delivery360/shared';
+import { activePromoPrice, CHANNEL_LABELS, costSheet, resultTone, prepItemCost, type Prep, DEFAULT_RATES, discountPct, formatBRL, parseBRL, type ChannelPrices, type FinanceRates } from '@delivery360/shared';
 import { CostSheetEditor, type RatesInfo } from './cost-sheet';
 import { ComboEditor } from './combo-editor';
 import { Badge, ConfirmButton, ErrorBox, Spinner, Toggle } from '@/components/ui';
@@ -722,11 +722,19 @@ function MarginChip({ product, rates }: { product: Product; rates: FinanceRates 
   if (items.length === 0) return <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-500">sem ficha técnica</span>;
   // Na promoção, a margem do preço que está valendo.
   const s = costSheet(activePromoPrice(product) ?? product.priceCents, items, rates, product.extraCostBps ?? 0);
-  const tone = s.cmvHealth === 'good' ? 'bg-emerald-50 text-emerald-700' : s.cmvHealth === 'attention' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700';
+  // CMV pela faixa do CMV; lucro pelo sinal (positivo verde, negativo vermelho). Texto junto: não depende só da cor.
+  const cmvTone = s.cmvHealth === 'good' ? 'bg-emerald-50 text-emerald-700' : s.cmvHealth === 'attention' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700';
+  const profitTone = { positive: 'bg-emerald-50 text-emerald-700', negative: 'bg-red-50 text-red-700', neutral: 'bg-zinc-100 text-zinc-600' }[resultTone(s.profitCents)];
+  const cmvLabel = { good: 'saudável', attention: 'no limite', high: 'alto', none: '' }[s.cmvHealth];
   return (
-    <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium ${tone}`}>
-      CMV {s.cmvPct?.toLocaleString('pt-BR')}% · lucro {formatBRL(s.profitCents)} ({s.resultPct?.toLocaleString('pt-BR')}%)
-    </span>
+    <>
+      <span className={`ml-2 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${cmvTone}`} title="CMV: custo da ficha técnica sobre o preço">
+        CMV {s.cmvPct?.toLocaleString('pt-BR')}%{cmvLabel && ` (${cmvLabel})`}
+      </span>
+      <span className={`ml-1 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${profitTone}`} title="Lucro estimado por unidade: preço menos ficha, impostos, taxas e outras despesas do produto">
+        {s.profitCents < 0 ? 'prejuízo' : 'lucro'} {formatBRL(s.profitCents)} ({s.resultPct?.toLocaleString('pt-BR')}%)
+      </span>
+    </>
   );
 }
 
