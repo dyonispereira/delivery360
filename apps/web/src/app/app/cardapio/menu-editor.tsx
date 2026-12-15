@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { activePromoPrice, CHANNEL_LABELS, costSheet, prepItemCost, type Prep, DEFAULT_RATES, discountPct, formatBRL, parseBRL, type ChannelPrices, type FinanceRates } from '@delivery360/shared';
+import { activePromoPrice, CHANNEL_LABELS, costSheet, resultTone, prepItemCost, type Prep, DEFAULT_RATES, discountPct, formatBRL, parseBRL, type ChannelPrices, type FinanceRates } from '@delivery360/shared';
 import { CostSheetEditor, type RatesInfo } from './cost-sheet';
 import { ComboEditor } from './combo-editor';
 import { Badge, ConfirmButton, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { Category, Group, Product } from './types';
 import { ImageField } from '@/components/image-field';
+import { SidePanel } from '@/components/side-panel';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 /** ISO → valor do campo datetime-local (hora local). */
@@ -29,6 +30,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
   const [combo, setCombo] = useState<{ product: Product | null } | null>(null);
   /** Categoria sendo renomeada no próprio lugar. */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [ordering, setOrdering] = useState(false);
 
   useEffect(() => {
     if (!canEdit) return;
@@ -54,6 +56,24 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro.');
+    }
+  }
+
+  /** Setas ↑ ↓: troca com o vizinho e grava a lista inteira de uma vez (a loja online segue a mesma ordem). */
+  async function move(url: string, ids: string[], index: number, dir: -1 | 1) {
+    const to = index + dir;
+    if (ordering || to < 0 || to >= ids.length) return;
+    const next = [...ids];
+    [next[index], next[to]] = [next[to], next[index]];
+    setOrdering(true);
+    setError(null);
+    try {
+      setMenu(await api<Category[]>(url, { method: 'PUT', body: { ids: next }, tenant: true }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao mudar a ordem.');
+      await load();
+    } finally {
+      setOrdering(false);
     }
   }
 
@@ -91,9 +111,18 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
           </form>
         )}
         {menu.length === 0 && <div className="card text-sm text-zinc-500">Comece criando uma categoria e depois os produtos.</div>}
-        {menu.map((c) => (
+        {menu.map((c, ci) => (
           <section key={c.id} className="card space-y-3">
             <div className="flex flex-wrap items-center gap-3">
+              {canEdit && menu.length > 1 && (
+                <OrderArrows
+                  label={`categoria ${c.name}`}
+                  disabled={ordering}
+                  first={ci === 0}
+                  last={ci === menu.length - 1}
+                  onMove={(dir) => move('/cardapio/categories/order', menu.map((x) => x.id), ci, dir)}
+                />
+              )}
               {renaming?.id === c.id ? (
                 <form
                   className="flex items-center gap-2"
@@ -133,8 +162,17 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
               </div>
             </div>
             <ul className="divide-y divide-zinc-100">
-              {c.products.map((p) => (
+              {c.products.map((p, pi) => (
                 <li key={p.id} className="flex items-center gap-3 py-2">
+                  {canEdit && c.products.length > 1 && (
+                    <OrderArrows
+                      label={p.name}
+                      disabled={ordering}
+                      first={pi === 0}
+                      last={pi === c.products.length - 1}
+                      onMove={(dir) => move(`/cardapio/categories/${c.id}/products/order`, c.products.map((x) => x.id), pi, dir)}
+                    />
+                  )}
                   {p.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
@@ -219,6 +257,21 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
           onChanged={load}
         />
       )}
+    </div>
+  );
+}
+
+/** Botões ↑ ↓ para mudar a ordem (categoria ou produto). */
+function OrderArrows({ label, first, last, disabled, onMove }: { label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
+  const cls = 'flex h-6 w-6 items-center justify-center rounded text-[10px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
+  return (
+    <div className="flex shrink-0 flex-col">
+      <button type="button" className={cls} aria-label={`Subir ${label}`} title="Subir" disabled={disabled || first} onClick={() => onMove(-1)}>
+        ▲
+      </button>
+      <button type="button" className={cls} aria-label={`Descer ${label}`} title="Descer" disabled={disabled || last} onClick={() => onMove(1)}>
+        ▼
+      </button>
     </div>
   );
 }
@@ -324,15 +377,26 @@ function ProductEditor({
   }
 
   return (
-    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{isNew ? 'Novo produto' : 'Editar produto'}</h2>
-        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
-      </div>
-      <form onSubmit={save} className="space-y-3">
+    <SidePanel
+      title={isNew ? 'Novo produto' : 'Editar produto'}
+      onClose={onClose}
+      footer={
+        canEdit && (
+          <div className="space-y-2">
+            <ErrorBox message={error} />
+            <div className="flex items-center gap-2">
+              <button type="submit" form="product-form" className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
+              <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+              {!isNew && <ConfirmButton question="Apagar? Pedidos antigos continuam no histórico." className="btn-ghost ml-auto text-red-600" onConfirm={remove} />}
+            </div>
+          </div>
+        )
+      }
+    >
+      <form id="product-form" onSubmit={save} className="space-y-3">
         <div>
-          <label className="label">Nome</label>
-          <input className="input" required disabled={!canEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <label className="label" htmlFor="product-name">Nome</label>
+          <input id="product-name" className="input" required autoFocus={isNew} disabled={!canEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
         </div>
         <div>
           <label className="label">Descrição</label>
@@ -435,23 +499,37 @@ function ProductEditor({
             }}
           />
         )}
-        <ErrorBox message={error} />
-        {canEdit && (
-          <div className="flex gap-2">
-            <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
-            {!isNew && <ConfirmButton question="Apagar? Pedidos antigos continuam no histórico." className="btn-ghost text-red-600" onConfirm={remove} />}
-          </div>
-        )}
+        {!canEdit && <ErrorBox message={error} />}
       </form>
 
-      {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} />}
+      {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} categories={categories} isCombo={!!product.isCombo} />}
       {isNew && <p className="text-xs text-zinc-500">Salve o produto para cadastrar os adicionais (bordas, tamanhos, extras).</p>}
-    </aside>
+    </SidePanel>
   );
 }
 
-function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: string; groups: Group[]; canEdit: boolean; onChanged: () => Promise<void> }) {
+function GroupsEditor({
+  productId,
+  groups,
+  canEdit,
+  onChanged,
+  categories,
+  isCombo,
+}: {
+  productId: string;
+  groups: Group[];
+  canEdit: boolean;
+  onChanged: () => Promise<void>;
+  categories: Category[];
+  isCombo: boolean;
+}) {
   const [error, setError] = useState<string | null>(null);
+  const [copyFrom, setCopyFrom] = useState('');
+  const [copying, setCopying] = useState(false);
+  // Grupos dos outros produtos (combo só copia de combo), para "Copiar grupo de outro produto".
+  const sources = categories
+    .flatMap((c) => c.products)
+    .filter((p) => p.id !== productId && !!p.isCombo === isCombo && (p.optionGroups ?? []).length > 0);
   const [newGroup, setNewGroup] = useState({ name: '', minSelect: '0', maxSelect: '1' });
 
   async function run(fn: () => Promise<unknown>) {
@@ -544,6 +622,41 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
             ))}
         </div>
       ))}
+      {canEdit && sources.length > 0 && (
+        <div className="rounded-lg bg-zinc-50 p-3">
+          <label className="text-xs text-zinc-500" htmlFor="copy-group">
+            Copiar grupo de outro produto
+          </label>
+          <div className="mt-1 flex gap-2">
+            <select id="copy-group" className="input flex-1" value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
+              <option value="">Escolha o grupo...</option>
+              {sources.map((p) => (
+                <optgroup key={p.id} label={p.name}>
+                  {(p.optionGroups ?? []).map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {p.name}: {g.name} ({g.options.length} {g.options.length === 1 ? 'opção' : 'opções'})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={!copyFrom || copying}
+              onClick={() => {
+                setCopying(true);
+                void run(() => api(`/cardapio/products/${productId}/groups/copy`, { method: 'POST', body: { groupId: copyFrom }, tenant: true }))
+                  .then((ok) => ok && setCopyFrom(''))
+                  .finally(() => setCopying(false));
+              }}
+            >
+              {copying ? 'Copiando...' : 'Copiar'}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">Vem com todas as opções, preços e custos. É uma cópia: mudar aqui não muda no outro produto.</p>
+        </div>
+      )}
       {canEdit && (
         <form
           className="grid grid-cols-[1fr_64px_64px_auto] items-end gap-2"
@@ -667,11 +780,19 @@ function MarginChip({ product, rates }: { product: Product; rates: FinanceRates 
   if (items.length === 0) return <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-500">sem ficha técnica</span>;
   // Na promoção, a margem do preço que está valendo.
   const s = costSheet(activePromoPrice(product) ?? product.priceCents, items, rates, product.extraCostBps ?? 0);
-  const tone = s.cmvHealth === 'good' ? 'bg-emerald-50 text-emerald-700' : s.cmvHealth === 'attention' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700';
+  // CMV pela faixa do CMV; lucro pelo sinal (positivo verde, negativo vermelho). Texto junto: não depende só da cor.
+  const cmvTone = s.cmvHealth === 'good' ? 'bg-emerald-50 text-emerald-700' : s.cmvHealth === 'attention' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700';
+  const profitTone = { positive: 'bg-emerald-50 text-emerald-700', negative: 'bg-red-50 text-red-700', neutral: 'bg-zinc-100 text-zinc-600' }[resultTone(s.profitCents)];
+  const cmvLabel = { good: 'saudável', attention: 'no limite', high: 'alto', none: '' }[s.cmvHealth];
   return (
-    <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium ${tone}`}>
-      CMV {s.cmvPct?.toLocaleString('pt-BR')}% · lucro {formatBRL(s.profitCents)} ({s.resultPct?.toLocaleString('pt-BR')}%)
-    </span>
+    <>
+      <span className={`ml-2 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${cmvTone}`} title="CMV: custo da ficha técnica sobre o preço">
+        CMV {s.cmvPct?.toLocaleString('pt-BR')}%{cmvLabel && ` (${cmvLabel})`}
+      </span>
+      <span className={`ml-1 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${profitTone}`} title="Lucro estimado por unidade: preço menos ficha, impostos, taxas e outras despesas do produto">
+        {s.profitCents < 0 ? 'prejuízo' : 'lucro'} {formatBRL(s.profitCents)} ({s.resultPct?.toLocaleString('pt-BR')}%)
+      </span>
+    </>
   );
 }
 

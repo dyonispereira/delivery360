@@ -9,6 +9,11 @@ describe('checkEnv', () => {
     expect(checkEnv(prod)).toEqual({ errors: [], warnings: [] });
   });
 
+  it('avisa quando TRUST_PROXY=true vem sem o cabeçalho do IP real', () => {
+    expect(checkEnv({ ...prod, TRUST_PROXY: 'true' }).warnings.join(' ')).toContain('CLIENT_IP_HEADER');
+    expect(checkEnv({ ...prod, TRUST_PROXY: 'true', CLIENT_IP_HEADER: 'cf-connecting-ip' }).warnings).toEqual([]);
+  });
+
   it('avisa quando falta a chave de e-mail do portal de vendas', () => {
     expect(checkEnv({ ...prod, RESEND_API_KEY: '' }).warnings.join(' ')).toContain('RESEND_API_KEY');
   });

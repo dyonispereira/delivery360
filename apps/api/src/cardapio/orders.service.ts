@@ -12,6 +12,7 @@ import {
 import { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { openState } from './opening-hours';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
@@ -153,7 +154,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!store || store.tenant.status !== 'ACTIVE' || !activeModuleCodes(store.tenant.modules).includes('cardapio')) {
       throw new NotFoundException('Loja não encontrada.');
     }
-    return store;
+    // Horário automático: aberta ou fechada pelo relógio (Brasília), não pelo botão.
+    const hours = openState(store);
+    return { ...store, isOpen: hours.open, opensAt: hours.opensAt };
   }
 
   async getPublicMenu(slug: string) {
@@ -256,6 +259,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
+        /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
+        opensAt: store.opensAt,
         acceptsDelivery: store.acceptsDelivery,
         acceptsPickup: store.acceptsPickup,
         minOrderCents: store.minOrderCents,
@@ -1113,7 +1118,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
     const loyalty = await this.trackingLoyalty(order);
-    const payment = order.payments[0];
+    const payment = order.payments[0] ? await this.refillPixCode(order.payments[0]) : undefined;
     const delivered = order.deliveryAttempts[0];
     const feedbackOpen = this.feedbackOpen(order);
     const tip = order.tip;
@@ -1785,6 +1790,33 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ---------- Auxiliares ----------
+
+  /** Última tentativa de buscar o QR que faltou, por pagamento (a página do pedido atualiza sozinha; não chama o Asaas a cada vez). */
+  private readonly pixRefillAt = new Map<string, number>();
+
+  /**
+   * Pix que saiu sem QR Code (ex.: a conta do Asaas ainda não tinha chave Pix): tenta buscar o código de novo
+   * quando o cliente abre ou atualiza a página do pedido, no máximo a cada 20 segundos. Falha não atrapalha a página.
+   */
+  private async refillPixCode<P extends { id: string; tenantId: string; provider: string; method: string; status: string; externalId: string | null; pixCopyPaste: string | null; pixQrImage: string | null; expiresAt: Date | null }>(payment: P): Promise<P> {
+    if (payment.provider !== 'asaas' || payment.method !== 'PIX' || payment.status !== 'PENDING' || payment.pixCopyPaste || !payment.externalId) return payment;
+    if (payment.expiresAt && payment.expiresAt < new Date()) return payment;
+    const now = Date.now();
+    if (now - (this.pixRefillAt.get(payment.id) ?? 0) < 20_000) return payment;
+    this.pixRefillAt.set(payment.id, now);
+    if (this.pixRefillAt.size > 1000) this.pixRefillAt.clear();
+    try {
+      const gateway = await this.payments.gatewayFor(payment.tenantId);
+      const code = gateway?.name === 'asaas' && gateway.pixCode ? await gateway.pixCode(payment.externalId) : null;
+      if (!code) return payment;
+      await this.prisma.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { pixCopyPaste: code.pixCopyPaste, pixQrImage: code.pixQrImage } });
+      this.pixRefillAt.delete(payment.id);
+      return { ...payment, pixCopyPaste: code.pixCopyPaste, pixQrImage: code.pixQrImage };
+    } catch (e) {
+      this.log.warn(`Pix ${payment.id} ainda sem QR Code no Asaas: ${(e as Error).message}`);
+      return payment;
+    }
+  }
 
   private fakeEnabled() {
     return process.env.PAYMENTS_FAKE_ENABLED === 'true';

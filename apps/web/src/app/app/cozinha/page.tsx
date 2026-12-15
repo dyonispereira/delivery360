@@ -6,6 +6,7 @@ import { STATION_LABELS, ticketLate, usesPrinter, type OrderStatus, type Product
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from '../tenant-context';
+import { SoundSettings } from '../pedidos/sound-settings';
 import { minutesSince, playAlert, primaryAction, readPref, soundUnlocked, unlockSound, useBoard, writePref, type BoardOrder, type OrderStationPart } from '../pedidos/board';
 import { ChannelTag } from '../pedidos/channel-tag';
 import { printCancelNotice, printStationTicket, stationLines, type StationPrinter } from './station-ticket';
@@ -196,6 +197,7 @@ export default function CozinhaPage() {
                   🖨 Imprimir aqui: {STATION_LABELS[st]}
                 </label>
               ))}
+          <SoundSettings dark onUnlocked={() => force((n) => n + 1)} />
           {!soundUnlocked() && (
             <button className="rounded-lg bg-amber-400 px-3 py-2 text-sm font-medium text-zinc-900" onClick={() => void unlockSound().then(() => { playAlert(); force((n) => n + 1); })}>
               🔔 Ativar som

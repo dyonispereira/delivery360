@@ -13,6 +13,11 @@ import {
   STOCK_UNIT_SHORT,
   stockAlert,
   stockUnitCost,
+  stockMeasureOptions,
+  convertStockQty,
+  packQty,
+  purchaseUnitCost,
+  unitCostLabel,
   type Prep,
   type StockItem,
   type StockMoveKind,
@@ -32,6 +37,9 @@ export const parseQty = (t: string) => {
 };
 export const fmtQty = (milli: number, unit: string) =>
   `${fromMilli(milli).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${STOCK_UNIT_SHORT[unit as StockUnit] ?? unit}`;
+/** Custo por medida: centavos com fração (ml, g) aparecem com até 4 casas; kg, L e un com 2. */
+export const fmtCost = (cents: number) =>
+  (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: cents < 100 && cents % 1 !== 0 ? 4 : 2 });
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 const brDate = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
@@ -50,7 +58,7 @@ interface Purchase {
   accountCode: string;
   paid: boolean;
   totalCents: number;
-  items: { name: string; unit: string; qtyMilli: number; totalCents: number }[];
+  items: { name: string; unit: string; qtyMilli: number; totalCents: number; packs?: number; packSize?: number; packUnit?: string; packName?: string }[];
   cancelledAt: string | null;
 }
 interface Move {
@@ -173,7 +181,7 @@ export function EstoquePanel() {
                       </td>
                       <td className={`px-2 text-right ${warn ? 'font-semibold text-red-700' : ''}`}>{fmtQty(i.qtyMilli, i.unit)}</td>
                       <td className="px-2 text-right text-zinc-600">
-                        {stockUnitCost(i) ? `${formatBRL(stockUnitCost(i))}/${STOCK_UNIT_SHORT[i.unit]}` : 'Pendente'}
+                        {stockUnitCost(i) ? unitCostLabel(stockUnitCost(i), i.unit, fmtCost) : 'Pendente'}
                       </td>
                       <td className="px-4 text-right">{formatBRL(Math.max(0, Math.round((i.qtyMilli * stockUnitCost(i)) / 1000)))}</td>
                     </tr>
@@ -229,18 +237,39 @@ function Aside({ title, onClose, children }: { title: string; onClose: () => voi
 
 interface Line {
   name: string;
+  /** Medida da quantidade (item novo: a medida do item; item cadastrado: a do item ou uma compatível, ex.: ml num item em L). */
   unit: StockUnit;
   qty: string;
   total: string;
+  /** BULK = a granel (quantidade direta); PACK = embalagens × conteúdo de cada uma (caixa com 15 un, garrafa de 900 ml). */
+  mode: 'BULK' | 'PACK';
+  packSize: string;
+  packUnit: StockUnit;
+  packName: string;
+}
+const blankLine = (): Line => ({ name: '', unit: 'KG', qty: '', total: '', mode: 'BULK', packSize: '', packUnit: 'UN', packName: '' });
+
+/** Quantidade da linha na medida do item, para mostrar a conta antes de salvar. NaN = incompleta. */
+function lineStockQty(l: Line, itemUnit: StockUnit): number {
+  const qty = parseQty(l.qty);
+  if (l.mode === 'PACK') return packQty(qty, parseQty(l.packSize), l.packUnit, itemUnit);
+  return qty > 0 ? convertStockQty(qty, l.unit, itemUnit) : NaN;
 }
 
 function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ supplier: '', date: today(), accountCode: '3.1', paid: true, dueDate: today() });
-  const [lines, setLines] = useState<Line[]>([{ name: '', unit: 'KG', qty: '', total: '' }]);
+  const [lines, setLines] = useState<Line[]>([blankLine()]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const byName = new Map(items.map((i) => [plain(i.name), i]));
   const setLine = (n: number, patch: Partial<Line>) => setLines(lines.map((l, j) => (j === n ? { ...l, ...patch } : l)));
+  /** Escolheu um item: segue a medida dele e, se ele tem embalagem padrão, já abre a compra por embalagem. */
+  const pickItem = (n: number, name: string) => {
+    const it = byName.get(plain(name));
+    if (!it) return setLine(n, { name });
+    const pack = it.packSizeMilli ? { mode: 'PACK' as const, packSize: fromMilli(it.packSizeMilli).toLocaleString('pt-BR', { maximumFractionDigits: 3 }), packUnit: it.unit, packName: it.packName ?? '' } : { mode: 'BULK' as const };
+    setLine(n, { name, unit: it.unit, packUnit: it.unit, ...pack });
+  };
   const filled = lines.filter((l) => l.name.trim());
   const total = filled.reduce((s, l) => s + (parseBRL(l.total || '0') ?? 0), 0);
 
@@ -248,6 +277,12 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
     e.preventDefault();
     if (saving) return;
     if (!filled.length) return setError('Lance pelo menos um item.');
+    for (const l of filled) {
+      const itemUnit = byName.get(plain(l.name))?.unit ?? (l.mode === 'PACK' ? l.packUnit : l.unit);
+      if (!(lineStockQty(l, itemUnit) > 0)) {
+        return setError(l.mode === 'PACK' ? `Confira quantas embalagens e o conteúdo de cada uma em "${l.name.trim()}" (não pode ser zero).` : `Confira a quantidade de "${l.name.trim()}".`);
+      }
+    }
     const body = {
       supplier: f.supplier.trim() || undefined,
       date: f.date,
@@ -256,10 +291,14 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
       dueDate: f.paid ? undefined : f.dueDate,
       items: filled.map((l) => {
         const existing = byName.get(plain(l.name));
-        return { ...(existing ? { itemId: existing.id } : { name: l.name.trim(), unit: l.unit }), qty: parseQty(l.qty), totalCents: parseBRL(l.total || '0') ?? 0 };
+        const itemUnit = existing?.unit ?? (l.mode === 'PACK' ? l.packUnit : l.unit);
+        const what = existing ? { itemId: existing.id } : { name: l.name.trim(), unit: itemUnit };
+        const qty = l.mode === 'PACK'
+          ? { packs: parseQty(l.qty), packSize: parseQty(l.packSize), packUnit: l.packUnit, packName: l.packName.trim() || undefined }
+          : { qty: Math.round(convertStockQty(parseQty(l.qty), l.unit, itemUnit) * 1000) / 1000 };
+        return { ...what, ...qty, totalCents: parseBRL(l.total || '0') ?? 0 };
       }),
     };
-    if (body.items.some((i) => !(i.qty > 0))) return setError('Confira a quantidade de cada item.');
     setSaving(true);
     setError(null);
     try {
@@ -297,27 +336,59 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
             </div>
             {lines.map((l, n) => {
               const existing = byName.get(plain(l.name));
+              const itemUnit = existing?.unit ?? (l.mode === 'PACK' ? l.packUnit : l.unit);
+              const units = existing ? stockMeasureOptions(existing.unit) : (Object.keys(PREP_UNIT_LABELS) as StockUnit[]);
+              const qty = lineStockQty(l, itemUnit);
+              const totalCents = parseBRL(l.total || '0') ?? 0;
+              const ok = qty > 0 && totalCents > 0;
               return (
-                <div key={n} className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] items-center gap-1.5">
-                  <Combobox id={`pc-item-${n}`} placeholder="Ex.: Coxão duro" value={l.name} onChange={(v) => setLine(n, { name: v })} options={items.map((i) => i.name)} />
-                  <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" placeholder="6" value={l.qty} onChange={(e) => setLine(n, { qty: e.target.value })} />
-                  {existing ? (
-                    <span className="px-1 text-sm text-zinc-600">{STOCK_UNIT_SHORT[existing.unit]}</span>
-                  ) : (
-                    <select className="input px-1 py-1.5 text-xs" aria-label={`Medida ${n + 1}`} value={l.unit} onChange={(e) => setLine(n, { unit: e.target.value as StockUnit })}>
-                      {(Object.keys(PREP_UNIT_LABELS) as StockUnit[]).map((u) => (
+                <div key={n} className="space-y-1">
+                  <div className="grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
+                    <Combobox id={`pc-item-${n}`} placeholder="Ex.: Óleo de soja" value={l.name} onChange={(v) => pickItem(n, v)} options={items.map((i) => i.name)} />
+                    <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" placeholder={l.mode === 'PACK' ? '1' : '6'} value={l.qty} onChange={(e) => setLine(n, { qty: e.target.value })} />
+                    <select
+                      className="input px-1 py-1.5 text-xs"
+                      aria-label={`Medida ${n + 1}`}
+                      value={l.mode === 'PACK' ? 'PACK' : l.unit}
+                      onChange={(e) =>
+                        e.target.value === 'PACK'
+                          ? setLine(n, { mode: 'PACK', packUnit: existing?.unit ?? l.unit, packName: l.packName || existing?.packName || '' })
+                          : setLine(n, { mode: 'BULK', unit: e.target.value as StockUnit })
+                      }
+                    >
+                      {units.map((u) => (
                         <option key={u} value={u}>{STOCK_UNIT_SHORT[u]}</option>
                       ))}
+                      <option value="PACK">{existing?.packName || 'caixa/emb.'}</option>
                     </select>
+                    <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Total ${n + 1}`} inputMode="decimal" placeholder="0,00" value={l.total} onChange={(e) => setLine(n, { total: e.target.value })} />
+                    <button type="button" className="w-4 text-zinc-400 hover:text-red-600" aria-label={`Remover item ${n + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== n))}>
+                      ✕
+                    </button>
+                  </div>
+                  {l.mode === 'PACK' && (
+                    <div className="flex flex-wrap items-center gap-1.5 pl-2 text-xs text-zinc-600">
+                      <span>cada</span>
+                      <input className="input w-24 px-2 py-1 text-xs" aria-label={`Nome da embalagem ${n + 1}`} placeholder="caixa, garrafa" value={l.packName} onChange={(e) => setLine(n, { packName: e.target.value })} />
+                      <span>com</span>
+                      <input className="input w-16 px-2 py-1 text-right text-xs" aria-label={`Conteúdo de cada embalagem ${n + 1}`} inputMode="decimal" placeholder={itemUnit === 'UN' ? '15' : '900'} value={l.packSize} onChange={(e) => setLine(n, { packSize: e.target.value })} />
+                      <select className="input w-auto px-1 py-1 text-xs" aria-label={`Medida do conteúdo ${n + 1}`} value={l.packUnit} onChange={(e) => setLine(n, { packUnit: e.target.value as StockUnit })}>
+                        {(existing ? stockMeasureOptions(existing.unit) : (Object.keys(PREP_UNIT_LABELS) as StockUnit[])).map((u) => (
+                          <option key={u} value={u}>{STOCK_UNIT_SHORT[u]}</option>
+                        ))}
+                      </select>
+                    </div>
                   )}
-                  <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Total ${n + 1}`} inputMode="decimal" placeholder="0,00" value={l.total} onChange={(e) => setLine(n, { total: e.target.value })} />
-                  <button type="button" className="w-4 text-zinc-400 hover:text-red-600" aria-label={`Remover item ${n + 1}`} onClick={() => setLines(lines.filter((_, j) => j !== n))}>
-                    ✕
-                  </button>
+                  {l.name.trim() && ok && (
+                    <p className="pl-2 text-xs text-zinc-500" aria-live="polite">
+                      Entra {fmtQty(Math.round(qty * 1000), itemUnit)} · custo {unitCostLabel(purchaseUnitCost(totalCents, Math.round(qty * 1000)), itemUnit, fmtCost)}
+                    </p>
+                  )}
                 </div>
               );
             })}
-            <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setLines([...lines, { name: '', unit: 'KG', qty: '', total: '' }])}>
+            <p className="text-[11px] text-zinc-500">Comprou em caixa, pacote ou garrafa? Escolha &quot;caixa/emb.&quot; na medida e informe o conteúdo de cada uma (ex.: 1 garrafa com 900 ml).</p>
+            <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setLines([...lines, blankLine()])}>
               + Item
             </button>
           </div>
@@ -500,8 +571,24 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
   );
 }
 
+/** Embalagem padrão da compra: o nome (caixa, garrafa) e quanto vem dentro, na medida do item. */
+function PackFields({ name, size, unit, onChange }: { name: string; size: string; unit: StockUnit; onChange: (name: string, size: string) => void }) {
+  return (
+    <div className="space-y-1">
+      <span className="label">Embalagem de compra (opcional)</span>
+      <div className="flex items-center gap-1.5 text-sm text-zinc-600">
+        <input className="input flex-1" aria-label="Nome da embalagem" placeholder="Ex.: Caixa, Garrafa" value={name} onChange={(e) => onChange(e.target.value, size)} />
+        <span>com</span>
+        <input className="input w-20 text-right" aria-label="Conteúdo da embalagem" inputMode="decimal" placeholder={unit === 'UN' ? '15' : unit === 'L' ? '0,9' : ''} value={size} onChange={(e) => onChange(name, e.target.value)} />
+        <span>{STOCK_UNIT_SHORT[unit]}</span>
+      </div>
+      <p className="text-xs text-zinc-500">Ex.: caixa com 15 un, garrafa com 0,9 L. Na compra, é só dizer quantas embalagens: o sistema divide o preço pelo conteúdo real.</p>
+    </div>
+  );
+}
+
 function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ name: '', unit: 'UN' as StockUnit, min: '', reference: '' });
+  const [f, setF] = useState({ name: '', unit: 'UN' as StockUnit, min: '', reference: '', packName: '', packSize: '' });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   async function save(e: React.FormEvent) {
@@ -509,10 +596,13 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
     if (saving) return;
     const referenceCostCents = f.reference.trim() ? parseBRL(f.reference) : null;
     if (f.reference.trim() && (referenceCostCents === null || referenceCostCents <= 0)) return setError('Informe um custo de referência maior que zero.');
+    const packSize = f.packSize.trim() ? parseQty(f.packSize) : null;
+    if (packSize !== null && !(packSize > 0)) return setError('O conteúdo da embalagem precisa ser maior que zero.');
     setSaving(true);
     setError(null);
     try {
-      await api('/estoque/itens', { method: 'POST', body: { name: f.name, unit: f.unit, referenceCostCents, minQty: f.min.trim() ? parseQty(f.min) : undefined }, tenant: true });
+      const pack = packSize ? { packSize, packName: f.packName.trim() || undefined } : {};
+      await api('/estoque/itens', { method: 'POST', body: { name: f.name, unit: f.unit, referenceCostCents, minQty: f.min.trim() ? parseQty(f.min) : undefined, ...pack }, tenant: true });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
@@ -545,6 +635,7 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
           <span className="label">Custo de referência por {STOCK_UNIT_SHORT[f.unit]}</span>
           <input className="input" inputMode="decimal" placeholder="Opcional" value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} />
         </label>
+        <PackFields name={f.packName} size={f.packSize} unit={f.unit} onChange={(packName, packSize) => setF({ ...f, packName, packSize })} />
         <p className="text-xs text-zinc-500">Quando houver custo médio de compra, ele passa a alimentar o CMV.</p>
         <ErrorBox message={error} />
         <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
@@ -553,10 +644,97 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
   );
 }
 
+interface UnitChangePlan {
+  from: StockUnit;
+  to: StockUnit;
+  canChange: boolean;
+  converts: boolean;
+  factor: number | null;
+  products: string[];
+  preps: string[];
+  reason: string | null;
+}
+
+/** Nome e medida do item. Trocar kg ↔ g ou L ↔ ml converte saldo, custo e fichas; a tela mostra antes o que muda. */
+function ItemDataForm({ item, onDone }: { item: StockItem; onDone: () => void }) {
+  const [name, setName] = useState(item.name);
+  const [unit, setUnit] = useState<StockUnit>(item.unit);
+  const [plan, setPlan] = useState<UnitChangePlan | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setPlan(null);
+    if (unit === item.unit) return;
+    let alive = true;
+    api<UnitChangePlan>(`/estoque/itens/${item.id}/troca-medida?para=${unit}`, { tenant: true })
+      .then((p) => alive && setPlan(p))
+      .catch((err) => alive && setError((err as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [unit, item.id, item.unit]);
+
+  const unitChanged = unit !== item.unit;
+  const blocked = unitChanged && (!plan || !plan.canChange);
+  const used = plan ? [...plan.products.map((n) => `${n} (ficha)`), ...plan.preps.map((n) => `${n} (preparo)`)] : [];
+
+  return (
+    <form
+      className="space-y-2 rounded-lg border border-zinc-200 p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (saving || blocked) return;
+        if (!name.trim()) return setError('Dê um nome ao item.');
+        setSaving(true);
+        setError(null);
+        try {
+          await api(`/estoque/itens/${item.id}`, { method: 'PATCH', tenant: true, body: { name: name.trim(), ...(unitChanged ? { unit } : {}) } });
+          onDone();
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <h3 className="text-sm font-medium">Dados do item</h3>
+      <div className="grid grid-cols-[1fr_8rem] gap-2">
+        <input id="it-name-edit" className="input" aria-label="Nome do item" maxLength={80} disabled={saving} value={name} onChange={(e) => setName(e.target.value)} />
+        <select id="it-unit-edit" className="input" aria-label="Medida" disabled={saving} value={unit} onChange={(e) => { setError(null); setUnit(e.target.value as StockUnit); }}>
+          {(Object.keys(PREP_UNIT_LABELS) as StockUnit[]).map((u) => (
+            <option key={u} value={u}>{PREP_UNIT_LABELS[u]}</option>
+          ))}
+        </select>
+      </div>
+      {unitChanged && !plan && !error && <p className="text-xs text-zinc-500">Conferindo a troca de medida...</p>}
+      {plan && !plan.canChange && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">{plan.reason}</p>}
+      {plan && plan.canChange && plan.converts && plan.factor !== null && (
+        <div className="rounded-md bg-sky-50 p-2 text-xs text-sky-900">
+          <p>
+            Vai converter tudo de {STOCK_UNIT_SHORT[plan.from]} para {STOCK_UNIT_SHORT[plan.to]}: saldo {fmtQty(item.qtyMilli, item.unit)} vira{' '}
+            <b>{fmtQty(Math.round(item.qtyMilli * plan.factor), plan.to)}</b>
+            {item.avgCostCents > 0 && (
+              <>
+                {' '}e o custo continua <b>{unitCostLabel(item.avgCostCents / plan.factor, plan.to, fmtCost)}</b>
+              </>
+            )}
+            . O histórico e as compras acompanham. Nada muda no financeiro.
+          </p>
+          {used.length > 0 && <p className="mt-1">Também atualiza as quantidades em: {used.join(', ')}.</p>}
+        </div>
+      )}
+      {plan && plan.canChange && !plan.converts && <p className="text-xs text-zinc-500">O item ainda não tem movimento nem uso: a medida troca sem conversão.</p>}
+      <ErrorBox message={error} />
+      <button className="btn-ghost" disabled={saving || blocked}>{saving ? 'Salvando...' : unitChanged ? 'Salvar e converter' : 'Salvar nome'}</button>
+    </form>
+  );
+}
+
 function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () => void; onDone: () => void }) {
   const [moves, setMoves] = useState<Move[] | null>(null);
   const [min, setMin] = useState(item.minQtyMilli != null ? String(fromMilli(item.minQtyMilli)).replace('.', ',') : '');
   const [reference, setReference] = useState(item.referenceCostCents ? (item.referenceCostCents / 100).toFixed(2).replace('.', ',') : '');
+  const [pack, setPack] = useState({ name: item.packName ?? '', size: item.packSizeMilli ? fromMilli(item.packSizeMilli).toLocaleString('pt-BR', { maximumFractionDigits: 3 }) : '' });
   const [manual, setManual] = useState({ kind: 'ENTRADA_AVULSA' as 'ENTRADA_AVULSA' | 'SAIDA_AVULSA', qty: '', note: '' });
   const [requestId, setRequestId] = useState<string | null>(null);
   const [count, setCount] = useState({ qty: '', kind: 'AJUSTE' as 'AJUSTE' | 'PERDA', note: '' });
@@ -583,8 +761,15 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
   return (
     <Aside title={item.name} onClose={onClose}>
       <p className="text-sm">
-        Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> · {item.avgCostCents > 0 ? `custo médio ${formatBRL(item.avgCostCents)}` : item.referenceCostCents ? `referência ${formatBRL(item.referenceCostCents)}` : 'custo pendente'} / {STOCK_UNIT_SHORT[item.unit]}
+        Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> ·{' '}
+        {item.avgCostCents > 0
+          ? `custo médio ${unitCostLabel(item.avgCostCents, item.unit, fmtCost)}`
+          : item.referenceCostCents
+            ? `referência ${unitCostLabel(item.referenceCostCents, item.unit, fmtCost)}`
+            : 'custo pendente'}
+        {item.packSizeMilli ? ` · ${item.packName || 'embalagem'} com ${fmtQty(item.packSizeMilli, item.unit)}` : ''}
       </p>
+      <ItemDataForm key={`${item.id}:${item.unit}:${item.name}`} item={item} onDone={onDone} />
       <form className="space-y-2 rounded-lg border border-zinc-200 p-3" onSubmit={(e) => {
         e.preventDefault();
         const qty = parseQty(manual.qty);
@@ -645,6 +830,18 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
           <input className="input" inputMode="decimal" value={reference} onChange={(e) => setReference(e.target.value)} />
         </label>
         <button className="btn-ghost" disabled={saving}>Salvar</button>
+      </form>
+      <form
+        className="space-y-2 rounded-lg border border-zinc-200 p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const packSize = pack.size.trim() ? parseQty(pack.size) : null;
+          if (packSize !== null && !(packSize > 0)) return setError('O conteúdo da embalagem precisa ser maior que zero.');
+          void run(() => api(`/estoque/itens/${item.id}`, { method: 'PATCH', body: { packSize, packName: packSize ? pack.name.trim() || null : null }, tenant: true }));
+        }}
+      >
+        <PackFields name={pack.name} size={pack.size} unit={item.unit} onChange={(name, size) => setPack({ name, size })} />
+        <button className="btn-ghost" disabled={saving}>Salvar embalagem</button>
       </form>
       <ErrorBox message={error} />
       <div>
@@ -768,7 +965,7 @@ function PurchasesList({ purchases, onChanged }: { purchases: Purchase[]; onChan
                 {brDate(p.date)} · {p.supplier ?? 'Compra'} · <b>{formatBRL(p.totalCents)}</b>
                 {p.cancelledAt ? ' · cancelada' : p.paid ? '' : ` · vence ${brDate(p.dueDate)}`}
               </p>
-              <p className="text-xs text-zinc-500">{p.items.map((i) => `${i.name} ${fmtQty(i.qtyMilli, i.unit)}`).join(' · ')}</p>
+              <p className="text-xs text-zinc-500">{p.items.map((i) => `${i.name} ${fmtQty(i.qtyMilli, i.unit)}${i.packs && i.packSize ? ` (${i.packs.toLocaleString('pt-BR')} ${i.packName ?? 'emb.'} de ${fmtQty(Math.round(i.packSize * 1000), i.packUnit ?? i.unit)})` : ''}`).join(' · ')}</p>
             </div>
             {!p.cancelledAt && (
               <button

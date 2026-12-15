@@ -11,6 +11,7 @@ import {
   UpdateCouponDto,
   OptionDto,
   OptionGroupDto,
+  CopyOptionGroupDto,
   PrepDto,
   ProductDto,
   UpdateCategoryDto,
@@ -21,6 +22,7 @@ import {
   UpdateStoreDto,
   UpdateZoneDto,
   ZoneDto,
+  ReorderDto,
 } from './cardapio.dto';
 import { OrdersService } from './orders.service';
 import { CouponsService } from './coupons.service';
@@ -51,7 +53,7 @@ export class CardapioManageController {
 
   @Get('store')
   getStore(@CurrentTenant() t: TenantContext) {
-    return this.catalog.getStore(t.tenantId);
+    return this.catalog.getStore(t.tenantId).then((s) => this.catalog.withHours(s));
   }
 
   @TenantRoles('OWNER', 'MANAGER')
@@ -103,6 +105,20 @@ export class CardapioManageController {
     return this.catalog.createCategory(t.tenantId, dto);
   }
 
+  /** Ordem das categorias no cardápio e na loja online (setas ↑ ↓). */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('categories/order')
+  reorderCategories(@CurrentTenant() t: TenantContext, @Body() dto: ReorderDto) {
+    return this.catalog.reorderCategories(t.tenantId, dto.ids);
+  }
+
+  /** Ordem dos produtos dentro da categoria. */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('categories/:id/products/order')
+  reorderProducts(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: ReorderDto) {
+    return this.catalog.reorderProducts(t.tenantId, id, dto.ids);
+  }
+
   @TenantRoles('OWNER', 'MANAGER')
   @Patch('categories/:id')
   updateCategory(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: UpdateCategoryDto) {
@@ -144,6 +160,13 @@ export class CardapioManageController {
   @Post('products/:id/groups')
   createGroup(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: OptionGroupDto) {
     return this.catalog.createGroup(t.tenantId, id, dto);
+  }
+
+  /** Copia um grupo de adicionais de outro produto para este (cópia independente: mudar um não muda o outro). */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('products/:id/groups/copy')
+  copyGroup(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: CopyOptionGroupDto) {
+    return this.catalog.copyGroup(t.tenantId, id, dto.groupId);
   }
 
   @TenantRoles('OWNER', 'MANAGER')

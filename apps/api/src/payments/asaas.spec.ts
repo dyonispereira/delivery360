@@ -55,6 +55,21 @@ describe('Asaas', () => {
     await expect(gateway.createCharge(input)).rejects.toThrow('QR indisponível');
   });
 
+  it('chave Pix: lista só as ativas; QR que faltou é buscado de novo', async () => {
+    let qrReady = false;
+    const asaas = fakeAsaas({
+      'GET /pix/addressKeys': () => [200, { data: [{ id: 'k1', type: 'EVP', status: 'AWAITING_ACTIVATION' }, { id: 'k2', type: 'CNPJ', status: 'ACTIVE' }] }],
+      'GET /payments/pay_1/pixQrCode': () => (qrReady ? [200, { encodedImage: 'iVBOR', payload: '000201pix' }] : [400, { errors: [{ description: 'Não existe chave Pix cadastrada.' }] }]),
+    });
+    const client = new AsaasClient('test', true, asaas.fetchImpl);
+    expect((await client.activePixKeys()).map((k) => k.id)).toEqual(['k2']);
+    expect(asaas.calls[0].url).toBe('https://api-sandbox.asaas.com/v3/pix/addressKeys?status=ACTIVE&limit=10');
+    const gw = new AsaasGateway(client);
+    await expect(gw.pixCode('pay_1')).rejects.toThrow('chave Pix');
+    qrReady = true;
+    await expect(gw.pixCode('pay_1')).resolves.toEqual({ pixCopyPaste: '000201pix', pixQrImage: 'iVBOR' });
+  });
+
   it('cartão transparente: aprovado devolve a taxa; em análise fica pendente; recusado vira erro; sem resposta consulta antes', async () => {
     const input = {
       card: { holderName: 'ANA', number: '4539656048392220', expiryMonth: '12', expiryYear: '2035', ccv: '123' },
