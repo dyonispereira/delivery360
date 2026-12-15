@@ -156,6 +156,11 @@ export class StockService implements OnApplicationBootstrap {
     const products = (await db.product.findMany({ where: { tenantId }, select: { name: true, costItems: true } }))
       .filter((p) => items(p.costItems).some((i) => i.stockItemId === id))
       .map((p) => p.name);
+    // Adicionais com porção deste item contam como uso (aparecem como "Produto: adicional").
+    const options = (await db.option.findMany({ where: { tenantId, NOT: { costItems: { equals: [] } } }, select: { name: true, costItems: true, group: { select: { product: { select: { name: true } } } } } }))
+      .filter((o) => items(o.costItems).some((i) => i.stockItemId === id))
+      .map((o) => `${o.group.product.name}: ${o.name}`);
+    products.push(...options);
     const preps = (await db.prep.findMany({ where: { tenantId }, select: { name: true, inputs: true } }))
       .filter((p) => inputsOf(p.inputs).some((i) => i.stockItemId === id))
       .map((p) => p.name);
@@ -191,7 +196,7 @@ export class StockService implements OnApplicationBootstrap {
   }
 
   /**
-   * Troca a medida convertendo saldo, aviso, embalagem, custo, movimentos, compras, fichas e preparos
+   * Troca a medida convertendo saldo, aviso, embalagem, custo, movimentos, compras, fichas, adicionais e preparos
    * (ex.: 2 kg → 2000 g; R$ 40,00/kg → R$ 0,04/g). O valor em dinheiro não muda: nada vai para o financeiro.
    */
   private async applyUnitChange(tx: Prisma.TransactionClient, tenantId: string, id: string, to: StockUnit) {
@@ -234,6 +239,13 @@ export class StockService implements OnApplicationBootstrap {
       if (!list.some((i) => i.stockItemId === id)) continue;
       const next = list.map((i) => (i.stockItemId === id && i.stockQty !== undefined ? { ...i, stockQty: qty(i.stockQty) } : i));
       await tx.product.update({ where: { id: p.id }, data: { costItems: json(next) } });
+    }
+    // Porção dos adicionais (o custo em dinheiro não muda).
+    for (const o of await tx.option.findMany({ where: { tenantId, NOT: { costItems: { equals: [] } } }, select: { id: true, costItems: true } })) {
+      const list = items(o.costItems);
+      if (!list.some((i) => i.stockItemId === id)) continue;
+      const next = list.map((i) => (i.stockItemId === id && i.stockQty !== undefined ? { ...i, stockQty: qty(i.stockQty) } : i));
+      await tx.option.update({ where: { id: o.id }, data: { costItems: json(next) } });
     }
     for (const p of await tx.prep.findMany({ where: { tenantId } })) {
       const list = inputsOf(p.inputs);
