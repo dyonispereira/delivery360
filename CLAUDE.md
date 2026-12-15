@@ -55,6 +55,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 ## Regras do dono (Dyonis): não quebrar
 1. **Caixa e contas a receber = valor que o cliente pagou de fato.** Descontos, cupons e fidelidade aparecem só como dedução na DRE (2.4).
 2. **Pagamento online: Asaas**, na conta de cada restaurante (checkout transparente, Pix e cartão). A Restora360 não guarda dinheiro.
+   - Conectar exige chave Pix ativa na conta (`activePixKeys`); Pix sem QR é buscado de novo na página do pedido.
    - Estorno e chargeback avisados pelo Asaas: pagamento vira REFUNDED e `pedido.estornado` lança a devolução 2.5 já paga; chargeback ganho volta (`pedido.estorno_revertido`). Estorno parcial só anota no pedido.
    - Comissão da Restora360: split do Asaas (`payments/commission.service.ts`, `/admin/comissao`), DRE 2.6; regra pura em `@delivery360/shared` (`commissionCents`). Vendas sem split (fora do Asaas ou split que não saiu): fatura mensal pelo Asaas da GestorPec (`src/comissao/`). Relatório da plataforma: `/admin/financeiro` (`comissao/platform-report.ts`).
 3. **WhatsApp de status:** número da própria loja via QR Code (Evolution API, Private Service `restora360-whatsapp` no Render com banco próprio; `docs/whatsapp-servidor.md`).
