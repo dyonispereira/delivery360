@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 import type { RatesInfo } from './cost-sheet';
 import type { Category, Product } from './types';
 import { ImageField } from '@/components/image-field';
+import { SidePanel } from '@/components/side-panel';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
@@ -156,14 +157,22 @@ export function ComboEditor({
   }
 
   return (
-    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{combo ? 'Editar combo' : 'Criar combo'}</h2>
-        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>
-          Fechar
-        </button>
-      </div>
-      <form onSubmit={save} className="space-y-4">
+    <SidePanel
+      title={combo ? 'Editar combo' : 'Criar combo'}
+      onClose={onClose}
+      footer={
+        <div className="space-y-2">
+          <ErrorBox message={error} />
+          <div className="flex items-center gap-2">
+            <button type="submit" form="combo-form" className="btn-primary" disabled={busy}>
+              {busy ? 'Salvando...' : combo ? 'Salvar combo' : 'Criar combo'}
+            </button>
+            <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+          </div>
+        </div>
+      }
+    >
+      <form id="combo-form" onSubmit={save} className="space-y-4">
         <div>
           <label className="label" htmlFor="combo-name">Nome do combo</label>
           <input id="combo-name" className="input" required maxLength={120} placeholder="Ex.: Combo Família" value={name} onChange={(e) => setName(e.target.value)} />
@@ -291,10 +300,6 @@ export function ComboEditor({
           {summary.missingCost && <p className="mt-1 text-xs text-zinc-500">Alguns produtos estão sem ficha técnica: o custo pode estar menor do que o real.</p>}
         </div>
 
-        <ErrorBox message={error} />
-        <button className="btn-primary w-full" disabled={busy}>
-          {busy ? 'Salvando...' : combo ? 'Salvar combo' : 'Criar combo'}
-        </button>
         {combo && (
           <button
             type="button"
@@ -313,6 +318,6 @@ export function ComboEditor({
           </button>
         )}
       </form>
-    </aside>
+    </SidePanel>
   );
 }

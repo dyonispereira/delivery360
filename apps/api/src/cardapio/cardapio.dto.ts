@@ -32,6 +32,19 @@ const PDV_MSG = { message: 'Código PDV: use até 40 letras, números, ponto, h�
 const MAX_CENTS = 10_000_000; // R$ 100 mil
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+export class OpeningIntervalDto {
+  @IsInt() @Min(0) @Max(6) weekday: number;
+  @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 18:00).' }) opens: string;
+  @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 23:00).' }) closes: string;
+}
+
+export class HoursExceptionDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Data inválida.' }) date: string;
+  @IsOptional() @IsBoolean() closed?: boolean;
+  @IsOptional() @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 10:00).' }) opens?: string;
+  @IsOptional() @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 16:00).' }) closes?: string;
+}
+
 export class UpdateStoreDto {
   @IsOptional() @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { message: 'Link da loja: use só letras minúsculas, números e hífen (ex.: pizzaria-do-ze).' }) @MinLength(3, { message: 'Link da loja: use pelo menos 3 caracteres.' }) @MaxLength(60, { message: 'Link da loja: use no máximo 60 caracteres.' })
   slug?: string;
@@ -42,6 +55,9 @@ export class UpdateStoreDto {
   @IsOptional() @Matches(/^\d{10,13}$/, { message: 'WhatsApp: só números, com DDD.' }) whatsapp?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsBoolean() isOpen?: boolean;
+  @IsOptional() @IsBoolean() hoursEnabled?: boolean;
+  @IsOptional() @IsArray() @ArrayMaxSize(28) @ValidateNested({ each: true }) @Type(() => OpeningIntervalDto) openingHours?: OpeningIntervalDto[];
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => HoursExceptionDto) hoursExceptions?: HoursExceptionDto[];
   /** Estoque: parar de vender o que não tem insumo (desligado = vende e avisa). */
   @IsOptional() @IsBoolean() blockOutOfStock?: boolean;
   @IsOptional() @IsBoolean() acceptsDelivery?: boolean;
@@ -131,7 +147,8 @@ export class PrepInputDto {
   @IsString() @MinLength(1, { message: 'Dê um nome a cada matéria-prima.' }) @MaxLength(80) name: string;
   @IsNumber({ maxDecimalPlaces: 3 }, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'A quantidade precisa ser maior que zero.' }) @Max(100_000) qty: number;
   @IsIn(['KG', 'G', 'L', 'ML', 'UN']) unit: 'KG' | 'G' | 'L' | 'ML' | 'UN';
-  @IsInt() @Min(0) @Max(MAX_CENTS) priceCents: number;
+  /** Preço de 1 medida. Do estoque pode ter fração de centavo (custo por g/ml). */
+  @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_CENTS) priceCents: number;
   /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
   @IsOptional() @IsUUID() stockItemId?: string;
 }
@@ -163,7 +180,7 @@ export class ProductDto {
   @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
   /** Outras despesas variáveis do produto, em pontos-base (100 = 1%). */
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
@@ -185,7 +202,7 @@ export class UpdateProductDto {
   @IsOptional() @IsBoolean() available?: boolean;
   @IsOptional() @IsBoolean() manageStock?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => CostItemDto) costItems?: CostItemDto[];
-  @IsOptional() @IsInt() @Min(0) @Max(5000) extraCostBps?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(9000, { message: 'Outras despesas do produto vão de 0% a 90% do preço de venda.' }) extraCostBps?: number;
   @IsOptional() @IsString() @Matches(PDV, PDV_MSG) pdvCode?: string;
   /** Nota fiscal: NCM (8 números) e CFOP (4 números). Vazio = o padrão da loja. */
   @IsOptional() @Matches(/^(\d{8})?$/, { message: 'NCM: 8 números (ex.: 21069090), ou deixe vazio para usar o padrão.' }) ncm?: string;
@@ -202,6 +219,10 @@ export class OptionGroupDto {
   @IsInt() @Min(0) @Max(50) minSelect: number;
   @IsInt() @Min(1) @Max(50) maxSelect: number;
   @IsOptional() @IsInt() position?: number;
+}
+/** Copiar um grupo de adicionais de outro produto (cópia independente). */
+export class CopyOptionGroupDto {
+  @IsUUID() groupId: string;
 }
 export class UpdateOptionGroupDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;

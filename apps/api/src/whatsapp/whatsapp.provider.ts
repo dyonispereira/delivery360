@@ -35,7 +35,7 @@ export interface WhatsappProvider {
   remove(instance: string): Promise<void>;
 }
 
-export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{
   ok: boolean;
   status: number;
   text(): Promise<string>;
@@ -45,6 +45,9 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
  * Evolution API (código aberto, roda num servidor próprio): WHATSAPP_API_URL + WHATSAPP_API_KEY.
  * Rotas da v2: /instance/create, /instance/connect/:i, /instance/connectionState/:i, /message/sendText/:i.
  */
+/** Tempo máximo de uma chamada ao servidor de WhatsApp (o envio de imagem do informe é o mais lento). */
+export const EVOLUTION_TIMEOUT_MS = 20_000;
+
 export class EvolutionProvider implements WhatsappProvider {
   readonly name = 'evolution';
   private readonly base: string;
@@ -53,6 +56,7 @@ export class EvolutionProvider implements WhatsappProvider {
     baseUrl: string,
     private readonly apiKey: string,
     private readonly fetchImpl: FetchLike = fetch as unknown as FetchLike,
+    private readonly timeoutMs = EVOLUTION_TIMEOUT_MS,
   ) {
     this.base = baseUrl.replace(/\/+$/, '');
   }
@@ -64,6 +68,8 @@ export class EvolutionProvider implements WhatsappProvider {
         method,
         headers: { 'Content-Type': 'application/json', apikey: this.apiKey },
         body: body === undefined ? undefined : JSON.stringify(body),
+        // Servidor do WhatsApp travado não pode segurar os avisos de todas as lojas.
+        signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch {
       throw new WhatsappError('Não foi possível falar com o servidor de WhatsApp agora. Tente de novo em instantes.', 503, true);

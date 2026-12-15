@@ -93,6 +93,8 @@ export interface PublicStore {
     coverUrl: string | null;
     whatsapp: string | null;
     isOpen: boolean;
+    /** Fechada pelo horário automático: quando abre (ISO). */
+    opensAt?: string | null;
     acceptsDelivery: boolean;
     acceptsPickup: boolean;
     minOrderCents: number;
