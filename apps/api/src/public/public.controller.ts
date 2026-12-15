@@ -1,5 +1,6 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Ip, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
+import { ClientIp } from '../core/client-ip';
 import { Public } from '../access/access.decorators';
 import { CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TableCallDto, TableOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
 import { SalaoService } from '../cardapio/salao.service';
@@ -114,8 +115,8 @@ export class PublicController {
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 6, ttl: 60_000 } })
   @Post('orders/:code/pay-card')
   @HttpCode(200)
-  payCard(@Param('code') code: string, @Body() dto: PayCardDto, @Ip() ip: string) {
-    return this.orders.payWithCard(code, dto, (ip ?? '').replace(/^::ffff:/, '') || '127.0.0.1');
+  payCard(@Param('code') code: string, @Body() dto: PayCardDto, @ClientIp() ip: string) {
+    return this.orders.payWithCard(code, dto, ip);
   }
 
   /** Só com PAYMENTS_FAKE_ENABLED=true (desenvolvimento e testes). */

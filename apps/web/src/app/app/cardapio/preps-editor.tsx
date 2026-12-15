@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatBRL, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, stockUnitCost, stockMeasureOptions, convertStockQty, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
+import { formatBRL, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, stockUnitCost, stockMeasureOptions, unitCostLabel, convertStockQty, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
 import { Combobox } from '@/components/combobox';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -216,7 +216,7 @@ function PrepForm({
                   </select>
                 )}
                 {linked ? (
-                  <span className="px-2 text-right text-sm text-zinc-700" title={`Custo por ${STOCK_UNIT_SHORT[linked.unit]}`}>{stockUnitCost(linked) ? `${money(stockUnitCost(linked))}/${STOCK_UNIT_SHORT[linked.unit]}` : 'Pendente'}</span>
+                  <span className="px-2 text-right text-sm text-zinc-700" title={`Custo por ${STOCK_UNIT_SHORT[linked.unit]}`}>{stockUnitCost(linked) ? unitCostLabel(stockUnitCost(linked), linked.unit, formatBRL) : 'Pendente'}</span>
                 ) : (
                   <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Preço por ${PREP_UNIT_LABELS[r.unit]} ${i + 1}`} inputMode="decimal" placeholder="0,00" value={r.price} onChange={(e) => setRow(i, { price: e.target.value })} />
                 )}

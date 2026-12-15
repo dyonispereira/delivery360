@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Header, HttpCode, Ip, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
+import { ClientIp } from '../core/client-ip';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
 import { VisitasService } from './visitas.service';
@@ -216,8 +217,8 @@ export class SalesPublicController {
   @Throttle(few(6))
   @Post('proposals/:token/pay-card')
   @HttpCode(200)
-  payCard(@Param('token') token: string, @Body() dto: PayCardDto, @Ip() ip: string) {
-    return this.svc.payCard(token, dto, (ip ?? '').replace(/^::ffff:/, '') || '127.0.0.1');
+  payCard(@Param('token') token: string, @Body() dto: PayCardDto, @ClientIp() ip: string) {
+    return this.svc.payCard(token, dto, ip);
   }
 
   @Throttle(few(20))

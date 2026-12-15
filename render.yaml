@@ -40,6 +40,10 @@ services:
         value: http://127.0.0.1:3333
       - key: TRUST_PROXY
         value: "true"
+      # IP real do cliente para o limite de tentativas: o Cloudflare do Render sobrescreve estes cabeçalhos.
+      # O X-Forwarded-For não serve: o Render mantém o que o cliente mandou e só acrescenta no fim.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip,true-client-ip
       - key: CORS_ORIGIN
         value: http://127.0.0.1:3333
       - key: SEED_ADMIN_EMAIL
