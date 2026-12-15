@@ -755,6 +755,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     // Asaas de mentira (a API real não é chamada nos testes).
     const calls: { method: string; path: string; body?: Record<string, unknown>; key: string }[] = [];
     const paidCharges = new Set<string>();
+    let qrDown = false;
     let n = 0;
     const accounts = app.get(PaymentAccountsService);
     accounts.fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -764,12 +765,14 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
       if (init.headers.access_token.startsWith('$aact_ruim')) return reply(401, {});
       if (path === '/myAccount/commercialInfo/') return reply(200, { name: 'Bella Napoli LTDA', tradingName: 'Pizzaria Bella Napoli' });
+      if (path.startsWith('/pix/addressKeys')) return reply(200, { data: init.headers.access_token.startsWith('$aact_sem_pix') ? [] : [{ id: 'chave_1', type: 'EVP', status: 'ACTIVE' }] });
+      if (path.endsWith('/pixQrCode') && qrDown) return reply(400, { errors: [{ description: 'Não existe chave Pix cadastrada.' }] });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
       if (init.method === 'PUT' && path.startsWith('/webhooks/')) return reply(200, { id: path.split('/')[2] });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [] });
       if (init.method === 'POST' && path === '/customers') return reply(200, { id: `cus_${++n}` });
-      if (init.method === 'POST' && path === '/payments') return reply(200, { id: `pay_${++n}`, status: 'PENDING', value: body.value, billingType: 'PIX' });
+      if (init.method === 'POST' && path === '/payments') { const id = `pay_${++n}`; return reply(200, { id, status: 'PENDING', value: body.value, billingType: 'PIX', invoiceUrl: `https://sandbox.asaas.com/i/${id}` }); }
       if (path.endsWith('/pixQrCode')) return reply(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126pix${path}` });
       if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) {
         const id = path.split('/')[2];
@@ -784,6 +787,13 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const bad = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: '$aact_ruim_0000000000000000000000', sandbox: true });
     expect(bad.status).toBe(400);
     expect(bad.body.message).toContain('Chave da API do Asaas inválida');
+
+    // Conta sem chave Pix ativa: não conecta (o cliente ficaria sem QR Code).
+    const noPix = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: '$aact_sem_pix_000000000000000000000', sandbox: true });
+    expect(noPix.status).toBe(400);
+    expect(noPix.body.message).toContain('não tem chave Pix ativa');
+    expect(await prisma.paymentAccount.findUnique({ where: { tenantId } })).toBeNull();
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/webhooks')).toBe(false);
 
     const connected = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: key, sandbox: true });
     expect(connected.status).toBe(200);
@@ -841,6 +851,17 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const again = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 1000 });
     expect(again.status).toBe(409);
     expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ externalId: secondTip.externalId, amountCents: 800, status: 'PAID' });
+
+    // Pix que saiu sem QR (chave Pix sumiu no Asaas): mostra a fatura e, ao atualizar a página, busca o QR de novo.
+    qrDown = true;
+    const noQr = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
+    expect(noQr.status).toBe(201);
+    expect(noQr.body.payment).toMatchObject({ status: 'PENDING', pixCopyPaste: null });
+    qrDown = false;
+    app.get(OrdersService).pixRefillAt.clear(); // a página tenta no máximo a cada 20 s
+    const refilled = (await http().get(`/public/orders/${noQr.body.trackingCode}`)).body;
+    expect(refilled.payment.pixCopyPaste).toMatch(/^00020126pix/);
+    expect(await prisma.payment.findFirstOrThrow({ where: { order: { trackingCode: noQr.body.trackingCode } } })).toMatchObject({ pixQrImage: 'iVBORw0KGgo=' });
 
     // Mesmo cliente de novo: não cadastra no Asaas outra vez. Pix vencido: pedido cancelado e cobrança apagada no Asaas.
     const before = calls.filter((c) => c.method === 'POST' && c.path === '/customers').length;
@@ -973,6 +994,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       calls.push({ method: init.method, path, body });
       const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
       if (path === '/myAccount/commercialInfo/') return reply(200, { tradingName: 'Bella' });
+      if (path.startsWith('/pix/addressKeys')) return reply(200, { data: [{ id: 'chave_1', status: 'ACTIVE' }] });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [{ id: 'cus_card' }] });

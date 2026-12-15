@@ -8,6 +8,10 @@ import { open, seal } from './secret-box';
 import { CommissionService, platformWalletId } from './commission.service';
 import { commissionLabel } from '@delivery360/shared';
 
+/** Sem chave Pix ativa o Asaas não gera o QR Code: o cliente só veria o link da fatura. */
+export const PIX_KEY_MISSING =
+  'Esta conta do Asaas ainda não tem chave Pix ativa. Cadastre uma chave Pix no Asaas (área Pix > Minhas chaves) e conecte de novo. Sem ela o cliente não recebe o QR Code do Pix.';
+
 /** Endereço que o Asaas chama a cada pagamento (precisa ser público). */
 export const asaasWebhookUrl = (tenantId: string) => {
   const base = (process.env.PUBLIC_API_URL ?? '').replace(/\/+$/, '');
@@ -83,6 +87,8 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
     try {
       const info = await client.accountInfo();
+      // Confere antes de mexer no webhook: conta sem chave Pix não é conectada (nem troca a que já estava).
+      if (!(await client.activePixKeys()).length) throw new BadRequestException(PIX_KEY_MISSING);
       // Reconectar: tira o webhook antigo para o Asaas não avisar duas vezes.
       if (before?.webhookId) await this.dropWebhook(before.apiKeyEncrypted, before.sandbox, before.webhookId);
       const webhookToken = randomBytes(32).toString('base64url');
