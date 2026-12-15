@@ -224,6 +224,33 @@ export class CatalogService {
     return this.prisma.menuCategory.create({ data: { tenantId, name: dto.name.trim(), position, active: dto.active ?? true } });
   }
 
+  /**
+   * Grava a ordem das categorias de uma vez (0, 1, 2...). A lista precisa ter todas as categorias da loja:
+   * se outra tela criou ou apagou uma no meio do caminho, pede para recarregar em vez de embaralhar.
+   */
+  async reorderCategories(tenantId: string, ids: string[]) {
+    const current = await this.prisma.menuCategory.findMany({ where: { tenantId }, select: { id: true } });
+    this.sameSet(current.map((c) => c.id), ids);
+    await this.prisma.$transaction(ids.map((id, position) => this.prisma.menuCategory.update({ where: { id }, data: { position } })));
+    return this.getMenu(tenantId);
+  }
+
+  /** Ordem dos produtos dentro de uma categoria (lista completa da categoria). */
+  async reorderProducts(tenantId: string, categoryId: string, ids: string[]) {
+    await this.own('menuCategory', tenantId, categoryId);
+    const current = await this.prisma.product.findMany({ where: { tenantId, categoryId }, select: { id: true } });
+    this.sameSet(current.map((p) => p.id), ids);
+    await this.prisma.$transaction(ids.map((id, position) => this.prisma.product.update({ where: { id }, data: { position } })));
+    return this.getMenu(tenantId);
+  }
+
+  private sameSet(current: string[], ids: string[]) {
+    const wanted = new Set(ids);
+    if (wanted.size !== ids.length || wanted.size !== current.length || current.some((id) => !wanted.has(id))) {
+      throw new ConflictException('O cardápio mudou em outra tela. Recarregue a página e ordene de novo.');
+    }
+  }
+
   async updateCategory(tenantId: string, id: string, dto: UpdateCategoryDto) {
     await this.own('menuCategory', tenantId, id);
     return this.prisma.menuCategory.update({ where: { id }, data: { ...dto, name: dto.name?.trim() } });
