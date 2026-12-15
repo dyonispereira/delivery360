@@ -203,6 +203,10 @@ export class OptionGroupDto {
   @IsInt() @Min(1) @Max(50) maxSelect: number;
   @IsOptional() @IsInt() position?: number;
 }
+/** Copiar um grupo de adicionais de outro produto (cópia independente). */
+export class CopyOptionGroupDto {
+  @IsUUID() groupId: string;
+}
 export class UpdateOptionGroupDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(80) name?: string;
   @IsOptional() @IsInt() @Min(0) @Max(50) minSelect?: number;

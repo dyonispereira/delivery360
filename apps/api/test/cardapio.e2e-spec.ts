@@ -111,6 +111,30 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(res.status).toBe(400);
   });
 
+  it('copiar grupo de outro produto: cópia independente, com todos os adicionais', async () => {
+    const outra = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Portuguesa', priceCents: 4800 })).body.id;
+    await owner().patch(`/cardapio/options/${ids.bacon}`).send({ costCents: 150, pdvCode: 'BAC' });
+    // Funcionário não copia; mesmo produto é recusado.
+    expect((await as(staffToken).post(`/cardapio/products/${outra}/groups/copy`).send({ groupId: ids.extras })).status).toBe(403);
+    expect((await owner().post(`/cardapio/products/${ids.pizza}/groups/copy`).send({ groupId: ids.extras })).status).toBe(400);
+
+    const res = await owner().post(`/cardapio/products/${outra}/groups/copy`).send({ groupId: ids.extras });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ name: 'Extras', minSelect: 0, maxSelect: 3, productId: outra });
+    expect(res.body.id).not.toBe(ids.extras);
+    expect(res.body.options).toHaveLength(1);
+    expect(res.body.options[0]).toMatchObject({ name: 'Bacon', priceCents: 500, costCents: 150, pdvCode: 'BAC', available: true });
+    expect(res.body.options[0].id).not.toBe(ids.bacon);
+
+    // Mudar a cópia não mexe no original.
+    await owner().patch(`/cardapio/options/${res.body.options[0].id}`).send({ priceCents: 700 });
+    const original = await prisma.option.findUnique({ where: { id: ids.bacon } });
+    expect(original.priceCents).toBe(500);
+
+    await owner().patch(`/cardapio/options/${ids.bacon}`).send({ costCents: 0, pdvCode: '' });
+    await owner().delete(`/cardapio/products/${outra}`);
+  });
+
   it('funcionário não altera o cardápio, mas pode marcar esgotado', async () => {
     expect((await as(staffToken).patch(`/cardapio/products/${ids.pizza}`).send({ priceCents: 1 })).status).toBe(403);
     expect((await as(staffToken).patch(`/cardapio/products/${ids.pizza}/available`).send({ available: false })).status).toBe(200);
