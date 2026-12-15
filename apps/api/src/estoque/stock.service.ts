@@ -14,6 +14,7 @@ import {
   stockAlert,
   stockUnitCost,
   type StockUnit,
+  unitChangeFactor,
   weightedAvgCost,
   avgCostWithout,
   type CostItem,
@@ -25,6 +26,9 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { brtRange, daysBetween } from '../gestao/indicators';
 import { AdjustDto, ManualStockMoveDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
+
+/** Maior quantidade guardada em milésimos (coluna Int do Postgres). */
+const MAX_MILLI = 2_000_000_000;
 
 type Db = PrismaService | Prisma.TransactionClient;
 /** Item de pedido para a conta do estoque: produto, quantidade e adicionais escolhidos. */
@@ -113,25 +117,130 @@ export class StockService implements OnApplicationBootstrap {
     });
   }
 
-  async updateItem(tenantId: string, id: string, dto: UpdateStockItemDto) {
+  async updateItem(tenantId: string, id: string, dto: UpdateStockItemDto, userId?: string) {
     const current = await this.item(tenantId, id);
     const name = dto.name?.trim();
     if (name && (await this.prisma.stockItem.findFirst({ where: { tenantId, name, id: { not: id } }, select: { id: true } }))) {
       throw new BadRequestException(`Já existe o item "${name}" no estoque.`);
     }
-    return this.prisma.$transaction(async (tx) => {
+    const changeUnit = !!dto.unit && dto.unit !== current.unit;
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (changeUnit) await this.applyUnitChange(tx, tenantId, id, dto.unit as StockUnit);
+      const unit = (changeUnit ? dto.unit : current.unit) as StockUnit;
       const updated = await tx.stockItem.update({
         where: { id },
         data: {
           name,
           referenceCostCents: dto.referenceCostCents,
           minQtyMilli: dto.minQty === undefined ? undefined : dto.minQty === null ? null : toMilli(dto.minQty),
-          ...(dto.packSize !== undefined || dto.packName !== undefined ? packOf(dto, current.unit as StockUnit) : {}),
+          ...(dto.packSize !== undefined || dto.packName !== undefined ? packOf(dto, unit) : {}),
         },
       });
-      if (dto.referenceCostCents !== undefined) await this.refreshCosts(tx, tenantId, [id]);
+      if (dto.referenceCostCents !== undefined || changeUnit) await this.refreshCosts(tx, tenantId, [id]);
       return updated;
     });
+    if (changeUnit || (name && name !== current.name)) {
+      await this.audit.log({ tenantId, userId, action: 'stock.item.update', entity: 'stock_item', entityId: id, before: current, after: result });
+    }
+    return result;
+  }
+
+  /**
+   * O que acontece ao trocar a medida do item, para a tela mostrar antes de salvar.
+   * kg ↔ g e L ↔ ml convertem tudo; medidas que não se convertem só com o item sem saldo, sem movimento e sem uso.
+   */
+  async unitChangePlan(tenantId: string, id: string, to: StockUnit, db: Db = this.prisma) {
+    const item = await db.stockItem.findFirst({ where: { id, tenantId } });
+    if (!item) throw new NotFoundException('Item do estoque não encontrado.');
+    const from = item.unit as StockUnit;
+    const products = (await db.product.findMany({ where: { tenantId }, select: { name: true, costItems: true } }))
+      .filter((p) => items(p.costItems).some((i) => i.stockItemId === id))
+      .map((p) => p.name);
+    const preps = (await db.prep.findMany({ where: { tenantId }, select: { name: true, inputs: true } }))
+      .filter((p) => inputsOf(p.inputs).some((i) => i.stockItemId === id))
+      .map((p) => p.name);
+    const factor = unitChangeFactor(from, to);
+    const base = { from, to, products, preps, factor: Number.isFinite(factor) ? factor : null };
+    if (from === to) return { ...base, canChange: true, converts: false, reason: null };
+    if (item.prepId) {
+      return { ...base, canChange: false, converts: false, reason: 'Este item é feito por um preparo: a medida segue o rendimento do preparo. Mude no preparo.' };
+    }
+    if (Number.isFinite(factor)) {
+      const biggest = Math.max(Math.abs(item.qtyMilli), item.minQtyMilli ?? 0, item.packSizeMilli ?? 0, await this.biggestMoveMilli(db, id));
+      if (biggest * factor > MAX_MILLI) {
+        return { ...base, canChange: false, converts: true, reason: `A quantidade ficaria grande demais em ${STOCK_UNIT_SHORT[to]}. Mantenha em ${STOCK_UNIT_SHORT[from]}.` };
+      }
+      return { ...base, canChange: true, converts: true, reason: null };
+    }
+    const moved = await db.stockMove.count({ where: { itemId: id } });
+    if (item.qtyMilli !== 0 || moved > 0 || products.length || preps.length) {
+      return {
+        ...base,
+        canChange: false,
+        converts: false,
+        reason: `${STOCK_UNIT_SHORT[from]} e ${STOCK_UNIT_SHORT[to]} não se convertem e o item já tem ${moved > 0 || item.qtyMilli !== 0 ? 'movimento' : 'uso em ficha ou preparo'}. Crie um item novo na medida certa e troque nas fichas.`,
+      };
+    }
+    return { ...base, canChange: true, converts: false, reason: null };
+  }
+
+  private async biggestMoveMilli(db: Db, itemId: string) {
+    const [row] = await db.$queryRaw<{ m: number | null }[]>`
+      SELECT MAX(GREATEST(ABS(qty_milli), ABS(COALESCE(balance_after_milli, 0))))::float8 AS m FROM stock_moves WHERE item_id = ${itemId}::uuid`;
+    return row?.m ?? 0;
+  }
+
+  /**
+   * Troca a medida convertendo saldo, aviso, embalagem, custo, movimentos, compras, fichas e preparos
+   * (ex.: 2 kg → 2000 g; R$ 40,00/kg → R$ 0,04/g). O valor em dinheiro não muda: nada vai para o financeiro.
+   */
+  private async applyUnitChange(tx: Prisma.TransactionClient, tenantId: string, id: string, to: StockUnit) {
+    await this.lockItem(tx, tenantId, id);
+    const plan = await this.unitChangePlan(tenantId, id, to, tx);
+    if (!plan.canChange) throw new BadRequestException(plan.reason ?? 'Não dá para trocar a medida deste item.');
+    const item = await tx.stockItem.findUniqueOrThrow({ where: { id } });
+    if (!plan.converts || plan.factor === null) {
+      await tx.stockItem.update({ where: { id }, data: { unit: to } });
+      return;
+    }
+    const f = plan.factor;
+    const milli = (v: number) => Math.round(v * f);
+    const qty = (v: number) => Math.round(v * f * 1_000_000) / 1_000_000;
+    await tx.stockItem.update({
+      where: { id },
+      data: {
+        unit: to,
+        qtyMilli: milli(item.qtyMilli),
+        minQtyMilli: item.minQtyMilli === null ? null : milli(item.minQtyMilli),
+        packSizeMilli: item.packSizeMilli === null ? null : Math.max(1, milli(item.packSizeMilli)),
+        avgCostCents: roundUnitCost(item.avgCostCents / f),
+        // Custo de referência é em centavos inteiros: em g/ml fica com pelo menos 1 centavo.
+        referenceCostCents: item.referenceCostCents === null ? null : Math.max(1, Math.round(item.referenceCostCents / f)),
+      },
+    });
+    await tx.$executeRaw`
+      UPDATE stock_moves SET
+        qty_milli = ROUND(qty_milli * ${f}::float8)::int,
+        balance_after_milli = CASE WHEN balance_after_milli IS NULL THEN NULL ELSE ROUND(balance_after_milli * ${f}::float8)::int END,
+        unit_cost_cents = ROUND((unit_cost_cents / ${f}::float8)::numeric, 4)::float8
+      WHERE item_id = ${id}::uuid`;
+    // Compras guardam a quantidade na medida do item (o cancelamento usa): converte as linhas deste item.
+    for (const p of await tx.stockPurchase.findMany({ where: { tenantId, items: { array_contains: [{ itemId: id }] } }, select: { id: true, items: true } })) {
+      const lines = (p.items as unknown as PurchaseLine[]).map((l) => (l.itemId === id ? { ...l, unit: to, qtyMilli: milli(l.qtyMilli) } : l));
+      await tx.stockPurchase.update({ where: { id: p.id }, data: { items: json(lines) } });
+    }
+    for (const p of await tx.product.findMany({ where: { tenantId }, select: { id: true, costItems: true } })) {
+      const list = items(p.costItems);
+      if (!list.some((i) => i.stockItemId === id)) continue;
+      const next = list.map((i) => (i.stockItemId === id && i.stockQty !== undefined ? { ...i, stockQty: qty(i.stockQty) } : i));
+      await tx.product.update({ where: { id: p.id }, data: { costItems: json(next) } });
+    }
+    for (const p of await tx.prep.findMany({ where: { tenantId } })) {
+      const list = inputsOf(p.inputs);
+      if (!list.some((i) => i.stockItemId === id)) continue;
+      const next = list.map((i) => (i.stockItemId === id ? { ...i, qty: qty(i.qty), unit: to } : i));
+      await tx.prep.update({ where: { id: p.id }, data: { inputs: json(next) } });
+    }
   }
 
   /** Apagar: a ficha técnica e os preparos que usavam o item ficam com o último custo, como item comum. */

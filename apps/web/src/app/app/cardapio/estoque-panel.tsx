@@ -563,6 +563,92 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
   );
 }
 
+interface UnitChangePlan {
+  from: StockUnit;
+  to: StockUnit;
+  canChange: boolean;
+  converts: boolean;
+  factor: number | null;
+  products: string[];
+  preps: string[];
+  reason: string | null;
+}
+
+/** Nome e medida do item. Trocar kg ↔ g ou L ↔ ml converte saldo, custo e fichas; a tela mostra antes o que muda. */
+function ItemDataForm({ item, onDone }: { item: StockItem; onDone: () => void }) {
+  const [name, setName] = useState(item.name);
+  const [unit, setUnit] = useState<StockUnit>(item.unit);
+  const [plan, setPlan] = useState<UnitChangePlan | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setPlan(null);
+    if (unit === item.unit) return;
+    let alive = true;
+    api<UnitChangePlan>(`/estoque/itens/${item.id}/troca-medida?para=${unit}`, { tenant: true })
+      .then((p) => alive && setPlan(p))
+      .catch((err) => alive && setError((err as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [unit, item.id, item.unit]);
+
+  const unitChanged = unit !== item.unit;
+  const blocked = unitChanged && (!plan || !plan.canChange);
+  const used = plan ? [...plan.products.map((n) => `${n} (ficha)`), ...plan.preps.map((n) => `${n} (preparo)`)] : [];
+
+  return (
+    <form
+      className="space-y-2 rounded-lg border border-zinc-200 p-3"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (saving || blocked) return;
+        if (!name.trim()) return setError('Dê um nome ao item.');
+        setSaving(true);
+        setError(null);
+        try {
+          await api(`/estoque/itens/${item.id}`, { method: 'PATCH', tenant: true, body: { name: name.trim(), ...(unitChanged ? { unit } : {}) } });
+          onDone();
+        } catch (err) {
+          setError((err as Error).message);
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <h3 className="text-sm font-medium">Dados do item</h3>
+      <div className="grid grid-cols-[1fr_8rem] gap-2">
+        <input id="it-name-edit" className="input" aria-label="Nome do item" maxLength={80} disabled={saving} value={name} onChange={(e) => setName(e.target.value)} />
+        <select id="it-unit-edit" className="input" aria-label="Medida" disabled={saving} value={unit} onChange={(e) => { setError(null); setUnit(e.target.value as StockUnit); }}>
+          {(Object.keys(PREP_UNIT_LABELS) as StockUnit[]).map((u) => (
+            <option key={u} value={u}>{PREP_UNIT_LABELS[u]}</option>
+          ))}
+        </select>
+      </div>
+      {unitChanged && !plan && !error && <p className="text-xs text-zinc-500">Conferindo a troca de medida...</p>}
+      {plan && !plan.canChange && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">{plan.reason}</p>}
+      {plan && plan.canChange && plan.converts && plan.factor !== null && (
+        <div className="rounded-md bg-sky-50 p-2 text-xs text-sky-900">
+          <p>
+            Vai converter tudo de {STOCK_UNIT_SHORT[plan.from]} para {STOCK_UNIT_SHORT[plan.to]}: saldo {fmtQty(item.qtyMilli, item.unit)} vira{' '}
+            <b>{fmtQty(Math.round(item.qtyMilli * plan.factor), plan.to)}</b>
+            {item.avgCostCents > 0 && (
+              <>
+                {' '}e o custo continua <b>{unitCostLabel(item.avgCostCents / plan.factor, plan.to, fmtCost)}</b>
+              </>
+            )}
+            . O histórico e as compras acompanham. Nada muda no financeiro.
+          </p>
+          {used.length > 0 && <p className="mt-1">Também atualiza as quantidades em: {used.join(', ')}.</p>}
+        </div>
+      )}
+      {plan && plan.canChange && !plan.converts && <p className="text-xs text-zinc-500">O item ainda não tem movimento nem uso: a medida troca sem conversão.</p>}
+      <ErrorBox message={error} />
+      <button className="btn-ghost" disabled={saving || blocked}>{saving ? 'Salvando...' : unitChanged ? 'Salvar e converter' : 'Salvar nome'}</button>
+    </form>
+  );
+}
+
 function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () => void; onDone: () => void }) {
   const [moves, setMoves] = useState<Move[] | null>(null);
   const [min, setMin] = useState(item.minQtyMilli != null ? String(fromMilli(item.minQtyMilli)).replace('.', ',') : '');
@@ -602,6 +688,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
             : 'custo pendente'}
         {item.packSizeMilli ? ` · ${item.packName || 'embalagem'} com ${fmtQty(item.packSizeMilli, item.unit)}` : ''}
       </p>
+      <ItemDataForm key={`${item.id}:${item.unit}:${item.name}`} item={item} onDone={onDone} />
       <form className="space-y-2 rounded-lg border border-zinc-200 p-3" onSubmit={(e) => {
         e.preventDefault();
         const qty = parseQty(manual.qty);

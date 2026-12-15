@@ -1,4 +1,4 @@
-import { avgCostWithout, buildableUnits, costOfMilli, convertStockQty, formatBRL, packQty, productConsumption, purchaseUnitCost, stockAlert, stockUnitCost, toMilli, unitCostLabel, weightedAvgCost } from '@delivery360/shared';
+import { avgCostWithout, buildableUnits, costOfMilli, convertStockQty, formatBRL, packQty, productConsumption, purchaseUnitCost, stockAlert, stockUnitCost, toMilli, unitChangeFactor, unitCostLabel, weightedAvgCost } from '@delivery360/shared';
 
 describe('Estoque (regras)', () => {
   it('custo médio ponderado: 100 pães a R$ 1,50 + 100 a R$ 1,70 = R$ 1,60', () => {
@@ -88,5 +88,12 @@ describe('Estoque (regras)', () => {
     expect(buildableUnits(need, new Map([['burger', 50_000], ['pao', 30_000]]))).toEqual({ units: 25, limitingItemId: 'burger' });
     expect(buildableUnits(need, new Map([['burger', -1000]]))).toEqual({ units: 0, limitingItemId: 'burger' });
     expect(buildableUnits(new Map(), new Map())).toBeNull();
+  });
+  it('troca de medida: kg ↔ g e L ↔ ml convertem; kg ↔ un não', () => {
+    expect(unitChangeFactor('KG', 'G')).toBe(1000);
+    expect(unitChangeFactor('ML', 'L')).toBe(0.001);
+    expect(unitChangeFactor('UN', 'UN')).toBe(1);
+    expect(unitChangeFactor('KG', 'UN')).toBeNaN();
+    expect(unitChangeFactor('L', 'G')).toBeNaN();
   });
 });

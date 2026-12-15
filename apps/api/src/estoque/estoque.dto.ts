@@ -24,6 +24,12 @@ export class UpdateStockItemDto {
   @IsOptional() @IsString() @MaxLength(30) packName?: string | null;
   @IsOptional() @IsNumber(QTY, { message: 'Conteúdo da embalagem inválido.' }) @Min(0.001, { message: 'O conteúdo da embalagem precisa ser maior que zero.' }) @Max(1_000_000) packSize?: number | null;
   @IsOptional() @IsIn(UNITS) packUnit?: (typeof UNITS)[number];
+  /** Nova medida do item: kg ↔ g e L ↔ ml convertem saldo, custo e fichas; outras só com o item sem uso. */
+  @IsOptional() @IsIn(UNITS, { message: 'Escolha a medida (kg, g, litro, ml ou unidade).' }) unit?: (typeof UNITS)[number];
+}
+
+export class UnitChangeQuery {
+  @IsIn(UNITS, { message: 'Escolha a medida (kg, g, litro, ml ou unidade).' }) para: (typeof UNITS)[number];
 }
 
 export class PurchaseLineDto {

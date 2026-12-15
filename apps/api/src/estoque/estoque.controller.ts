@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { AdjustDto, ManualStockMoveDto, StockReportQuery, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
+import { AdjustDto, ManualStockMoveDto, StockReportQuery, ProductionDto, PurchaseDto, StockItemDto, UnitChangeQuery, UpdateStockItemDto } from './estoque.dto';
 import { StockService } from './stock.service';
 
 const UUID = new ParseUUIDPipe();
@@ -24,8 +24,14 @@ export class EstoqueController {
   }
 
   @Patch('itens/:id')
-  update(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Body() dto: UpdateStockItemDto) {
-    return this.stock.updateItem(t.tenantId, id, dto);
+  update(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: UpdateStockItemDto) {
+    return this.stock.updateItem(t.tenantId, id, dto, u.id);
+  }
+
+  /** Prévia da troca de medida: o que converte, quais fichas e preparos mudam, ou por que não dá. */
+  @Get('itens/:id/troca-medida')
+  unitChange(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Query() q: UnitChangeQuery) {
+    return this.stock.unitChangePlan(t.tenantId, id, q.para);
   }
 
   @Delete('itens/:id')
