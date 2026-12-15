@@ -8,6 +8,8 @@ export interface Option {
   /** Porção do estoque ou do preparo (ex.: 50 g de bacon): o custo acompanha e a venda baixa. */
   costItems?: CostItem[];
   pdvCode?: string | null;
+  /** Foto do adicional na loja online. */
+  imageUrl?: string | null;
   available: boolean;
   position: number;
   /** No combo: o produto do cardápio que esta opção representa. */

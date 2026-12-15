@@ -510,6 +510,10 @@ function GroupsEditor({ productId, groups, canEdit, onChanged }: { productId: st
                 </li>
               ) : (
                 <li key={o.id} className="flex items-center gap-2 text-sm">
+                  {o.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={o.imageUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
+                  )}
                   <span className={`flex-1 ${o.available ? '' : 'text-zinc-400 line-through'}`}>{o.name}</span>
                   <span className="text-xs text-zinc-500">
                     {o.priceCents ? `+ ${formatBRL(o.priceCents)}` : 'grátis'}
@@ -687,6 +691,8 @@ interface OptionBody {
   /** Porção ligada ao estoque ou a um preparo; vazio = custo digitado. */
   costItems: CostItem[];
   pdvCode: string;
+  /** null apaga a foto. */
+  imageUrl: string | null;
 }
 
 /** Na lista do grupo: o custo e de onde vem. Porção ligada sem custo aparece como pendente (não conta como zero). */
@@ -728,7 +734,7 @@ function OptionForm({
   onSubmit,
   onCancel,
 }: {
-  initial?: { name: string; priceCents: number; costCents?: number; costItems?: CostItem[]; pdvCode?: string | null };
+  initial?: { name: string; priceCents: number; costCents?: number; costItems?: CostItem[]; pdvCode?: string | null; imageUrl?: string | null };
   preps: Prep[];
   stock: StockItem[];
   submitLabel: string;
@@ -738,7 +744,7 @@ function OptionForm({
 }) {
   const link = initial?.costItems?.find((i) => i.stockItemId || i.prepId);
   const qtyText = (n?: number) => (n ?? 1).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
-  const blank = { name: '', price: '', cost: '', pdvCode: '', source: 'MANUAL' as CostSource, stockItemId: '', stockQty: '', stockUnit: 'UN' as StockUnit, prepId: '', prepQty: '1' };
+  const blank = { name: '', price: '', cost: '', pdvCode: '', imageUrl: '', source: 'MANUAL' as CostSource, stockItemId: '', stockQty: '', stockUnit: 'UN' as StockUnit, prepId: '', prepQty: '1' };
   const [f, setF] = useState(() =>
     initial
       ? {
@@ -747,6 +753,7 @@ function OptionForm({
           price: toMoney(initial.priceCents),
           cost: toMoney(initial.costCents ?? 0),
           pdvCode: initial.pdvCode ?? '',
+          imageUrl: initial.imageUrl ?? '',
           ...(link?.stockItemId
             ? { source: 'STOCK' as CostSource, stockItemId: link.stockItemId, ...initialPortion(link.stockQty ?? 1, stock.find((x) => x.id === link.stockItemId)?.unit ?? 'UN') }
             : link?.prepId
@@ -796,7 +803,7 @@ function OptionForm({
     }
     setError(null);
     setSaving(true);
-    const ok = await onSubmit({ name, priceCents, costCents, costItems, pdvCode: f.pdvCode.trim() });
+    const ok = await onSubmit({ name, priceCents, costCents, costItems, pdvCode: f.pdvCode.trim(), imageUrl: f.imageUrl || null });
     setSaving(false);
     if (ok && !initial) setF(blank);
   }
@@ -866,6 +873,12 @@ function OptionForm({
           </p>
         )}
       </div>
+      <details className="text-xs text-zinc-500" open={!!f.imageUrl}>
+        <summary className="cursor-pointer select-none">Foto do adicional (opcional)</summary>
+        <div className="mt-2 space-y-1">
+          <ImageField value={f.imageUrl} max={600} onChange={(imageUrl) => setF({ ...f, imageUrl })} hint="Aparece pequena na escolha dos adicionais da loja online." />
+        </div>
+      </details>
       <ErrorBox message={error} />
       <div className="flex gap-2">
         <button className="btn-primary px-3 py-1.5 text-sm" disabled={saving}>

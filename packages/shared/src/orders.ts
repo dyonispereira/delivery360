@@ -58,6 +58,8 @@ export interface PublicOption {
   available: boolean;
   /** No combo: o produto do cardápio que esta opção representa (para mostrar a foto). */
   productId?: string | null;
+  /** Foto do adicional (ou do produto ligado, no combo). */
+  imageUrl?: string | null;
 }
 export interface PublicOptionGroup {
   id: string;
