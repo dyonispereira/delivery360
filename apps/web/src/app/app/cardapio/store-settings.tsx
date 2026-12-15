@@ -6,6 +6,7 @@ import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { Store } from './types';
 import { ImageField } from '@/components/image-field';
+import { OpeningHoursEditor, whenLabel } from './opening-hours-editor';
 
 const METHODS: PaymentMethod[] = ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'];
 
@@ -26,6 +27,18 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
   }, []);
 
   if (!form || !store) return error ? <ErrorBox message={error} /> : <Spinner />;
+  // Horário automático: a API diz se está aberta agora; o botão vira "fechar até o próximo turno".
+  const auto = !!store.hours?.auto;
+  const openNow = store.hours ? store.hours.open : store.isOpen;
+  const statusText = !auto
+    ? openNow
+      ? 'Recebendo pedidos agora.'
+      : 'O cardápio aparece, mas ninguém consegue pedir.'
+    : openNow
+      ? `Pelo horário, fecha ${store.hours?.closesAt ? whenLabel(store.hours.closesAt) : 'no fim do turno'}. Desligue para fechar agora até o próximo horário.`
+      : store.hours?.closedEarly
+        ? `Fechada antes da hora. Abre de novo ${store.hours.opensAt ? whenLabel(store.hours.opensAt) : 'no próximo horário'} (ou ligue para reabrir já).`
+        : `Fora do horário. Abre ${store.hours?.opensAt ? whenLabel(store.hours.opensAt) : 'quando houver um horário cadastrado'}.`;
   const storeUrl = typeof window !== 'undefined' ? `${window.location.origin}/loja/${store.slug}` : `/loja/${store.slug}`;
 
   async function save(patch?: Partial<Store>) {
@@ -159,11 +172,12 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
       <aside className="card h-fit space-y-4">
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <div className="font-semibold">{store.isOpen ? 'Loja aberta' : 'Loja fechada'}</div>
-            <div className="text-xs text-zinc-500">{store.isOpen ? 'Recebendo pedidos agora.' : 'O cardápio aparece, mas ninguém consegue pedir.'}</div>
+            <div className="font-semibold">{openNow ? 'Loja aberta' : 'Loja fechada'}</div>
+            <div className="text-xs text-zinc-500">{statusText}</div>
           </div>
-          <Toggle checked={store.isOpen} disabled={!canEdit || busy} onChange={(v) => save({ isOpen: v })} />
+          <Toggle checked={openNow} disabled={!canEdit || busy || (auto && !openNow && !store.hours?.closedEarly)} onChange={(v) => save({ isOpen: v })} />
         </div>
+        <OpeningHoursEditor store={store} canEdit={canEdit} onSaved={setStore} />
         <div className="space-y-1 text-sm">
           <div className="label">Link da loja</div>
           <a href={`/loja/${store.slug}`} target="_blank" className="break-all text-[var(--brand)] underline">{storeUrl}</a>

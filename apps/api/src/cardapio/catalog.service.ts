@@ -1,11 +1,14 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { cleanExceptions, cleanIntervals, closeNowUntil, openState } from './opening-hours';
 import { cleanTiers, MARKETPLACES, printerProfile, type CostItem } from '@delivery360/shared';
 import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
 import {
   CategoryDto,
+  HoursExceptionDto,
+  OpeningIntervalDto,
   OptionDto,
   OptionGroupDto,
   ProductDto,
@@ -74,6 +77,54 @@ export class CatalogService {
     throw new ConflictException('Não foi possível gerar o endereço da loja.');
   }
 
+  /** Loja com a situação do horário (aberta agora, até quando, quando abre). */
+  withHours<T extends Parameters<typeof openState>[0]>(store: T) {
+    return { ...store, hours: openState(store) };
+  }
+
+  /**
+   * Horário de funcionamento: valida os intervalos e as exceções e traduz o botão "Loja aberta".
+   * Com o horário automático, desligar o botão = "fechar agora até o fim do turno"; ligar = desfazer isso.
+   */
+  private hoursData(
+    before: Parameters<typeof openState>[0],
+    dto: { openingHours?: OpeningIntervalDto[]; hoursExceptions?: HoursExceptionDto[]; isOpen?: boolean; hoursEnabled?: boolean },
+  ): Prisma.StoreUpdateInput {
+    const data: Prisma.StoreUpdateInput = {};
+    if (dto.openingHours) {
+      if (dto.openingHours.some((i) => i.opens === i.closes)) throw new BadRequestException('Um horário abre e fecha na mesma hora. Confira os horários.');
+      data.openingHours = cleanIntervals(dto.openingHours) as unknown as Prisma.InputJsonValue;
+    }
+    if (dto.hoursExceptions) {
+      if (dto.hoursExceptions.some((e) => !e.closed && (!e.opens || !e.closes || e.opens === e.closes))) {
+        throw new BadRequestException('Em cada data especial, marque "fechado" ou informe a hora de abrir e de fechar.');
+      }
+      data.hoursExceptions = cleanExceptions(dto.hoursExceptions) as unknown as Prisma.InputJsonValue;
+    }
+    const next = {
+      ...before,
+      hoursEnabled: dto.hoursEnabled ?? before.hoursEnabled,
+      openingHours: data.openingHours ?? before.openingHours,
+      hoursExceptions: data.hoursExceptions ?? before.hoursExceptions,
+    };
+    if (next.hoursEnabled && cleanIntervals(next.openingHours).length === 0) {
+      throw new BadRequestException('Para abrir e fechar sozinha, cadastre pelo menos um horário.');
+    }
+    if (dto.hoursEnabled === false) data.closedUntil = null;
+    if (dto.isOpen === undefined) return data;
+    if (!next.hoursEnabled) return { ...data, isOpen: dto.isOpen };
+    const now = new Date();
+    if (!dto.isOpen) {
+      const until = closeNowUntil(next, now);
+      if (until) data.closedUntil = until;
+      return data;
+    }
+    const state = openState({ ...next, closedUntil: data.closedUntil === null ? null : next.closedUntil }, now);
+    if (state.open) return data;
+    if (state.closedEarly) return { ...data, closedUntil: null };
+    throw new BadRequestException('Fora do horário de funcionamento. Para abrir agora, desligue o horário automático.');
+  }
+
   async updateStore(tenantId: string, userId: string, dto: UpdateStoreDto) {
     const before = await this.getStore(tenantId);
     if (dto.paymentMethods && dto.paymentMethods.length === 0) {
@@ -82,7 +133,8 @@ export class CatalogService {
     if (dto.acceptsDelivery === false && dto.acceptsPickup === false) {
       throw new BadRequestException('A loja precisa aceitar entrega ou retirada.');
     }
-    const { deliveryDistanceTiers, ...rest } = dto;
+    const { deliveryDistanceTiers, openingHours, hoursExceptions, isOpen, ...rest } = dto;
+    const hours = this.hoursData(before, { openingHours, hoursExceptions, isOpen, hoursEnabled: dto.hoursEnabled });
     const tiers = deliveryDistanceTiers ? cleanTiers(deliveryDistanceTiers) : cleanTiers(before.deliveryDistanceTiers);
     if (deliveryDistanceTiers && tiers.length !== deliveryDistanceTiers.length) {
       throw new BadRequestException('Há duas faixas com a mesma distância. Deixe uma só.');
@@ -98,6 +150,7 @@ export class CatalogService {
       // Pixel e Analytics: vazio desliga.
       const data = {
         ...rest,
+        ...hours,
         ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}),
         ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
         ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
@@ -107,7 +160,7 @@ export class CatalogService {
       };
       const after = await this.prisma.store.update({ where: { tenantId }, data });
       await this.audit.log({ tenantId, userId, action: 'store.update', entity: 'store', entityId: tenantId, before, after });
-      return after;
+      return this.withHours(after);
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new ConflictException('Este endereço de loja já está em uso.');

@@ -52,7 +52,7 @@ export class CardapioManageController {
 
   @Get('store')
   getStore(@CurrentTenant() t: TenantContext) {
-    return this.catalog.getStore(t.tenantId);
+    return this.catalog.getStore(t.tenantId).then((s) => this.catalog.withHours(s));
   }
 
   @TenantRoles('OWNER', 'MANAGER')

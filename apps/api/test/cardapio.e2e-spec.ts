@@ -1141,4 +1141,38 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await http().put(`/admin/tenants/${tenantId}/modules/cardapio`).set('Authorization', `Bearer ${adminToken}`).send({ active: true });
     expect((await http().get(`/public/stores/${slug}`)).status).toBe(200);
   });
+  it('horário automático: abre e fecha pelo relógio; fechar agora vale até o fim do turno; feriado fecha', async () => {
+    const allDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: '00:00', closes: '23:59' }));
+    const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const minute = new Date(Date.now() - 3 * 3600_000).toISOString().slice(11, 16);
+    // perto da virada do dia o teste pularia o turno: ignora esse minuto
+    if (minute >= '23:58') return;
+
+    expect((await owner().put('/cardapio/store').send({ hoursEnabled: true })).status).toBe(400); // sem horário cadastrado
+    expect((await owner().put('/cardapio/store').send({ openingHours: [{ weekday: 1, opens: '10:00', closes: '10:00' }] })).status).toBe(400);
+    const on = await owner().put('/cardapio/store').send({ hoursEnabled: true, isOpen: false, openingHours: allDay });
+    expect(on.status).toBe(200);
+    // ligou o automático e já está no horário: "fechar agora" fechou até 23:59
+    expect(on.body.hours).toMatchObject({ auto: true, open: false, closedEarly: true });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(false);
+
+    // reabrir dentro do horário
+    const reopen = await owner().put('/cardapio/store').send({ isOpen: true });
+    expect(reopen.body.hours).toMatchObject({ open: true, closedEarly: false });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
+    expect((await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }))).status).toBe(201);
+
+    // feriado hoje: fechado e não aceita pedido; abrir no botão é recusado
+    const holiday = await owner().put('/cardapio/store').send({ hoursExceptions: [{ date: today, closed: true }] });
+    expect(holiday.body.hours).toMatchObject({ open: false, closedEarly: false });
+    expect(holiday.body.hours.opensAt).not.toBeNull();
+    const pub = (await http().get(`/public/stores/${slug}`)).body.store;
+    expect(pub).toMatchObject({ isOpen: false, opensAt: holiday.body.hours.opensAt });
+    expect((await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }))).status).toBe(400);
+    expect((await owner().put('/cardapio/store').send({ isOpen: true })).status).toBe(400);
+
+    // desligar o automático volta ao botão
+    await owner().put('/cardapio/store').send({ hoursEnabled: false, hoursExceptions: [], isOpen: true });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
+  });
 });

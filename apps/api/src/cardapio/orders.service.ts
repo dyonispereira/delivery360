@@ -12,6 +12,7 @@ import {
 import { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { openState } from './opening-hours';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
@@ -153,7 +154,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!store || store.tenant.status !== 'ACTIVE' || !activeModuleCodes(store.tenant.modules).includes('cardapio')) {
       throw new NotFoundException('Loja não encontrada.');
     }
-    return store;
+    // Horário automático: aberta ou fechada pelo relógio (Brasília), não pelo botão.
+    const hours = openState(store);
+    return { ...store, isOpen: hours.open, opensAt: hours.opensAt };
   }
 
   async getPublicMenu(slug: string) {
@@ -256,6 +259,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
+        /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
+        opensAt: store.opensAt,
         acceptsDelivery: store.acceptsDelivery,
         acceptsPickup: store.acceptsPickup,
         minOrderCents: store.minOrderCents,
