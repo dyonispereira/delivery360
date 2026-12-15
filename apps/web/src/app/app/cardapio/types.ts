@@ -43,6 +43,19 @@ export interface Product {
   optionGroups: Group[];
 }
 export interface Category { id: string; name: string; position: number; active: boolean; products: Product[] }
+export interface OpeningInterval {
+  weekday: number;
+  opens: string;
+  closes: string;
+}
+
+export interface HoursException {
+  date: string;
+  closed?: boolean;
+  opens?: string;
+  closes?: string;
+}
+
 export interface Store {
   slug: string;
   displayName: string;
@@ -52,6 +65,14 @@ export interface Store {
   whatsapp: string | null;
   city: string | null;
   isOpen: boolean;
+  hoursEnabled?: boolean;
+  openingHours?: OpeningInterval[];
+  hoursExceptions?: HoursException[];
+  closedUntil?: string | null;
+  /** Loja online fechada pelo horário: quando abre (ISO). */
+  opensAt?: string | null;
+  /** Situação calculada pela API (horário automático ou botão). */
+  hours?: { open: boolean; auto: boolean; closesAt: string | null; opensAt: string | null; closedEarly: boolean };
   acceptsDelivery: boolean;
   acceptsPickup: boolean;
   minOrderCents: number;

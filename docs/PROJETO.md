@@ -131,7 +131,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 - **Fidelidade:** programa, prêmios, níveis, clientes e extrato.
 - **Cardápio e pedidos:** cardápio, loja online, horários de agendamento, bairros, cupons, canais (iFood, 99Food, Keeta),
   pagamento online (Asaas) e WhatsApp.
-  A conta Asaas do restaurante (aba Loja online) também é conectada pela nossa equipe em Admin > Restaurantes > (restaurante) > "Conta Asaas do restaurante", com passo a passo: implantação entrega a conta pronta (PR #72).
+  A conta Asaas do restaurante (aba Loja online) também é conectada pela nossa equipe em Admin > Restaurantes > (restaurante) > "Conta Asaas do restaurante", com passo a passo: implantação entrega a conta pronta (PR #72). Ao conectar, o sistema confere no Asaas se a conta tem **chave Pix ativa** (`GET /pix/addressKeys`); sem ela, não conecta e avisa para cadastrar a chave. Pix que saiu sem QR Code mostra a fatura do Asaas e a página do pedido busca o QR de novo (no máximo a cada 20 s).
 - **WhatsApp marketing** (Cardápio > WhatsApp marketing; `whatsapp/marketing.service.ts`, regras em `marketing-rules.ts`): pelo número da loja (Evolution).
   Automáticas: cliente sumido (N dias, uma vez por "sumiço"), aniversário (o carrinho pergunta dia/mês só com ela ligada) e pedir avaliação
   (X min depois de concluído). Campanhas para todos, ativos ou sumidos, com cupom do restaurante e prévia. Fila `whatsapp_outbox` (sem repetir por

@@ -79,7 +79,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 1. **Caixa e contas a receber = o valor que o cliente pagou de fato** (para bater no fechamento). Descontos, cupons,
    fidelidade e cashback só como dedução na DRE (2.4).
 2. **Pagamento online pelo Asaas, na conta de cada restaurante** (checkout transparente, Pix e cartão). A Restora360 não
-   guarda dinheiro.
+   guarda dinheiro. Conectar a conta exige chave Pix ativa no Asaas.
 3. **Comissão da Restora360:** split do Asaas nas vendas online (vai para a carteira da GestorPec; DRE 2.6 do
    restaurante). Vendas fora do Asaas (maquininha, dinheiro, balcão, totem, salão, Pix do PDV) e split que falhou:
    **fatura mensal** pelo Asaas da GestorPec, junto com a mensalidade. Nenhuma venda fica sem comissão; apps de

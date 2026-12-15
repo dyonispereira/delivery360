@@ -343,6 +343,14 @@ model Store {
   /// Cidade e UF (ex.: "Campinas - SP"), usada na rota do motoboy.
   city                  String?
   isOpen                Boolean         @default(false) @map("is_open")
+  /// Horário automático (CFG-02): abre e fecha sozinha pelos intervalos abaixo (Brasília); isOpen fica sem efeito.
+  hoursEnabled          Boolean         @default(false) @map("hours_enabled")
+  /// [{ weekday 0-6, opens "HH:MM", closes "HH:MM" }]; fechar antes de abrir = passa da meia-noite.
+  openingHours          Json            @default("[]") @map("opening_hours")
+  /// [{ date "AAAA-MM-DD", closed: true } ou { date, opens, closes }]: feriados e dias especiais.
+  hoursExceptions       Json            @default("[]") @map("hours_exceptions")
+  /// "Fechar agora" com o horário ligado: fechada até este instante (fim do turno).
+  closedUntil           DateTime?       @map("closed_until")
   /// Estoque: desligado vende mesmo sem insumo (e avisa); ligado esconde o produto e recusa o pedido.
   blockOutOfStock       Boolean         @default(false) @map("block_out_of_stock")
   acceptsDelivery       Boolean         @default(true) @map("accepts_delivery")

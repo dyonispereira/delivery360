@@ -190,7 +190,8 @@ function AsaasGuide({ team }: { team: boolean }) {
         </li>
         <li>Espere o Asaas aprovar a conta (análise dos documentos).</li>
         <li>
-          Cadastre uma chave Pix em <strong>Pix &gt; Minhas chaves</strong>.
+          Cadastre uma chave Pix em <strong>Pix &gt; Minhas chaves</strong>. É obrigatório: sem chave Pix ativa a conta não é conectada, porque o cliente
+          ficaria sem o QR Code do Pix.
         </li>
         <li>
           Gere a chave em <strong>Integrações &gt; Chaves de API</strong> e cole aqui embaixo. A gente confere com o Asaas e liga o aviso de pagamento sozinho.

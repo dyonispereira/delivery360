@@ -111,6 +111,30 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect(res.status).toBe(400);
   });
 
+  it('copiar grupo de outro produto: cópia independente, com todos os adicionais', async () => {
+    const outra = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Portuguesa', priceCents: 4800 })).body.id;
+    await owner().patch(`/cardapio/options/${ids.bacon}`).send({ costCents: 150, pdvCode: 'BAC' });
+    // Funcionário não copia; mesmo produto é recusado.
+    expect((await as(staffToken).post(`/cardapio/products/${outra}/groups/copy`).send({ groupId: ids.extras })).status).toBe(403);
+    expect((await owner().post(`/cardapio/products/${ids.pizza}/groups/copy`).send({ groupId: ids.extras })).status).toBe(400);
+
+    const res = await owner().post(`/cardapio/products/${outra}/groups/copy`).send({ groupId: ids.extras });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ name: 'Extras', minSelect: 0, maxSelect: 3, productId: outra });
+    expect(res.body.id).not.toBe(ids.extras);
+    expect(res.body.options).toHaveLength(1);
+    expect(res.body.options[0]).toMatchObject({ name: 'Bacon', priceCents: 500, costCents: 150, pdvCode: 'BAC', available: true });
+    expect(res.body.options[0].id).not.toBe(ids.bacon);
+
+    // Mudar a cópia não mexe no original.
+    await owner().patch(`/cardapio/options/${res.body.options[0].id}`).send({ priceCents: 700 });
+    const original = await prisma.option.findUnique({ where: { id: ids.bacon } });
+    expect(original.priceCents).toBe(500);
+
+    await owner().patch(`/cardapio/options/${ids.bacon}`).send({ costCents: 0, pdvCode: '' });
+    await owner().delete(`/cardapio/products/${outra}`);
+  });
+
   it('funcionário não altera o cardápio, mas pode marcar esgotado', async () => {
     expect((await as(staffToken).patch(`/cardapio/products/${ids.pizza}`).send({ priceCents: 1 })).status).toBe(403);
     expect((await as(staffToken).patch(`/cardapio/products/${ids.pizza}/available`).send({ available: false })).status).toBe(200);
@@ -755,6 +779,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     // Asaas de mentira (a API real não é chamada nos testes).
     const calls: { method: string; path: string; body?: Record<string, unknown>; key: string }[] = [];
     const paidCharges = new Set<string>();
+    let qrDown = false;
     let n = 0;
     const accounts = app.get(PaymentAccountsService);
     accounts.fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
@@ -764,12 +789,14 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
       if (init.headers.access_token.startsWith('$aact_ruim')) return reply(401, {});
       if (path === '/myAccount/commercialInfo/') return reply(200, { name: 'Bella Napoli LTDA', tradingName: 'Pizzaria Bella Napoli' });
+      if (path.startsWith('/pix/addressKeys')) return reply(200, { data: init.headers.access_token.startsWith('$aact_sem_pix') ? [] : [{ id: 'chave_1', type: 'EVP', status: 'ACTIVE' }] });
+      if (path.endsWith('/pixQrCode') && qrDown) return reply(400, { errors: [{ description: 'Não existe chave Pix cadastrada.' }] });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
       if (init.method === 'PUT' && path.startsWith('/webhooks/')) return reply(200, { id: path.split('/')[2] });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [] });
       if (init.method === 'POST' && path === '/customers') return reply(200, { id: `cus_${++n}` });
-      if (init.method === 'POST' && path === '/payments') return reply(200, { id: `pay_${++n}`, status: 'PENDING', value: body.value, billingType: 'PIX' });
+      if (init.method === 'POST' && path === '/payments') { const id = `pay_${++n}`; return reply(200, { id, status: 'PENDING', value: body.value, billingType: 'PIX', invoiceUrl: `https://sandbox.asaas.com/i/${id}` }); }
       if (path.endsWith('/pixQrCode')) return reply(200, { encodedImage: 'iVBORw0KGgo=', payload: `00020126pix${path}` });
       if (init.method === 'GET' && /^\/payments\/[^/]+$/.test(path)) {
         const id = path.split('/')[2];
@@ -784,6 +811,13 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const bad = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: '$aact_ruim_0000000000000000000000', sandbox: true });
     expect(bad.status).toBe(400);
     expect(bad.body.message).toContain('Chave da API do Asaas inválida');
+
+    // Conta sem chave Pix ativa: não conecta (o cliente ficaria sem QR Code).
+    const noPix = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: '$aact_sem_pix_000000000000000000000', sandbox: true });
+    expect(noPix.status).toBe(400);
+    expect(noPix.body.message).toContain('não tem chave Pix ativa');
+    expect(await prisma.paymentAccount.findUnique({ where: { tenantId } })).toBeNull();
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/webhooks')).toBe(false);
 
     const connected = await owner().put('/cardapio/payments/account/asaas').send({ apiKey: key, sandbox: true });
     expect(connected.status).toBe(200);
@@ -841,6 +875,17 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     const again = await http().post(`/public/orders/${order.body.trackingCode}/tip`).send({ amountCents: 1000 });
     expect(again.status).toBe(409);
     expect(await prisma.tip.findUniqueOrThrow({ where: { orderId: paidId } })).toMatchObject({ externalId: secondTip.externalId, amountCents: 800, status: 'PAID' });
+
+    // Pix que saiu sem QR (chave Pix sumiu no Asaas): mostra a fatura e, ao atualizar a página, busca o QR de novo.
+    qrDown = true;
+    const noQr = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ customer: { name: 'Lia', phone, document: '52998224725' } }));
+    expect(noQr.status).toBe(201);
+    expect(noQr.body.payment).toMatchObject({ status: 'PENDING', pixCopyPaste: null });
+    qrDown = false;
+    app.get(OrdersService).pixRefillAt.clear(); // a página tenta no máximo a cada 20 s
+    const refilled = (await http().get(`/public/orders/${noQr.body.trackingCode}`)).body;
+    expect(refilled.payment.pixCopyPaste).toMatch(/^00020126pix/);
+    expect(await prisma.payment.findFirstOrThrow({ where: { order: { trackingCode: noQr.body.trackingCode } } })).toMatchObject({ pixQrImage: 'iVBORw0KGgo=' });
 
     // Mesmo cliente de novo: não cadastra no Asaas outra vez. Pix vencido: pedido cancelado e cobrança apagada no Asaas.
     const before = calls.filter((c) => c.method === 'POST' && c.path === '/customers').length;
@@ -973,6 +1018,7 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
       calls.push({ method: init.method, path, body });
       const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
       if (path === '/myAccount/commercialInfo/') return reply(200, { tradingName: 'Bella' });
+      if (path.startsWith('/pix/addressKeys')) return reply(200, { data: [{ id: 'chave_1', status: 'ACTIVE' }] });
       if (init.method === 'POST' && path === '/webhooks') return reply(200, { id: `wh_${++n}` });
       if (init.method === 'DELETE') return reply(200, { deleted: true });
       if (path.startsWith('/customers?')) return reply(200, { data: [{ id: 'cus_card' }] });
@@ -1106,5 +1152,40 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     expect((await owner().patch(`/cardapio/options/${ids.catupiry}`).send({ imageUrl: 'javascript:alert(1)' })).status).toBe(400);
     expect((await owner().patch(`/cardapio/options/${ids.catupiry}`).send({ imageUrl: null })).status).toBe(200);
     expect((await opt()).imageUrl).toBeNull();
+  });
+
+  it('horário automático: abre e fecha pelo relógio; fechar agora vale até o fim do turno; feriado fecha', async () => {
+    const allDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: '00:00', closes: '23:59' }));
+    const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const minute = new Date(Date.now() - 3 * 3600_000).toISOString().slice(11, 16);
+    // perto da virada do dia o teste pularia o turno: ignora esse minuto
+    if (minute >= '23:58') return;
+
+    expect((await owner().put('/cardapio/store').send({ hoursEnabled: true })).status).toBe(400); // sem horário cadastrado
+    expect((await owner().put('/cardapio/store').send({ openingHours: [{ weekday: 1, opens: '10:00', closes: '10:00' }] })).status).toBe(400);
+    const on = await owner().put('/cardapio/store').send({ hoursEnabled: true, isOpen: false, openingHours: allDay });
+    expect(on.status).toBe(200);
+    // ligou o automático e já está no horário: "fechar agora" fechou até 23:59
+    expect(on.body.hours).toMatchObject({ auto: true, open: false, closedEarly: true });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(false);
+
+    // reabrir dentro do horário
+    const reopen = await owner().put('/cardapio/store').send({ isOpen: true });
+    expect(reopen.body.hours).toMatchObject({ open: true, closedEarly: false });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
+    expect((await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }))).status).toBe(201);
+
+    // feriado hoje: fechado e não aceita pedido; abrir no botão é recusado
+    const holiday = await owner().put('/cardapio/store').send({ hoursExceptions: [{ date: today, closed: true }] });
+    expect(holiday.body.hours).toMatchObject({ open: false, closedEarly: false });
+    expect(holiday.body.hours.opensAt).not.toBeNull();
+    const pub = (await http().get(`/public/stores/${slug}`)).body.store;
+    expect(pub).toMatchObject({ isOpen: false, opensAt: holiday.body.hours.opensAt });
+    expect((await http().post(`/public/stores/${slug}/orders`).send(orderBody({ paymentMethod: 'CASH_ON_DELIVERY' }))).status).toBe(400);
+    expect((await owner().put('/cardapio/store').send({ isOpen: true })).status).toBe(400);
+
+    // desligar o automático volta ao botão
+    await owner().put('/cardapio/store').send({ hoursEnabled: false, hoursExceptions: [], isOpen: true });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
   });
 });
