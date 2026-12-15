@@ -93,8 +93,9 @@ interface PublicMenuProduct {
       name: string;
       priceCents: number;
       available: boolean;
+      imageUrl: string | null;
       linkedProductId: string | null;
-      linkedProduct: { active: boolean; available: boolean; priceCents: number; promoPriceCents: number | null; promoStartsAt: Date | null; promoEndsAt: Date | null } | null;
+      linkedProduct: { imageUrl: string | null; active: boolean; available: boolean; priceCents: number; promoPriceCents: number | null; promoStartsAt: Date | null; promoEndsAt: Date | null } | null;
     }[];
   }[];
 }
@@ -200,8 +201,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
                       name: true,
                       priceCents: true,
                       available: true,
+                      imageUrl: true,
                       linkedProductId: true,
-                      linkedProduct: { select: { active: true, available: true, priceCents: true, promoPriceCents: true, promoStartsAt: true, promoEndsAt: true } },
+                      linkedProduct: { select: { imageUrl: true, active: true, available: true, priceCents: true, promoPriceCents: true, promoStartsAt: true, promoEndsAt: true } },
                     },
                   },
                 },
@@ -408,7 +410,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const price = promo ?? p.priceCents;
     const groups = optionGroups.map((g) => ({
       ...g,
-      options: g.options.map((o) => ({ id: o.id, name: o.name, priceCents: o.priceCents, available: optionAvailable(o), productId: o.linkedProductId })),
+      options: g.options.map((o) => ({ id: o.id, name: o.name, priceCents: o.priceCents, available: optionAvailable(o), productId: o.linkedProductId, imageUrl: o.imageUrl ?? o.linkedProduct?.imageUrl ?? null })),
     }));
     // Combo: quanto sairiam separados os itens mais baratos de cada etapa (só os que são produtos do cardápio).
     let separate = 0;

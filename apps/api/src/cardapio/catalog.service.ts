@@ -412,12 +412,33 @@ export class CatalogService {
   async createOption(tenantId: string, groupId: string, dto: OptionDto) {
     await this.own('optionGroup', tenantId, groupId);
     const position = dto.position ?? (await this.prisma.option.count({ where: { groupId } }));
-    return this.prisma.option.create({ data: { tenantId, groupId, name: dto.name.trim(), priceCents: dto.priceCents, costCents: dto.costCents ?? 0, pdvCode: pdv(dto.pdvCode) ?? null, available: dto.available ?? true, position } });
+    const cost = await this.optionCost(tenantId, dto);
+    return this.prisma.option.create({
+      data: { tenantId, groupId, name: dto.name.trim(), priceCents: dto.priceCents, costCents: cost.costCents ?? 0, costItems: toJson(cost.costItems ?? []), pdvCode: pdv(dto.pdvCode) ?? null, imageUrl: dto.imageUrl || null, available: dto.available ?? true, position },
+    });
   }
 
   async updateOption(tenantId: string, id: string, dto: UpdateOptionDto) {
     await this.own('option', tenantId, id);
-    return this.prisma.option.update({ where: { id }, data: { ...dto, pdvCode: pdv(dto.pdvCode), name: dto.name?.trim() } });
+    const { costItems: _items, costCents: _cost, ...rest } = dto;
+    const cost = await this.optionCost(tenantId, dto);
+    return this.prisma.option.update({
+      where: { id },
+      data: { ...rest, ...(cost.costCents !== undefined ? { costCents: cost.costCents } : {}), ...(cost.costItems ? { costItems: toJson(cost.costItems) } : {}), pdvCode: pdv(dto.pdvCode), name: dto.name?.trim(), imageUrl: dto.imageUrl === undefined ? undefined : dto.imageUrl || null },
+    });
+  }
+
+  /**
+   * Custo do adicional: com porção do estoque/preparo, é calculado por ela (e acompanha o preço de compra);
+   * sem porção, vale o custo digitado. Mandar a porção vazia volta para o custo digitado.
+   */
+  private async optionCost(tenantId: string, dto: { costCents?: number; costItems?: CostItem[] }): Promise<{ costCents?: number; costItems?: CostItem[] }> {
+    if (!dto.costItems) return { costCents: dto.costCents };
+    const linked = dto.costItems.filter((i) => i.stockItemId || i.prepId);
+    if (!linked.length) return { costCents: dto.costCents, costItems: [] };
+    const costItems = await this.preps.resolveItems(tenantId, linked);
+    if (!costItems.some((i) => i.stockItemId || i.prepId)) throw new BadRequestException('O item do estoque ou o preparo escolhido não existe mais.');
+    return { costCents: costItems.reduce((s, i) => s + i.costCents, 0), costItems };
   }
 
   async deleteOption(tenantId: string, id: string) {

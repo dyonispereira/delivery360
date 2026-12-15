@@ -65,6 +65,12 @@ export class PrepsService {
         const next = items.map((i) => (i.prepId === id ? { name: i.name, kind: i.kind, costCents: i.costCents } : i));
         await tx.product.update({ where: { id: p.id }, data: { costItems: next as unknown as Prisma.InputJsonValue } });
       }
+      // Adicional que usava o preparo: fica com o último custo, digitado.
+      for (const o of await tx.option.findMany({ where: { tenantId }, select: { id: true, costItems: true } })) {
+        const items = (o.costItems as unknown as CostItem[]) ?? [];
+        if (!items.some((i) => i.prepId === id)) continue;
+        await tx.option.update({ where: { id: o.id }, data: { costItems: items.filter((i) => i.prepId !== id) as unknown as Prisma.InputJsonValue } });
+      }
       await tx.stockItem.updateMany({ where: { tenantId, prepId: id }, data: { prepId: null } });
       await tx.prep.delete({ where: { id } });
     });

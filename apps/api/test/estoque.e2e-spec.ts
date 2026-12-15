@@ -241,6 +241,42 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     expect(report.body.totals).toContainEqual({ kind: 'SAIDA_AVULSA', count: 1, inCents: 0, outCents: 2000 });
   });
 
+  it('adicional com porção do estoque: custo calculado, acompanha a compra e a venda baixa a porção', async () => {
+    const compra = await owner()
+      .post('/estoque/compras')
+      .send({ date: '2026-12-14', accountCode: '3.1', paid: true, items: [{ name: 'Bacon', unit: 'KG', qty: 1, totalCents: 2000 }] });
+    expect(compra.status).toBe(201);
+    const bacon = (await item('Bacon')).id;
+    const lanche = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'X-Bacon', priceCents: 3000 })).body.id;
+    const grupo = (await owner().post(`/cardapio/products/${lanche}/groups`).send({ name: 'Extras', minSelect: 0, maxSelect: 3 })).body.id;
+    // R$ 20/kg × 50 g = R$ 1,00 (o custo digitado é ignorado quando há porção)
+    const extra = await owner()
+      .post(`/cardapio/groups/${grupo}/options`)
+      .send({ name: 'Bacon extra', priceCents: 600, costCents: 999, costItems: [{ name: 'Bacon', kind: 'INGREDIENT', costCents: 0, stockItemId: bacon, stockQty: 0.05 }] });
+    expect(extra.status).toBe(201);
+    expect(extra.body).toMatchObject({ costCents: 100 });
+    expect(extra.body.costItems[0]).toMatchObject({ stockItemId: bacon, stockQty: 0.05, costCents: 100 });
+
+    // compra mais cara: 1 kg a R$ 20 + 1 kg a R$ 40 = R$ 30/kg → porção de 50 g = R$ 1,50
+    await owner().post('/estoque/compras').send({ date: '2026-12-14', accountCode: '3.1', paid: true, items: [{ itemId: bacon, qty: 1, totalCents: 4000 }] });
+    expect((await prisma.option.findUniqueOrThrow({ where: { id: extra.body.id } })).costCents).toBe(150);
+
+    // venda com 2 lanches e o adicional: baixa 100 g de bacon e o custo do pedido inclui o adicional
+    const sale = await owner()
+      .post('/cardapio/pdv/vendas')
+      .send({ items: [{ productId: lanche, quantity: 2, optionIds: [extra.body.id] }], payments: [{ key: 'PIX', amountCents: 7200 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(sale.status).toBe(201);
+    await sync();
+    await sync();
+    expect(await item('Bacon')).toMatchObject({ qtyMilli: 1900 });
+    const orderItem = await prisma.orderItem.findFirstOrThrow({ where: { orderId: sale.body.orderId } });
+    expect(orderItem.unitCostCents).toBe(150);
+
+    // voltar para o custo digitado: a porção sai e a venda não baixa mais
+    const manual = await owner().patch(`/cardapio/options/${extra.body.id}`).send({ costCents: 120, costItems: [] });
+    expect(manual.body).toMatchObject({ costCents: 120, costItems: [] });
+  });
+
   it('compra por embalagem: óleo de 900 ml e caixa de 15 cervejas dividem o preço pelo conteúdo real', async () => {
     const oleo = await owner().post('/estoque/itens').send({ name: 'Óleo de soja', unit: 'ML', packName: 'Garrafa', packSize: 900 });
     expect(oleo.body).toMatchObject({ packName: 'Garrafa', packSizeMilli: 900_000 });
@@ -297,9 +333,16 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
   });
   it('editar item: nome e medida; ml → L converte saldo, custo, embalagem, fichas, preparos, movimentos e compras', async () => {
     const oleo = await item('Óleo de soja');
+    // adicional com porção de 20 ml de óleo
+    const pastel = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Pastel', priceCents: 1000 })).body.id;
+    const grupo = (await owner().post(`/cardapio/products/${pastel}/groups`).send({ name: 'Extras', minSelect: 0, maxSelect: 1 })).body.id;
+    const extra = (
+      await owner().post(`/cardapio/groups/${grupo}/options`).send({ name: 'Mais fritura', priceCents: 100, costItems: [{ name: 'Óleo', kind: 'INGREDIENT', costCents: 0, stockItemId: oleo.id, stockQty: 20 }] })
+    ).body;
+    expect(extra.costCents).toBe(18);
     // prévia: o que muda e o que não dá
     const plan = await owner().get(`/estoque/itens/${oleo.id}/troca-medida?para=L`);
-    expect(plan.body).toMatchObject({ canChange: true, converts: true, factor: 0.001, products: ['Batata + cerveja'], preps: ['Molho frito'] });
+    expect(plan.body).toMatchObject({ canChange: true, converts: true, factor: 0.001, products: ['Batata + cerveja', 'Pastel: Mais fritura'], preps: ['Molho frito'] });
     const bad = await owner().get(`/estoque/itens/${oleo.id}/troca-medida?para=UN`);
     expect(bad.body).toMatchObject({ canChange: false });
     expect(bad.body.reason).toContain('Crie um item novo');
@@ -310,6 +353,9 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     expect(await item('Óleo de soja (L)')).toMatchObject({ unit: 'L', qtyMilli: 900, packSizeMilli: 900, avgCostCents: 887.8 });
     const product = await prisma.product.findFirstOrThrow({ where: { tenantId, name: 'Batata + cerveja' } });
     expect((product.costItems as { stockItemId?: string; stockQty?: number; costCents: number }[]).find((c) => c.stockItemId === oleo.id)).toMatchObject({ stockQty: 0.1, costCents: 89 });
+    const opt = await prisma.option.findUniqueOrThrow({ where: { id: extra.id } });
+    expect((opt.costItems as { stockQty?: number }[])[0]).toMatchObject({ stockQty: 0.02 });
+    expect(opt.costCents).toBe(18);
     const prep = await prisma.prep.findFirstOrThrow({ where: { tenantId, name: 'Molho frito' } });
     expect(prep.inputs).toEqual([expect.objectContaining({ qty: 1, unit: 'L', priceCents: 887.8 })]);
     expect(prep.unitCostCents).toBe(89);
