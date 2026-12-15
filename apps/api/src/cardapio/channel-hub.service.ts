@@ -4,12 +4,25 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ChannelOrdersService } from './channel-orders.service';
 import { FINAL_STATUSES, IfoodPayloadError, ifoodOrderToDto, parseIfoodEvent, validIfoodSignature, type IfoodOrder } from './ifood';
 import { OrdersService } from './orders.service';
+import { keetaOrderToDto, type KeetaOrder } from './keeta';
+
+/** Apps com ligação real pelo Hub. */
+export type HubChannel = 'IFOOD' | 'KEETA';
+const APP_LABEL: Record<HubChannel, string> = { IFOOD: 'iFood', KEETA: 'Keeta' };
+
+/** Evento já lido, no formato comum do Hub (PLACED, CANCELLED, CONFIRMED...). */
+export interface HubEvent {
+  id: string;
+  fullCode: string;
+  orderId?: string;
+  merchantId?: string;
+}
 
 /** Erro esperado (dado do pedido): o evento fica FAILED com a mensagem para o dono corrigir e reprocessar. */
 class HubError extends Error {}
 
 /**
- * Hub dos apps de delivery (por enquanto o iFood, simulado).
+ * Hub dos apps de delivery (iFood e Keeta).
  *
  * Todo evento é gravado como chegou (canal + id do evento: entra uma vez só), o restaurante é achado
  * pelo código da loja (merchantId) e só então o evento é processado:
@@ -46,14 +59,23 @@ export class ChannelHubService {
       throw err;
     }
 
+    return this.ingest('IFOOD', parsed, body);
+  }
+
+  /** Evento da Keeta (Open Delivery) já autenticado, lido pelo polling. */
+  ingestKeeta(event: HubEvent, payload: unknown) {
+    return this.ingest('KEETA', event, payload);
+  }
+
+  private async ingest(channel: HubChannel, parsed: HubEvent, body: unknown) {
     const merchant = parsed.merchantId
-      ? await this.prisma.channelMerchant.findUnique({ where: { channel_merchantId: { channel: 'IFOOD', merchantId: parsed.merchantId } } })
+      ? await this.prisma.channelMerchant.findUnique({ where: { channel_merchantId: { channel, merchantId: parsed.merchantId } } })
       : null;
     let event: ChannelEvent;
     try {
       event = await this.prisma.channelEvent.create({
         data: {
-          channel: 'IFOOD',
+          channel,
           eventId: parsed.id,
           type: parsed.fullCode,
           merchantId: parsed.merchantId ?? null,
@@ -65,9 +87,9 @@ export class ChannelHubService {
         },
       });
     } catch (err) {
-      // O iFood reenvia o mesmo evento: devolve o que já foi feito, sem processar de novo.
+      // O app reenvia o mesmo evento: devolve o que já foi feito, sem processar de novo.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-        const again = await this.prisma.channelEvent.findUniqueOrThrow({ where: { channel_eventId: { channel: 'IFOOD', eventId: parsed.id } } });
+        const again = await this.prisma.channelEvent.findUniqueOrThrow({ where: { channel_eventId: { channel, eventId: parsed.id } } });
         return { id: again.id, status: again.status, duplicated: true };
       }
       throw err;
@@ -87,10 +109,10 @@ export class ChannelHubService {
   }
 
   /** Últimos eventos recebidos do app, para o dono acompanhar a integração. */
-  listEvents(tenantId: string, status?: string) {
+  listEvents(tenantId: string, status?: string, channel: HubChannel = 'IFOOD') {
     const valid = ['RECEIVED', 'PROCESSED', 'IGNORED', 'FAILED'];
     return this.prisma.channelEvent.findMany({
-      where: { tenantId, channel: 'IFOOD', ...(status && valid.includes(status) ? { status: status as ChannelEvent['status'] } : {}) },
+      where: { tenantId, channel, ...(status && valid.includes(status) ? { status: status as ChannelEvent['status'] } : {}) },
       orderBy: { createdAt: 'desc' },
       take: 100,
       select: { id: true, eventId: true, type: true, orderExternalId: true, status: true, attempts: true, error: true, processedAt: true, createdAt: true },
@@ -114,15 +136,18 @@ export class ChannelHubService {
   private async handle(tenantId: string, event: ChannelEvent): Promise<{ ignored?: boolean; note?: string }> {
     const externalId = event.orderExternalId;
     if (!externalId) return { ignored: true, note: 'Evento sem pedido.' };
-    const where = { tenantId_channel_externalId: { tenantId, channel: 'IFOOD' as const, externalId } };
+    const channel = event.channel as HubChannel;
+    const label = APP_LABEL[channel] ?? channel;
+    const where = { tenantId_channel_externalId: { tenantId, channel, externalId } };
     const link = await this.prisma.channelOrderLink.findUnique({ where });
 
     if (event.type === 'PLACED') {
-      if (link?.externalStatus === 'CANCELLED' && !link.orderId) return { ignored: true, note: 'O iFood cancelou o pedido antes de ele chegar.' };
+      if (link?.externalStatus === 'CANCELLED' && !link.orderId) return { ignored: true, note: `O ${label} cancelou o pedido antes de ele chegar.` };
       if (link?.orderId) return { ignored: true, note: 'Pedido já recebido.' };
-      const order = (event.payload as { order?: IfoodOrder }).order;
+      const order = (event.payload as { order?: unknown }).order;
       if (!order) throw new HubError('Evento PLACED sem os dados do pedido.');
-      const { dto, amounts } = ifoodOrderToDto({ ...order, id: externalId });
+      const { dto, amounts } =
+        channel === 'KEETA' ? keetaOrderToDto({ ...(order as KeetaOrder), id: externalId }) : ifoodOrderToDto({ ...(order as IfoodOrder), id: externalId });
       // Item sem código PDV no cardápio: o pedido entra assim mesmo (o cliente já pagou e o iFood cancela
       // pedido não confirmado), com o nome do iFood e sem custo. O aviso fica no evento para o dono corrigir o código.
       const created = await this.channels.importOrder(tenantId, dto, { externalStatus: 'PLACED', externalAmounts: amounts });
@@ -138,17 +163,17 @@ export class ChannelHubService {
         await tx.channelOrderLink.upsert({
           where,
           update: { externalStatus: 'CANCELLED' },
-          create: { tenantId, channel: 'IFOOD', externalId, externalStatus: 'CANCELLED' },
+          create: { tenantId, channel, externalId, externalStatus: 'CANCELLED' },
         });
         const orderId = link?.orderId;
-        if (orderId) await this.orders.cancelFromChannel(tx, tenantId, orderId, `Cancelado pelo iFood${reason ? `: ${String(reason).slice(0, 200)}` : ''}`);
+        if (orderId) await this.orders.cancelFromChannel(tx, tenantId, orderId, `Cancelado pelo ${label}${reason ? `: ${String(reason).slice(0, 200)}` : ''}`);
       });
       return link?.orderId ? {} : { note: 'Cancelamento anotado: o pedido ainda não tinha chegado.' };
     }
 
     // Demais eventos: só a situação no iFood (o nosso status segue o painel e a cozinha).
     if (!link) return { ignored: true, note: 'Pedido ainda não recebido.' };
-    if (FINAL_STATUSES.includes(link.externalStatus)) return { ignored: true, note: `Pedido já ${link.externalStatus === 'CANCELLED' ? 'cancelado' : 'concluído'} no iFood.` };
+    if (FINAL_STATUSES.includes(link.externalStatus)) return { ignored: true, note: `Pedido já ${link.externalStatus === 'CANCELLED' ? 'cancelado' : 'concluído'} no ${label}.` };
     await this.prisma.channelOrderLink.update({ where: { id: link.id }, data: { externalStatus: event.type } });
     return {};
   }
