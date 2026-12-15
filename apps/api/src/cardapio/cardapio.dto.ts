@@ -156,6 +156,8 @@ export class PrepInputDto {
   @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MAX_CENTS) priceCents: number;
   /** Item do estoque: o preço vem do custo médio e a produção dá baixa. */
   @IsOptional() @IsUUID() stockItemId?: string;
+  /** Blend por percentual: quanto este corte representa da mistura (ex.: 40 = 40%). */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 1 }, { message: 'Percentual inválido (use até 1 casa, ex.: 33,3).' }) @Min(0.1) @Max(100) pct?: number;
 }
 
 /** Preparo (hambúrguer, molho...): matéria-prima de uma receita e quantas unidades ela rende. */
@@ -163,6 +165,8 @@ export class PrepDto {
   @IsString() @MinLength(1, { message: 'Dê um nome ao preparo.' }) @MaxLength(80) name: string;
   @IsInt({ message: 'O rendimento é um número inteiro (ex.: 100).' }) @Min(1, { message: 'O rendimento precisa ser pelo menos 1.' }) @Max(1_000_000) yieldQty: number;
   @IsOptional() @IsString() @MaxLength(60) yieldLabel?: string;
+  /** Blend por percentual: peso cru de 1 unidade em gramas. Vazio = receita em quantidades. */
+  @IsOptional() @IsInt({ message: 'O peso de 1 unidade é em gramas inteiros (ex.: 120).' }) @Min(1) @Max(100_000) blendUnitGrams?: number | null;
   @IsArray() @ArrayMinSize(1, { message: 'Cadastre pelo menos uma matéria-prima.' }) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => PrepInputDto) inputs: PrepInputDto[];
 }
 

@@ -325,4 +325,52 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     const novo = await owner().post('/estoque/itens').send({ name: 'Guardanapo', unit: 'KG' });
     expect((await owner().patch(`/estoque/itens/${novo.body.id}`).send({ unit: 'UN' })).body).toMatchObject({ unit: 'UN' });
   });
+  it('blend por percentual: peso previsto, produção com peso real e relatório de proporção', async () => {
+    const patinho = (await owner().post('/estoque/itens').send({ name: 'Patinho', unit: 'KG', referenceCostCents: 4000 })).body.id;
+    const bacon = (await owner().post('/estoque/itens').send({ name: 'Bacon', unit: 'KG', referenceCostCents: 3000 })).body.id;
+    const base = { name: 'Blend 60/40', yieldQty: 10, blendUnitGrams: 100 };
+
+    const torto = await owner().post('/cardapio/preparos').send({
+      ...base,
+      inputs: [
+        { name: 'Patinho', qty: 1, unit: 'KG', priceCents: 0, stockItemId: patinho, pct: 60 },
+        { name: 'Bacon', qty: 1, unit: 'KG', priceCents: 0, stockItemId: bacon, pct: 25 },
+      ],
+    });
+    expect(torto.status).toBe(400);
+    expect(torto.body.message).toContain('Faltam 15%');
+
+    // A quantidade enviada é ignorada: o servidor recalcula pelo percentual (10 x 100 g = 1 kg).
+    const prep = await owner().post('/cardapio/preparos').send({
+      ...base,
+      inputs: [
+        { name: 'Patinho', qty: 99, unit: 'KG', priceCents: 0, stockItemId: patinho, pct: 60 },
+        { name: 'Bacon', qty: 99, unit: 'KG', priceCents: 0, stockItemId: bacon, pct: 40 },
+      ],
+    });
+    expect(prep.status).toBe(201);
+    expect(prep.body.blendUnitGrams).toBe(100);
+    expect(prep.body.inputs.map((i: { qty: number; pct: number }) => [i.qty, i.pct])).toEqual([[0.6, 60], [0.4, 40]]);
+    expect(prep.body.unitCostCents).toBe(360); // (0,6 x 40 + 0,4 x 30) / 10
+
+    const fora = await owner().post('/estoque/producao').send({ prepId: prep.body.id, qty: 10, used: [{ index: 5, qty: 1 }] });
+    expect(fora.status).toBe(400);
+
+    // Lote 1: usou 0,7 kg de patinho e 0,4 kg de bacon (110 g por hambúrguer). Lote 2: sem pesar.
+    const lote = await owner().post('/estoque/producao').send({ prepId: prep.body.id, qty: 10, used: [{ index: 0, qty: 0.7 }] });
+    expect(lote.status).toBe(201);
+    expect(lote.body.lot).toMatchObject({ plannedCents: 3600, realCents: 4000, realPct: [63.6, 36.4], avgUnitGrams: 110 });
+    expect(lote.body.costCents).toBe(4000);
+    expect(await item('Patinho')).toMatchObject({ qtyMilli: -700 });
+    expect((await owner().post('/estoque/producao').send({ prepId: prep.body.id, qty: 10 })).status).toBe(201);
+    expect(await item('Patinho')).toMatchObject({ qtyMilli: -1300 });
+
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const rel = await owner().get(`/estoque/producao/proporcao?from=${day}&to=${day}`);
+    expect(rel.status).toBe(200);
+    const row = rel.body.find((r: { prepName: string }) => r.prepName === 'Blend 60/40');
+    expect(row).toMatchObject({ lots: 2, lotsWithActual: 1, adherencePct: 96.4, targetUnitGrams: 100, avgUnitGrams: 110, extraCents: 400 });
+    expect(row.lines.map((l: { name: string; targetPct: number; realPct: number }) => [l.name, l.targetPct, l.realPct])).toEqual([['Patinho', 60, 63.6], ['Bacon', 40, 36.4]]);
+    expect((await as(staffToken).get(`/estoque/producao/proporcao?from=${day}&to=${day}`)).status).toBe(403);
+  });
 });

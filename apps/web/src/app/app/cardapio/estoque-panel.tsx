@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import {
   formatBRL,
   fromMilli,
+  lotSummary,
+  productionLines,
   parseBRL,
   PREP_UNIT_LABELS,
   STOCK_MOVE_LABELS,
@@ -24,6 +26,7 @@ import {
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
+import { ProportionReport } from './proportion-report';
 
 const plain = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 /** Aceita 1,5 ou 1.5. */
@@ -207,6 +210,7 @@ export function EstoquePanel() {
           )}
         </div>
 
+        <ProportionReport revision={revision} />
         <StockReport revision={revision} />
         <PurchasesList purchases={purchases} onChanged={load} />
       </div>
@@ -425,21 +429,34 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
 function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; items: StockItem[]; onClose: () => void; onDone: () => void }) {
   const [prepId, setPrepId] = useState(preps[0]?.id ?? '');
   const [qty, setQty] = useState('');
+  const [used, setUsed] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const prep = preps.find((p) => p.id === prepId);
   const n = Math.round(parseQty(qty)) || 0;
-  const factor = prep && n ? n / prep.yieldQty : 0;
   const byId = new Map(items.map((i) => [i.id, i]));
+  // Preço de agora: item do estoque usa o custo médio atual.
+  const inputs = (prep?.inputs ?? []).map((i) => {
+    const s = i.stockItemId ? byId.get(i.stockItemId) : undefined;
+    return s ? { ...i, priceCents: stockUnitCost(s) } : i;
+  });
+  const usedNums = used.map((u) => (u.trim() ? parseQty(u) : null));
+  const lines = prep && n ? productionLines(inputs, prep.yieldQty, n, usedNums) : [];
+  const lot = lines.length ? lotSummary(lines, n) : null;
+  const anyUsed = usedNums.some((u) => u !== null && Number.isFinite(u));
+  const unitShort = (u: string) => STOCK_UNIT_SHORT[u as StockUnit] ?? u;
+  const signed = (v: number, digits = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: digits })}`;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (saving || !prep) return;
     if (n < 1) return setError('Informe quantas unidades ficaram prontas.');
+    if (usedNums.some((u) => u !== null && !(Number.isFinite(u) && u >= 0))) return setError('Confira o peso usado de verdade (ex.: 5,1).');
     setSaving(true);
     setError(null);
+    const usedBody = usedNums.flatMap((u, index) => (u !== null && index < inputs.length ? [{ index, qty: u }] : []));
     try {
-      await api('/estoque/producao', { method: 'POST', body: { prepId, qty: n }, tenant: true });
+      await api('/estoque/producao', { method: 'POST', body: { prepId, qty: n, ...(usedBody.length ? { used: usedBody } : {}) }, tenant: true });
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
@@ -453,7 +470,7 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
       <form onSubmit={save} className="space-y-3">
         <div>
           <label className="label" htmlFor="pr-prep">Preparo</label>
-          <select id="pr-prep" className="input" value={prepId} onChange={(e) => setPrepId(e.target.value)}>
+          <select id="pr-prep" className="input" value={prepId} onChange={(e) => (setPrepId(e.target.value), setUsed([]))}>
             {preps.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
@@ -463,25 +480,89 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
           <label className="label" htmlFor="pr-qty">Quantos ficaram prontos{prep ? ` (${prep.yieldLabel})` : ''}</label>
           <input id="pr-qty" className="input" inputMode="numeric" placeholder={prep ? String(prep.yieldQty) : '100'} value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} />
         </div>
-        {prep && factor > 0 && (
-          <div className="rounded-lg bg-zinc-50 p-3 text-sm">
-            <p className="mb-1 font-medium">Sai do estoque</p>
-            <ul className="space-y-0.5 text-zinc-700">
-              {prep.inputs.map((i, k) => {
-                const s = i.stockItemId ? byId.get(i.stockItemId) : undefined;
-                const milli = Math.round(i.qty * factor * 1000);
-                return (
-                  <li key={k} className="flex justify-between gap-2">
-                    <span>{i.name}</span>
-                    <span>{s ? fmtQty(milli, s.unit) : <span className="text-xs text-zinc-500">fora do estoque</span>}</span>
+        {prep && lines.length > 0 && (
+          <>
+            <table className="w-full text-sm">
+              <thead className="text-[11px] text-zinc-500">
+                <tr>
+                  <th className="py-1 text-left font-normal">Sai do estoque</th>
+                  <th className="text-right font-normal">Previsto</th>
+                  <th className="text-right font-normal">Usou de verdade<span className="block">(opcional)</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-100">
+                {lines.map((l, k) => (
+                  <tr key={k}>
+                    <td className="py-1.5">
+                      {l.name}
+                      {l.targetPct !== null && <span className="text-xs text-zinc-400"> {l.targetPct.toLocaleString('pt-BR')}%</span>}
+                      {!l.stockItemId && <span className="block text-[11px] text-zinc-500">fora do estoque</span>}
+                    </td>
+                    <td className="text-right">{fmtQty(Math.round(l.plannedQty * 1000), l.unit)}</td>
+                    <td className="py-1 text-right">
+                      <input
+                        className="input w-24 px-2 py-1 text-right text-sm"
+                        aria-label={`Usou de verdade: ${l.name} (${unitShort(l.unit)})`}
+                        inputMode="decimal"
+                        placeholder={l.plannedQty.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
+                        value={used[k] ?? ''}
+                        onChange={(e) => setUsed(Object.assign([...used], { [k]: e.target.value }))}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {lot && (
+              <div className="rounded-lg bg-zinc-50 p-3 text-sm">
+                <p className="mb-1 font-medium">{anyUsed ? 'Como ficou este lote' : 'Previsto para este lote'}</p>
+                <ul className="space-y-0.5 text-zinc-700">
+                  {anyUsed &&
+                    lines.map((l, k) => {
+                      const real = lot.realPct[k];
+                      if (real === null || l.targetPct === null) return null;
+                      const diff = Math.round((real - l.targetPct) * 10) / 10;
+                      return (
+                        <li key={k} className="flex justify-between gap-2">
+                          <span>{l.name}</span>
+                          <span>
+                            {real.toLocaleString('pt-BR')}% <span className={Math.abs(diff) <= 1 ? 'text-emerald-700' : 'text-amber-700'}>({signed(diff)})</span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  {lot.avgUnitGrams !== null && (
+                    <li className="flex justify-between gap-2">
+                      <span>Peso médio de 1 unidade</span>
+                      <span>
+                        {lot.avgUnitGrams.toLocaleString('pt-BR')} g
+                        {prep.blendUnitGrams ? (
+                          <span className={Math.abs(lot.avgUnitGrams - prep.blendUnitGrams) / prep.blendUnitGrams <= 0.01 ? ' text-emerald-700' : ' text-amber-700'}>
+                            {' '}({signed(Math.round(((lot.avgUnitGrams - prep.blendUnitGrams) / prep.blendUnitGrams) * 1000) / 10)}%)
+                          </span>
+                        ) : null}
+                      </span>
+                    </li>
+                  )}
+                  <li className="mt-1 flex justify-between gap-2 border-t border-zinc-200 pt-1 font-semibold">
+                    <span>Custo {anyUsed ? 'real' : 'previsto'} do lote</span>
+                    <span>
+                      {formatBRL(lot.realCents)}
+                      {lot.realCents !== lot.plannedCents && (
+                        <span className={lot.realCents > lot.plannedCents ? ' text-red-700' : ' text-emerald-700'}>
+                          {' '}({lot.realCents > lot.plannedCents ? '+' : '−'}{formatBRL(Math.abs(lot.realCents - lot.plannedCents))})
+                        </span>
+                      )}
+                    </span>
                   </li>
-                );
-              })}
-            </ul>
-            <p className="mt-2">
-              Entra: <b>{n} {prep.yieldLabel}</b>
-            </p>
-          </div>
+                </ul>
+                <p className="mt-2">
+                  Entra: <b>{n} {prep.yieldLabel}</b>
+                </p>
+              </div>
+            )}
+            <p className="text-xs text-zinc-500">Pesou os cortes? Informe o que usou de verdade: o estoque baixa o real. Em branco, baixa o previsto.</p>
+          </>
         )}
         <ErrorBox message={error} />
         <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Registrar'}</button>

@@ -20,6 +20,10 @@ import {
   type CostItem,
   type PrepInput,
   type StockMoveKind,
+  lotSummary,
+  productionLines,
+  proportionReport,
+  type ProductionLine,
 } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
@@ -425,32 +429,66 @@ export class StockService implements OnApplicationBootstrap {
    * Registra uma produção: a matéria-prima ligada ao estoque sai na proporção da receita
    * (ex.: 100 hambúrgueres de uma receita que rende 100 = a receita inteira) e o preparo pronto entra,
    * com o custo de verdade da matéria-prima usada.
+   * Se alguém informou o peso real de um corte, sai do estoque o real; o registro guarda previsto x real
+   * para o relatório de proporção. Nada vai para o financeiro: a carne já entrou como compra.
    */
   async produce(tenantId: string, userId: string, dto: ProductionDto) {
     const prep = await this.prisma.prep.findFirst({ where: { id: dto.prepId, tenantId } });
     if (!prep) throw new NotFoundException('Preparo não encontrado.');
-    const factor = dto.qty / prep.yieldQty;
+    const inputs = inputsOf(prep.inputs);
+    const used: (number | undefined)[] = [];
+    for (const u of dto.used ?? []) {
+      if (u.index >= inputs.length) throw new BadRequestException('Essa matéria-prima não está na receita. Atualize a tela e tente de novo.');
+      used[u.index] = u.qty;
+    }
     const refKey = `producao:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
     const result = await this.prisma.$transaction(async (tx) => {
+      const stocks = await Promise.all(inputs.map((i) => (i.stockItemId ? tx.stockItem.findFirst({ where: { id: i.stockItemId, tenantId } }) : null)));
+      const priced: PrepInput[] = inputs.map((i, k) => (stocks[k] ? { ...i, priceCents: stockUnitCost(stocks[k]!) } : i));
+      const lines = productionLines(priced, prep.yieldQty, dto.qty, used);
       let costCents = 0;
-      for (const input of inputsOf(prep.inputs)) {
-        const milli = toMilli(input.qty * factor);
-        const stock = input.stockItemId ? await tx.stockItem.findFirst({ where: { id: input.stockItemId, tenantId } }) : null;
-        if (stock) {
-          costCents += costOfMilli(milli, stockUnitCost(stock));
-          await this.move(tx, tenantId, stock.id, 'PRODUCAO_SAIDA', -milli, { unitCents: stockUnitCost(stock), refKey, userId, note: prep.name });
-        } else {
-          costCents += costOfMilli(milli, input.priceCents);
-        }
+      for (const [k, line] of lines.entries()) {
+        const milli = toMilli(line.usedQty);
+        costCents += costOfMilli(milli, line.priceCents);
+        const stock = stocks[k];
+        if (stock && milli > 0) await this.move(tx, tenantId, stock.id, 'PRODUCAO_SAIDA', -milli, { unitCents: line.priceCents, refKey, userId, note: prep.name });
       }
       const out = await this.prepStockItem(tx, tenantId, prep);
       const unitCents = roundUnitCost(costCents / dto.qty);
       await this.move(tx, tenantId, out.id, 'PRODUCAO_ENTRADA', toMilli(dto.qty), { unitCents, refKey, userId });
       await this.refreshCosts(tx, tenantId, [out.id]);
-      return { item: await tx.stockItem.findUniqueOrThrow({ where: { id: out.id } }), costCents, unitCostCents: unitCents };
+      const lot = lotSummary(lines, dto.qty);
+      await tx.prepProduction.create({
+        data: {
+          tenantId,
+          prepId: prep.id,
+          prepName: prep.name,
+          qty: dto.qty,
+          unitGrams: prep.blendUnitGrams,
+          lines: json(lines),
+          plannedCents: lot.plannedCents,
+          realCents: lot.realCents,
+          hasActual: used.some((u) => typeof u === 'number'),
+          refKey,
+          userId,
+        },
+      });
+      return { item: await tx.stockItem.findUniqueOrThrow({ where: { id: out.id } }), costCents, unitCostCents: unitCents, lot };
     });
     await this.audit.log({ tenantId, userId, action: 'stock.production', entity: 'prep', entityId: prep.id, after: dto });
     return result;
+  }
+
+  /** Relatório de proporção dos preparos: o que a receita pede x o que foi usado de verdade no período. */
+  async proportion(tenantId: string, from: string, to: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || daysBetween(from, to) > 366) {
+      throw new BadRequestException('Escolha um período de até um ano.');
+    }
+    const { start, end } = brtRange(from, to);
+    const records = await this.prisma.prepProduction.findMany({ where: { tenantId, createdAt: { gte: start, lt: end } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
+    return proportionReport(
+      records.map((r) => ({ prepId: r.prepId, prepName: r.prepName, qty: r.qty, unitGrams: r.unitGrams, lines: (r.lines as unknown as ProductionLine[]) ?? [], hasActual: r.hasActual })),
+    );
   }
 
   /** Item do estoque do preparo pronto (criado na primeira produção, em unidades). */
