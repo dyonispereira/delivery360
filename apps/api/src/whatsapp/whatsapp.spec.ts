@@ -1,5 +1,5 @@
 import { statusMessage, whatsappNumber } from './order-messages';
-import { EvolutionProvider, type FetchLike } from './whatsapp.provider';
+import { EVOLUTION_TIMEOUT_MS, EvolutionProvider, type FetchLike } from './whatsapp.provider';
 
 describe('WhatsApp', () => {
   const base = { type: 'DELIVERY' as const, number: 12, storeName: 'Fornalha', customerName: 'Ana Souza', trackingUrl: 'https://x.test/pedido/abc' };
@@ -67,6 +67,16 @@ describe('WhatsApp', () => {
       media: png.toString('base64'), caption: 'Informe diário',
     });
     await expect(provider.sendImage('inexistente', '5565999990000', png, 'Informe diário')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('servidor de WhatsApp travado: a chamada desiste no tempo limite e vira erro que pode tentar de novo', async () => {
+    const fetchImpl = jest.fn<ReturnType<FetchLike>, Parameters<FetchLike>>((_url, init) => new Promise((_ok, fail) => {
+      init.signal?.addEventListener('abort', () => fail(init.signal?.reason));
+    }));
+    expect(EVOLUTION_TIMEOUT_MS).toBe(20_000);
+    const provider = new EvolutionProvider('https://wa.test', 'chave', fetchImpl, 30);
+    await expect(provider.sendText('d360-a', '5565999990000', 'oi')).rejects.toMatchObject({ status: 503 });
+    expect(fetchImpl.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 
 });
