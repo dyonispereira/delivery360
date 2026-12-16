@@ -301,6 +301,8 @@ export interface OrderTracking {
   courierName: string | null;
   /** Posição ao vivo do motoboy (null fora da entrega ou sem sinal recente). */
   courierLocation: { lat: number; lng: number; at: string } | null;
+  /** Mapa da entrega: loja e endereço do cliente (null em retirada, mesa ou pedido encerrado). */
+  map?: { store: { lat: number; lng: number } | null; destination: { lat: number; lng: number } | null } | null;
   /** O motoboy não conseguiu entregar e o restaurante ainda vai decidir (reenviar ou cancelar). */
   deliveryIssue: boolean;
   /** Avaliação já feita (null = ainda pode avaliar, se o pedido foi concluído). */

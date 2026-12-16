@@ -183,18 +183,24 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
         )}
       </section>
 
-      {order.status === 'OUT_FOR_DELIVERY' && (
+      {order.map && (
         <section className="card space-y-2">
           <h2 className="font-semibold">Acompanhe no mapa</h2>
-          {order.courierLocation ? (
-            <>
-              <LiveMap courier={order.courierLocation} courierName={order.courierName} />
-              <p className="text-xs text-zinc-500">
-                Atualizado às {new Date(order.courierLocation.at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-              </p>
-            </>
+          <LiveMap
+            courier={order.courierLocation}
+            courierName={order.courierName}
+            store={order.map.store}
+            destination={order.map.destination}
+            storeName={order.store?.displayName}
+          />
+          {order.status !== 'OUT_FOR_DELIVERY' ? (
+            <p className="text-xs text-zinc-500">O entregador aparece no mapa, em movimento, assim que sair com o seu pedido.</p>
+          ) : order.courierLocation ? (
+            <p className="text-xs text-zinc-500">
+              Ao vivo · atualizado às {new Date(order.courierLocation.at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+            </p>
           ) : (
-            <p className="text-sm text-zinc-500">A localização do entregador aparece aqui assim que o celular dele enviar o sinal.</p>
+            <p className="text-xs text-zinc-500">Aguardando o sinal do celular do entregador. O mapa atualiza sozinho.</p>
           )}
         </section>
       )}

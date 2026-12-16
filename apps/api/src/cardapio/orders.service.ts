@@ -26,6 +26,7 @@ import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
 import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
 import { DIGITAL_MENU_PAUSED_MESSAGE } from './digital-menu';
+import { liveCourierLocation, trackingMap } from './tracking-map';
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
@@ -1201,7 +1202,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         items: { include: { options: true } },
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
         payments: { orderBy: { createdAt: 'desc' }, take: 1 },
-        tenant: { select: { store: { select: { slug: true, displayName: true, whatsapp: true, estimatedMinutes: true } } } },
+        tenant: { select: { store: { select: { slug: true, displayName: true, whatsapp: true, estimatedMinutes: true, storeLat: true, storeLng: true } } } },
         batch: { select: { courier: { select: { name: true, lastLat: true, lastLng: true, lastLocationAt: true } } } },
         tip: true,
         deliveryAttempts: { where: { outcome: 'DELIVERED' }, orderBy: { createdAt: 'desc' }, take: 1, select: { courierName: true } },
@@ -1213,6 +1214,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const payment = order.payments[0] ? await this.refillPixCode(order.payments[0]) : undefined;
     const delivered = order.deliveryAttempts[0];
     const feedbackOpen = this.feedbackOpen(order);
+    // A posição da loja vai só no mapa (map.store), não no bloco da loja.
+    const publicStore = order.tenant.store
+      ? { slug: order.tenant.store.slug, displayName: order.tenant.store.displayName, whatsapp: order.tenant.store.whatsapp, estimatedMinutes: order.tenant.store.estimatedMinutes }
+      : null;
     const tip = order.tip;
     const tipExpired = tip?.status === 'PENDING' && !!tip.expiresAt && tip.expiresAt < new Date();
     return {
@@ -1267,10 +1272,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
       history: order.statusHistory,
-      store: order.tenant.store,
+      store: publicStore,
       // Só o primeiro nome do motoboy, enquanto o pedido está com ele.
       courierName: order.status === 'OUT_FOR_DELIVERY' && order.batch ? order.batch.courier.name.split(' ')[0] : null,
-      courierLocation: this.liveLocation(order.status, order.batch?.courier),
+      courierLocation: liveCourierLocation(order.status, order.batch?.courier),
+      map: trackingMap({ type: order.type, status: order.status, store: order.tenant.store, destinationLat: order.destinationLat, destinationLng: order.destinationLng }),
       deliveryIssue: order.status === 'READY' && !!order.deliveryIssue,
       rating: order.ratedAt
         ? { store: order.ratingStore!, delivery: order.ratingDelivery, comment: order.ratingComment, at: order.ratedAt }
@@ -1460,15 +1466,6 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Posição do motoboy só enquanto o pedido está com ele e se foi enviada nos últimos 3 minutos. */
-  private liveLocation(
-    status: OrderStatus,
-    courier?: { lastLat: number | null; lastLng: number | null; lastLocationAt: Date | null },
-  ) {
-    if (status !== 'OUT_FOR_DELIVERY' || !courier?.lastLocationAt || courier.lastLat === null || courier.lastLng === null) return null;
-    if (Date.now() - courier.lastLocationAt.getTime() > 3 * 60 * 1000) return null;
-    return { lat: courier.lastLat, lng: courier.lastLng, at: courier.lastLocationAt };
-  }
-
   // ---------- Pagamentos ----------
 
   /**
