@@ -211,11 +211,11 @@ export function printOrder(o: BoardOrder, storeName: string, markPrinted = true)
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Pedido ${o.number}</title><style>
     @page { size: ${kitchenWidthMm}mm auto; margin: 2mm; }
     * { box-sizing: border-box; }
-    body { font-family: 'Courier New', monospace; font-size: ${kitchenWidthMm === 58 ? 10 : 12}px; width: 100%; max-width: ${kitchenWidthMm - 4}mm; margin: 0; color: #000; }
-    h1 { font-size: 22px; text-align: center; margin: 4px 0; }
-    .c { text-align: center; } .row { display: flex; justify-content: space-between; gap: 6px; }
+    body { font-family: 'Courier New', monospace; font-size: ${kitchenWidthMm === 58 ? 13 : 15}px; width: 100%; max-width: ${kitchenWidthMm - 4}mm; margin: 0; color: #000; }
+    h1 { font-size: 24px; text-align: center; margin: 4px 0; }
+    .c { text-align: center; } .row { display: flex; justify-content: space-between; gap: 6px; } .row span:last-child { white-space: nowrap; }
     .sub { padding-left: 10px; } .obs { font-weight: bold; } hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
-    .big { font-size: 14px; font-weight: bold; }
+    .big { font-size: ${kitchenWidthMm === 58 ? 16 : 19}px; font-weight: bold; }
   </style></head><body>
     <div class="c">${esc(storeName)}</div>
     <h1>PEDIDO #${o.number}</h1>
