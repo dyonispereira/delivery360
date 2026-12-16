@@ -7,6 +7,7 @@ import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { DeliveryMap } from './delivery-map';
 import { MotoboyPanel } from './motoboy-panel';
+import { CourierAppAccess, type AppAccess } from './courier-app-access';
 import { useCurrentTenant } from '../tenant-context';
 
 interface DeliveryOrder {
@@ -119,6 +120,12 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
   const [form, setForm] = useState({ name: '', phone: '', fee: '', plate: '' });
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [access, setAccess] = useState<Map<string, AppAccess>>(new Map());
+  const loadAccess = useCallback(
+    () => (canManage ? api<AppAccess[]>('/entregas/couriers/app-access', { tenant: true }).then((rows) => setAccess(new Map(rows.map((r) => [r.courierId, r])))).catch(() => undefined) : Promise.resolve()),
+    [canManage],
+  );
+  useEffect(() => { void loadAccess(); }, [loadAccess]);
 
   async function act(fn: () => Promise<unknown>) {
     setError(null);
@@ -232,6 +239,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                   )}
                 </div>
               )}
+              {canManage && <CourierAppAccess courier={c} access={access.get(c.id)} onChange={loadAccess} />}
             </article>
           );
         })}

@@ -5,7 +5,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   return {
     title: 'Entregador · Restora360',
     manifest: `/entregador/${encodeURIComponent(token)}/manifest.webmanifest`,
-    appleWebApp: { capable: true, title: 'Restora360 Entregas' },
+    appleWebApp: { capable: true, title: 'Restora360 Motoboy' },
     icons: { apple: '/entregador/icon-192.png' },
     robots: { index: false, follow: false },
     referrer: 'no-referrer',
