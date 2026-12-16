@@ -596,6 +596,8 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
+              {/* O cliente que ligou acompanha pelo mesmo link de rastreio do cardápio. */}
+              <CopyTrackingLink code={o.trackingCode} />
               {o.canReceive && (
                 <button className="btn-primary" onClick={() => setOpen(open === o.id ? null : o.id)}>
                   Receber {formatBRL(o.totalCents)}
@@ -718,5 +720,27 @@ function SwitchToOnSite({ row, onDone }: { row: PhoneRow; onDone: () => void }) 
       </button>
       <ErrorBox message={error} />
     </span>
+  );
+}
+
+function CopyTrackingLink({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const link = typeof window !== 'undefined' ? `${window.location.origin}/pedido/${code}` : '';
+  return (
+    <button
+      type="button"
+      className="btn-ghost py-1.5 text-sm"
+      onClick={() =>
+        void navigator.clipboard.writeText(link).then(
+          () => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+          },
+          () => window.prompt('Copie o link de rastreio:', link),
+        )
+      }
+    >
+      {copied ? 'Link copiado!' : 'Copiar link de rastreio'}
+    </button>
   );
 }

@@ -270,7 +270,7 @@ function OrderCard({
           </button>
         )}
         {awaitingCourier && (
-          <Link href="/app/entregas" className="btn-primary flex-1 py-1.5">{o.deliveryIssue ? 'Reenviar com motoboy' : 'Despachar com motoboy'}</Link>
+          <Link href="/app/motoboy" className="btn-primary flex-1 py-1.5">{o.deliveryIssue ? 'Reenviar com motoboy' : 'Atribuir motoboy'}</Link>
         )}
         {o.status === 'IN_PREPARATION' && o.type === 'DELIVERY' && !withCouriers && (
           <button className="btn-ghost py-1.5" onClick={() => onMove('READY')} title="Pronto, aguardando o motoboy">

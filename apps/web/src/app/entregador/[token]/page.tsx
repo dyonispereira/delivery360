@@ -35,11 +35,17 @@ interface CourierOrder {
   addressPostalCode?: string | null;
   /** Situação do pagamento calculada pelo servidor (pago ou quanto cobrar, com o troco). */
   payment?: { paid: boolean; label: string; toCollectCents: number; changeCents: number; methodLabel: string };
+  /** Retirada confirmada no restaurante (null = ainda não saiu). */
+  pickedUpAt?: string | null;
+  stageSince?: string;
+  /** Itens e quantidades para conferir na retirada. */
+  items?: { name: string; quantity: number; notes: string | null; options: { name: string }[] }[];
 }
 interface CourierView {
+  serverTime?: string;
   courier: { name: string };
   store: { displayName: string; whatsapp: string | null; city: string | null } | null;
-  batches: { id: string; number: number; status: 'OUT' | 'DONE'; createdAt: string; orders: CourierOrder[] }[];
+  batches: { id: string; number: number; status: 'ASSIGNED' | 'OUT' | 'DONE'; createdAt: string; orders: CourierOrder[] }[];
 }
 
 /** O que o motoboy precisa receber na porta. */
@@ -173,6 +179,9 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
   const [fresh, setFresh] = useState(0);
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
+  const [online, setOnline] = useState(true);
+  const [lastOk, setLastOk] = useState<number | null>(null);
+  const [offset, setOffset] = useState(0);
   const hasPending = !!data?.batches.some((b) => b.status === 'OUT' && b.orders.some((o) => o.status === 'OUT_FOR_DELIVERY'));
   const gps = useShareLocation(token, hasPending);
 
@@ -180,7 +189,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
     api<CourierView>(`/public/courier/${encodeURIComponent(token)}`)
       .then((d) => {
         // Pedido novo atribuído a este motoboy: avisa com som, vibração e um aviso na tela.
-        const ids = d.batches.flatMap((b) => b.orders.filter((o) => o.status === 'OUT_FOR_DELIVERY').map((o) => o.id));
+        const ids = d.batches.flatMap((b) => b.orders.filter((o) => o.status !== 'COMPLETED' && o.status !== 'CANCELLED').map((o) => o.id));
         if (known.current) {
           const added = ids.filter((id) => !known.current!.has(id)).length;
           if (added > 0) {
@@ -190,16 +199,35 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
           }
         }
         known.current = new Set(ids);
+        if (d.serverTime) setOffset(new Date(d.serverTime).getTime() - Date.now());
         setData(d);
         setError(null);
+        setOnline(true);
+        setLastOk(Date.now());
       })
-      .catch((e: ApiError) => setError(e.message));
+      .catch((e: ApiError) => {
+        // Sem resposta do servidor: mantém os últimos dados na tela e avisa. Link inválido: mostra o erro.
+        if (e.status) setError(e.message);
+        else setOnline(false);
+      });
   }, [token]);
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 10_000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (!document.hidden) load();
+    }, 5_000);
+    // Ao voltar para a tela ou reconectar, busca o estado atual no servidor.
+    const resume = () => {
+      if (!document.hidden) load();
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+    };
   }, [load]);
 
   if (!data)
@@ -209,9 +237,13 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
       </main>
     );
 
-  const open = data.batches.filter((b) => b.status === 'OUT');
+  const open = data.batches.filter((b) => b.status === 'OUT' || b.status === 'ASSIGNED');
   const pending = open.flatMap((b) => b.orders
     .filter((o) => o.status === 'OUT_FOR_DELIVERY')
+    .map((order) => ({ ...order, batchNumber: b.number })));
+  // Atribuídos a mim e ainda no restaurante: conferir e confirmar a retirada.
+  const toPickup = open.flatMap((b) => b.orders
+    .filter((o) => !o.pickedUpAt && (o.status === 'READY' || o.status === 'IN_PREPARATION' || o.status === 'PAID'))
     .map((order) => ({ ...order, batchNumber: b.number })));
 
   return (
@@ -264,6 +296,11 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
     </header>
     <main className="mx-auto max-w-md space-y-3 px-4 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
       <ErrorBox message={error} />
+      {!online && (
+        <div role="status" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+          📶 Sem conexão com o restaurante. Mostrando os dados de {lastOk ? new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : 'antes'}. Nada é confirmado até a conexão voltar.
+        </div>
+      )}
       <InstallCourier />
 
       {fresh > 0 && (
@@ -276,6 +313,8 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
         <History token={token} />
       ) : (
         <>
+
+      {toPickup.length > 0 && <PickupCard token={token} orders={toPickup} offset={offset} onDone={load} />}
 
       {pending.length > 0 && (
         <div
@@ -293,7 +332,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
         </div>
       )}
 
-      {pending.length === 0 ? (
+      {pending.length === 0 && toPickup.length > 0 ? null : pending.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 py-10 text-center text-zinc-500">
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-orange-50 text-orange-500">
             <Icon name="bike" className="h-8 w-8" />
@@ -424,6 +463,110 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
       )}
     </main>
     </div>
+  );
+}
+
+type PickupOrder = CourierOrder & { batchNumber: number };
+
+/**
+ * Retirada no restaurante: o motoboy confere os itens e confirma só os pedidos que pegou.
+ * O pedido só aparece "a caminho" para o cliente depois que o servidor confirmar.
+ */
+function PickupCard({ token, orders, offset, onDone }: { token: string; orders: PickupOrder[]; offset: number; onDone: () => void }) {
+  const ready = orders.filter((o) => o.status === 'READY');
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set(ready.map((o) => o.id)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<number | null>(null);
+  const seen = useRef(new Set(ready.map((o) => o.id)));
+  // Pedido que ficou pronto agora entra marcado; o que saiu da lista sai da seleção.
+  useEffect(() => {
+    setChosen((cur) => {
+      const next = new Set([...cur].filter((id) => ready.some((o) => o.id === id)));
+      for (const o of ready) if (!seen.current.has(o.id)) { seen.current.add(o.id); next.add(o.id); }
+      return next;
+    });
+  }, [ready.map((o) => o.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api<{ pickedUp: { id: string }[] }>(`/public/courier/${encodeURIComponent(token)}/pickup`, { method: 'POST', body: { orderIds: [...chosen] } });
+      setOk(res.pickedUp.length);
+      setTimeout(() => setOk(null), 4000);
+    } catch (err) {
+      const e = err as ApiError;
+      setError(e.status ? e.message : 'Sem conexão: a retirada NÃO foi confirmada. Tente de novo quando o sinal voltar.');
+    } finally {
+      setBusy(false);
+      onDone();
+    }
+  }
+
+  const since = (o: CourierOrder) => {
+    const m = o.stageSince ? Math.max(0, Math.floor((Date.now() + offset - new Date(o.stageSince).getTime()) / 60_000)) : null;
+    return m === null ? '' : ` há ${m} min`;
+  };
+
+  return (
+    <section className="overflow-hidden rounded-[24px] bg-white shadow-lg ring-1 ring-orange-200">
+      <div className="bg-zinc-900 px-4 py-3 text-white">
+        <h2 className="flex items-center gap-2 text-sm font-bold"><Icon name="orders" className="h-4 w-4 text-orange-300" /> Retirar no restaurante ({orders.length})</h2>
+        <p className="text-xs text-zinc-300">Confira os itens. Marque só o que você pegou e confirme.</p>
+      </div>
+      <ul className="divide-y divide-zinc-100">
+        {orders.map((o) => {
+          const isReady = o.status === 'READY';
+          return (
+            <li key={o.id} className="p-3">
+              <label className={`flex gap-3 ${isReady ? 'cursor-pointer' : 'opacity-70'}`}>
+                <input
+                  type="checkbox"
+                  className="mt-1 h-5 w-5 accent-[var(--brand)]"
+                  disabled={!isReady || busy}
+                  checked={chosen.has(o.id)}
+                  aria-label={`Peguei o pedido #${o.number}`}
+                  onChange={(e) => {
+                    const n = new Set(chosen);
+                    if (e.target.checked) n.add(o.id);
+                    else n.delete(o.id);
+                    setChosen(n);
+                  }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <b className="text-base">#{o.number}</b>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${isReady ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {isReady ? `Pronto${since(o)}` : `Em preparo${since(o)}`}
+                    </span>
+                    {o.channel && o.channel !== 'LOJA' && <span className="text-xs text-zinc-500">{CHANNEL_LABELS[o.channel]}{o.externalCode ? ` ${o.externalCode}` : ''}</span>}
+                    {o.viaPhone && <span className="text-xs text-sky-700">Telefone</span>}
+                  </span>
+                  <span className="block text-xs text-zinc-500">{o.customerName.split(' ')[0]} · {o.deliveryZoneName ?? 'sem bairro'} · Lote {o.batchNumber}</span>
+                  <ul className="mt-1 text-sm">
+                    {o.items?.map((i, k) => (
+                      <li key={k}>
+                        <b>{i.quantity}×</b> {i.name}
+                        {i.options.length > 0 && <span className="text-xs text-zinc-500"> ({i.options.map((x) => x.name).join(', ')})</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  <span className={`mt-1 inline-block rounded-lg px-2 py-1 text-xs font-bold ${toCollect(o).tone}`}>{toCollect(o).text}</span>
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="space-y-2 border-t border-zinc-100 p-3">
+        {ok !== null && <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">✓ Retirada confirmada pelo restaurante ({ok} pedido{ok === 1 ? '' : 's'}). Boa entrega!</p>}
+        <ErrorBox message={error} />
+        <button className="btn-primary w-full rounded-2xl py-4 text-base" disabled={busy || chosen.size === 0} onClick={confirm}>
+          {busy ? 'Confirmando com o restaurante...' : chosen.size ? `Confirmar retirada (${chosen.size})` : ready.length ? 'Marque os pedidos que pegou' : 'Aguardando a cozinha'}
+        </button>
+      </div>
+    </section>
   );
 }
 
