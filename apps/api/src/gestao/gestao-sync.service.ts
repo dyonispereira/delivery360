@@ -23,6 +23,7 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega); pedido por telefone não
  * - pedido.recebido_no_local → pedido por telefone recebido no caixa (retirada ou prestação de contas do motoboy): baixa o a receber
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
+ * - pedido.reativado  → pedido cancelado por engano voltou: o a receber, o imposto e as deduções voltam a valer
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
  * - pdv.venda_paga   → cada pagamento do balcão: 1.8 Balcão (já recebido) + taxa 2.3; do totem: 1.9 Totem
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
@@ -155,6 +156,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
     // Estoque: a venda tira pela ficha técnica; o cancelamento devolve.
     if (ev.type === 'pedido.recebido') await this.stock.consumeOrder(tx, t, String(p.orderId));
     if (ev.type === 'pedido.cancelado') await this.stock.returnOrder(tx, t, String(p.orderId));
+    if (ev.type === 'pedido.reativado') await this.stock.reconsumeOrder(tx, t, String(p.orderId));
     switch (ev.type) {
       case 'estoque.compra': {
         // A compra do estoque vira UMA conta a pagar (3.1/3.2/3.3): é o dinheiro que sai, sem lançar de novo.
@@ -358,6 +360,25 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             data: { paymentMethod: String(p.method) as PaymentMethod },
           });
         }
+        return;
+      }
+      case 'pedido.reativado': {
+        // Só pedido não pago online volta (regra em cardapio/order-reactivate.ts): o que o cancelamento
+        // tirou do a receber (venda, taxa, imposto e deduções) volta a valer como estava, em aberto.
+        await tx.financialEntry.updateMany({
+          where: {
+            tenantId: t,
+            externalKey: { in: ['sale', 'tax', 'fee', 'commission', 'subsidy', 'gross', 'promo', 'coupon', 'loyalty', 'coupon360'].map((k) => `order:${String(p.orderId)}:${k}`) },
+            status: 'CANCELLED',
+            notes: 'Pedido cancelado',
+          },
+          data: { status: 'OPEN', notes: 'Pedido reativado' },
+        });
+        // Já recebido no caixa antes do cancelamento: a devolução ao cliente (2.5) ainda em aberto deixa de existir.
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: `order:${String(p.orderId)}:refund`, status: 'OPEN' },
+          data: { status: 'CANCELLED', notes: 'Pedido reativado: não há o que devolver' },
+        });
         return;
       }
       case 'pedido.cancelado': {

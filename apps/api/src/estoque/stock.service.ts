@@ -572,10 +572,24 @@ export class StockService implements OnApplicationBootstrap {
 
   /** Pedido cancelado: devolve ao estoque o que a venda tirou. */
   async returnOrder(tx: Prisma.TransactionClient, tenantId: string, orderId: string) {
-    const refKey = `estorno:${orderId}`;
+    // Reativado e cancelado de novo: devolve o que a reativação tirou.
+    const reactivated = await tx.stockMove.findFirst({ where: { tenantId, refKey: `reativa:${orderId}` }, select: { id: true } });
+    const refKey = reactivated ? `estorno:${orderId}:2` : `estorno:${orderId}`;
     if (await tx.stockMove.findFirst({ where: { tenantId, refKey }, select: { id: true } })) return;
-    for (const m of await tx.stockMove.findMany({ where: { tenantId, refKey: `venda:${orderId}` } })) {
+    for (const m of await tx.stockMove.findMany({ where: { tenantId, refKey: reactivated ? `reativa:${orderId}` : `venda:${orderId}` } })) {
       await this.move(tx, tenantId, m.itemId, 'ESTORNO_VENDA', -m.qtyMilli, { unitCents: m.unitCostCents, refKey, note: m.note ?? undefined });
+    }
+  }
+
+  /**
+   * Pedido cancelado e reativado: tira de novo o que o cancelamento devolveu. Um cancelamento depois disso
+   * devolve outra vez (chave `estorno:<id>:2`), já que o pedido só pode ser reativado uma vez.
+   */
+  async reconsumeOrder(tx: Prisma.TransactionClient, tenantId: string, orderId: string) {
+    const refKey = `reativa:${orderId}`;
+    if (await tx.stockMove.findFirst({ where: { tenantId, refKey }, select: { id: true } })) return;
+    for (const m of await tx.stockMove.findMany({ where: { tenantId, refKey: `estorno:${orderId}` } })) {
+      await this.move(tx, tenantId, m.itemId, 'VENDA', -m.qtyMilli, { refKey, note: m.note ?? undefined });
     }
   }
 

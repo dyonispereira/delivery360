@@ -20,6 +20,7 @@ import { ChannelTag } from './channel-tag';
 
 interface OrderDetail extends BoardOrder {
   deliveredAt: string | null;
+  batchId?: string | null;
   ratingComment: string | null;
   ratedAt: string | null;
   statusHistory: {
@@ -115,6 +116,11 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
           ) : (
             <p className="text-zinc-500">Ainda não entregue.</p>
           )}
+          {canEdit && (o.status === 'READY' || o.status === 'IN_PREPARATION') && !o.batchId && o.statusHistory.some((h) => h.note?.startsWith('Pedido reativado')) && (
+            <a href="/app/motoboy" className="mt-2 inline-block rounded-lg bg-sky-50 px-3 py-1.5 font-medium text-sky-800 underline">
+              🛵 Pedido reativado: atribuir o motoboy no Painel Motoboy
+            </a>
+          )}
           {failures.length > 0 && (
             <div className="mt-3 space-y-2">
               <h4 className="font-medium text-red-700">Ocorrências</h4>
@@ -174,6 +180,10 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
           <span>{formatBRL(o.totalCents)}</span>
         </div>
       </section>
+
+      {canEdit && o.status === 'CANCELLED' && (o.type === 'DELIVERY' || o.type === 'PICKUP') && (!o.channel || o.channel === 'LOJA') && (
+        <ReactivateBox order={o} reload={reload} />
+      )}
 
       {o.type !== 'DINE_IN' && o.status !== 'AWAITING_PAYMENT' && (!o.channel || o.channel === 'LOJA') && <ReceiptActions orderId={o.id} cancelled={o.status === 'CANCELLED'} />}
 
@@ -257,6 +267,51 @@ function MapLink({ a }: { a: DeliveryAttemptInfo }) {
     <a className="text-xs text-sky-700 underline" href={`https://www.google.com/maps?q=${a.lat},${a.lng}`} target="_blank" rel="noreferrer">
       Ver no mapa onde o motoboy estava
     </a>
+  );
+}
+
+/** Pedido cancelado por engano: volta para a etapa em que estava (pronto ou na rua volta como Pronto, sem motoboy). */
+function ReactivateBox({ order: o, reload }: { order: OrderDetail; reload: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function reactivate() {
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/cardapio/orders/${o.id}/reactivate`, { method: 'POST', tenant: true, body: {} });
+      setConfirming(false);
+      reload();
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+      <h3 className="mb-1 font-semibold text-amber-900">Cancelou por engano?</h3>
+      {!confirming ? (
+        <>
+          <p className="mb-2 text-amber-900">Reative o pedido para ele voltar para a operação.{o.type === 'DELIVERY' ? ' Se já estava pronto, volta como Pronto para você mandar ao motoboy de novo.' : ''}</p>
+          <button className="btn-primary py-1.5" onClick={() => setConfirming(true)}>↩️ Reativar pedido</button>
+        </>
+      ) : (
+        <>
+          <p className="mb-2 text-amber-900">
+            O pedido #{o.number} volta para a etapa em que estava, com o valor a receber e a baixa de estoque de novo.
+            {o.type === 'DELIVERY' ? ' Depois, atribua o motoboy no Painel Motoboy.' : ''} Só dá para reativar uma vez.
+          </p>
+          <div className="flex gap-2">
+            <button className="btn-primary py-1.5" disabled={saving} onClick={reactivate}>{saving ? 'Reativando…' : 'Sim, reativar'}</button>
+            <button className="btn-ghost py-1.5" disabled={saving} onClick={() => setConfirming(false)}>Voltar</button>
+          </div>
+        </>
+      )}
+      <ErrorBox message={error} />
+    </section>
   );
 }
 

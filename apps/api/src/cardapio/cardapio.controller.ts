@@ -239,6 +239,14 @@ export class CardapioManageController {
     return this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note);
   }
 
+  /** Pedido cancelado por engano volta para a operação (dono e gerente). */
+  @Post('orders/:id/reactivate')
+  @TenantRoles('OWNER', 'MANAGER')
+  @HttpCode(200)
+  reactivateOrder(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Param('id', UUID) id: string) {
+    return this.orders.reactivate(t.tenantId, user.id, id);
+  }
+
   @Get('orders/:id/detail')
   detail(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
     return this.orders.orderDetail(t.tenantId, id);
