@@ -205,3 +205,13 @@ export class SetAccountManagersDto {
   @IsUUID('all', { each: true })
   userIds: string[];
 }
+
+export class LinkUserStoresDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Selecione pelo menos um restaurante.' })
+  @IsUUID(undefined, { each: true })
+  tenantIds: string[];
+
+  @IsIn(['OWNER', 'MANAGER'])
+  role: 'OWNER' | 'MANAGER';
+}

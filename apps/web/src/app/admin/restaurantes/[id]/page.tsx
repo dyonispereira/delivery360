@@ -17,6 +17,7 @@ import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner, Toggle } from '@/c
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { CouponsEditor } from '@/app/app/cardapio/coupons-editor';
+import { UserStoresEditor } from './user-stores-editor';
 import { PaymentAccount } from '@/app/app/cardapio/payment-account';
 
 interface TenantDetail extends TenantSummary {
@@ -39,6 +40,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkingUserId, setLinkingUserId] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -161,12 +163,24 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
                     </div>
                     <Badge>{TENANT_ROLE_LABELS[u.role]}</Badge>
                     {isSuper && editingUserId !== u.id && (
-                      <button className="text-xs font-medium hover:underline" disabled={busy} onClick={() => setEditingUserId(u.id)}>
+                      <button className="text-xs font-medium hover:underline" disabled={busy || linkingUserId === u.id} onClick={() => setEditingUserId(u.id)}>
                         Editar
                       </button>
                     )}
-                    <button className="text-xs text-red-600 hover:underline" disabled={busy || editingUserId === u.id} onClick={() => removeUser(u.id)}>Remover</button>
+                    {isSuper && u.active && (
+                      <button
+                        type="button"
+                        className="text-xs font-medium hover:underline"
+                        disabled={busy || editingUserId === u.id}
+                        aria-expanded={linkingUserId === u.id}
+                        onClick={() => setLinkingUserId(linkingUserId === u.id ? null : u.id)}
+                      >
+                        {linkingUserId === u.id ? 'Fechar vínculos' : 'Vincular lojas'}
+                      </button>
+                    )}
+                    <button className="text-xs text-red-600 hover:underline" disabled={busy || editingUserId === u.id || linkingUserId === u.id} onClick={() => removeUser(u.id)}>Remover</button>
                   </div>
+                  {isSuper && linkingUserId === u.id && <UserStoresEditor tenantId={id} userId={u.id} />}
                   {isSuper && editingUserId === u.id && (
                     <EditUserForm tenantId={id} user={u} onClose={() => setEditingUserId(null)} onDone={(updated) => {
                       setTenant(updated);

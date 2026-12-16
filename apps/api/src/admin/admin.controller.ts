@@ -3,6 +3,7 @@ import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import {
   AddTenantUserDto,
+  LinkUserStoresDto,
   CreateStaffDto,
   CreateTenantDto,
   SetAccountManagersDto,
@@ -105,6 +106,23 @@ export class AdminController {
     @Body() dto: UpdateTenantUserDto,
   ) {
     return this.admin.updateTenantUser(actor, id, userId, dto);
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Get('tenants/:id/users/:userId/stores')
+  listUserStores(@Param('id', ParseUUIDPipe) id: string, @Param('userId', ParseUUIDPipe) userId: string) {
+    return this.admin.listUserStores(id, userId);
+  }
+
+  @StaffOnly('SUPER_ADMIN')
+  @Post('tenants/:id/users/:userId/stores')
+  linkUserStores(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: LinkUserStoresDto,
+  ) {
+    return this.admin.linkUserStores(actor, id, userId, dto);
   }
 
   @Delete('tenants/:id/users/:userId')

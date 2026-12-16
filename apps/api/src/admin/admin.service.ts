@@ -23,6 +23,7 @@ import { activeModuleCodes } from '../access/access.rules';
 import type { AuthUser } from '../access/access.types';
 import {
   AddTenantUserDto,
+  LinkUserStoresDto,
   CreateStaffDto,
   CreateTenantDto,
   ModulePriceDto,
@@ -389,6 +390,60 @@ export class AdminService {
       throw this.mapUniqueError(err, 'Este e-mail já pertence a outra conta.');
     }
     return this.getTenant(actor, tenantId);
+  }
+
+  private async assertLinkableUser(db: Prisma.TransactionClient, tenantId: string, userId: string) {
+    const membership = await db.membership.findUnique({
+      where: { userId_tenantId: { userId, tenantId } },
+      select: { user: { select: { staffRole: true } } },
+    });
+    if (!membership) throw new NotFoundException('Usuário não vinculado a este restaurante.');
+    if (membership.user.staffRole) throw new ForbiddenException('Esta conta pertence à equipe interna.');
+  }
+
+  async listUserStores(tenantId: string, userId: string) {
+    await this.assertLinkableUser(this.prisma, tenantId, userId);
+    const stores = await this.prisma.tenant.findMany({
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        cnpj: true,
+        store: { select: { slug: true } },
+        memberships: { where: { userId }, select: { role: true } },
+      },
+    });
+    return stores.map(({ memberships, store, ...tenant }) => ({
+      ...tenant,
+      slug: store?.slug ?? null,
+      role: memberships[0]?.role ?? null,
+    }));
+  }
+
+  async linkUserStores(actor: AuthUser, tenantId: string, userId: string, dto: LinkUserStoresDto) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertLinkableUser(tx, tenantId, userId);
+      const tenantIds = [...new Set(dto.tenantIds)].sort();
+      const count = await tx.tenant.count({ where: { id: { in: tenantIds } } });
+      if (count !== tenantIds.length) throw new NotFoundException('Um dos restaurantes selecionados não existe.');
+
+      const created = await tx.membership.createManyAndReturn({
+        data: tenantIds.map((id) => ({ tenantId: id, userId, role: dto.role })),
+        skipDuplicates: true,
+        select: { tenantId: true, role: true },
+      });
+      for (const membership of created) {
+        await this.audit.log({
+          tenantId: membership.tenantId,
+          userId: actor.id,
+          action: 'membership.create',
+          entity: 'membership',
+          entityId: userId,
+          after: { role: membership.role },
+        }, tx);
+      }
+      return { linked: created.length };
+    });
   }
 
   async removeTenantUser(actor: AuthUser, tenantId: string, userId: string) {
