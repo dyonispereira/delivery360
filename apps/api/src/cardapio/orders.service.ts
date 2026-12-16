@@ -1808,15 +1808,27 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       where: { id: orderId, tenantId },
       include: {
         items: { include: { options: true } },
-        statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true, notifyResult: true, notifyNote: true, notifiedAt: true } },
+        statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true, notifyResult: true, notifyNote: true, notifiedAt: true, userId: true } },
         deliveryAttempts: { orderBy: { createdAt: 'asc' } },
         tip: { select: { status: true, amountCents: true, paidAt: true, paidOutAt: true } },
       },
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
-    const { deliveryAttempts, tip, ...rest } = order;
+    const { deliveryAttempts, tip, statusHistory, ...rest } = order;
+    // Quem fez cada etapa (nome de quem estava logado; vazio = sistema, motoboy ou cliente).
+    const userIds = [...new Set(statusHistory.map((h) => h.userId).filter((x): x is string => !!x))];
+    const users = userIds.length ? await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [];
+    const nameOf = new Map(users.map((u) => [u.id, u.name]));
     return {
       ...rest,
+      statusHistory: statusHistory.map(({ userId, ...h }) => ({ ...h, byName: userId ? (nameOf.get(userId) ?? 'Usuário removido') : null })),
+      // Pedido cancelado que ainda pode voltar (o botão só aparece quando dá).
+      canReactivate:
+        order.status === 'CANCELLED' &&
+        reactivationPlan({
+          status: order.status, type: order.type, channel: order.channel, history: statusHistory,
+          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] } } })) > 0, now: new Date(),
+        }).ok,
       attempts: deliveryAttempts,
       tip: tip && tip.status === 'PAID' ? tip : null,
     };
