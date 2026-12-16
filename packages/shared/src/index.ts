@@ -16,6 +16,7 @@ export * from './commission';
 export * from './plans';
 export * from './sales-pitch';
 export * from './delivery-distance';
+export * from './delivery-zones';
 export * from './promo-loss';
 export * from './printers';
 export * from './prep';

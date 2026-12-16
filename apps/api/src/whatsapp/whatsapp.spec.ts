@@ -1,7 +1,15 @@
-import { statusMessage, whatsappNumber } from './order-messages';
+import { courierAssignedMessage, statusMessage, whatsappNumber } from './order-messages';
 import { EVOLUTION_TIMEOUT_MS, EvolutionProvider, type FetchLike } from './whatsapp.provider';
 
 describe('WhatsApp', () => {
+  it('motoboy: aviso de atribuição com os pedidos e o link do app', () => {
+    const one = courierAssignedMessage({ courierName: 'Carlos Souza', storeName: 'Lobão', orderNumbers: [86], courierUrl: 'https://x/entregador/abc' });
+    expect(one).toContain('Oi, Carlos!');
+    expect(one).toContain('O pedido #86 foi atribuído a você');
+    expect(one).toContain('https://x/entregador/abc');
+    expect(courierAssignedMessage({ courierName: '', storeName: 'Lobão', orderNumbers: [1, 2], courierUrl: 'u' })).toContain('Os pedidos #1, #2 foram atribuídos');
+  });
+
   const base = { type: 'DELIVERY' as const, number: 12, storeName: 'Fornalha', customerName: 'Ana Souza', trackingUrl: 'https://x.test/pedido/abc' };
 
   it('mensagens de cada status; aguardando pagamento não gera mensagem', () => {

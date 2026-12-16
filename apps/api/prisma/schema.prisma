@@ -404,7 +404,8 @@ model Store {
   /// Marketing da loja online: Meta Pixel (só números) e Google Analytics 4 (G-XXXX). Vazio = desligado.
   metaPixelId           String?         @map("meta_pixel_id")
   gaMeasurementId       String?         @map("ga_measurement_id")
-  /// Como cobra a entrega: ZONE = por bairro (DeliveryZone); DISTANCE = por distância em linha reta (faixas abaixo).
+  /// Como cobra a entrega: ZONE = por bairro (DeliveryZone); DISTANCE = por distância em linha reta (faixas abaixo);
+  /// BOTH = bairro da lista com taxa fixa e, fora da lista, pela distância.
   deliveryFeeMode       String          @default("ZONE") @map("delivery_fee_mode")
   /// Ponto de saída das entregas (a loja), para medir a distância até o cliente.
   storeLat              Float?          @map("store_lat")
@@ -422,11 +423,13 @@ model DeliveryZone {
   id       String  @id @default(uuid()) @db.Uuid
   tenantId String  @map("tenant_id") @db.Uuid
   name     String
+  /// Cidade e UF do bairro (ex.: "Sinop - MT"). Vazio = cidade da loja. Regra em @delivery360/shared (delivery-zones).
+  city     String  @default("")
   feeCents Int     @map("fee_cents")
   active   Boolean @default(true)
   tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, name])
+  @@unique([tenantId, city, name])
   @@map("delivery_zones")
 }
 
@@ -1193,7 +1196,8 @@ model PaymentAccount {
 model WhatsappAccount {
   id              String    @id @default(uuid()) @db.Uuid
   tenantId        String    @unique @map("tenant_id") @db.Uuid
-  instanceName    String    @unique @map("instance_name")
+  /// Normalmente uma por loja; pode repetir quando uma loja usa a conexão de outra (WHATSAPP_SHARED_CONNECTIONS).
+  instanceName    String    @map("instance_name")
   /// PENDING (esperando ler o QR), CONNECTED, DISCONNECTED.
   status          String    @default("PENDING")
   phone           String?
@@ -1208,6 +1212,8 @@ model WhatsappAccount {
 
   pilotReceipts WhatsappPilotReceipt[]
   dailyReports  WhatsappDailyReport[]
+
+  @@index([instanceName])
 
   @@map("whatsapp_accounts")
 }

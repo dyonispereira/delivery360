@@ -79,4 +79,4 @@ export interface Store {
   paymentMethods: PaymentMethod[];
   estimatedMinutes: number;
 }
-export interface Zone { id: string; name: string; feeCents: number; active: boolean }
+export interface Zone { id: string; name: string; city: string; feeCents: number; active: boolean }

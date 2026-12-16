@@ -53,8 +53,10 @@ export class WhatsappPilotController {
     const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
     if (!recipient || (!pilot && !code)) return { accepted: false };
 
-    const account = await this.prisma.whatsappAccount.findUnique({
+    // Conexão emprestada (WHATSAPP_SHARED_CONNECTIONS): a mensagem recebida é da loja dona do número (a primeira).
+    const account = await this.prisma.whatsappAccount.findFirst({
       where: { instanceName },
+      orderBy: { createdAt: 'asc' },
       select: {
         id: true, status: true,
         tenant: { select: { store: { select: { slug: true, displayName: true } } } },

@@ -145,6 +145,62 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     expect(sent().filter((m) => m.number === '5511977771111').at(-1)!.text).toContain('pronto para retirada');
   });
 
+  it('motoboy: ao atribuir recebe o link do app; o cliente recebe saiu (com o nome dele) e entregue', async () => {
+    const courier = await owner().post('/entregas/couriers').send({ name: 'Carlos Moto', phone: '(65) 99911-2233' });
+    if (courier.status !== 201) throw new Error(JSON.stringify(courier.body));
+    const o = await newOrder('(65) 99860-0403');
+    await move(o.id, 'IN_PREPARATION');
+    await move(o.id, 'READY');
+
+    // O painel sabe que o WhatsApp está conectado (sem alerta).
+    expect((await owner().get('/entregas/overview')).body.whatsapp).toMatchObject({ connected: true, notifyEnabled: true });
+
+    const batch = await as(staffToken).post('/entregas/batches').send({ courierId: courier.body.id, orderIds: [o.id] });
+    expect(batch.status).toBe(201);
+    expect(batch.body.courierNotice).toBe('SENT');
+    const link = sent().filter((m) => m.number === '5565999112233').at(-1)!;
+    expect(link.text).toContain(`O pedido #${o.number} foi atribuído`);
+    expect(link.text).toContain(`https://loja.delivery360.test/entregador/${courier.body.accessToken}`);
+
+    // Motoboy confirma a retirada e entrega com o código (4 últimos números do telefone).
+    const token = courier.body.accessToken;
+    expect((await http().post(`/public/courier/${token}/pickup`).send({ orderIds: [o.id] })).status).toBeLessThan(300);
+    const done = await http().post(`/public/courier/${token}/orders/${o.id}/deliver`).send({ code: '0403', receiverName: 'Flavio' });
+    expect(done.status).toBeLessThan(300);
+
+    await wa.processPending();
+    const msgs = sent().filter((m) => m.number === '5565998600403').map((m) => m.text);
+    expect(msgs.map((m) => m.split('\n')[0])).toEqual([
+      `✅ *Pedido #${o.number} aprovado!*`,
+      `👨‍🍳 *Pedido #${o.number} em preparo*`,
+      `📦 *Pedido #${o.number} pronto!*`,
+      `🛵 *Pedido #${o.number} saiu para entrega!*`,
+      `🎉 *Pedido #${o.number} entregue!*`,
+    ]);
+    expect(msgs[3]).toContain('Carlos está a caminho');
+  });
+
+  it('motoboy sem WhatsApp da loja: a atribuição vale e o painel avisa', async () => {
+    const courier = (await owner().post('/entregas/couriers').send({ name: 'Bia', phone: '(65) 98877-6655' })).body;
+    const o = await newOrder('(65) 97777-0000');
+    await move(o.id, 'IN_PREPARATION');
+    await move(o.id, 'READY');
+    FakeWhatsapp.failSend = true;
+    const instance = [...FakeWhatsapp.instances.keys()][0];
+    FakeWhatsapp.instances.delete(instance); // instância sumiu do servidor (caso da troca de servidor)
+    try {
+      const batch = await as(staffToken).post('/entregas/batches').send({ courierId: courier.id, orderIds: [o.id] });
+      expect(batch.status).toBe(201);
+      expect(batch.body.courierNotice).toBe('NO_WHATSAPP');
+      expect((await owner().get('/entregas/overview')).body.whatsapp).toMatchObject({ connected: false });
+    } finally {
+      FakeWhatsapp.failSend = false;
+      FakeWhatsapp.instances.set(instance, 'open');
+    }
+    expect((await owner().get('/cardapio/whatsapp')).body).toMatchObject({ connected: true }); // painel confere e volta a conectado
+    await wa.processPending();
+  });
+
   it('WhatsApp caiu: o aviso volta para a fila e sai quando reconecta, sem perder a ordem', async () => {
     const o = await newOrder('(11) 96666-2222');
     FakeWhatsapp.failSend = true;
@@ -157,6 +213,29 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
       `✅ *Pedido #${o.number} aprovado!*`,
       `👨‍🍳 *Pedido #${o.number} em preparo*`,
     ]);
+  });
+
+  it('outra loja usa a conexão desta (WHATSAPP_SHARED_CONNECTIONS) e desconectar lá não derruba esta', async () => {
+    const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
+    const plans = (await http().get('/admin/plans').set('Authorization', `Bearer ${adminToken}`)).body;
+    const plan = plans.find((p: { name: string }) => p.name === 'Essencial');
+    const other = (await http().post('/admin/tenants').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Loja Emprestada', planId: plan.id })).body.id;
+    await http().post(`/admin/tenants/${other}/users`).set('Authorization', `Bearer ${adminToken}`).send({ name: 'Dono', email: 'dono@emprestada.test', password: 'senha-forte-1', role: 'OWNER' });
+    const otherToken = (await http().post('/auth/login').send({ email: 'dono@emprestada.test', password: 'senha-forte-1' })).body.accessToken;
+    const otherAs = (m: 'get' | 'delete', url: string) => http()[m](url).set('Authorization', `Bearer ${otherToken}`).set('x-tenant-id', other);
+    const otherSlug = (await otherAs('get', '/cardapio/store')).body.slug;
+
+    expect(await wa.applySharedConnections(JSON.stringify({ [otherSlug]: slug }))).toBe(1);
+    expect(await wa.applySharedConnections(JSON.stringify({ [otherSlug]: slug }))).toBe(0); // repetir não muda nada
+    expect((await otherAs('get', '/cardapio/whatsapp')).body).toMatchObject({ connected: true, phone: '5511999990000' });
+    const mine = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId } });
+    const lent = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId: other } });
+    expect(lent.instanceName).toBe(mine.instanceName);
+
+    // Desconectar na loja que usa só solta ela; a dona continua conectada no servidor.
+    await otherAs('delete', '/cardapio/whatsapp');
+    expect(FakeWhatsapp.instances.get(mine.instanceName)).toBe('open');
+    expect((await owner().get('/cardapio/whatsapp')).body).toMatchObject({ connected: true });
   });
 
   it('dono desliga os avisos ou desconecta: para de enviar', async () => {

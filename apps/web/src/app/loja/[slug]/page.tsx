@@ -20,6 +20,9 @@ import {
   type PublicProduct,
   type PublicLoyalty,
   type PublicStore,
+  sameCity,
+  zoneCities,
+  zonesForCity,
 } from '@delivery360/shared';
 import { LoyaltyCard, LoyaltyCheckout } from '@/components/loyalty';
 import { api, ApiError } from '@/lib/api';
@@ -1084,13 +1087,20 @@ function Checkout({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const { store, zones } = data;
+  const { store, zones: allZones } = data;
   const saved = useMemo(() => load(customerKey, { name: '', phone: '', street: '', number: '', complement: '', zoneId: '', document: '', postalCode: '', neighborhood: '' }), []);
   const dist = store.deliveryByDistance ?? null;
   const [type, setType] = useState<'DELIVERY' | 'PICKUP'>(store.acceptsDelivery ? 'DELIVERY' : 'PICKUP');
   const [name, setName] = useState(saved.name);
   const [phone, setPhone] = useState(saved.phone);
-  const [zoneId, setZoneId] = useState(zones.some((z) => z.id === saved.zoneId) ? saved.zoneId : '');
+  const [zoneId, setZoneId] = useState(allZones.some((z) => z.id === saved.zoneId) ? saved.zoneId : '');
+  // Bairros de mais de uma cidade: o cliente escolhe a cidade e vê só os bairros dela (abre na do bairro salvo).
+  const cities = zoneCities(allZones, store.city);
+  const [city, setCity] = useState(() => {
+    const z = allZones.find((x) => x.id === saved.zoneId);
+    return (z?.city ? cities.find((c) => sameCity(c, z.city)) : undefined) ?? cities[0] ?? '';
+  });
+  const zones = cities.length > 1 ? zonesForCity(allZones, city, store.city) : allZones;
   const [street, setStreet] = useState(saved.street);
   const [number, setNumber] = useState(saved.number);
   const [complement, setComplement] = useState(saved.complement);
@@ -1317,7 +1327,7 @@ function Checkout({
             ...(optIn ? { marketingOptIn: true } : {}),
             ...(customerToken ? { token: customerToken } : {}),
           },
-          address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
+          address: type === 'DELIVERY' ? { ...(geo ? { lat: geo.lat, lng: geo.lng, neighborhood: neighborhood.trim() } : { zoneId, city: cities.length > 1 ? city : undefined }), street: street.trim(), number: number.trim(), complement: complement.trim() || undefined, postalCode: postalCode || undefined } : undefined,
           items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
           paymentMethod: method,
           changeForCents,
@@ -1436,6 +1446,14 @@ function Checkout({
 
         {type === 'DELIVERY' && (
           <>
+            {cities.length > 1 && (
+              <div>
+                <label className="label" htmlFor="c-city">Cidade</label>
+                <select id="c-city" className="input" value={city} onChange={(e) => { setCity(e.target.value); setZoneId(''); }}>
+                  {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+            )}
             {dist && (
               <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
                 <p className="text-zinc-600">Entregamos até {String(dist.maxKm).replace('.', ',')} km da loja. A taxa depende da distância.</p>
