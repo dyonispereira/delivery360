@@ -1430,6 +1430,14 @@ function Checkout({
 
         {type === 'DELIVERY' && (
           <>
+            {cities.length > 1 && (
+              <div>
+                <label className="label" htmlFor="c-city">Cidade</label>
+                <select id="c-city" className="input" value={city} onChange={(e) => { setCity(e.target.value); setZoneId(''); }}>
+                  {cities.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+            )}
             {dist && (
               <div className="space-y-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
                 <p className="text-zinc-600">Entregamos até {String(dist.maxKm).replace('.', ',')} km da loja. A taxa depende da distância.</p>
@@ -1456,14 +1464,6 @@ function Checkout({
               <div>
                 <label className="label" htmlFor="c-nb">Bairro</label>
                 <input id="c-nb" className="input" value={neighborhood} onChange={(e) => editAddress(() => setNeighborhood(e.target.value))} />
-              </div>
-            )}
-            {cities.length > 1 && (
-              <div>
-                <label className="label" htmlFor="c-city">Cidade</label>
-                <select id="c-city" className="input" value={city} onChange={(e) => { setCity(e.target.value); setZoneId(''); }}>
-                  {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
               </div>
             )}
             {(!dist || zones.length > 0) && (

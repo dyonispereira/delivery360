@@ -399,7 +399,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       point = { lat: checked.lat!, lng: checked.lng! };
     } else {
       const endpoint = configuredGeocoder();
-      if (!endpoint || !store.city) throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
+      if (!endpoint || !store.city) {
+        throw new BadRequestException(dto.city !== undefined
+          ? 'O mapa para achar o endereço não está ligado: escolha um bairro da lista.'
+          : 'Toque em "Usar minha localização" para calcular a entrega.');
+      }
       const found = await geocodeAddress(endpoint, {
         street: dto.street ?? '', number: dto.number ?? '', neighborhood: dto.neighborhood?.trim() || null,
         // Pedido por telefone: a cidade digitada pelo atendente; no cardápio, a da loja.
@@ -592,7 +596,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       }
     }
     if (input.type === 'DELIVERY' && !zoneless && !distance && !input.zoneId && this.publicDistance(store)) {
-      throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
+      throw new BadRequestException(
+        zones.some((z) => z.active) && usesZones(store.deliveryFeeMode)
+          ? 'Escolha o bairro da lista ou informe rua, número e bairro para calcular a entrega pela distância.'
+          : 'Informe rua, número e bairro (ou toque em "Usar minha localização") para calcular a entrega.',
+      );
     }
 
     let priced;
