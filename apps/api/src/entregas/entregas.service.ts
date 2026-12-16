@@ -311,7 +311,7 @@ export class EntregasService {
           // Pedido por telefone: o motoboy vê o número inteiro para ligar se precisar.
           contactPhone: o.viaPhone ? customerPhone : null,
           // Pago (online confirmado, no app ou já recebido) ou quanto cobrar, com o troco.
-          payment: paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: payments[0]?.status ?? null, changeForCents: o.changeForCents }),
+          payment: paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: payments[0]?.status ?? null, changeForCents: o.changeForCents, orderStatus: o.status }),
           // Pedido de app com código próprio: o cliente informa o código que o app mostrou para ele.
           appCode: !!deliveryCode,
           locked: deliveryCodeFails >= MAX_CODE_FAILS,

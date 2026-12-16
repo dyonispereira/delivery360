@@ -162,7 +162,7 @@ export class PdvPhoneService {
     });
     return orders.map((o) => {
       const p = o.payments[0] ?? null;
-      const situation = paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: p?.status ?? null, changeForCents: o.changeForCents });
+      const situation = paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: p?.status ?? null, changeForCents: o.changeForCents, orderStatus: o.status });
       return {
         id: o.id,
         number: o.number,

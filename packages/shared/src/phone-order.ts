@@ -68,6 +68,8 @@ export interface PaymentSituationInput {
   /** Situação do pagamento (o mais recente do pedido). */
   paymentStatus: 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'REFUNDED' | null;
   changeForCents?: number | null;
+  /** Situação do pedido: Pix/cartão online só sai de "aguardando pagamento" quando o provedor confirma. */
+  orderStatus?: string | null;
 }
 
 export interface PaymentSituation {
@@ -98,7 +100,8 @@ export function paymentSituation(o: PaymentSituationInput): PaymentSituation {
     CARD_ON_DELIVERY: 'Cartão/Pix na maquininha',
     APP_ONLINE: 'Pago no app',
   }[o.paymentMethod];
-  if (o.paymentMethod === 'APP_ONLINE' || o.paymentStatus === 'PAID') {
+  const onlineConfirmed = ONLINE.includes(o.paymentMethod) && !!o.orderStatus && o.orderStatus !== 'AWAITING_PAYMENT' && o.orderStatus !== 'CANCELLED';
+  if (o.paymentMethod === 'APP_ONLINE' || o.paymentStatus === 'PAID' || onlineConfirmed) {
     return { paid: true, label: 'Pago', toCollectCents: 0, changeCents: 0, methodLabel };
   }
   if (ONLINE.includes(o.paymentMethod)) {

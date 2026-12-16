@@ -54,7 +54,8 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   estação; o pedido continua um só para caixa, garçom, estoque e nota; PR #119).
 - **PDV (balcão):** caixa (abertura, sangria, suprimento, fechamento conferido); pagamento único por padrão, com opção de
   vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); cupom não fiscal ou NFC-e por
-  venda; impressão térmica (10 modelos prontos, 58/80 mm) e PDF.
+  venda; impressão térmica (10 modelos prontos, 58/80 mm) e PDF. Pedido por telefone (retirada ou entrega, origem
+  Telefone): mesma regra do cardápio, pagar agora (Pix/link) ou no local; recebimento no caixa em "Pedidos por telefone".
 - **Totem:** autoatendimento por toque, senha, comer aqui/levar; paga no caixa (sem maquininha integrada).
 - **Salão/garçom:** mesas, rodadas, conta com taxa de serviço e divisão; QR Code na mesa (cliente pede e vê a conta); painel com ocupação, a receber, filtros e prioridade por sinal (pronto, paga para
   liberar), Fechar conta com Recebimento externo, lugares da mesa e pessoas corrigíveis (`shared/salao-panel.ts`).
@@ -85,7 +86,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
    **fatura mensal** pelo Asaas da GestorPec, junto com a mensalidade. Nenhuma venda fica sem comissão; apps de
    delivery ficam fora. Falha no split nunca trava a loja.
 4. **WhatsApp** sai do número da própria loja via QR Code (Evolution API), não da API oficial da Meta.
-5. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:** PDV (balcão), Cardápio Digital, Salão,
+5. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:** PDV (balcão), Telefone, Cardápio Digital, Salão,
    Totem, iFood, 99Food ou Keeta (`orderOrigin()`).
 6. **No PDV, cada venda escolhe cupom não fiscal ou NFC-e.** Emissor: **Focus NFe** (conta GestorPec), token por loja
    ou geral. Teste em homologação funcionou em 02/12; a nota real fica para o piloto (cada loja gera seu CSC na SEFAZ).

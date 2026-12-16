@@ -37,6 +37,9 @@ describe('pedido por telefone (regras puras)', () => {
       paid: false, toCollectCents: 5700, changeCents: 4300, label: 'Cobrar R$ 57,00',
     });
     expect(paymentSituation({ totalCents: 5700, paymentMethod: 'CARD_ON_DELIVERY', paymentStatus: 'PENDING', changeForCents: 10000 })).toMatchObject({ changeCents: 0, toCollectCents: 5700 });
+    // Pedido online que já saiu de "aguardando pagamento" foi confirmado pelo provedor.
+    expect(paymentSituation({ totalCents: 5700, paymentMethod: 'PIX', paymentStatus: 'PENDING', orderStatus: 'OUT_FOR_DELIVERY' })).toMatchObject({ paid: true });
+    expect(paymentSituation({ totalCents: 5700, paymentMethod: 'PIX', paymentStatus: 'PENDING', orderStatus: 'AWAITING_PAYMENT' })).toMatchObject({ paid: false });
     // Recebido no caixa (prestação de contas): pago.
     expect(paymentSituation({ totalCents: 5700, paymentMethod: 'CASH_ON_DELIVERY', paymentStatus: 'PAID' })).toMatchObject({ paid: true });
   });
