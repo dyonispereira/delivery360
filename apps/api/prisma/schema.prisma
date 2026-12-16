@@ -1196,7 +1196,8 @@ model PaymentAccount {
 model WhatsappAccount {
   id              String    @id @default(uuid()) @db.Uuid
   tenantId        String    @unique @map("tenant_id") @db.Uuid
-  instanceName    String    @unique @map("instance_name")
+  /// Normalmente uma por loja; pode repetir quando uma loja usa a conexão de outra (WHATSAPP_SHARED_CONNECTIONS).
+  instanceName    String    @map("instance_name")
   /// PENDING (esperando ler o QR), CONNECTED, DISCONNECTED.
   status          String    @default("PENDING")
   phone           String?
@@ -1211,6 +1212,8 @@ model WhatsappAccount {
 
   pilotReceipts WhatsappPilotReceipt[]
   dailyReports  WhatsappDailyReport[]
+
+  @@index([instanceName])
 
   @@map("whatsapp_accounts")
 }

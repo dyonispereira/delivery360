@@ -215,6 +215,29 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     ]);
   });
 
+  it('outra loja usa a conexão desta (WHATSAPP_SHARED_CONNECTIONS) e desconectar lá não derruba esta', async () => {
+    const adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
+    const plans = (await http().get('/admin/plans').set('Authorization', `Bearer ${adminToken}`)).body;
+    const plan = plans.find((p: { name: string }) => p.name === 'Essencial');
+    const other = (await http().post('/admin/tenants').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Loja Emprestada', planId: plan.id })).body.id;
+    await http().post(`/admin/tenants/${other}/users`).set('Authorization', `Bearer ${adminToken}`).send({ name: 'Dono', email: 'dono@emprestada.test', password: 'senha-forte-1', role: 'OWNER' });
+    const otherToken = (await http().post('/auth/login').send({ email: 'dono@emprestada.test', password: 'senha-forte-1' })).body.accessToken;
+    const otherAs = (m: 'get' | 'delete', url: string) => http()[m](url).set('Authorization', `Bearer ${otherToken}`).set('x-tenant-id', other);
+    const otherSlug = (await otherAs('get', '/cardapio/store')).body.slug;
+
+    expect(await wa.applySharedConnections(JSON.stringify({ [otherSlug]: slug }))).toBe(1);
+    expect(await wa.applySharedConnections(JSON.stringify({ [otherSlug]: slug }))).toBe(0); // repetir não muda nada
+    expect((await otherAs('get', '/cardapio/whatsapp')).body).toMatchObject({ connected: true, phone: '5511999990000' });
+    const mine = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId } });
+    const lent = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId: other } });
+    expect(lent.instanceName).toBe(mine.instanceName);
+
+    // Desconectar na loja que usa só solta ela; a dona continua conectada no servidor.
+    await otherAs('delete', '/cardapio/whatsapp');
+    expect(FakeWhatsapp.instances.get(mine.instanceName)).toBe('open');
+    expect((await owner().get('/cardapio/whatsapp')).body).toMatchObject({ connected: true });
+  });
+
   it('dono desliga os avisos ou desconecta: para de enviar', async () => {
     expect((await owner().put('/cardapio/whatsapp').send({ notifyEnabled: false })).body).toMatchObject({ notifyEnabled: false });
     await newOrder('(11) 95555-3333');

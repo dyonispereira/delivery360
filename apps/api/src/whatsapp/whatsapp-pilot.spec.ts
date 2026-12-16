@@ -11,7 +11,7 @@ describe('Piloto do WhatsApp', () => {
   const findFirst = jest.fn();
   const update = jest.fn();
   const controller = new WhatsappPilotController(
-    { whatsappAccount: { findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update } } as unknown as PrismaService,
+    { whatsappAccount: { findFirst: findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
   );
   const event = {

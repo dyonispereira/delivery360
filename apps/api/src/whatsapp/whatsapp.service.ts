@@ -38,6 +38,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test' || !this.provider) return;
+    void this.applySharedConnections().catch((e) => this.log.error(e));
     this.timer = setInterval(() => void this.processPending().catch((e) => this.log.error(e)), 8_000);
   }
 
@@ -53,6 +54,47 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   private wrap(e: unknown): never {
     if (e instanceof WhatsappError) throw new BadRequestException(e.message);
     throw e;
+  }
+
+  /**
+   * Loja usando o WhatsApp de outra (ex.: teste da Fornalha pelo número da Lobão), sem ler QR Code:
+   * WHATSAPP_SHARED_CONNECTIONS={"fornalha":"lobao-burger"} (loja que usa → loja dona do número).
+   * Roda ao ligar o servidor. Avisos antigos da loja que passa a usar não saem atrasados.
+   * Desfazer: tirar a variável e clicar em Desconectar na loja que usa (isso não derruba a dona).
+   */
+  async applySharedConnections(raw = process.env.WHATSAPP_SHARED_CONNECTIONS) {
+    if (!raw?.trim()) return 0;
+    let map: Record<string, string>;
+    try {
+      map = JSON.parse(raw);
+    } catch {
+      this.log.warn('WHATSAPP_SHARED_CONNECTIONS inválida (use {"loja-que-usa":"loja-dona"}).');
+      return 0;
+    }
+    let applied = 0;
+    for (const [targetSlug, sourceSlug] of Object.entries(map)) {
+      const [target, source] = await Promise.all([
+        this.prisma.store.findFirst({ where: { slug: targetSlug }, select: { tenantId: true } }),
+        this.prisma.store.findFirst({ where: { slug: String(sourceSlug) }, select: { tenantId: true } }),
+      ]);
+      const from = source && (await this.prisma.whatsappAccount.findUnique({ where: { tenantId: source.tenantId } }));
+      if (!target || !from || target.tenantId === source!.tenantId) {
+        this.log.warn(`WhatsApp compartilhado ${targetSlug} → ${sourceSlug}: loja ou conexão não encontrada.`);
+        continue;
+      }
+      const current = await this.prisma.whatsappAccount.findUnique({ where: { tenantId: target.tenantId } });
+      if (current?.instanceName === from.instanceName) continue;
+      const data = { instanceName: from.instanceName, status: from.status, phone: from.phone, connectedAt: from.connectedAt ?? new Date() };
+      await this.prisma.$transaction([
+        this.prisma.orderStatusHistory.updateMany({ where: { notifiedAt: null, order: { tenantId: target.tenantId } }, data: { notifiedAt: new Date() } }),
+        current
+          ? this.prisma.whatsappAccount.update({ where: { id: current.id }, data })
+          : this.prisma.whatsappAccount.create({ data: { tenantId: target.tenantId, ...data } }),
+      ]);
+      this.log.log(`WhatsApp compartilhado: ${targetSlug} agora usa a conexão de ${sourceSlug}.`);
+      applied++;
+    }
+    return applied;
   }
 
   /** Situação para o painel. Enquanto espera o QR, confere no servidor se já conectou. */
@@ -118,7 +160,9 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   async disconnect(tenantId: string, userId: string) {
     const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
     if (!a) return this.status(tenantId);
-    await this.provider?.remove(a.instanceName).catch(() => undefined);
+    // Conexão emprestada de outra loja: só solta desta loja, sem desligar o WhatsApp da dona.
+    const shared = await this.prisma.whatsappAccount.count({ where: { instanceName: a.instanceName, id: { not: a.id } } });
+    if (!shared) await this.provider?.remove(a.instanceName).catch(() => undefined);
     await this.prisma.whatsappAccount.delete({ where: { id: a.id } });
     await this.audit.log({ tenantId, userId, action: 'whatsapp.disconnect', entity: 'whatsapp_account' });
     return this.status(tenantId);
