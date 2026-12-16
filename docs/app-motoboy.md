@@ -29,6 +29,16 @@ No primeiro acesso, o motoboy cria a própria senha. A senha provisória deixa d
 Para entrar, ele digita o **CPF** (com ou sem pontos) e a **senha de 6 números**. A senha pode começar com zero e tem o
 botão **Mostrar**. Depois de entrar, o app abre direto em **Minhas entregas**. Para sair, ele toca em **Sair**.
 
+### GPS
+
+- Logo depois de entrar, o app mostra **Ative a localização** explicando por quê. O motoboy toca em **Permitir** uma vez;
+  nas próximas aberturas o GPS liga sozinho quando houver pedido.
+- Link aberto **dentro do WhatsApp, Instagram ou Facebook**: o app avisa **Abra no Safari** (iPhone) ou **Abra no Chrome**
+  (Android), com o passo a passo e o botão **Copiar link**. O navegador de dentro desses apps bloqueia o GPS.
+- **Confirmei a retirada** só libera com o GPS funcionando. Bloqueado: o cartão mostra como liberar (Ajustes no iPhone,
+  cadeado do Chrome no Android) e o botão **Tentar de novo**.
+- Antes da retirada, o app só confere que o GPS funciona; a posição só vai para o servidor com entrega na rua.
+
 ## 3. No dia a dia
 
 | Etapa | O que o motoboy vê |

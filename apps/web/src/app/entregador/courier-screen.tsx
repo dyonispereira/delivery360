@@ -6,6 +6,7 @@ import { ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
 import { InstallCourier } from './install-courier';
+import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gate';
 
 /**
  * Como a tela fala com a API: pelo link secreto (/public/courier/:token) ou pela sessão do app
@@ -117,11 +118,18 @@ function notifyNewOrder() {
   }
 }
 
-type GpsState = 'off' | 'asking' | 'on' | 'denied' | 'unsupported' | 'paused' | 'offline';
+/** 'ready' = GPS funcionando, ainda sem entrega na rua (a posição não vai para o servidor). */
+type GpsState = 'off' | 'asking' | 'on' | 'ready' | 'denied' | 'unsupported' | 'paused' | 'offline';
 
-/** No navegador, envia uma posição recente enquanto a tela do entregador está visível. */
-function useShareLocation(client: CourierClient, active: boolean): GpsState {
+/**
+ * Liga o GPS sozinho enquanto há pedido para retirar ou entregar e a tela está visível.
+ * Com entrega na rua, envia a posição a cada ~10 s (o cliente acompanha no mapa). Só para retirar,
+ * confere que o GPS funciona, sem enviar nada. `retry` pede de novo (ex.: depois de liberar nos ajustes).
+ */
+function useShareLocation(client: CourierClient, active: boolean, delivering: boolean): { state: GpsState; retry: () => void } {
   const [state, setState] = useState<GpsState>('off');
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     if (!active) { setState('off'); return; }
@@ -130,17 +138,20 @@ function useShareLocation(client: CourierClient, active: boolean): GpsState {
     let cycle = 0;
     let busy = false;
     const send = (maximumAge = 5_000) => {
-      if (document.hidden || busy || !navigator.onLine) return;
+      if (document.hidden || busy) return;
+      if (delivering && !navigator.onLine) return;
       busy = true;
       const current = cycle;
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           if (current !== cycle || document.hidden) return;
+          rememberGps();
+          if (!delivering) { busy = false; setState('ready'); return; }
           void client.call<{ tracking: boolean }>('/location', {
             method: 'POST',
             body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) },
           }).then((result) => {
-            if (current === cycle) setState(result.tracking ? 'on' : 'off');
+            if (current === cycle) setState(result.tracking ? 'on' : 'ready');
           }).catch(() => {
             if (current === cycle) setState('offline');
           }).finally(() => {
@@ -152,7 +163,7 @@ function useShareLocation(client: CourierClient, active: boolean): GpsState {
           busy = false;
           setState(err.code === err.PERMISSION_DENIED ? 'denied' : 'asking');
         },
-        { enableHighAccuracy: true, maximumAge, timeout: 8_000 },
+        { enableHighAccuracy: true, maximumAge, timeout: 10_000 },
       );
     };
 
@@ -160,7 +171,7 @@ function useShareLocation(client: CourierClient, active: boolean): GpsState {
       cycle++;
       busy = false;
       if (document.hidden) { setState('paused'); return; }
-      if (!navigator.onLine) { setState('offline'); return; }
+      if (delivering && !navigator.onLine) { setState('offline'); return; }
       setState('asking');
       send(0);
     };
@@ -177,9 +188,9 @@ function useShareLocation(client: CourierClient, active: boolean): GpsState {
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', sync);
     };
-  }, [active, client]);
+  }, [active, delivering, client, attempt]);
 
-  return state;
+  return { state, retry };
 }
 
 /**
@@ -199,7 +210,11 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
   const [lastOk, setLastOk] = useState<number | null>(null);
   const [offset, setOffset] = useState(0);
   const hasPending = !!data?.batches.some((b) => b.status === 'OUT' && b.orders.some((o) => o.status === 'OUT_FOR_DELIVERY'));
-  const gps = useShareLocation(client, hasPending);
+  const hasPickup = !!data?.batches.some((b) => (b.status === 'OUT' || b.status === 'ASSIGNED') && b.orders.some((o) => !o.pickedUpAt && o.status !== 'COMPLETED' && o.status !== 'CANCELLED'));
+  // Primeiro acesso neste celular: tela que pede a localização (some depois de liberada).
+  const [gate, setGate] = useState<boolean | null>(null);
+  useEffect(() => { void needsGpsGate().then(setGate); }, []);
+  const { state: gps, retry: retryGps } = useShareLocation(client, gate === false && (hasPending || hasPickup), hasPending);
 
   const load = useCallback(() => {
     client.call<CourierView>('')
@@ -246,6 +261,8 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       window.removeEventListener('online', resume);
     };
   }, [load]);
+
+  if (gate) return <LocationGate onDone={() => setGate(false)} />;
 
   if (!data)
     return (
@@ -332,7 +349,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       ) : (
         <>
 
-      {toPickup.length > 0 && <PickupCard client={client} orders={toPickup} offset={offset} onDone={load} />}
+      {toPickup.length > 0 && <PickupCard client={client} orders={toPickup} offset={offset} onDone={load} gps={gps} onRetryGps={retryGps} />}
 
       {pending.length > 0 && (
         <div
@@ -497,7 +514,9 @@ type PickupOrder = CourierOrder & { batchNumber: number };
  * Retirada no restaurante: o motoboy confere os itens e confirma só os pedidos que pegou.
  * O pedido só aparece "a caminho" para o cliente depois que o servidor confirmar.
  */
-function PickupCard({ client, orders, offset, onDone }: { client: CourierClient; orders: PickupOrder[]; offset: number; onDone: () => void }) {
+function PickupCard({ client, orders, offset, onDone, gps, onRetryGps }: { client: CourierClient; orders: PickupOrder[]; offset: number; onDone: () => void; gps: GpsState; onRetryGps: () => void }) {
+  // Retirada só com o GPS funcionando: o cliente passa a ver o motoboy no mapa assim que ele sai.
+  const gpsOk = gps === 'on' || gps === 'ready';
   const ready = orders.filter((o) => o.status === 'READY');
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(ready.map((o) => o.id)));
   const [busy, setBusy] = useState(false);
@@ -587,8 +606,9 @@ function PickupCard({ client, orders, offset, onDone }: { client: CourierClient;
       <div className="space-y-2 border-t border-zinc-100 p-3">
         {ok !== null && <p role="status" className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">✓ Retirada confirmada pelo restaurante ({ok} pedido{ok === 1 ? '' : 's'}). Boa entrega!</p>}
         <ErrorBox message={error} />
-        <button className="btn-primary w-full rounded-2xl py-4 text-base" disabled={busy || chosen.size === 0} onClick={confirm}>
-          {busy ? 'Confirmando com o restaurante...' : chosen.size ? `Confirmei a retirada (${chosen.size})` : ready.length ? 'Marque os pedidos que pegou' : '⏳ Aguardar preparo'}
+        {ready.length > 0 && !gpsOk && <GpsHelp state={gps} onRetry={onRetryGps} />}
+        <button className="btn-primary w-full rounded-2xl py-4 text-base" disabled={busy || chosen.size === 0 || !gpsOk} onClick={confirm}>
+          {busy ? 'Confirmando com o restaurante...' : !ready.length ? '⏳ Aguardar preparo' : !gpsOk ? '📍 Ative o GPS para confirmar a retirada' : chosen.size ? `Confirmei a retirada (${chosen.size})` : 'Marque os pedidos que pegou'}
         </button>
       </div>
     </section>
