@@ -1758,7 +1758,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       where: { id: orderId, tenantId },
       include: {
         items: { include: { options: true } },
-        statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true } },
+        statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true, notifyResult: true, notifyNote: true, notifiedAt: true } },
         deliveryAttempts: { orderBy: { createdAt: 'asc' } },
         tip: { select: { status: true, amountCents: true, paidAt: true, paidOutAt: true } },
       },

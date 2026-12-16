@@ -1068,17 +1068,31 @@ model OrderStation {
   @@map("order_stations")
 }
 
+/// Resultado do aviso de status no WhatsApp do cliente.
+enum NotifyResult {
+  SENT
+  FAILED
+  /// Não precisava ou não dava para enviar (pedido já avançou, já avisado, sem celular, fora do prazo).
+  SKIPPED
+}
+
 model OrderStatusHistory {
-  id         String      @id @default(uuid()) @db.Uuid
-  orderId    String      @map("order_id") @db.Uuid
-  status     OrderStatus
+  id             String        @id @default(uuid()) @db.Uuid
+  orderId        String        @map("order_id") @db.Uuid
+  status         OrderStatus
   /// null = sistema (ex.: webhook do pagamento).
-  userId     String?     @map("user_id") @db.Uuid
-  note       String?
-  createdAt  DateTime    @default(now()) @map("created_at")
+  userId         String?       @map("user_id") @db.Uuid
+  note           String?
+  createdAt      DateTime      @default(now()) @map("created_at")
   /// Quando o aviso deste status saiu (ou foi descartado) no WhatsApp do cliente.
-  notifiedAt DateTime?   @map("notified_at")
-  order      Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  notifiedAt     DateTime?     @map("notified_at")
+  /// Resultado do aviso no WhatsApp do cliente (a loja vê no detalhe do pedido). null = ainda na fila ou sem aviso.
+  notifyResult   NotifyResult? @map("notify_result")
+  /// Tentativas de envio que falharam (limite: depois disso fica FAILED).
+  notifyAttempts Int           @default(0) @map("notify_attempts")
+  /// Motivo da falha ou de não ter enviado (texto simples para a loja).
+  notifyNote     String?       @map("notify_note")
+  order          Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, createdAt])
   @@index([notifiedAt, createdAt])
@@ -1214,7 +1228,6 @@ model WhatsappAccount {
   dailyReports  WhatsappDailyReport[]
 
   @@index([instanceName])
-
   @@map("whatsapp_accounts")
 }
 

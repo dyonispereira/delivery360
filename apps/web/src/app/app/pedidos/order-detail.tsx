@@ -22,7 +22,14 @@ interface OrderDetail extends BoardOrder {
   deliveredAt: string | null;
   ratingComment: string | null;
   ratedAt: string | null;
-  statusHistory: { status: OrderStatus; createdAt: string; note: string | null }[];
+  statusHistory: {
+    status: OrderStatus;
+    createdAt: string;
+    note: string | null;
+    /** Aviso desta etapa no WhatsApp do cliente: enviado, não saiu ou pulado (com o motivo). */
+    notifyResult?: 'SENT' | 'FAILED' | 'SKIPPED' | null;
+    notifyNote?: string | null;
+  }[];
   attempts: DeliveryAttemptInfo[];
   tip: { amountCents: number; paidAt: string; paidOutAt: string | null } | null;
 }
@@ -177,6 +184,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
             <li key={i}>
               <span className="text-zinc-500">{dateTime(h.createdAt)}</span> · <b>{ORDER_STATUS_LABELS[h.status]}</b>
               {h.note && <span className="text-zinc-600"> · {h.note}</span>}
+              <NotifyBadge result={h.notifyResult} note={h.notifyNote} />
             </li>
           ))}
         </ol>
@@ -299,4 +307,14 @@ function ReceiptActions({ orderId, cancelled }: { orderId: string; cancelled: bo
       <ErrorBox message={error} />
     </section>
   );
+}
+
+/** Resultado do aviso no WhatsApp do cliente para esta etapa (o rastreio avança mesmo quando o aviso não sai). */
+function NotifyBadge({ result, note }: { result?: 'SENT' | 'FAILED' | 'SKIPPED' | null; note?: string | null }) {
+  if (!result) return null;
+  if (result === 'SENT') return <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">📲 avisado no WhatsApp</span>;
+  if (result === 'FAILED') {
+    return <span className="ml-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700" title={note ?? undefined}>📲 aviso não saiu{note ? ` · ${note}` : ''}</span>;
+  }
+  return note ? <span className="ml-1 text-xs text-zinc-500">📲 sem aviso: {note}</span> : null;
 }
