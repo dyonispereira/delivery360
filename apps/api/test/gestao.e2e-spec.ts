@@ -110,6 +110,8 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     const order = await readyOrder();
     const courier = (await owner().post('/entregas/couriers').send({ name: 'Paulo Moto', phone: '11922223333', feeCents: 700 })).body;
     await staff().post('/entregas/batches').send({ courierId: courier.id, orderIds: [order.id] });
+    await staff().patch(`/cardapio/orders/${order.id}/status`).send({ status: 'READY' });
+    await http().post(`/public/courier/${courier.accessToken}/pickup`).send({ orderIds: [order.id] }).expect(200);
     // antes de entregar: a receber em aberto
     let rec = (await owner().get('/gestao/entries?type=RECEIVABLE')).body;
     expect(rec.items).toEqual([expect.objectContaining({ description: 'Pedido #1', amountCents: 3500, status: 'OPEN', source: 'cardapio' })]);

@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } fr
 import { Throttle } from '@nestjs/throttler';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { CourierDto, CreateBatchDto, DeliverDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
+import { CourierDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { EntregasService } from './entregas.service';
 
 const UUID = new ParseUUIDPipe();
@@ -63,6 +63,13 @@ export class EntregasManageController {
     return this.entregas.createBatch(t.tenantId, u.id, dto);
   }
 
+  /** Troca o motoboy de um pedido que ainda não foi retirado. */
+  @Post('orders/:id/reassign')
+  @HttpCode(200)
+  reassign(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: ReassignDto) {
+    return this.entregas.reassign(t.tenantId, u.id, id, dto.courierId);
+  }
+
   @Post('orders/:id/remove-from-batch')
   @HttpCode(200)
   remove(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
@@ -105,6 +112,14 @@ export class CourierPublicController {
   @Get(':token')
   view(@Param('token') token: string) {
     return this.entregas.courierView(token);
+  }
+
+  /** "Confirmar retirada": o motoboy pegou os pedidos no restaurante e eles ficam a caminho. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 30, ttl: 60_000 } })
+  @Post(':token/pickup')
+  @HttpCode(200)
+  pickup(@Param('token') token: string, @Body() dto: PickupDto) {
+    return this.entregas.pickup(token, dto.orderIds);
   }
 
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 20, ttl: 60_000 } })

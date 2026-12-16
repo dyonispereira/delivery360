@@ -827,9 +827,13 @@ model Order {
   utmCampaign             String?              @map("utm_campaign")
   /// Primeira impressão do pedido (evita imprimir de novo em outra tela).
   printedAt               DateTime?            @map("printed_at")
-  /// Lote de entrega (motoboy) em que o pedido saiu.
+  /// Lote de entrega (motoboy) a que o pedido foi atribuído. Atribuir não tira o pedido do restaurante:
+  /// ele só fica "a caminho" quando o motoboy confirma a retirada (pickedUpAt).
   batchId                 String?              @map("batch_id") @db.Uuid
   batch                   DeliveryBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  /// Retirada confirmada pelo motoboy (horário e quem retirou).
+  pickedUpAt              DateTime?            @map("picked_up_at")
+  pickedUpCourierId       String?              @map("picked_up_courier_id") @db.Uuid
   deliveredAt             DateTime?            @map("delivered_at")
   /// Tentativas erradas do código de 4 dígitos (trava em 5).
   deliveryCodeFails       Int                  @default(0) @map("delivery_code_fails")
@@ -1307,6 +1311,8 @@ model WhatsappPilotReceipt {
 // ---------- Entregas ----------
 
 enum BatchStatus {
+  /// Atribuído ao motoboy, ainda no restaurante (nenhum pedido retirado).
+  ASSIGNED
   OUT
   DONE
   CANCELLED
@@ -1351,6 +1357,8 @@ model DeliveryBatch {
   createdBy     String?     @map("created_by") @db.Uuid
   createdAt     DateTime    @default(now()) @map("created_at")
   finishedAt    DateTime?   @map("finished_at")
+  /// Primeira retirada confirmada pelo motoboy (o lote saiu).
+  pickedUpAt    DateTime?   @map("picked_up_at")
   routeOrderIds String[]    @default([]) @map("route_order_ids") @db.Uuid
   tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   courier       Courier     @relation(fields: [courierId], references: [id])
