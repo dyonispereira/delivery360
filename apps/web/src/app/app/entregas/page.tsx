@@ -25,6 +25,8 @@ interface DeliveryOrder {
   deliveryIssue: DeliveryFailReason | null;
   createdAt: string;
   readyAt?: string | null;
+  /** Pedido por telefone (lançado no PDV). */
+  viaPhone?: boolean;
 }
 interface Batch {
   id: string;
@@ -178,13 +180,14 @@ function Batches({ couriers, canManage }: { couriers: Courier[]; canManage: bool
                 />
                 <span className="min-w-0 flex-1">
                   <b>#{o.number}</b> {o.customerName}
+                  {o.viaPhone && <span className="ml-1 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-800">Telefone</span>}
                   <span className="block truncate text-zinc-500">{address(o)}</span>
                   {o.deliveryIssue && (
                     <span className="mt-1 block text-xs font-medium text-red-700">⚠ Voltou: {DELIVERY_FAIL_LABELS[o.deliveryIssue]}</span>
                   )}
                 </span>
                 <span className="shrink-0 text-right">
-                  {o.deliveryIssue ? <Badge tone="red">Não entregue</Badge> : <Badge tone={o.status === 'READY' ? 'green' : 'amber'}>{o.status === 'READY' ? 'Pronto' : 'Em preparo'}</Badge>}
+                  {o.deliveryIssue ? <Badge tone="red">Não entregue</Badge> : <Badge tone={o.status === 'READY' ? 'green' : 'amber'}>{o.status === 'READY' ? 'Aguardando motoboy' : 'Em preparo'}</Badge>}
                   {o.readyAt && (
                     <span className="mt-1 block text-xs text-zinc-500">
                       Pronto às {new Date(o.readyAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}

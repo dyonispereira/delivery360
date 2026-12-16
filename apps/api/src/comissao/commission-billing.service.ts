@@ -340,7 +340,7 @@ export class CommissionBillingService {
     const invoice = await this.one(invoiceId, tenantId);
     const orders = await this.prisma.order.findMany({
       where: { commissionInvoiceId: invoiceId },
-      select: { number: true, createdAt: true, type: true, channel: true, totemId: true, paymentMethod: true, customerName: true, tableName: true, totalCents: true, offlineCommissionCents: true },
+      select: { number: true, createdAt: true, type: true, channel: true, totemId: true, viaPhone: true, paymentMethod: true, customerName: true, tableName: true, totalCents: true, offlineCommissionCents: true },
       orderBy: { createdAt: 'asc' },
     });
     return {
@@ -348,7 +348,7 @@ export class CommissionBillingService {
       orders: orders.map((o) => ({
         number: o.number,
         createdAt: o.createdAt,
-        origin: orderOrigin(o.type, o.channel, !!o.totemId),
+        origin: orderOrigin(o.type, o.channel, !!o.totemId, !!o.viaPhone),
         payment: o.type === 'COUNTER' || o.type === 'DINE_IN' || o.totemId ? 'No caixa' : PAYMENT_METHOD_LABELS[o.paymentMethod],
         customer: o.tableName ?? o.customerName,
         totalCents: o.totalCents,

@@ -38,6 +38,8 @@ export interface BoardOrder {
   externalCode: string | null;
   /** Totem de autoatendimento: de onde veio, senha de chamada e comer aqui/levar. */
   totemId?: string | null;
+  /** Pedido por telefone (lançado no PDV): origem "Telefone"; a modalidade continua em `type`. */
+  viaPhone?: boolean;
   ticket?: string | null;
   consumption?: TotemConsumption | null;
   printedAt: string | null;
@@ -219,7 +221,7 @@ export function printOrder(o: BoardOrder, storeName: string, markPrinted = true)
     <h1>PEDIDO #${o.number}</h1>
     ${o.channel && o.channel !== 'LOJA' ? `<div class="c big">${CHANNEL_LABELS[o.channel]}${o.externalCode ? ` ${esc(o.externalCode)}` : ''}</div>` : ''}
     <div class="c">${when}</div>
-    <div class="c"><b>Origem: ${esc(orderOrigin(o.type, o.channel, !!o.totemId))}</b></div>
+    <div class="c"><b>Origem: ${esc(orderOrigin(o.type, o.channel, !!o.totemId, !!o.viaPhone))}</b></div>
     ${totemTicketLine(o) ? `<h1>${esc(totemTicketLine(o)!)}</h1>` : ''}<hr>
     ${
       o.type === 'DINE_IN'

@@ -300,6 +300,8 @@ export class AddressInputDto {
   @IsString() @MinLength(1) @MaxLength(20) number: string;
   @IsOptional() @IsString() @MaxLength(80) complement?: string;
   @IsOptional() @IsString() @MaxLength(120) reference?: string;
+  /** Cidade/UF (pedido por telefone). Vazio = a cidade da loja. */
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
 }
 
 export class CreateOrderDto {
@@ -792,4 +794,60 @@ export class TotemPayDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
   /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+}
+
+// ---------- Pedido por telefone no PDV (retirada ou entrega) ----------
+
+export class PhoneCustomerDto {
+  @IsString() @MinLength(2) @MaxLength(80) name: string;
+  @IsString() @MaxLength(20) phone: string;
+  /** CPF ou CNPJ: opcional; conferido quando preenchido e exigido pelo Pix/cartão online quando o Asaas pede. */
+  @IsOptional() @IsString() @MaxLength(20) document?: string;
+}
+
+/** Endereço ainda sendo digitado (prévia): tudo opcional. */
+export class PhoneAddressDto {
+  @IsOptional() @IsUUID() zoneId?: string;
+  @IsOptional() @IsString() @MaxLength(80) neighborhood?: string;
+  @IsOptional() @IsString() @MaxLength(120) street?: string;
+  @IsOptional() @IsString() @MaxLength(20) number?: string;
+  @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
+}
+
+/** Prévia da conta: muda a modalidade, o bairro ou o endereço e o total é recalculado. */
+export class PhoneQuoteDto {
+  @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
+  @IsOptional() @ValidateNested() @Type(() => PhoneAddressDto) address?: PhoneAddressDto;
+  @IsOptional() @IsIn(PAYMENT_METHODS) paymentMethod?: (typeof PAYMENT_METHODS)[number];
+  @IsOptional() @IsString() @MaxLength(20) phone?: string;
+  @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
+}
+
+export class PhoneOrderDto {
+  @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
+  /** Chave da tela: mandar de novo (duplo clique, resposta perdida) devolve o mesmo pedido e a mesma cobrança. */
+  @IsOptional() @IsString() @MinLength(8) @MaxLength(64) requestKey?: string;
+  @ValidateNested() @Type(() => PhoneCustomerDto) customer: PhoneCustomerDto;
+  @IsOptional() @ValidateNested() @Type(() => AddressInputDto) address?: AddressInputDto;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
+  /** Pagar agora: PIX ou CREDIT_CARD (link seguro). Pagar no local: CASH_ON_DELIVERY ou CARD_ON_DELIVERY. */
+  @IsIn(['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY']) paymentMethod: 'PIX' | 'CREDIT_CARD' | 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY';
+  /** Dinheiro: troco para quanto. */
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) changeForCents?: number;
+  @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
+  @IsOptional() @IsString() @MaxLength(500) notes?: string;
+}
+
+/** Recebimento no local (retirada ou prestação de contas do motoboy). */
+export class PhoneReceiveDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
+  @IsOptional() @IsIn(['NAO_FISCAL', 'NFCE']) receipt?: 'NAO_FISCAL' | 'NFCE';
+  @IsOptional() @IsString() @MaxLength(20) document?: string;
+}
+
+/** Trocar Pix/link não pago por pagar no local. */
+export class PhoneSwitchDto {
+  @IsIn(['CASH_ON_DELIVERY', 'CARD_ON_DELIVERY']) method: 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY';
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) changeForCents?: number;
 }

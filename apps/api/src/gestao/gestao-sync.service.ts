@@ -20,7 +20,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  *                       (PIX/cartão online já entra baixado; pago no app vence no dia do repasse do app),
  *                       taxa da forma de pagamento 2.3, comissão do app 2.2, imposto sobre a venda 2.1
  *                       e comissão da Restora360 2.6 (split do Asaas, já descontada)
- * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega)
+ * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega); pedido por telefone não
+ * - pedido.recebido_no_local → pedido por telefone recebido no caixa (retirada ou prestação de contas do motoboy): baixa o a receber
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
  * - pdv.venda_paga   → cada pagamento do balcão: 1.8 Balcão (já recebido) + taxa 2.3; do totem: 1.9 Totem
@@ -326,6 +327,10 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
       }
       case 'pedido.status': {
         if (p.to !== 'COMPLETED') return;
+        // Pedido por telefone: entregar não é receber. O dinheiro baixa quando o caixa registra o recebimento
+        // (pedido.recebido_no_local), com a forma efetiva e quem recebeu.
+        const phone = await tx.order.findUnique({ where: { id: String(p.orderId) }, select: { viaPhone: true } });
+        if (phone?.viaPhone) return;
         // Dinheiro ou maquininha: recebido quando o pedido é entregue/retirado.
         // Pago no app não: esse entra no dia do repasse do app.
         await tx.financialEntry.updateMany({
@@ -339,9 +344,26 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         });
         return;
       }
+      case 'pedido.recebido_no_local': {
+        // Pedido por telefone pago na retirada ou na entrega: o caixa registrou o que entrou de fato.
+        // A venda (1.2) e o que vai junto para a DRE baixam com a forma efetiva; não cria outra receita.
+        const keys = ['sale', 'fee', 'gross', 'promo', 'coupon', 'loyalty'].map((k) => `order:${String(p.orderId)}:${k}`);
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: { in: keys }, status: 'OPEN' },
+          data: { status: 'PAID', paidAt: toDbDate(day) },
+        });
+        if (p.method) {
+          await tx.financialEntry.updateMany({
+            where: { tenantId: t, externalKey: `order:${String(p.orderId)}:sale` },
+            data: { paymentMethod: String(p.method) as PaymentMethod },
+          });
+        }
+        return;
+      }
       case 'pedido.cancelado': {
         // Venda de balcão cancelada: o dinheiro foi devolvido na hora, então os lançamentos somem (caixa bate).
-        const pdvPays = await tx.counterPayment.findMany({ where: { orderId: String(p.orderId) }, select: { id: true } });
+        // Pedido por telefone recebido no caixa não entra aqui: segue a regra do pedido (devolução 2.5).
+        const pdvPays = await tx.counterPayment.findMany({ where: { orderId: String(p.orderId), order: { type: 'COUNTER' } }, select: { id: true } });
         if (pdvPays.length) {
           await tx.financialEntry.updateMany({
             where: {
@@ -604,6 +626,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         number: true,
         type: true,
         totemId: true,
+        viaPhone: true,
         customerName: true,
         tableName: true,
         totalCents: true,

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatBRL, parseBRL, PDV_PAYMENT_METHODS, splitAmong, type PdvPayKey, type PublicProduct, type Receipt, type ReceiptKind, type TotemPendingOrder } from '@delivery360/shared';
 import { TotemQueue } from './totem-queue';
+import { PhoneCheckout, PhoneOrderDone, type PhoneOrderResult } from './phone';
+import type { PhoneOrderType } from '@delivery360/shared';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
@@ -49,6 +51,9 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
   const [error, setError] = useState<string | null>(null);
   /** Pedido do totem sendo recebido no caixa (no lugar do carrinho). */
   const [totem, setTotem] = useState<TotemPendingOrder | null>(null);
+  /** Balcão (venda presencial, atalho de sempre) ou pedido por telefone (retirada ou entrega). */
+  const [mode, setMode] = useState<'COUNTER' | PhoneOrderType>('COUNTER');
+  const [phoneDone, setPhoneDone] = useState<PhoneOrderResult | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -78,6 +83,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
   return (
     <div className="space-y-4">
     {last && <LastSale key={last.orderId} result={last} onClose={() => setLast(null)} />}
+    {phoneDone && <PhoneOrderDone key={phoneDone.orderId} result={phoneDone} onClose={() => setPhoneDone(null)} />}
     <TotemQueue
       activeId={totem?.id ?? null}
       onReceive={(o) => {
@@ -92,8 +98,26 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
       <div className="lg:sticky lg:top-4 lg:self-start">
         {step === 'cart' ? (
           <div className="card space-y-3">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1 text-xs" role="radiogroup" aria-label="Tipo de venda">
+              {([
+                ['COUNTER', 'Balcão'],
+                ['PICKUP', 'Telefone · Retirada'],
+                ['DELIVERY', 'Telefone · Entrega'],
+              ] as const).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  onClick={() => setMode(m)}
+                  className={`rounded-lg px-2 py-1.5 font-semibold ${mode === m ? 'bg-white shadow-sm' : 'text-zinc-600'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Venda</h2>
+              <h2 className="font-semibold">{mode === 'COUNTER' ? 'Venda' : 'Pedido por telefone'}</h2>
               {cart.length > 0 && (
                 <button className="text-sm text-zinc-500 underline" onClick={() => setCart([])}>
                   Limpar
@@ -126,9 +150,22 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
               <span>{formatBRL(subtotal)}</span>
             </div>
             <button className="btn-primary w-full py-3 text-base" disabled={!cart.length} onClick={() => setStep('pay')}>
-              Cobrar {formatBRL(subtotal)}
+              {mode === 'COUNTER' ? `Cobrar ${formatBRL(subtotal)}` : `Continuar: ${mode === 'DELIVERY' ? 'entrega' : 'retirada'} e pagamento`}
             </button>
           </div>
+        ) : mode !== 'COUNTER' && !totem ? (
+          <PhoneCheckout
+            cart={cart}
+            initialType={mode}
+            onBack={() => setStep('cart')}
+            onDone={(r) => {
+              setPhoneDone(r);
+              setCart([]);
+              setMode('COUNTER');
+              setStep('cart');
+              onSold();
+            }}
+          />
         ) : (
           <Checkout
             key={totem?.id ?? 'balcao'}

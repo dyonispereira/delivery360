@@ -45,6 +45,7 @@ export class IndicadoresService {
         type: true,
         channel: true,
         totemId: true,
+        viaPhone: true,
         tabId: true,
         createdAt: true,
         totalCents: true,
@@ -64,7 +65,7 @@ export class IndicadoresService {
         prev.totalCents += o.totalCents;
         prev.discountCents += discount;
       } else {
-        byKey.set(key, { createdAt: o.createdAt, origin: orderOrigin(o.type, o.channel, !!o.totemId), totalCents: o.totalCents, discountCents: discount });
+        byKey.set(key, { createdAt: o.createdAt, origin: orderOrigin(o.type, o.channel, !!o.totemId, !!o.viaPhone), totalCents: o.totalCents, discountCents: discount });
       }
     }
     return [...byKey.values()];

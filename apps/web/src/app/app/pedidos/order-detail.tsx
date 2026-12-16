@@ -84,7 +84,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
       <header className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold">
-            Pedido #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} className="align-middle" />
+            Pedido #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" />
           </h2>
           <p className="text-zinc-600">{o.type === 'DINE_IN' ? `${o.tableName ?? 'Salão'}${o.waiterName ? ` · garçom ${o.waiterName}` : ''}` : o.type === 'COUNTER' ? `Balcão (PDV) · ${o.customerName}${o.waiterName ? ` · caixa ${o.waiterName}` : ''}` : `${o.customerName} · ${o.customerPhone}`}</p>
           <p className={o.status === 'CANCELLED' ? 'font-semibold text-red-600' : 'font-semibold text-emerald-700'}>
