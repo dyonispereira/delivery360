@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import { NOTIFY_NOTES, afterFailure, skipReason } from './status-notify-rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { courierAssignedMessage, publicWebUrl, statusMessage, whatsappNumber } from './order-messages';
@@ -11,6 +13,11 @@ import { scheduleLabel } from '../cardapio/schedule';
 export type CourierNotice = 'SENT' | 'NO_PHONE' | 'NO_WHATSAPP' | 'FAILED';
 
 const MAX_AGE_MS = 2 * 60 * 60_000;
+/**
+ * Pedidos que recebem aviso de etapa: só da loja própria (quem pediu pelo iFood/99/Keeta é avisado pelo
+ * app de lá) e fora do salão e do balcão (o cliente está ali, sem telefone).
+ */
+const NOTIFIABLE = { channel: 'LOJA', type: { notIn: ['DINE_IN', 'COUNTER'] } } satisfies Prisma.OrderWhereInput;
 
 /**
  * WhatsApp do restaurante (conectado por QR Code) e avisos de status do pedido para o cliente.
@@ -238,12 +245,14 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       for (const a of await this.prisma.whatsappAccount.findMany({ where: { status: 'DISCONNECTED' }, select: { id: true, instanceName: true }, take: 20 })) {
         await this.refresh(a.id, a.instanceName).catch(() => undefined);
       }
-      // Fila velha (loja sem WhatsApp, ou fora do ar por horas) é descartada.
+      // Fila velha (loja sem WhatsApp, ou fora do ar por horas) é descartada. Nos pedidos que teriam aviso, fica o motivo.
+      await this.prisma.orderStatusHistory.updateMany({
+        where: { notifiedAt: null, createdAt: { lt: since }, order: NOTIFIABLE },
+        data: { notifiedAt: now, notifyResult: 'SKIPPED', notifyNote: NOTIFY_NOTES.EXPIRED },
+      });
       await this.prisma.orderStatusHistory.updateMany({ where: { notifiedAt: null, createdAt: { lt: since } }, data: { notifiedAt: now } });
       const rows = await this.prisma.orderStatusHistory.findMany({
-        where: { notifiedAt: null, createdAt: { gte: since }, // Só pedidos da loja própria: quem pediu pelo iFood/99/Keeta é avisado pelo app de lá.
-        // Mesa do salão também não: o cliente está ali, sem telefone.
-        order: { channel: 'LOJA', type: { notIn: ['DINE_IN', 'COUNTER'] }, tenant: { whatsappAccount: { status: 'CONNECTED', notifyEnabled: true } } } },
+        where: { notifiedAt: null, createdAt: { gte: since }, order: { ...NOTIFIABLE, tenant: { whatsappAccount: { status: 'CONNECTED', notifyEnabled: true } } } },
         orderBy: { createdAt: 'asc' },
         take: 50,
         include: {
@@ -262,6 +271,16 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           },
         },
       });
+      // Etapa mais nova de cada pedido e etapas já avisadas: aviso velho ou repetido não sai.
+      const orderIds = [...new Set(rows.map((r) => r.orderId))];
+      const [latest, sentBefore] = orderIds.length
+        ? await Promise.all([
+            this.prisma.orderStatusHistory.groupBy({ by: ['orderId'], where: { orderId: { in: orderIds } }, _max: { createdAt: true } }),
+            this.prisma.orderStatusHistory.findMany({ where: { orderId: { in: orderIds }, notifyResult: 'SENT' }, select: { orderId: true, status: true } }),
+          ])
+        : [[], []];
+      const latestAt = new Map(latest.map((l) => [l.orderId, l._max.createdAt!]));
+      const sentKeys = new Set(sentBefore.map((r) => `${r.orderId}:${r.status}`));
       const web = publicWebUrl();
       const failedOrders = new Set<string>();
       for (const row of rows) {
@@ -269,8 +288,6 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
         const account = o.tenant.whatsappAccount!;
         // Mantém a ordem: se um aviso do pedido falhou, os seguintes esperam.
         if (failedOrders.has(o.id)) continue;
-        const claimed = await this.prisma.orderStatusHistory.updateMany({ where: { id: row.id, notifiedAt: null }, data: { notifiedAt: new Date() } });
-        if (claimed.count === 0) continue;
         const number = whatsappNumber(o.customerPhone);
         const text = statusMessage({
           status: row.status,
@@ -283,13 +300,30 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           estimatedMinutes: o.tenant.store?.estimatedMinutes,
           scheduledLabel: o.scheduledFor ? scheduleLabel(o.scheduledFor) : null,
         });
-        if (!number || !text) continue;
+        const skip = text
+          ? skipReason({ createdAt: row.createdAt, latestAt: latestAt.get(o.id) ?? row.createdAt, alreadySent: sentKeys.has(`${o.id}:${row.status}`), hasNumber: !!number })
+          : null;
+        // Reserva a linha antes de enviar: com dois servidores ou toque duplo, o aviso não sai duas vezes.
+        const claimed = await this.prisma.orderStatusHistory.updateMany({
+          where: { id: row.id, notifiedAt: null },
+          data: { notifiedAt: new Date(), ...(skip ? { notifyResult: 'SKIPPED' as const, notifyNote: skip } : {}) },
+        });
+        if (claimed.count === 0 || !text || skip) continue;
         try {
-          await this.provider.sendText(account.instanceName, number, text);
+          await this.provider.sendText(account.instanceName, number!, text);
+          await this.prisma.orderStatusHistory.update({ where: { id: row.id }, data: { notifyResult: 'SENT', notifyNote: null } });
+          sentKeys.add(`${o.id}:${row.status}`);
           sent++;
         } catch (e) {
-          await this.prisma.orderStatusHistory.update({ where: { id: row.id }, data: { notifiedAt: null } });
-          failedOrders.add(o.id);
+          const giveUp = afterFailure(row.notifyAttempts) === 'GIVE_UP';
+          const reason = `Não saiu: ${(e as Error).message}`.slice(0, 300);
+          await this.prisma.orderStatusHistory.update({
+            where: { id: row.id },
+            data: giveUp
+              ? { notifyAttempts: { increment: 1 }, notifyResult: 'FAILED', notifyNote: reason }
+              : { notifyAttempts: { increment: 1 }, notifiedAt: null, notifyNote: reason },
+          });
+          if (!giveUp) failedOrders.add(o.id);
           this.log.warn(`WhatsApp da loja ${o.tenant.store?.displayName}: aviso do pedido #${o.number} não saiu (${(e as Error).message})`);
           // Confere se caiu a conexão; se caiu, o painel mostra "desconectado" e a fila espera.
           const state = await this.provider.state(account.instanceName).catch(() => 'open' as const);

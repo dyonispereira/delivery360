@@ -131,8 +131,12 @@ describe('Produção: cozinha e bar no monitor e nas impressoras (e2e)', () => {
     const bar = await staff().post(`/cardapio/orders/${id}/estacoes/bar/pronto`);
     expect(bar.status).toBe(200);
     expect(bar.body.status).toBe('IN_PREPARATION');
+    // Aviso "pronto" no WhatsApp do cliente sai da etapa READY do histórico: só uma estação pronta não cria.
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: id, status: 'READY' } })).toBe(0);
     const kitchen = await staff().post(`/cardapio/orders/${id}/estacoes/KITCHEN/pronto`);
     expect(kitchen.body.status).toBe('READY');
+    await staff().post(`/cardapio/orders/${id}/estacoes/KITCHEN/pronto`); // toque repetido
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: id, status: 'READY' } })).toBe(1);
 
     // Venda única: um pedido, um total, um pagamento.
     const order = await prisma.order.findUniqueOrThrow({ where: { id }, include: { payments: true, items: true } });

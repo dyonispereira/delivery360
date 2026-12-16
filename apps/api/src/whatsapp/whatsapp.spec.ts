@@ -19,10 +19,26 @@ describe('WhatsApp', () => {
     expect(scheduled).toContain('agendado');
     expect(scheduled).toContain('sáb 29/11 às 20:00');
     expect(scheduled).not.toContain('Tempo estimado');
-    expect(statusMessage({ ...base, status: 'OUT_FOR_DELIVERY', courierName: 'Carlos Lima' })).toContain('Carlos está a caminho');
+    expect(statusMessage({ ...base, status: 'OUT_FOR_DELIVERY', courierName: 'Carlos Lima' })).toContain('Seu pedido está a caminho com Carlos');
     expect(statusMessage({ ...base, status: 'OUT_FOR_DELIVERY' })).toContain('4 últimos números do seu telefone');
     expect(statusMessage({ ...base, status: 'COMPLETED', type: 'PICKUP' })).toContain('retirado');
     expect(statusMessage({ ...base, status: 'COMPLETED', trackingUrl: null })).not.toContain('Conta pra gente');
+  });
+
+  it('textos de cada etapa e todo aviso com o link Acompanhar pedido', () => {
+    expect(statusMessage({ ...base, status: 'IN_PREPARATION' })).toContain('Seu pedido está em preparo.');
+    expect(statusMessage({ ...base, status: 'READY' })).toContain('Seu pedido está pronto e aguarda o motoboy.');
+    expect(statusMessage({ ...base, status: 'READY', type: 'PICKUP' })).toContain('Seu pedido está pronto para retirar no balcão');
+    expect(statusMessage({ ...base, status: 'OUT_FOR_DELIVERY' })).toContain('Seu pedido está a caminho');
+    expect(statusMessage({ ...base, status: 'COMPLETED' })).toContain('Seu pedido foi entregue.');
+    expect(statusMessage({ ...base, status: 'COMPLETED', type: 'PICKUP' })).toContain('Seu pedido foi retirado.');
+    for (const status of ['PAID', 'IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY', 'CANCELLED'] as const) {
+      for (const type of ['DELIVERY', 'PICKUP'] as const) {
+        expect(statusMessage({ ...base, type, status })).toContain('Acompanhar pedido: https://x.test/pedido/abc');
+      }
+    }
+    // Entregue/retirado: o link vem com o convite para avaliar.
+    expect(statusMessage({ ...base, status: 'COMPLETED' })).toContain('https://x.test/pedido/abc');
   });
 
   it('número no formato do WhatsApp', () => {

@@ -23,7 +23,8 @@ const firstName = (n: string) => n.trim().split(/\s+/)[0] || '';
 export function statusMessage(m: StatusMessageInput): string | null {
   const n = `#${m.number}`;
   const hi = firstName(m.customerName);
-  const link = m.trackingUrl ? `\n\nAcompanhe aqui: ${m.trackingUrl}` : '';
+  // Todo aviso leva o link do próprio pedido: o rastreio é a fonte de verdade.
+  const link = m.trackingUrl ? `\n\n📍 Acompanhar pedido: ${m.trackingUrl}` : '';
   const delivery = m.type === 'DELIVERY';
   switch (m.status) {
     case 'PAID':
@@ -40,23 +41,23 @@ export function statusMessage(m: StatusMessageInput): string | null {
         link
       );
     case 'IN_PREPARATION':
-      return `👨‍🍳 *Pedido ${n} em preparo*\n\nSeu pedido já está sendo preparado com carinho.${link}`;
+      return `👨‍🍳 *Pedido ${n} em preparo*\n\nSeu pedido está em preparo.${link}`;
     case 'READY':
       return delivery
-        ? `📦 *Pedido ${n} pronto!*\n\nEstá aguardando o entregador para sair.${link}`
-        : `🛍️ *Pedido ${n} pronto para retirada!*\n\nÉ só passar no balcão da *${m.storeName}* e informar o número ${n}.`;
+        ? `📦 *Pedido ${n} pronto!*\n\nSeu pedido está pronto e aguarda o motoboy.${link}`
+        : `🛍️ *Pedido ${n} pronto para retirada!*\n\nSeu pedido está pronto para retirar no balcão da *${m.storeName}*. Informe o número ${n}.${link}`;
     case 'OUT_FOR_DELIVERY':
       return (
-        `🛵 *Pedido ${n} saiu para entrega!*\n\n${m.courierName ? `${firstName(m.courierName)} está a caminho.` : 'O entregador está a caminho.'}${m.trackingUrl ? ` Veja no mapa: ${m.trackingUrl}` : ''}` +
-        `\n\n🔑 Ao receber, informe ao entregador o código de entrega: *os 4 últimos números do seu telefone*.`
+        `🛵 *Pedido ${n} a caminho!*\n\nSeu pedido está a caminho${m.courierName ? ` com ${firstName(m.courierName)}` : ''}. Veja o motoboy no mapa pelo link.` +
+        `\n\n🔑 Ao receber, informe ao motoboy o código de entrega: *os 4 últimos números do seu telefone*.${link}`
       );
     case 'COMPLETED':
       return (
-        `🎉 *Pedido ${n} ${delivery ? 'entregue' : 'retirado'}!*\n\nBom apetite! Obrigado por pedir na *${m.storeName}*.` +
+        `🎉 *Pedido ${n} ${delivery ? 'entregue' : 'retirado'}!*\n\nSeu pedido foi ${delivery ? 'entregue' : 'retirado'}. Bom apetite! Obrigado por pedir na *${m.storeName}*.` +
         (m.trackingUrl ? `\n\n⭐ Conta pra gente como foi? Leva 10 segundos: ${m.trackingUrl}` : '')
       );
     case 'CANCELLED':
-      return `❌ *Pedido ${n} cancelado*\n\nSe tiver alguma dúvida, é só responder esta mensagem.`;
+      return `❌ *Pedido ${n} cancelado*\n\nSe tiver alguma dúvida, é só responder esta mensagem.${link}`;
     default:
       return null;
   }

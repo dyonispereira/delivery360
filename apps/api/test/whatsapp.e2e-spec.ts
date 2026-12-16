@@ -116,10 +116,13 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     expect(sent().pop()).toMatchObject({ number: '5511999990000', text: expect.stringContaining('estão funcionando') });
   });
 
-  it('entrega: aprovado, em preparo, aguardando entregador, saiu, entregue com link da avaliação — uma vez cada, em ordem', async () => {
+  it('entrega: aprovado, em preparo, aguarda o motoboy, a caminho, entregue — uma vez cada, em ordem, com o link do pedido', async () => {
     const o = await newOrder('(21) 98888-7777');
-    for (const s of ['IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED']) expect((await move(o.id, s)).status).toBe(200);
-    expect(await wa.processPending()).toBe(5);
+    expect(await wa.processPending()).toBe(1);
+    for (const s of ['IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED']) {
+      expect((await move(o.id, s)).status).toBe(200);
+      expect(await wa.processPending()).toBe(1);
+    }
     expect(await wa.processPending()).toBe(0); // não manda de novo
 
     const msgs = sent().filter((m) => m.number === '5521988887777');
@@ -127,30 +130,64 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
       `✅ *Pedido #${o.number} aprovado!*`,
       `👨‍🍳 *Pedido #${o.number} em preparo*`,
       `📦 *Pedido #${o.number} pronto!*`,
-      `🛵 *Pedido #${o.number} saiu para entrega!*`,
+      `🛵 *Pedido #${o.number} a caminho!*`,
       `🎉 *Pedido #${o.number} entregue!*`,
     ]);
     expect(msgs[0].text).toContain('Oi, Joana!');
     expect(msgs[0].text).toContain('cerca de 40 minutos');
-    expect(msgs[2].text).toContain('aguardando o entregador');
+    expect(msgs[2].text).toContain('aguarda o motoboy');
+    for (const m of msgs.slice(0, 4)) expect(m.text).toContain(`Acompanhar pedido: https://loja.delivery360.test/pedido/${o.code}`);
     expect(msgs[4].text).toContain(`https://loja.delivery360.test/pedido/${o.code}`);
     expect(msgs[4].text).toContain('Conta pra gente como foi');
+    // A loja vê no pedido que cada aviso saiu.
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: o.id, notifyResult: 'SENT' } })).toBe(5);
   });
 
-  it('retirada: avisa que está pronto para retirar no balcão', async () => {
+  it('pedido avançou antes do aviso: sai só a etapa atual e a loja vê o motivo das outras', async () => {
+    const o = await newOrder('(21) 97777-1212');
+    await move(o.id, 'IN_PREPARATION');
+    await move(o.id, 'READY');
+    expect(await wa.processPending()).toBe(1);
+    expect(sent().filter((m) => m.number === '5521977771212').map((m) => m.text.split('\n')[0])).toEqual([`📦 *Pedido #${o.number} pronto!*`]);
+    const rows = await prisma.orderStatusHistory.findMany({ where: { orderId: o.id }, orderBy: { createdAt: 'asc' } });
+    expect(rows.map((r: { status: string; notifyResult: string | null }) => [r.status, r.notifyResult])).toEqual([['PAID', 'SKIPPED'], ['IN_PREPARATION', 'SKIPPED'], ['READY', 'SENT']]);
+    expect(rows[0].notifyNote).toContain('já tinha avançado');
+  });
+
+  it('mesma etapa registrada de novo (reprocessamento): não repete o aviso', async () => {
+    const o = await newOrder('(21) 96666-1313');
+    await move(o.id, 'IN_PREPARATION');
+    expect(await wa.processPending()).toBe(1);
+    await prisma.orderStatusHistory.create({ data: { orderId: o.id, status: 'IN_PREPARATION', note: 'repetido' } });
+    expect(await wa.processPending()).toBe(0);
+    const again = await prisma.orderStatusHistory.findFirstOrThrow({ where: { orderId: o.id, note: 'repetido' } });
+    expect(again).toMatchObject({ notifyResult: 'SKIPPED', notifyNote: expect.stringContaining('já tinha sido avisada') });
+    expect(sent().filter((m) => m.number === '5521966661313')).toHaveLength(1);
+  });
+
+  it('retirada: avisa que está pronto para retirar no balcão, com o link', async () => {
     const o = await newOrder('(11) 97777-1111', 'PICKUP');
     await move(o.id, 'IN_PREPARATION');
     await move(o.id, 'READY');
     await wa.processPending();
-    expect(sent().filter((m) => m.number === '5511977771111').at(-1)!.text).toContain('pronto para retirada');
+    const last = sent().filter((m) => m.number === '5511977771111').at(-1)!.text;
+    expect(last).toContain('pronto para retirar no balcão');
+    expect(last).toContain(`Acompanhar pedido: https://loja.delivery360.test/pedido/${o.code}`);
+    await move(o.id, 'COMPLETED');
+    await wa.processPending();
+    expect(sent().filter((m) => m.number === '5511977771111').at(-1)!.text).toContain('Seu pedido foi retirado.');
   });
 
-  it('motoboy: ao atribuir recebe o link do app; o cliente recebe saiu (com o nome dele) e entregue', async () => {
+  it('motoboy: ao atribuir recebe o link do app (cliente não recebe nada); o cliente recebe a caminho (com o nome dele) e entregue', async () => {
     const courier = await owner().post('/entregas/couriers').send({ name: 'Carlos Moto', phone: '(65) 99911-2233' });
     if (courier.status !== 201) throw new Error(JSON.stringify(courier.body));
     const o = await newOrder('(65) 99860-0403');
+    await wa.processPending();
     await move(o.id, 'IN_PREPARATION');
+    await wa.processPending();
     await move(o.id, 'READY');
+    await wa.processPending();
+    const before = sent().filter((m) => m.number === '5565998600403').length;
 
     // O painel sabe que o WhatsApp está conectado (sem alerta).
     expect((await owner().get('/entregas/overview')).body.whatsapp).toMatchObject({ connected: true, notifyEnabled: true });
@@ -161,10 +198,18 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     const link = sent().filter((m) => m.number === '5565999112233').at(-1)!;
     expect(link.text).toContain(`O pedido #${o.number} foi atribuído`);
     expect(link.text).toContain(`https://loja.delivery360.test/entregador/${courier.body.accessToken}`);
+    // Atribuir não é etapa: o cliente não recebe aviso.
+    await wa.processPending();
+    expect(sent().filter((m) => m.number === '5565998600403')).toHaveLength(before);
 
-    // Motoboy confirma a retirada e entrega com o código (4 últimos números do telefone).
+    // Motoboy confirma a retirada (toque duplo) e entrega com o código (4 últimos números do telefone).
     const token = courier.body.accessToken;
-    expect((await http().post(`/public/courier/${token}/pickup`).send({ orderIds: [o.id] })).status).toBeLessThan(300);
+    const [p1, p2] = await Promise.all([
+      http().post(`/public/courier/${token}/pickup`).send({ orderIds: [o.id] }),
+      http().post(`/public/courier/${token}/pickup`).send({ orderIds: [o.id] }),
+    ]);
+    expect([p1.status, p2.status]).toEqual([200, 200]);
+    await wa.processPending();
     const done = await http().post(`/public/courier/${token}/orders/${o.id}/deliver`).send({ code: '0403', receiverName: 'Flavio' });
     expect(done.status).toBeLessThan(300);
 
@@ -174,10 +219,10 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
       `✅ *Pedido #${o.number} aprovado!*`,
       `👨‍🍳 *Pedido #${o.number} em preparo*`,
       `📦 *Pedido #${o.number} pronto!*`,
-      `🛵 *Pedido #${o.number} saiu para entrega!*`,
+      `🛵 *Pedido #${o.number} a caminho!*`,
       `🎉 *Pedido #${o.number} entregue!*`,
     ]);
-    expect(msgs[3]).toContain('Carlos está a caminho');
+    expect(msgs[3]).toContain('a caminho com Carlos');
   });
 
   it('motoboy sem WhatsApp da loja: a atribuição vale e o painel avisa', async () => {
@@ -201,18 +246,38 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     await wa.processPending();
   });
 
-  it('WhatsApp caiu: o aviso volta para a fila e sai quando reconecta, sem perder a ordem', async () => {
+  it('WhatsApp caiu: o aviso volta para a fila e sai quando reconecta, só a etapa atual e sem perder a ordem', async () => {
     const o = await newOrder('(11) 96666-2222');
     FakeWhatsapp.failSend = true;
+    expect(await wa.processPending()).toBe(0);
     await move(o.id, 'IN_PREPARATION');
     expect(await wa.processPending()).toBe(0);
-    expect(await prisma.orderStatusHistory.count({ where: { orderId: o.id, notifiedAt: null } })).toBe(2);
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: o.id, notifiedAt: null } })).toBe(1);
     FakeWhatsapp.failSend = false;
-    expect(await wa.processPending()).toBe(2);
-    expect(sent().filter((m) => m.number === '5511966662222').map((m) => m.text.split('\n')[0])).toEqual([
-      `✅ *Pedido #${o.number} aprovado!*`,
-      `👨‍🍳 *Pedido #${o.number} em preparo*`,
-    ]);
+    expect(await wa.processPending()).toBe(1);
+    expect(sent().filter((m) => m.number === '5511966662222').map((m) => m.text.split('\n')[0])).toEqual([`👨‍🍳 *Pedido #${o.number} em preparo*`]);
+  });
+
+  it('falha que não passa: tenta até o limite, registra "não saiu" e o rastreio continua avançando', async () => {
+    const o = await newOrder('(11) 95555-3333');
+    await move(o.id, 'IN_PREPARATION');
+    FakeWhatsapp.failSend = true;
+    try {
+      for (let i = 0; i < 6; i++) await wa.processPending();
+    } finally {
+      FakeWhatsapp.failSend = false;
+    }
+    const row = await prisma.orderStatusHistory.findFirstOrThrow({ where: { orderId: o.id, status: 'IN_PREPARATION' } });
+    expect(row).toMatchObject({ notifyResult: 'FAILED', notifyAttempts: 5, notifyNote: expect.stringContaining('Não saiu') });
+    expect(await wa.processPending()).toBe(0); // desistiu: não tenta mais
+    await move(o.id, 'READY');
+    expect((await http().get(`/public/orders/${o.code}`)).body.status).toBe('READY');
+    expect(await wa.processPending()).toBe(1); // a etapa seguinte sai normalmente
+    // A loja vê o resultado de cada aviso no detalhe do pedido.
+    const detail = await as(staffToken).get(`/cardapio/orders/${o.id}/detail`);
+    const history = detail.body.statusHistory as { status: string; notifyResult: string | null }[];
+    expect(history.find((h) => h.status === 'IN_PREPARATION')?.notifyResult).toBe('FAILED');
+    expect(history.find((h) => h.status === 'READY')?.notifyResult).toBe('SENT');
   });
 
   it('outra loja usa a conexão desta (WHATSAPP_SHARED_CONNECTIONS) e desconectar lá não derruba esta', async () => {
