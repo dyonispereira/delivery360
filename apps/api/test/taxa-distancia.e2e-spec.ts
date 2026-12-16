@@ -169,11 +169,47 @@ describe('Taxa de entrega por distância (e2e)', () => {
     }
   });
 
-  it('com bairros cadastrados, o cliente ainda pode escolher o bairro', async () => {
+  it('só por distância: a lista de bairros não vale', async () => {
     const zone = (await owner().post('/cardapio/zones').send({ name: 'Porto', feeCents: 700 })).body.id;
+    expect((await http().get(`/public/stores/${slug}`)).body.zones).toEqual([]);
     const res = await order({ zoneId: zone });
-    expect(res.status).toBe(201);
-    expect(res.body.deliveryFeeCents).toBe(700);
+    expect(res.status).toBe(400);
+  });
+
+  it('bairro e distância: bairro da lista paga a taxa dele; outro bairro paga pela distância', async () => {
+    expect((await owner().put('/cardapio/store').send({ deliveryFeeMode: 'BOTH' })).status).toBe(200);
+    const menu = (await http().get(`/public/stores/${slug}`)).body;
+    expect(menu.store.deliveryByDistance).not.toBeNull();
+    const zone = menu.zones.find((z: { name: string }) => z.name === 'Porto').id;
+    const pelaLista = await order({ zoneId: zone, ...LONGE });
+    expect(pelaLista.status).toBe(201);
+    expect(pelaLista.body.deliveryFeeCents).toBe(700);
+    const pelaDistancia = await order({ neighborhood: 'Centro Norte', ...PERTO });
+    expect(pelaDistancia.status).toBe(201);
+    expect(pelaDistancia.body.deliveryFeeCents).toBe(500);
+  });
+
+  it('bairro de outra cidade não aparece nem passa na cidade do endereço', async () => {
+    await owner().put('/cardapio/store').send({ city: 'Cuiabá - MT' });
+    const sinop = (await owner().post('/cardapio/zones').send({ name: 'Jardim Botânico', city: 'Sinop/MT', feeCents: 400 })).body;
+    expect(sinop.city).toBe('Sinop/MT');
+    // Mesmo nome em outra cidade pode; a cidade da loja fica vazia (vale a da loja).
+    const cuiaba = (await owner().post('/cardapio/zones').send({ name: 'Jardim Botânico', city: 'cuiaba', feeCents: 600 })).body;
+    expect(cuiaba.city).toBe('');
+    const menu = (await http().get(`/public/stores/${slug}`)).body;
+    expect(menu.zones.find((z: { id: string }) => z.id === cuiaba.id).city).toBe('Cuiabá - MT');
+    const errado = await order({ zoneId: sinop.id, city: 'Cuiabá - MT' });
+    expect(errado.status).toBe(400);
+    expect(errado.body.message).toContain('Sinop/MT');
+    const certo = await order({ zoneId: sinop.id, city: 'sinop - mt' });
+    expect(certo.status).toBe(201);
+    expect(certo.body.deliveryFeeCents).toBe(400);
+    // Sem cidade digitada, o pedido grava a cidade do bairro.
+    const semCidade = await order({ zoneId: sinop.id });
+    expect(semCidade.status).toBe(201);
+    const prisma = app.get(PrismaService);
+    const saved = await prisma.order.findFirst({ where: { tenantId, trackingCode: semCidade.body.trackingCode }, select: { addressCity: true } });
+    expect(saved?.addressCity).toBe('Sinop/MT');
   });
 
   it('voltar para "por bairro" desliga a distância na loja', async () => {

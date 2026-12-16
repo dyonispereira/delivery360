@@ -15,6 +15,9 @@ import {
   type PhoneOrderType,
   type PhonePayMoment,
   type Receipt,
+  usesDistance,
+  usesZones,
+  zonesForCity,
 } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
@@ -28,7 +31,8 @@ interface PhoneOptions {
   deliveryFeeMode: string;
   city: string | null;
   minOrderCents: number;
-  zones: { id: string; name: string; feeCents: number }[];
+  /** Bairros com a cidade de cada um (vazia = sem cidade cadastrada). */
+  zones: { id: string; name: string; city: string; feeCents: number }[];
   methods: PaymentMethod[];
   requiresDocument: boolean;
 }
@@ -71,6 +75,7 @@ export interface PhoneOrderResult {
   payment: { status: string; pixCopyPaste: string | null; pixQrImage: string | null; pixCheckoutUrl: string | null; cardForm: boolean } | null;
 }
 
+const OTHER_ZONE = '__outro';
 const EMPTY: Address = { postalCode: '', street: '', number: '', zoneId: '', neighborhood: '', city: '', complement: '', reference: '' };
 const digits = (v: string) => v.replace(/\D/g, '');
 
@@ -154,6 +159,7 @@ export function PhoneCheckout({
         ? {
             zoneId: address.zoneId || undefined,
             neighborhood: address.neighborhood.trim() || undefined,
+            city: address.city.trim() || undefined,
             street: address.street.trim() || undefined,
             number: address.number.trim() || undefined,
             postalCode: /^\d{5}-?\d{3}$/.test(address.postalCode.trim()) ? address.postalCode.trim() : undefined,
@@ -194,6 +200,7 @@ export function PhoneCheckout({
     const a = known?.lastAddress;
     if (!a) return;
     const zone = a.zoneId && opts?.zones.some((z) => z.id === a.zoneId) ? a.zoneId : '';
+    setOtherZone(!zone && !!a.neighborhood);
     setAddress({
       postalCode: a.postalCode ?? '',
       street: a.street ?? '',
@@ -217,7 +224,13 @@ export function PhoneCheckout({
     setType(t);
   }
 
-  const zoneMode = opts?.deliveryFeeMode !== 'DISTANCE';
+  // Bairros da cidade digitada (vazia = a da loja). "Bairro e distância": fora da lista, digita o bairro e cobra pelo raio.
+  const zoneMode = usesZones(opts?.deliveryFeeMode);
+  const distanceMode = usesDistance(opts?.deliveryFeeMode);
+  const cityZones = opts ? zonesForCity(opts.zones, address.city, opts.city) : [];
+  const [otherZone, setOtherZone] = useState(false);
+  const typedZone = !zoneMode || (distanceMode && (otherZone || cityZones.length === 0));
+  const cityLabel = address.city.trim() || opts?.city || 'esta cidade';
   const missing = phoneOrderMissing(type, { name, phone, address: { street: address.street, number: address.number, zoneId: address.zoneId, neighborhood: address.neighborhood } });
   const docOk = validDocument(document);
   if (!docOk) missing.push('CPF/CNPJ válido (ou deixe em branco)');
@@ -267,6 +280,16 @@ export function PhoneCheckout({
 
   if (!opts) return error ? <ErrorBox message={error} /> : <Spinner />;
   const set = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setAddress((a) => ({ ...a, [k]: e.target.value }));
+  // Mudou a cidade: o bairro escolhido só fica se for dela.
+  const setCity = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const city = e.target.value;
+    setAddress((a) => ({ ...a, city, zoneId: a.zoneId && opts && zonesForCity(opts.zones, city, opts.city).some((z) => z.id === a.zoneId) ? a.zoneId : '' }));
+  };
+  const chooseZone = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const other = e.target.value === OTHER_ZONE;
+    setOtherZone(other);
+    setAddress((a) => ({ ...a, zoneId: other ? '' : e.target.value, neighborhood: other ? a.neighborhood : '' }));
+  };
 
   return (
     <div className="card space-y-4">
@@ -342,22 +365,30 @@ export function PhoneCheckout({
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block">
               <span className="label">Bairro</span>
-              {zoneMode ? (
-                <select className="input" value={address.zoneId} onChange={set('zoneId')}>
+              {zoneMode && cityZones.length > 0 && (
+                <select className="input" value={otherZone ? OTHER_ZONE : address.zoneId} onChange={chooseZone}>
                   <option value="">Escolha o bairro</option>
-                  {opts.zones.map((z) => (
+                  {cityZones.map((z) => (
                     <option key={z.id} value={z.id}>
                       {z.name} · {formatBRL(z.feeCents)}
                     </option>
                   ))}
+                  {distanceMode && <option value={OTHER_ZONE}>Outro bairro (taxa pela distância)</option>}
                 </select>
-              ) : (
-                <input className="input" value={address.neighborhood} onChange={set('neighborhood')} />
+              )}
+              {typedZone && (
+                <input className={`input ${zoneMode && cityZones.length > 0 ? 'mt-2' : ''}`} placeholder={zoneMode ? 'Digite o bairro' : ''} value={address.neighborhood} onChange={set('neighborhood')} />
+              )}
+              {zoneMode && !distanceMode && cityZones.length === 0 && (
+                <p className="mt-1 text-sm text-red-600">Nenhum bairro cadastrado para {cityLabel}. A loja não entrega nessa cidade (cadastre em Cardápio › Bairros).</p>
+              )}
+              {zoneMode && distanceMode && cityZones.length === 0 && (
+                <p className="mt-1 text-xs text-zinc-500">Sem bairros cadastrados para {cityLabel}: a taxa sai pela distância.</p>
               )}
             </label>
             <label className="block">
               <span className="label">Cidade/UF</span>
-              <input className="input" placeholder={opts.city ?? ''} value={address.city} onChange={set('city')} />
+              <input className="input" placeholder={opts.city ?? ''} value={address.city} onChange={setCity} />
             </label>
             <label className="block">
               <span className="label">Complemento (opcional)</span>

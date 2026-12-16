@@ -26,7 +26,7 @@ import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
 import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
-import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, unitCost, type CostItem, type GeoPoint } from '@delivery360/shared';
+import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
@@ -218,7 +218,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           },
         },
       }),
-      this.prisma.deliveryZone.findMany({ where: { tenantId, active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, feeCents: true } }),
+      this.prisma.deliveryZone.findMany({ where: { tenantId, active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, city: true, feeCents: true } }),
       // Nota média das avaliações dos últimos 180 dias.
       this.prisma.order.aggregate({
         where: { tenantId, ratedAt: { gte: new Date(Date.now() - 180 * DAY_MS) }, ratingStore: { not: null } },
@@ -284,6 +284,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
         tracking: { metaPixelId: store.metaPixelId, gaMeasurementId: store.gaMeasurementId },
         deliveryByDistance: this.publicDistance(store),
+        /** Cidade da loja: bairro sem cidade é desta cidade. */
+        city: store.city,
         rating: ratings._count.ratingStore >= 3 ? { average: Math.round((ratings._avg.ratingStore ?? 0) * 10) / 10, count: ratings._count.ratingStore } : null,
       },
       categories: categories
@@ -318,14 +320,15 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         })),
       topProductIds: top.map((t) => t.productId!).filter((id) => visible.has(id)).slice(0, 8),
       banners,
-      zones,
+      // Só por distância: a lista de bairros não vale. Cada bairro vem com a cidade dele (vazia = a da loja).
+      zones: usesZones(store.deliveryFeeMode) ? zones.map((z) => ({ ...z, city: zoneCity(z, store.city) })) : [],
     };
   }
 
   /** Taxa por distância para a loja online (null = cobra por bairro). */
   private publicDistance(store: { deliveryFeeMode: string; storeLat: number | null; storeLng: number | null; deliveryDistanceTiers: unknown; city: string | null }) {
     const tiers = cleanTiers(store.deliveryDistanceTiers);
-    if (store.deliveryFeeMode !== 'DISTANCE' || !isGeoPoint({ lat: store.storeLat ?? NaN, lng: store.storeLng ?? NaN }) || !tiers.length) return null;
+    if (!usesDistance(store.deliveryFeeMode) || !isGeoPoint({ lat: store.storeLat ?? NaN, lng: store.storeLng ?? NaN }) || !tiers.length) return null;
     return { tiers, maxKm: maxDeliveryKm(tiers), addressLookup: !!configuredGeocoder() && !!store.city };
   }
 
@@ -385,7 +388,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Cliente pede a taxa por distância: pela localização do celular ou pelo endereço (se o mapa estiver ligado). */
-  async deliveryFee(slug: string, dto: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string }) {
+  async deliveryFee(slug: string, dto: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string; city?: string }) {
     const store = await this.findPublicStore(slug);
     if (!this.publicDistance(store)) throw new BadRequestException('Esta loja cobra a entrega por bairro.');
     let point: GeoPoint | null = null;
@@ -399,7 +402,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (!endpoint || !store.city) throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
       const found = await geocodeAddress(endpoint, {
         street: dto.street ?? '', number: dto.number ?? '', neighborhood: dto.neighborhood?.trim() || null,
-        city: store.city, postalCode: dto.postalCode?.replace(/\D/g, '') || null,
+        // Pedido por telefone: a cidade digitada pelo atendente; no cardápio, a da loja.
+        city: dto.city?.trim() || store.city, postalCode: dto.postalCode?.replace(/\D/g, '') || null,
       });
       if (found.kind !== 'FOUND') throw new BadRequestException('Não achamos esse endereço no mapa. Confira rua e número ou toque em "Usar minha localização".');
       point = found.point;
@@ -538,6 +542,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     input: {
       type: 'DELIVERY' | 'PICKUP';
       zoneId?: string;
+      /** Cidade do endereço (pedido por telefone): o bairro tem que ser dela. */
+      city?: string;
       /** Taxa por distância: onde o cliente está. */
       location?: Partial<GeoPoint> | null;
       paymentMethod?: PaymentMethod;
@@ -575,7 +581,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('A loja está fechada agora. Escolha um horário para agendar o pedido.');
     }
     const rules = scheduledFor ? { ...store, isOpen: true } : store;
-    const distance = input.type === 'DELIVERY' && !zoneless ? this.distanceFor(store, input.location) : null;
+    // Bairro da lista escolhido (por bairro ou "bairro e distância"): vale a taxa do bairro, sem medir a distância.
+    const byZone = !!input.zoneId && usesZones(store.deliveryFeeMode);
+    const distance = input.type === 'DELIVERY' && !zoneless && !byZone ? this.distanceFor(store, input.location) : null;
+    if (input.type === 'DELIVERY' && byZone && input.city?.trim()) {
+      const zone = zones.find((z) => z.id === input.zoneId);
+      // Bairro sem cidade numa loja sem cidade cadastrada: não há o que conferir.
+      if (zone && zoneCity(zone, store.city) && !sameCity(zoneCity(zone, store.city), input.city)) {
+        throw new BadRequestException(`O bairro ${zone.name} é de ${zoneCity(zone, store.city)}, não de ${input.city.trim()}. Escolha um bairro desta cidade.`);
+      }
+    }
     if (input.type === 'DELIVERY' && !zoneless && !distance && !input.zoneId && this.publicDistance(store)) {
       throw new BadRequestException('Toque em "Usar minha localização" para calcular a entrega.');
     }
@@ -593,7 +608,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         },
         zoneless ? { ...rules, acceptsPickup: true } : rules,
         menu,
-        zones,
+        usesZones(store.deliveryFeeMode) ? zones : [],
       );
     } catch (err) {
       if (err instanceof OrderValidationError) throw new BadRequestException(err.message);
@@ -871,8 +886,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // Antes de escolher o bairro a taxa ainda não existe: calcula sem ela.
     // Pedido por telefone na taxa por distância: o ponto sai do endereço digitado (o atendente não tem o GPS do cliente).
     const location = staff && dto.type === 'DELIVERY' ? await this.staffPoint(slug, store, { ...dto, ...dto.address }) : { lat: dto.lat, lng: dto.lng };
-    const zoneless = dto.type === 'DELIVERY' && !dto.zoneId && !(isGeoPoint(location) && this.publicDistance(store));
-    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location, confirmed }, phone, zoneless);
+    const zoned = !!dto.zoneId && usesZones(store.deliveryFeeMode);
+    const zoneless = dto.type === 'DELIVERY' && !zoned && !(isGeoPoint(location) && this.publicDistance(store));
+    const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(
+      store,
+      { ...dto, city: dto.address?.city, location, confirmed },
+      phone,
+      zoneless,
+    );
     return {
       subtotalCents: priced.subtotalCents,
       promoDiscountCents: priced.promoDiscountCents,
@@ -913,11 +934,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private async staffPoint(
     slug: string,
     store: Awaited<ReturnType<OrdersService['findPublicStore']>>,
-    a: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string },
+    a: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string; zoneId?: string; city?: string },
   ): Promise<Partial<GeoPoint>> {
     if (isGeoPoint({ lat: a.lat, lng: a.lng })) return { lat: a.lat, lng: a.lng };
+    // Bairro da lista escolhido: a taxa é a do bairro, não precisa achar o endereço no mapa.
+    if (a.zoneId && usesZones(store.deliveryFeeMode)) return { lat: undefined, lng: undefined };
     if (!this.publicDistance(store) || !a.street?.trim() || !a.number?.trim()) return { lat: undefined, lng: undefined };
-    const fee = await this.deliveryFee(slug, { street: a.street, number: a.number, neighborhood: a.neighborhood, postalCode: a.postalCode });
+    const fee = await this.deliveryFee(slug, { street: a.street, number: a.number, neighborhood: a.neighborhood, postalCode: a.postalCode, city: a.city });
     return { lat: fee.lat, lng: fee.lng };
   }
 
@@ -937,7 +960,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (staff && dto.scheduledFor) throw new BadRequestException('Pedido por telefone sai para agora. Para agendar, use o cardápio digital.');
     const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);
 
-    const checked = dto.type === 'DELIVERY' && dto.address
+    const zoned = !!dto.address?.zoneId && usesZones(store.deliveryFeeMode);
+    const checked = dto.type === 'DELIVERY' && dto.address && !zoned
       ? staff
         ? { point: await this.staffPoint(slug, store, dto.address), unverified: false }
         : await this.checkedLocation(store, dto.address)
@@ -947,7 +971,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const verified = readCustomerToken(dto.customer.token, tenantId, customerSecret()) === phone;
     const { priced, costOf, coupon, boost, loyalty, totalCents, scheduledFor, distance } = await this.quoteFor(
       store,
-      { ...dto, zoneId: dto.address?.zoneId, location, confirmed: verified },
+      { ...dto, zoneId: dto.address?.zoneId, city: dto.address?.city, location, confirmed: verified },
       phone,
     );
 
@@ -1028,7 +1052,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           addressComplement: dto.type === 'DELIVERY' ? dto.address!.complement?.trim() || null : null,
           addressPostalCode: dto.type === 'DELIVERY' ? dto.address?.postalCode?.replace(/\D/g, '') : null,
           addressReference: dto.type === 'DELIVERY' ? dto.address!.reference?.trim() || null : null,
-          addressCity: dto.type === 'DELIVERY' ? dto.address!.city?.trim() || null : null,
+          // Sem cidade digitada: a do bairro escolhido (ou a da loja).
+          addressCity: dto.type === 'DELIVERY' ? dto.address!.city?.trim() || (priced.zone ? zoneCity(priced.zone, store.city) || null : null) : null,
           viaPhone: !!staff,
           customerDocument: staff ? document : null,
           waiterName: staff?.name ?? null,

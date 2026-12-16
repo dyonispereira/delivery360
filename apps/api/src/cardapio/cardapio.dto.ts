@@ -86,8 +86,8 @@ export class UpdateStoreDto {
   @IsOptional() @Matches(/^(\d{10,20})?$/, { message: 'Meta Pixel: cole só o número do pixel (10 a 20 dígitos).' }) metaPixelId?: string;
   /** Google Analytics 4: G-XXXXXXX (vazio desliga). */
   @IsOptional() @Matches(/^(G-[A-Z0-9]{4,15})?$/, { message: 'Google Analytics: use o ID que começa com G- (ex.: G-AB12CD34EF).' }) gaMeasurementId?: string;
-  /** Taxa de entrega: por bairro (ZONE) ou por distância (DISTANCE). */
-  @IsOptional() @IsIn(['ZONE', 'DISTANCE'], { message: 'Escolha cobrar por bairro ou por distância.' }) deliveryFeeMode?: 'ZONE' | 'DISTANCE';
+  /** Taxa de entrega: por bairro (ZONE), por distância (DISTANCE) ou os dois (BOTH: bairro da lista, senão distância). */
+  @IsOptional() @IsIn(['ZONE', 'DISTANCE', 'BOTH'], { message: 'Escolha cobrar por bairro, por distância ou pelos dois.' }) deliveryFeeMode?: 'ZONE' | 'DISTANCE' | 'BOTH';
   @IsOptional() @IsNumber({}, { message: 'Latitude inválida.' }) @Min(-90) @Max(90) storeLat?: number;
   @IsOptional() @IsNumber({}, { message: 'Longitude inválida.' }) @Min(-180) @Max(180) storeLng?: number;
   @IsOptional() @IsArray() @ArrayMaxSize(20, { message: 'Use no máximo 20 faixas.' }) @ValidateNested({ each: true }) @Type(() => DistanceTierDto)
@@ -111,11 +111,14 @@ export class DeliveryFeeDto {
 
 export class ZoneDto {
   @IsString() @MinLength(2) @MaxLength(80) name: string;
+  /** Cidade e UF do bairro (ex.: "Sinop - MT"). Vazio = a cidade da loja. */
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsInt() @Min(0) @Max(MAX_CENTS) feeCents: number;
   @IsOptional() @IsBoolean() active?: boolean;
 }
 export class UpdateZoneDto {
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) feeCents?: number;
   @IsOptional() @IsBoolean() active?: boolean;
 }
@@ -812,6 +815,8 @@ export class PhoneAddressDto {
   @IsOptional() @IsString() @MaxLength(120) street?: string;
   @IsOptional() @IsString() @MaxLength(20) number?: string;
   @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
+  /** Cidade/UF digitada: mostra e confere só os bairros dessa cidade. */
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
 }
 
 /** Prévia da conta: muda a modalidade, o bairro ou o endereço e o total é recalculado. */

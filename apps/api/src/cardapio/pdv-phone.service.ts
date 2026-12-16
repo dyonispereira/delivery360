@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { PaymentMethod } from '@prisma/client';
-import { paymentSituation, pdvPayLabel, PdvPaymentError, phoneOrderMissing, settlePayments } from '@delivery360/shared';
+import { paymentSituation, pdvPayLabel, PdvPaymentError, phoneOrderMissing, settlePayments, usesZones, zoneCity } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
@@ -55,7 +55,7 @@ export class PdvPhoneService {
     });
     if (!store) throw new BadRequestException('Configure a loja em Cardápio e pedidos antes de usar o PDV.');
     const [zones, gateway] = await Promise.all([
-      this.prisma.deliveryZone.findMany({ where: { tenantId, active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, feeCents: true } }),
+      this.prisma.deliveryZone.findMany({ where: { tenantId, active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, city: true, feeCents: true } }),
       this.payments.gatewayFor(tenantId),
     ]);
     const online = (m: PaymentMethod) => m === 'PIX' || m === 'CREDIT_CARD';
@@ -65,7 +65,8 @@ export class PdvPhoneService {
       deliveryFeeMode: store.deliveryFeeMode,
       city: store.city,
       minOrderCents: store.minOrderCents,
-      zones,
+      // Só por distância: sem lista de bairros. Cada bairro com a cidade dele (vazia = a da loja).
+      zones: usesZones(store.deliveryFeeMode) ? zones.map((z) => ({ ...z, city: zoneCity(z, store.city) })) : [],
       // Pagar agora só com a conta Asaas ligada; pagar no local segue as formas que a loja aceita.
       methods: store.paymentMethods.filter((m) => (online(m) ? !!gateway : m !== 'APP_ONLINE')),
       requiresDocument: !!gateway?.requiresDocument,

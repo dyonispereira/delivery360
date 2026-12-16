@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { cleanExceptions, cleanIntervals, closeNowUntil, openState } from './opening-hours';
-import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, type CostItem } from '@delivery360/shared';
+import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, sameCity, usesDistance, type CostItem } from '@delivery360/shared';
 import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
 import {
@@ -140,7 +140,7 @@ export class CatalogService {
       throw new BadRequestException('Há duas faixas com a mesma distância. Deixe uma só.');
     }
     // Por distância: precisa saber onde fica a loja e ter pelo menos uma faixa.
-    if ((dto.deliveryFeeMode ?? before.deliveryFeeMode) === 'DISTANCE') {
+    if (usesDistance(dto.deliveryFeeMode ?? before.deliveryFeeMode)) {
       if ((dto.storeLat ?? before.storeLat) == null || (dto.storeLng ?? before.storeLng) == null) {
         throw new BadRequestException('Para cobrar por distância, marque onde fica a loja.');
       }
@@ -172,23 +172,34 @@ export class CatalogService {
   // ---------- Bairros ----------
 
   listZones(tenantId: string) {
-    return this.prisma.deliveryZone.findMany({ where: { tenantId }, orderBy: { name: 'asc' } });
+    return this.prisma.deliveryZone.findMany({ where: { tenantId }, orderBy: [{ city: 'asc' }, { name: 'asc' }] });
+  }
+
+  /** Cidade do bairro: a da loja fica vazia (assim mudar a cidade da loja leva os bairros junto). */
+  private async zoneCityValue(tenantId: string, city: string | undefined) {
+    if (city === undefined) return undefined;
+    const text = city.trim().replace(/\s+/g, ' ');
+    if (!text) return '';
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { city: true } });
+    return sameCity(text, store?.city) ? '' : text;
   }
 
   async createZone(tenantId: string, dto: ZoneDto) {
+    const city = (await this.zoneCityValue(tenantId, dto.city)) ?? '';
     try {
-      return await this.prisma.deliveryZone.create({ data: { tenantId, ...dto, name: dto.name.trim() } });
+      return await this.prisma.deliveryZone.create({ data: { tenantId, ...dto, city, name: dto.name.trim() } });
     } catch (err) {
-      throw this.unique(err, 'Já existe um bairro com este nome.');
+      throw this.unique(err, 'Já existe um bairro com este nome nesta cidade.');
     }
   }
 
   async updateZone(tenantId: string, id: string, dto: UpdateZoneDto) {
     await this.own('deliveryZone', tenantId, id);
     try {
-      return await this.prisma.deliveryZone.update({ where: { id }, data: { ...dto, name: dto.name?.trim() } });
+      const city = await this.zoneCityValue(tenantId, dto.city);
+      return await this.prisma.deliveryZone.update({ where: { id }, data: { ...dto, city, name: dto.name?.trim() } });
     } catch (err) {
-      throw this.unique(err, 'Já existe um bairro com este nome.');
+      throw this.unique(err, 'Já existe um bairro com este nome nesta cidade.');
     }
   }
 

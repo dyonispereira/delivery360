@@ -42,6 +42,8 @@ export interface StoreRules {
 export interface Zone {
   id: string;
   name: string;
+  /** Cidade do bairro (vazio = a da loja). */
+  city?: string | null;
   feeCents: number;
   active: boolean;
 }
