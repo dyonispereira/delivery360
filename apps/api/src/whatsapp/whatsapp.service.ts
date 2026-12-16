@@ -2,11 +2,14 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDes
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
-import { publicWebUrl, statusMessage, whatsappNumber } from './order-messages';
+import { courierAssignedMessage, publicWebUrl, statusMessage, whatsappNumber } from './order-messages';
 import { EvolutionProvider, FakeWhatsapp, WhatsappError, type WhatsappProvider } from './whatsapp.provider';
 import { scheduleLabel } from '../cardapio/schedule';
 
 /** Avisos mais velhos que isso não saem mais (ex.: WhatsApp ficou desconectado por horas). */
+/** Resultado do envio do link ao motoboy: enviado, sem telefone válido, loja sem WhatsApp conectado, ou falhou. */
+export type CourierNotice = 'SENT' | 'NO_PHONE' | 'NO_WHATSAPP' | 'FAILED';
+
 const MAX_AGE_MS = 2 * 60 * 60_000;
 
 /**
@@ -130,6 +133,40 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     await this.provider.sendText(a.instanceName, number, text).catch(() => {
       throw new BadRequestException('Não conseguimos mandar o código agora. Tente de novo em instantes.');
     });
+  }
+
+  /**
+   * Manda ao motoboy o link do app de entregas quando a loja atribui pedidos a ele.
+   * Nunca trava a atribuição: devolve o que aconteceu para o painel mostrar.
+   */
+  async notifyCourier(tenantId: string, courier: { name: string; phone: string; accessToken: string }, orderNumbers: number[]): Promise<CourierNotice> {
+    const number = whatsappNumber(courier.phone);
+    if (!number) return 'NO_PHONE';
+    const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId }, include: { tenant: { select: { store: { select: { displayName: true } } } } } });
+    if (!this.provider || a?.status !== 'CONNECTED') return 'NO_WHATSAPP';
+    const web = publicWebUrl();
+    if (!web) return 'FAILED';
+    const text = courierAssignedMessage({
+      courierName: courier.name,
+      storeName: a.tenant.store?.displayName ?? 'loja',
+      orderNumbers,
+      courierUrl: `${web}/entregador/${courier.accessToken}`,
+    });
+    try {
+      await this.provider.sendText(a.instanceName, number, text);
+      return 'SENT';
+    } catch (e) {
+      this.log.warn(`WhatsApp da loja ${a.tenant.store?.displayName}: link do motoboy não saiu (${(e as Error).message})`);
+      const state = await this.provider.state(a.instanceName).catch(() => 'open' as const);
+      if (state !== 'open') await this.prisma.whatsappAccount.update({ where: { id: a.id }, data: { status: 'DISCONNECTED' } });
+      return state !== 'open' ? 'NO_WHATSAPP' : 'FAILED';
+    }
+  }
+
+  /** WhatsApp da loja pronto para mandar avisos (para os painéis alertarem quando não está). */
+  async noticeState(tenantId: string) {
+    const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId }, select: { status: true, notifyEnabled: true } });
+    return { available: !!this.provider, connected: a?.status === 'CONNECTED', notifyEnabled: a?.notifyEnabled ?? true };
   }
 
   /** Manda uma mensagem de teste para o próprio WhatsApp da loja. */
