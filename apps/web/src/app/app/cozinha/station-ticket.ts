@@ -30,11 +30,11 @@ function page(p: StationPrinter, title: string, body: string) {
   const noCutter = printerProfile(p.model)?.cutter === 'NENHUMA';
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
     @page { size: ${w}mm auto; margin: 2mm; } * { box-sizing: border-box; }
-    body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 11 : 13}px; max-width: ${w - 4}mm; margin: 0; color: #000; }
-    h1 { font-size: 22px; text-align: center; margin: 4px 0; } .c { text-align: center; } .big { font-size: 15px; font-weight: bold; }
+    body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 13 : 15}px; max-width: ${w - 4}mm; margin: 0; color: #000; }
+    h1 { font-size: 24px; text-align: center; margin: 4px 0; } .c { text-align: center; } .big { font-size: ${w === 58 ? 16 : 18}px; font-weight: bold; }
     .st { font-size: 20px; font-weight: 900; text-align: center; border: 2px solid #000; padding: 2px; margin: 2px 0; }
     .rp { text-align: center; font-weight: bold; background: #000; color: #fff; padding: 2px; }
-    .it { font-size: ${w === 58 ? 13 : 15}px; font-weight: bold; margin-top: 4px; } .sub { padding-left: 12px; } .obs { font-weight: bold; }
+    .it { font-size: ${w === 58 ? 15 : 18}px; font-weight: bold; margin-top: 4px; } .sub { padding-left: 12px; } .obs { font-weight: bold; }
     hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
   </style></head><body>${body}<hr><div class="c">${BRAND_SIGNATURE}</div>${noCutter ? '<div class="c">- - - - destaque aqui - - - -</div>' : ''}</body></html>`;
 }

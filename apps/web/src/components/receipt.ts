@@ -69,9 +69,9 @@ export async function receiptHtml(r: Receipt): Promise<string> {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${r.kind === 'NFCE' ? 'NFC-e' : 'Cupom'} ${r.number}</title><style>
     @page { size: ${w}mm auto; margin: 2mm; }
     * { box-sizing: border-box; }
-    body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 10 : 12}px; width: 100%; max-width: ${w - 4}mm; margin: 0; color: #000; }
-    .c { text-align: center; } .b { font-weight: bold; } .s { font-size: ${w === 58 ? 9 : 10}px; } .big { font-size: ${w === 58 ? 12 : 14}px; }
-    .row { display: flex; justify-content: space-between; gap: 6px; } .sub { padding-left: 10px; }
+    body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 13 : 15}px; width: 100%; max-width: ${w - 4}mm; margin: 0; color: #000; }
+    .c { text-align: center; } .b { font-weight: bold; } .s { font-size: ${w === 58 ? 11 : 13}px; } .big { font-size: ${w === 58 ? 16 : 19}px; }
+    .row { display: flex; justify-content: space-between; gap: 6px; } .row span:last-child { white-space: nowrap; } .sub { padding-left: 10px; }
     .key { word-spacing: 2px; letter-spacing: .3px; } .c { overflow-wrap: anywhere; } .qr { width: ${w === 58 ? 30 : 38}mm; height: auto; margin: 4px auto; display: block; }
     hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; } .cut { page-break-after: always; height: 6mm; }
   </style></head><body>${copies}</body></html>`;
@@ -87,8 +87,8 @@ export async function printTestPage(p: PrinterProfile, where: string) {
   const w = p.widthMm;
   const ruler = '1234567890'.repeat(5).slice(0, p.columns);
   await printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>Teste de impressora</title><style>
-    @page { size: ${w}mm auto; margin: 2mm; } body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 10 : 12}px; max-width: ${w - 4}mm; margin: 0; color: #000; }
-    .c { text-align: center; } .b { font-weight: bold; } hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; } .r { white-space: pre; overflow: hidden; }
+    @page { size: ${w}mm auto; margin: 2mm; } body { font-family: 'Courier New', monospace; font-size: ${w === 58 ? 13 : 15}px; max-width: ${w - 4}mm; margin: 0; color: #000; }
+    .c { text-align: center; } .b { font-weight: bold; } hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; } .r { white-space: pre; overflow: hidden; font-size: ${w === 58 ? 10 : 12}px; }
   </style></head><body>
     <div class="c b">TESTE DE IMPRESSORA</div><div class="c">${esc(where)}</div><hr>
     <div class="c b">${esc(printerLabel(p))}</div><div class="c">${esc(printerSummary(p))}</div><hr>
