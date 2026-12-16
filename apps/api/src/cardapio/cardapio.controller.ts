@@ -20,6 +20,7 @@ import {
   UpdateOrderStatusDto,
   UpdateProductDto,
   UpdateStoreDto,
+  DigitalMenuDto,
   UpdateZoneDto,
   ZoneDto,
   ReorderDto,
@@ -60,6 +61,18 @@ export class CardapioManageController {
   @Put('store')
   updateStore(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: UpdateStoreDto) {
     return this.catalog.updateStore(t.tenantId, u.id, dto);
+  }
+
+  /** Botão "Abrir / Fechar cardápio digital" da Home: estado salvo e o que vale agora. */
+  @Get('store/digital-menu')
+  digitalMenu(@CurrentTenant() t: TenantContext) {
+    return this.catalog.digitalMenu(t.tenantId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('store/digital-menu')
+  setDigitalMenu(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: DigitalMenuDto) {
+    return this.catalog.setDigitalMenu(t.tenantId, u.id, dto.paused);
   }
 
   @Get('zones')

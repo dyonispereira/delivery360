@@ -25,6 +25,7 @@ import { AddressInputDto, CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDt
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
 import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
+import { DIGITAL_MENU_PAUSED_MESSAGE } from './digital-menu';
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
@@ -267,6 +268,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
+        /** Fechada pelo botão da Home: o cliente vê o cardápio, mas não finaliza (nem agenda). */
+        digitalMenuPaused: store.digitalMenuPaused,
         /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
         opensAt: store.opensAt,
         acceptsDelivery: store.acceptsDelivery,
@@ -278,7 +281,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         pixNeedsDocument: !!gateway?.requiresDocument,
         estimatedMinutes: store.estimatedMinutes,
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
-        schedule: store.schedulingEnabled ? { days: scheduleSlots(store, now) } : null,
+        schedule: store.schedulingEnabled && !store.digitalMenuPaused ? { days: scheduleSlots(store, now) } : null,
         /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
         askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
         /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
@@ -889,6 +892,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   /** Conta do carrinho antes de fechar: subtotal, taxa, promoções e cupom, calculados pelo servidor. */
   async quotePublicOrder(slug: string, dto: QuoteOrderDto & { address?: Partial<AddressInputDto> }, customerToken?: string, staff?: PhoneStaff) {
     const store = this.forStaff(await this.findPublicStore(slug), staff);
+    this.assertDigitalMenuOpen(store, staff);
     const phone = dto.phone ? normalizePhone(dto.phone) : null;
     const confirmed = !!phone && readCustomerToken(customerToken, store.tenantId, customerSecret()) === phone;
     // Antes de escolher o bairro a taxa ainda não existe: calcula sem ela.
@@ -934,8 +938,20 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Pix/cartão online ou pagar no local). Se a ligação está acontecendo, a loja está atendendo:
    * não trava pelo horário. Agendamento e fidelidade por código ficam só no cardápio.
    */
-  private forStaff<S extends { isOpen: boolean }>(store: S, staff?: PhoneStaff): S {
-    return staff ? { ...store, isOpen: true } : store;
+  private forStaff<S extends { isOpen: boolean; paymentMethods: PaymentMethod[] }>(store: S, staff?: PhoneStaff): S {
+    if (!staff) return store;
+    // No telefone o caixa sempre recebe no local (dinheiro ou maquininha), mesmo que o cardápio online só aceite Pix.
+    // Pix e cartão online seguem exigindo a conta Asaas (conferido ao criar a cobrança).
+    const methods = [...new Set<PaymentMethod>([...store.paymentMethods, 'PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'])];
+    return { ...store, isOpen: true, paymentMethods: methods };
+  }
+
+  /**
+   * "Fechar cardápio digital" (Home): recusa pedido novo do site, para agora ou agendado, antes de criar
+   * pedido ou cobrança. Vale mesmo com o carrinho aberto antes de fechar. Pedido por telefone (staff) não trava.
+   */
+  private assertDigitalMenuOpen(store: { digitalMenuPaused: boolean }, staff?: PhoneStaff) {
+    if (!staff && store.digitalMenuPaused) throw new BadRequestException(DIGITAL_MENU_PAUSED_MESSAGE);
   }
 
   /** Taxa por distância no pedido por telefone: localiza o endereço digitado no mapa. Sem mapa ou não achado: erro claro. */
@@ -964,6 +980,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const requestKey = dto.requestKey ? `${staff ? 'fone' : 'loja'}:${phone}:${dto.requestKey}` : null;
     const repeated = await this.orderByRequestKey(tenantId, requestKey);
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
+    // Depois da repetição: um pedido aceito antes de fechar devolve o mesmo; pedido novo fica recusado.
+    this.assertDigitalMenuOpen(store, staff);
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
     if (staff && dto.scheduledFor) throw new BadRequestException('Pedido por telefone sai para agora. Para agendar, use o cardápio digital.');
     const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);

@@ -15,6 +15,7 @@ import { DELIVERY_FAIL_LABELS, paymentSituation } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
+import { WhatsappService } from '../whatsapp/whatsapp.service';
 
 /** Pedidos que podem sair em lote: entrega, já em preparo ou prontos, ainda sem motoboy. */
 const DISPATCHABLE: OrderStatus[] = ['IN_PREPARATION', 'READY'];
@@ -107,6 +108,7 @@ export class EntregasService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly events: EventsService,
+    private readonly whatsapp: WhatsappService,
   ) {}
 
   // ---------- Motoboys ----------
@@ -158,7 +160,7 @@ export class EntregasService {
    */
   async overview(tenantId: string) {
     const since = new Date(Date.now() - 12 * 60 * 60 * 1000);
-    const [queue, batches] = await Promise.all([
+    const [queue, batches, whatsapp] = await Promise.all([
       this.prisma.order.findMany({
         where: { tenantId, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
         select: panelOrderSelect,
@@ -168,9 +170,12 @@ export class EntregasService {
         orderBy: { createdAt: 'desc' },
         include: { courier: { select: { id: true, name: true } }, orders: { select: panelOrderSelect, orderBy: { number: 'asc' } } },
       }),
+      this.whatsapp.noticeState(tenantId),
     ]);
     return {
       serverTime: new Date(),
+      // Sem WhatsApp conectado o cliente não recebe o status e o motoboy não recebe o link: o painel avisa.
+      whatsapp,
       queue: queue.sort(dispatchPriority).map(panelOrder),
       batches: batches.map((batch) => ({ ...batch, orders: inRouteOrder(batch.orders, batch.routeOrderIds).map(panelOrder) })),
     };
@@ -254,11 +259,23 @@ export class EntregasService {
     const courier = await this.ownCourier(tenantId, dto.courierId);
     if (!courier.active) throw new BadRequestException('Este motoboy está inativo.');
     const ids = [...new Set(dto.orderIds)];
-    return this.withBatchNumber(async (tx) => {
-      const batch = await this.assignInTx(tx, tenantId, userId, courier, ids);
-      await this.audit.log({ tenantId, userId, action: 'batch.create', entity: 'delivery_batch', entityId: batch.id, after: { courierId: courier.id, orderIds: batch.routeOrderIds } }, tx);
-      return batch;
+    const batch = await this.withBatchNumber(async (tx) => {
+      const created = await this.assignInTx(tx, tenantId, userId, courier, ids);
+      await this.audit.log({ tenantId, userId, action: 'batch.create', entity: 'delivery_batch', entityId: created.id, after: { courierId: courier.id, orderIds: created.routeOrderIds } }, tx);
+      return created;
     });
+    return { ...batch, courierNotice: await this.sendCourierLink(tenantId, courier, batch.routeOrderIds) };
+  }
+
+  /** Manda o link do app ao WhatsApp do motoboy, depois de gravar. Se não sair, a atribuição continua valendo. */
+  private async sendCourierLink(tenantId: string, courier: { name: string; phone: string; accessToken: string }, orderIds: string[]) {
+    try {
+      const orders = await this.prisma.order.findMany({ where: { tenantId, id: { in: orderIds } }, select: { id: true, number: true } });
+      const numbers = orderIds.map((id) => orders.find((o) => o.id === id)?.number).filter((n): n is number => n != null);
+      return await this.whatsapp.notifyCourier(tenantId, courier, numbers);
+    } catch {
+      return 'FAILED' as const;
+    }
   }
 
   /** Troca o motoboy de um pedido que ainda não saiu (atribuído, aguardando retirada). */
@@ -268,12 +285,13 @@ export class EntregasService {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { batchId: true, batch: { select: { courierId: true } } } });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
     if (order.batch?.courierId === courier.id) return { ok: true, already: true };
-    return this.withBatchNumber(async (tx) => {
+    const batch = await this.withBatchNumber(async (tx) => {
       if (order.batchId) await this.unassignInTx(tx, tenantId, userId, orderId, order.batchId, `Trocado para ${courier.name}`);
-      const batch = await this.assignInTx(tx, tenantId, userId, courier, [orderId]);
-      await this.audit.log({ tenantId, userId, action: 'batch.reassign', entity: 'order', entityId: orderId, before: { batchId: order.batchId }, after: { batchId: batch.id, courierId: courier.id } }, tx);
-      return batch;
+      const created = await this.assignInTx(tx, tenantId, userId, courier, [orderId]);
+      await this.audit.log({ tenantId, userId, action: 'batch.reassign', entity: 'order', entityId: orderId, before: { batchId: order.batchId }, after: { batchId: created.id, courierId: courier.id } }, tx);
+      return created;
     });
+    return { ...batch, courierNotice: await this.sendCourierLink(tenantId, courier, [orderId]) };
   }
 
   /** O número do lote é sequencial por loja: tenta de novo se duas telas criarem ao mesmo tempo. */

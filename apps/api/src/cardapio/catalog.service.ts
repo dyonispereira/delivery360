@@ -5,6 +5,8 @@ import { cleanExceptions, cleanIntervals, closeNowUntil, openState } from './ope
 import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, sameCity, usesDistance, type CostItem } from '@delivery360/shared';
 import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
+import { digitalMenuStatus } from './digital-menu';
+import { scheduleSlots } from './schedule';
 import {
   CategoryDto,
   HoursExceptionDto,
@@ -78,6 +80,40 @@ export class CatalogService {
   }
 
   /** Loja com a situação do horário (aberta agora, até quando, quando abre). */
+  /** Botão da Home: a pausa manual do cardápio digital e o estado que vale agora (pausa + horário + agendamento). */
+  async digitalMenu(tenantId: string) {
+    const store = await this.getStore(tenantId);
+    const now = new Date();
+    const hours = openState(store, now);
+    return {
+      slug: store.slug,
+      ...digitalMenuStatus({
+        paused: store.digitalMenuPaused,
+        hoursOpen: hours.open,
+        opensAt: hours.opensAt,
+        canSchedule: scheduleSlots(store, now).length > 0,
+      }),
+    };
+  }
+
+  /** Abrir / fechar o cardápio digital. Mexe só na pausa: o horário e o botão "Loja aberta" da configuração ficam como estão. */
+  async setDigitalMenu(tenantId: string, userId: string, paused: boolean) {
+    const before = await this.getStore(tenantId);
+    if (before.digitalMenuPaused !== paused) {
+      await this.prisma.store.update({ where: { tenantId }, data: { digitalMenuPaused: paused } });
+      await this.audit.log({
+        tenantId,
+        userId,
+        action: paused ? 'store.digital_menu.close' : 'store.digital_menu.open',
+        entity: 'store',
+        entityId: tenantId,
+        before: { digitalMenuPaused: before.digitalMenuPaused },
+        after: { digitalMenuPaused: paused },
+      });
+    }
+    return this.digitalMenu(tenantId);
+  }
+
   withHours<T extends Parameters<typeof openState>[0]>(store: T) {
     return { ...store, hours: openState(store) };
   }

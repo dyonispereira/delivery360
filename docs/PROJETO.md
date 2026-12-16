@@ -365,6 +365,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #91 | PDV: pagamento único por padrão, volta para nova venda, Pix com QR Code no caixa (Asaas da loja, sem split) |
 | #147 | Pedido por telefone no PDV: retirada e entrega, origem Telefone, taxa, Pix/link ou pagar no local, Aguardando motoboy, cobrança no app do motoboy, recebimento no caixa |
 | #148 | Painel Motoboy: atribuir separado da saída, Confirmar retirada no app do motoboy (atômica e idempotente), reatribuir antes da saída, rastreio com "Pronto · aguardando motoboy" e horários, link de rastreio no PDV |
+| #149 | Home: botão Abrir/Fechar cardápio digital (pausa só o site, inclusive agendado; validada no servidor; PDV, telefone, totem, mesa e apps seguem) |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
 
 ---

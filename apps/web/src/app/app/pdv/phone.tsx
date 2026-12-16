@@ -142,7 +142,12 @@ export function PhoneCheckout({
       .then((o) => {
         setOpts(o);
         if (!o.acceptsDelivery && initialType === 'DELIVERY') setType('PICKUP');
-        if (!o.methods.includes('CASH_ON_DELIVERY')) setMethod(o.methods.find((m) => m === 'CARD_ON_DELIVERY') ?? o.methods[0]);
+        // Começa em "pagar no local" (dinheiro); sem isso, na primeira forma disponível.
+        if (!o.methods.includes('CASH_ON_DELIVERY')) {
+          const first = o.methods[0];
+          setMethod(first);
+          if (first === 'PIX' || first === 'CREDIT_CARD') setMoment('NOW');
+        }
       })
       .catch((e) => setError((e as Error).message));
   }, [initialType]);

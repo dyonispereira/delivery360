@@ -75,3 +75,24 @@ export function publicWebUrl(): string | null {
   const web = process.env.PUBLIC_WEB_URL || (process.env.PUBLIC_API_URL ?? '').replace(/\/api\/?$/, '');
   return web ? web.replace(/\/+$/, '') : null;
 }
+
+export interface CourierAssignedInput {
+  courierName: string;
+  storeName: string;
+  /** Números dos pedidos atribuídos agora, na ordem da rota. */
+  orderNumbers: number[];
+  /** Link do app do motoboy (/entregador/<token>). */
+  courierUrl: string;
+}
+
+/** Aviso para o motoboy quando a loja atribui pedidos a ele: leva o link do app de entregas. */
+export function courierAssignedMessage(m: CourierAssignedInput): string {
+  const hi = firstName(m.courierName);
+  const list = m.orderNumbers.map((n) => `#${n}`).join(', ');
+  const plural = m.orderNumbers.length > 1;
+  return (
+    `🛵 *Nova entrega na ${m.storeName}*\n\n${hi ? `Oi, ${hi}! ` : ''}` +
+    `${plural ? `Os pedidos ${list} foram atribuídos` : `O pedido ${list} foi atribuído`} a você.\n\n` +
+    `Abra seu app de entregas, confira e toque em *Confirmar retirada* quando pegar no balcão:\n${m.courierUrl}`
+  );
+}

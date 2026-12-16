@@ -53,6 +53,17 @@ interface Overview {
   serverTime: string;
   queue: PanelOrder[];
   batches: PanelBatch[];
+  /** WhatsApp da loja: sem ele o cliente não recebe o status e o motoboy não recebe o link. */
+  whatsapp?: { available: boolean; connected: boolean; notifyEnabled: boolean };
+}
+type CourierNotice = 'SENT' | 'NO_PHONE' | 'NO_WHATSAPP' | 'FAILED';
+
+/** O que o painel mostra depois de atribuir, conforme o link saiu ou não para o motoboy. */
+function noticeText(name: string, n: CourierNotice): { ok: boolean; text: string } {
+  if (n === 'SENT') return { ok: true, text: `Link das entregas enviado para o WhatsApp de ${name}.` };
+  if (n === 'NO_PHONE') return { ok: false, text: `Pedido atribuído, mas o celular de ${name} não parece um WhatsApp válido. Corrija o cadastro ou mande o link manualmente (aba Motoboys › Copiar link).` };
+  if (n === 'NO_WHATSAPP') return { ok: false, text: `Pedido atribuído, mas o WhatsApp da loja está desconectado: o link não foi para ${name}. Conecte o WhatsApp ou mande o link manualmente.` };
+  return { ok: false, text: `Pedido atribuído, mas o link não saiu para ${name}. Mande o link manualmente (aba Motoboys › Copiar link).` };
 }
 
 const hhmm = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
@@ -88,6 +99,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const loading = useRef(false);
   const active = couriers.filter((c) => c.active);
 
@@ -129,6 +141,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
 
   async function act(fn: () => Promise<unknown>) {
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
       await fn();
@@ -263,6 +276,18 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
       </div>
       {!online && <ErrorBox message="Sem conexão com o servidor. Os dados podem estar desatualizados; nada é confirmado até o servidor responder." />}
       <ErrorBox message={error} />
+      {data.whatsapp && (!data.whatsapp.connected || !data.whatsapp.notifyEnabled) && (
+        <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
+          <b>⚠ WhatsApp da loja {data.whatsapp.connected ? 'com os avisos desligados' : 'desconectado'}.</b> Os clientes não estão recebendo o status da entrega e os
+          motoboys não recebem o link. {data.whatsapp.connected ? 'Religue os avisos' : 'Leia o QR Code de novo'} em <b>Cardápio › Loja online › WhatsApp</b>.
+        </div>
+      )}
+      {notice && (
+        <p className={`rounded-xl p-3 text-sm ${notice.ok ? 'bg-emerald-50 text-emerald-800' : 'border border-amber-300 bg-amber-50 text-amber-900'}`} role="status">
+          {notice.ok ? '✅ ' : '⚠ '}
+          {notice.text}
+        </p>
+      )}
 
       <div className="grid gap-3 xl:grid-cols-4 md:grid-cols-2">
         {column(
@@ -305,8 +330,9 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
                   disabled={busy || !courierId || selected.size === 0}
                   onClick={() =>
                     act(async () => {
-                      await api('/entregas/batches', { method: 'POST', tenant: true, body: { courierId, orderIds: [...selected] } });
+                      const r = await api<{ courierNotice?: CourierNotice }>('/entregas/batches', { method: 'POST', tenant: true, body: { courierId, orderIds: [...selected] } });
                       setSelected(new Set());
+                      if (r.courierNotice) setNotice(noticeText(active.find((c) => c.id === courierId)?.name ?? 'o motoboy', r.courierNotice));
                     })
                   }
                 >
@@ -341,7 +367,11 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
                           disabled={busy}
                           onChange={(e) => {
                             const to = e.target.value;
-                            if (to) void act(() => api(`/entregas/orders/${o.id}/reassign`, { method: 'POST', tenant: true, body: { courierId: to } }));
+                            if (to)
+                              void act(async () => {
+                                const r = await api<{ courierNotice?: CourierNotice }>(`/entregas/orders/${o.id}/reassign`, { method: 'POST', tenant: true, body: { courierId: to } });
+                                if (r.courierNotice) setNotice(noticeText(active.find((c) => c.id === to)?.name ?? 'o motoboy', r.courierNotice));
+                              });
                           }}
                         >
                           <option value="">Trocar motoboy</option>

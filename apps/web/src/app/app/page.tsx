@@ -8,6 +8,7 @@ import { ChartArt, PhoneArt, PizzaArt, RouteArt } from '@/components/slide-art';
 import { Icon, type IconName } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from './tenant-context';
+import { DigitalMenuCard } from './digital-menu-card';
 
 interface OrderRow {
   id: string;
@@ -198,6 +199,8 @@ export default function RestaurantHome() {
           </Link>
         )}
       </div>
+
+      {hasMenu && <DigitalMenuCard key={tenant.id} />}
 
       <HeroSlides slides={slides} />
 

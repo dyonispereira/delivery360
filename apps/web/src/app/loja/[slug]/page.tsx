@@ -239,7 +239,9 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     : data.categories;
   const canSchedule = !!store.schedule?.days.length;
   // Loja fechada que agenda: o cliente monta o pedido e escolhe o horário no carrinho.
-  const canOrder = !!mesa || store.isOpen || canSchedule;
+  // Fechada pelo botão da Home: o cardápio aparece, mas o site não finaliza pedido (a mesa pelo QR segue).
+  const paused = !mesa && !!store.digitalMenuPaused;
+  const canOrder = !!mesa || (!paused && (store.isOpen || canSchedule));
   const offerFor = (id: string) => data.offers.find((o) => o.productIds.includes(id));
   const combos = data.categories.flatMap((c) => c.products).filter((p) => p.isCombo && p.available);
   const storeWide = data.offers.filter((o) => o.productIds.length === 0);
@@ -249,7 +251,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
       {tab === 'inicio' ? (
         <>
           {mesa && <MesaBar token={mesa.token} info={mesa.info} onInfo={(info) => setMesa({ ...mesa, info })} />}
-          <StoreHeader store={store} />
+          <StoreHeader store={store} paused={paused} />
 
           {last && (
             <section className="px-4 pt-4" aria-label="Seu último pedido">
@@ -502,7 +504,14 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         <MyOrders slug={slug} past={past} canOrder={canOrder} storeName={store.displayName} onReorder={reorder} />
       )}
 
-      {count > 0 && !checkout && (
+      {paused && !checkout && (
+        <div className="fixed inset-x-0 bottom-16 z-20 px-3">
+          <p className="mx-auto w-full max-w-2xl rounded-2xl bg-red-600 px-4 py-3.5 text-center text-sm font-semibold text-white shadow-lg" role="status">
+            Loja fechada para pedidos pelo cardápio digital. Você pode ver o cardápio; os pedidos voltam quando a loja abrir.
+          </p>
+        </div>
+      )}
+      {count > 0 && !checkout && !paused && (
         <div className="fixed inset-x-0 bottom-16 z-20 px-3">
           <button
             className="mx-auto flex w-full max-w-2xl items-center justify-between rounded-2xl bg-[var(--brand)] px-4 py-3.5 font-semibold text-white shadow-lg"
@@ -693,7 +702,7 @@ function ProductImage({ product, className }: { product: PublicProduct; classNam
   );
 }
 
-function StoreHeader({ store }: { store: PublicStore['store'] }) {
+function StoreHeader({ store, paused }: { store: PublicStore['store']; paused: boolean }) {
   const [copied, setCopied] = useState(false);
   const share = async () => {
     const url = window.location.href.split('?')[0];
@@ -746,12 +755,19 @@ function StoreHeader({ store }: { store: PublicStore['store'] }) {
           {store.minOrderCents > 0 && <span>Pedido mínimo {formatBRL(store.minOrderCents)}</span>}
         </p>
         {store.description && <p className="mt-2 text-sm text-zinc-600">{store.description}</p>}
-        <p
-          className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${store.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
-        >
-          <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
-          {store.isOpen ? 'Aberto agora' : store.opensAt ? `Fechado · abre ${opensLabel(store.opensAt)}` : 'Fechado no momento'}
-        </p>
+        {paused ? (
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-sm font-semibold text-red-700" role="status">
+            <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+            Loja fechada para pedidos pelo cardápio digital
+          </p>
+        ) : (
+          <p
+            className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${store.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
+          >
+            <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
+            {store.isOpen ? 'Aberto agora' : store.opensAt ? `Fechado · abre ${opensLabel(store.opensAt)}` : 'Fechado no momento'}
+          </p>
+        )}
         {!!store.schedule?.days.length && (
           <p className="ml-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700">
             🗓️ {store.isOpen ? 'Também agenda pedidos' : `Agende para ${store.schedule.days[0].label.toLowerCase()} a partir das ${hourLabel(store.schedule.days[0].slots[0])}`}
