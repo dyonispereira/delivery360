@@ -36,6 +36,7 @@ import { customerSecret, readCustomerToken } from './customer-session';
 import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
+import { reactivationPlan, REACTIVATED_NOTE } from './order-reactivate';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
@@ -1731,6 +1732,55 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       }
       if (to === 'CANCELLED') await refundOrderPoints(tx, orderId);
       await closeBatchIfDone(tx, order.batchId);
+      return tx.order.findUniqueOrThrow({ where: { id: orderId } });
+    });
+  }
+
+  /**
+   * Reativa um pedido cancelado por engano (dono ou gerente). Volta para a etapa em que estava; quem já estava
+   * pronto ou na rua volta como Pronto e sem motoboy, para ser distribuído de novo no Painel Motoboy.
+   * O financeiro, o estoque e os pontos voltam pelo evento `pedido.reativado`. A NFC-e cancelada não volta.
+   */
+  async reactivate(tenantId: string, userId: string, orderId: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, tenantId },
+      select: {
+        id: true, number: true, status: true, type: true, channel: true, totalCents: true, batchId: true,
+        statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true } },
+        payments: { where: { status: { in: ['PAID', 'REFUNDED'] } }, select: { id: true }, take: 1 },
+      },
+    });
+    if (!order) throw new NotFoundException('Pedido não encontrado.');
+    const plan = reactivationPlan({
+      status: order.status, type: order.type, channel: order.channel, history: order.statusHistory,
+      paidOnline: order.payments.length > 0, now: new Date(),
+    });
+    if (!plan.ok) throw new ConflictException(plan.reason);
+    const [user, nfce] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }),
+      this.prisma.fiscalDocument.findFirst({ where: { tenantId, orderId, status: 'CANCELLED' }, select: { id: true } }),
+    ]);
+    const note = [
+      `${REACTIVATED_NOTE}${user?.name ? ` por ${user.name}` : ''}`,
+      order.batchId && plan.to === 'READY' ? 'atribua o motoboy de novo' : null,
+      nfce ? 'a NFC-e cancelada não volta: emita outra se precisar' : null,
+    ].filter(Boolean).join(' · ');
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.order.updateMany({
+        where: { id: orderId, status: 'CANCELLED' },
+        // Sai do lote antigo (já fechado no cancelamento) para ir de novo à lista "para despachar".
+        data: { status: plan.to, batchId: null, pickedUpAt: null, pickedUpCourierId: null, deliveryCodeFails: 0 },
+      });
+      if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
+      await tx.orderStatusHistory.create({ data: { orderId, status: plan.to, userId, note } });
+      await this.audit.log(
+        { tenantId, userId, action: 'order.reactivate', entity: 'order', entityId: orderId, before: { status: 'CANCELLED' }, after: { status: plan.to } },
+        tx,
+      );
+      await this.events.publish(tenantId, 'pedido.reativado', { orderId, to: plan.to, totalCents: order.totalCents }, tx);
+      // Pontos e cashback usados no pedido: o cancelamento devolveu; reativado, o uso vale de novo.
+      await tx.loyaltyTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
+      await tx.cashbackTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
       return tx.order.findUniqueOrThrow({ where: { id: orderId } });
     });
   }
