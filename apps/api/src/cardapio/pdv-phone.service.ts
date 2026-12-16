@@ -66,8 +66,9 @@ export class PdvPhoneService {
       city: store.city,
       minOrderCents: store.minOrderCents,
       zones,
-      // Pagar agora só com a conta Asaas ligada; pagar no local segue as formas que a loja aceita.
-      methods: store.paymentMethods.filter((m) => (online(m) ? !!gateway : m !== 'APP_ONLINE')),
+      // Pagar agora (Pix ou link do cartão) só com a conta Asaas ligada. Pagar no local sempre: o caixa recebe
+      // dinheiro e maquininha, mesmo que o cardápio online da loja não ofereça essas formas.
+      methods: (['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as PaymentMethod[]).filter((m) => (online(m) ? !!gateway : true)),
       requiresDocument: !!gateway?.requiresDocument,
     };
   }
