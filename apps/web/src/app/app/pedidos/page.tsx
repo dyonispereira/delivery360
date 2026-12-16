@@ -157,7 +157,7 @@ export default function PainelPedidosPage() {
                 title="Ver detalhes da entrega"
               >
                 <b>#{o.number}</b>
-                <ChannelTag channel={o.channel} code={o.externalCode} />
+                <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} />
                 <span className="flex-1">{o.customerName}</span>
                 {o.ratingStore && <Stars value={o.ratingStore} size="text-sm" />}
                 <span>{formatBRL(o.totalCents)}</span>
@@ -219,7 +219,7 @@ function OrderCard({
       <header className="flex items-start justify-between gap-2">
         <div>
           <div className="text-lg font-bold">
-            #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} className="align-middle" />
+            #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" />
           </div>
           <div className="text-sm font-medium">{o.customerName}</div>
           {o.ticket && <div className="mt-0.5 inline-block rounded bg-zinc-900 px-1.5 py-0.5 text-sm font-black text-white">Senha {o.ticket}</div>}

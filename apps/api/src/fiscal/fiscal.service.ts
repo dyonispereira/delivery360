@@ -173,7 +173,7 @@ export class FiscalService {
         changeCents: order.counterPayments.reduce((s, p) => s + p.changeCents, 0),
         document,
         customerName: order.customerName,
-        origin: orderOrigin(order.type, order.channel, !!order.totemId),
+        origin: orderOrigin(order.type, order.channel, !!order.totemId, !!order.viaPhone),
       });
     } catch (e) {
       if (e instanceof FiscalError) throw new BadRequestException(e.message);
@@ -331,7 +331,7 @@ export class FiscalService {
     return {
       kind: useFiscal ? 'NFCE' : 'NAO_FISCAL',
       orderId: order.id,
-      origin: orderOrigin(order.type, order.channel, !!order.totemId),
+      origin: orderOrigin(order.type, order.channel, !!order.totemId, !!order.viaPhone),
       number: order.number,
       ticketLine: totemTicketLine(order),
       test: useFiscal ? doc!.environment !== 'PRODUCAO' : false,

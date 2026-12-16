@@ -27,7 +27,7 @@ describe('indicadores de vendas', () => {
 
   it('lista todas as origens na ordem fixa, com participação', () => {
     const rows = byOrigin([sale('2026-11-02T15:00:00Z', 'iFood', 3000), sale('2026-11-02T15:00:00Z', 'PDV (balcão)', 1000)]);
-    expect(rows.map((r) => r.origin)).toEqual(['PDV (balcão)', 'Cardápio Digital', 'Salão', 'Totem (autoatendimento)', 'iFood', '99Food', 'Keeta']);
+    expect(rows.map((r) => r.origin)).toEqual(['PDV (balcão)', 'Telefone', 'Cardápio Digital', 'Salão', 'Totem (autoatendimento)', 'iFood', '99Food', 'Keeta']);
     expect(rows.find((r) => r.origin === 'iFood')).toMatchObject({ orders: 1, revenueCents: 3000, sharePct: 75 });
     expect(rows.find((r) => r.origin === 'Keeta')).toMatchObject({ orders: 0, sharePct: 0 });
   });

@@ -278,7 +278,12 @@ function Who({ o }: { o: BoardOrder }) {
         <span className="rounded bg-amber-400 px-2 py-0.5 text-base font-black text-black">Senha {o.ticket} · {o.consumption === 'EAT_IN' ? 'Comer aqui' : 'Levar'}</span>
       ) : (
         <>
-          {o.customerName.split(' ')[0]} · {o.type === 'DELIVERY' ? 'Entrega' : o.type === 'COUNTER' ? 'Balcão' : 'Retirada'}
+          {o.type === 'DELIVERY' || o.type === 'PICKUP' ? (
+            <span className={`mr-1 rounded px-2 py-0.5 text-base font-black ${o.type === 'DELIVERY' ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-black'}`}>
+              {o.type === 'DELIVERY' ? 'ENTREGA' : 'RETIRADA'}
+            </span>
+          ) : null}
+          {o.customerName.split(' ')[0]}{o.type === 'COUNTER' ? ' · Balcão' : ''}
         </>
       )}
     </div>
@@ -320,7 +325,7 @@ function StationCard(props: {
     <article className="flex flex-col overflow-hidden rounded-xl bg-zinc-800">
       <header className={`flex items-center justify-between px-4 py-2 ${started ? 'bg-amber-500 text-zinc-900' : 'bg-red-600'}`}>
         <span className="text-2xl font-black">
-          #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} className="align-middle text-sm" />
+          #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle text-sm" />
         </span>
         <span className="text-right text-sm font-bold">
           {started ? 'EM PREPARO' : 'NOVO'}
@@ -382,7 +387,7 @@ function KitchenCard(props: {
     <article className="flex flex-col overflow-hidden rounded-xl bg-zinc-800">
       <header className={`flex items-center justify-between px-4 py-2 ${header}`}>
         <span className="text-2xl font-black">
-          #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} className="align-middle text-sm" />
+          #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle text-sm" />
         </span>
         <span className="text-right text-sm font-bold">
           {label}

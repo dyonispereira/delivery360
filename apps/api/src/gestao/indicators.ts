@@ -7,7 +7,7 @@
 const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
 
 /** Ordem fixa das origens na tela (os nomes saem de `orderOrigin()`). */
-export const ORIGINS = ['PDV (balcão)', 'Cardápio Digital', 'Salão', 'Totem (autoatendimento)', 'iFood', '99Food', 'Keeta'] as const;
+export const ORIGINS = ['PDV (balcão)', 'Telefone', 'Cardápio Digital', 'Salão', 'Totem (autoatendimento)', 'iFood', '99Food', 'Keeta'] as const;
 
 export const WEEKDAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'] as const;
 

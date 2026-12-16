@@ -28,6 +28,13 @@ interface CourierOrder {
   channel?: SalesChannel;
   externalCode?: string | null;
   appCode?: boolean;
+  /** Pedido por telefone: número inteiro para contato, cidade e CEP. */
+  viaPhone?: boolean;
+  contactPhone?: string | null;
+  addressCity?: string | null;
+  addressPostalCode?: string | null;
+  /** Situação do pagamento calculada pelo servidor (pago ou quanto cobrar, com o troco). */
+  payment?: { paid: boolean; label: string; toCollectCents: number; changeCents: number; methodLabel: string };
 }
 interface CourierView {
   courier: { name: string };
@@ -37,6 +44,14 @@ interface CourierView {
 
 /** O que o motoboy precisa receber na porta. */
 function toCollect(o: CourierOrder): { text: string; tone: string } {
+  if (o.payment) {
+    const p = o.payment;
+    if (p.paid) return { text: 'Pago. Não cobrar.', tone: 'bg-emerald-100 text-emerald-900' };
+    if (!p.toCollectCents) return { text: `${p.label}. Não cobrar: fale com a loja.`, tone: 'bg-zinc-100 text-zinc-800' };
+    const how = o.paymentMethod === 'CASH_ON_DELIVERY' ? 'em dinheiro' : 'na maquininha (cartão ou Pix)';
+    const change = p.changeCents ? ` · troco para ${formatBRL(o.changeForCents ?? 0)} (levar ${formatBRL(p.changeCents)})` : '';
+    return { text: `Cobrar ${formatBRL(p.toCollectCents)} ${how}${change}`, tone: 'bg-amber-100 text-amber-900' };
+  }
   if (o.paymentMethod === 'PIX' || o.paymentMethod === 'CREDIT_CARD' || o.paymentMethod === 'APP_ONLINE') return { text: 'Já pago pelo app. Não cobrar.', tone: 'bg-emerald-100 text-emerald-900' };
   if (o.paymentMethod === 'CARD_ON_DELIVERY') return { text: `Cobrar ${formatBRL(o.totalCents)} na maquininha`, tone: 'bg-amber-100 text-amber-900' };
   const change = o.changeForCents ? ` · troco para ${formatBRL(o.changeForCents)} (levar ${formatBRL(o.changeForCents - o.totalCents)})` : '';
@@ -298,7 +313,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
         const expanded = first || expandedOrder === o.id;
         const street = [o.addressStreet, o.addressNumber].filter(Boolean).join(', ');
         const addr = [street, o.addressComplement].filter(Boolean).join(' · ');
-        const dest = encodeURIComponent([street, o.deliveryZoneName, data.store?.city].filter(Boolean).join(', '));
+        const dest = encodeURIComponent([street, o.deliveryZoneName, o.addressCity || data.store?.city].filter(Boolean).join(', '));
         // Rota a partir de onde o motoboy está até o cliente (o app de mapas usa a posição atual como origem).
         const maps = `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
         const waze = `https://waze.com/ul?q=${dest}&navigate=yes`;
@@ -334,7 +349,8 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
                   <div>
                   <div className="text-lg font-black leading-tight">{o.customerName}</div>
                   <div className="text-xs text-zinc-500">
-                    {o.channel && o.channel !== 'LOJA' ? `${CHANNEL_LABELS[o.channel]}${o.externalCode ? ` ${o.externalCode}` : ''} · ` : ''}Tel.: {o.phoneHint}
+                    {o.channel && o.channel !== 'LOJA' ? `${CHANNEL_LABELS[o.channel]}${o.externalCode ? ` ${o.externalCode}` : ''} · ` : ''}
+                    {o.contactPhone ? <a href={`tel:${o.contactPhone}`} className="font-semibold text-orange-700 underline">Tel.: {o.contactPhone}</a> : <>Tel.: {o.phoneHint}</>}
                   </div>
                   </div>
                 </div>
@@ -344,6 +360,7 @@ export default function EntregadorPage({ params }: { params: Promise<{ token: st
                 <Icon name="pin" className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
                 <div>
                 <div className="font-semibold">{addr || 'Endereço não informado'}</div>
+                {(o.addressCity || o.addressPostalCode) && <div className="text-zinc-600">{[o.deliveryZoneName, o.addressCity || data.store?.city, o.addressPostalCode && `CEP ${o.addressPostalCode.replace(/^(\d{5})(\d{3})$/, '$1-$2')}`].filter(Boolean).join(' · ')}</div>}
                 {o.addressReference && <div className="text-zinc-500">Ref.: {o.addressReference}</div>}
                 {o.notes && <div className="mt-1 font-medium text-amber-700">Obs.: {o.notes}</div>}
                 </div>

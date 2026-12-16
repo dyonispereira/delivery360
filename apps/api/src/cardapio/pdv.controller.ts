@@ -4,7 +4,8 @@ import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../acces
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { receiptPdf } from '../fiscal/receipt-pdf';
-import { CancelSaleDto, CashMovementDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
+import { CancelSaleDto, CashMovementDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
+import { PdvPhoneService } from './pdv-phone.service';
 import { PdvService } from './pdv.service';
 import { PdvPixService } from './pdv-pix.service';
 import { TotemService } from './totem.service';
@@ -23,7 +24,45 @@ export class PdvController {
     private readonly fiscal: FiscalService,
     private readonly totem: TotemService,
     private readonly pix: PdvPixService,
+    private readonly phone: PdvPhoneService,
   ) {}
+
+  // ---------- Pedido por telefone: retirada no balcão ou entrega ----------
+
+  @Get('telefone/opcoes')
+  phoneOptions(@CurrentTenant() t: TenantContext) {
+    return this.phone.options(t.tenantId);
+  }
+
+  @Post('telefone/previa')
+  phoneQuote(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PhoneQuoteDto) {
+    return this.phone.quote(t.tenantId, u.id, dto);
+  }
+
+  @Get('telefone/cliente')
+  phoneCustomer(@CurrentTenant() t: TenantContext, @Query('telefone') phone?: string) {
+    return this.phone.customer(t.tenantId, phone ?? '').then((c) => ({ customer: c }));
+  }
+
+  @Get('telefone/pedidos')
+  phoneList(@CurrentTenant() t: TenantContext) {
+    return this.phone.list(t.tenantId);
+  }
+
+  @Post('telefone/pedidos')
+  phoneCreate(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PhoneOrderDto) {
+    return this.phone.create(t.tenantId, u.id, dto);
+  }
+
+  @Post('telefone/pedidos/:id/receber')
+  phoneReceive(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: PhoneReceiveDto) {
+    return this.phone.receive(t.tenantId, u.id, id, dto);
+  }
+
+  @Post('telefone/pedidos/:id/pagar-no-local')
+  phoneSwitch(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: PhoneSwitchDto) {
+    return this.phone.switchToOnSite(t.tenantId, u.id, id, dto.method, dto.changeForCents);
+  }
 
   // ---------- Pix no balcão: QR Code na tela do caixa, a venda fecha quando o Pix cai ----------
 

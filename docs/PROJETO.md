@@ -234,7 +234,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - **Pix com QR Code** (loja com Asaas conectado): o caixa gera o QR na tela (`PdvPixCharge`, conta Asaas da loja, **sem split**: a comissão vai na fatura mensal), confere pelo webhook e por consulta a cada 5 s, e a venda fecha sozinha quando o Pix cai. "Já recebi por fora" registra sem QR. Sem Asaas, o Pix só é registrado.
 - **Depois de finalizar:** volta direto para nova venda; aviso no topo com troco, Imprimir cupom e Ver PDF. Impressão automática é opcional (Configurações > Impressoras, desligada por padrão).
 - **Cupom:** em cada venda, **não fiscal ou NFC-e**. Sai na térmica (58 ou 80 mm, com vias e rodapé) e em **PDF**.
-- **Origem em todo cupom:** PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta.
+- **Origem em todo cupom:** PDV (balcão), Telefone, Cardápio Digital, Salão, Totem, iFood, 99Food ou Keeta.
 - **Impressoras (PR #84):** o dono escolhe o modelo do caixa e da cozinha numa lista pronta (`shared/printers.ts`: Epson TM-T20, Elgin i9/i8, Bematech MP-4200 TH/MP-100S TH, Daruma DR800, Tanca TP-650, Sweda SI-300, Control iD Print iD, Knup KP-IM607 58 mm + genéricas). O perfil traz papel, colunas, guilhotina, gaveta, acentos (CP850/CP860) e dica de driver; botão "Imprimir página de teste". Impressão hoje: janela do navegador (driver do fabricante); comandos ESC/POS já prontos (`escposDocument`) para a futura impressão direta sem janela (programinha no caixa), que também vai abrir a gaveta.
 - **NFC-e:**
   - dados fiscais (CNPJ, IE, UF, regime, CSC, série, NCM/CFOP/CSOSN padrão e por produto);
@@ -242,6 +242,18 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
   - emissor **Focus NFe** (PR #86): emitir, consultar (nota que ficou "processando") e cancelar; token da empresa por loja (cifrado) ou token geral `FOCUS_NFE_TOKEN_HOMOLOG/PROD`; CNPJ, certificado A1 e CSC ficam no cadastro da empresa na Focus. Guia: `docs/nfce-focus.md`;
   - **emissor simulado** continua para teste sem certificado.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
+- **Pedido por telefone (PR #147):** no Vender, o atendente escolhe Balcão (atalho de sempre), Telefone · Retirada ou
+  Telefone · Entrega. Origem (`Order.viaPhone` → "Telefone") e modalidade (`type` PICKUP/DELIVERY) são separadas.
+  Usa o mesmo caminho do pedido do cardápio (`createPublicOrder(..., staff)`): preço, taxa por bairro/distância, cupom,
+  Pix/link seguro pelo Asaas (só entra na cozinha depois do webhook) ou pagar no local com troco. Não trava pelo horário
+  da loja e não agenda. Entrega exige nome, telefone, rua, número e bairro (`shared/phone-order.ts`); CPF opcional,
+  conferido; cidade/UF em `Order.addressCity`; o último endereço do cliente aparece para o atendente confirmar.
+  Cozinha mostra ENTREGA/RETIRADA e a etiqueta Telefone; pronto de entrega = "Aguardando motoboy" na tela Entregas.
+  Motoboy vê o telefone inteiro (só no pedido por telefone), cidade, CEP, referência e "Pago" ou "Cobrar R$ X" com troco
+  (`paymentSituation`). Pago no local **não baixa ao entregar**: o caixa registra em PDV > Pedidos por telefone > Receber
+  (retirada ou prestação de contas do motoboy), com forma efetiva, troco e quem recebeu (`CounterPayment` no caixa
+  aberto, evento `pedido.recebido_no_local` baixa o 1.2; não lança 1.8). Pix não pago pode virar "pagar no local"
+  (cancela a cobrança no Asaas antes). Cancelar depois de receber gera devolução 2.5.
 
 ---
 
@@ -341,6 +353,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #86 | NFC-e real pela Focus NFe (homologação validada em 02/12) |
 | #90 | Cardápio: adicionais sem janelas do navegador |
 | #91 | PDV: pagamento único por padrão, volta para nova venda, Pix com QR Code no caixa (Asaas da loja, sem split) |
+| #147 | Pedido por telefone no PDV: retirada e entrega, origem Telefone, taxa, Pix/link ou pagar no local, Aguardando motoboy, cobrança no app do motoboy, recebimento no caixa |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
 
 ---

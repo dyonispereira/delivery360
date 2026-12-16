@@ -24,3 +24,4 @@ export * from './whatsapp-ads';
 export * from './sales-visits';
 export * from './customer-consent';
 export * from './production';
+export * from './phone-order';

@@ -21,7 +21,7 @@ import { CommissionBillingService } from '../comissao/commission-billing.service
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { PdvPixService } from './pdv-pix.service';
 import { AsaasError } from '../payments/asaas.client';
-import { CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
+import { AddressInputDto, CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
 import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
@@ -47,6 +47,12 @@ const CONFIRM_TO_USE = 'Confirme seu WhatsApp com o código para usar seus ponto
 
 /** Pagamentos que dependem de confirmação do gateway antes de o pedido entrar na operação. */
 const ONLINE_METHODS: PaymentMethod[] = ['PIX', 'CREDIT_CARD'];
+
+/** Atendente que lançou o pedido por telefone no PDV. */
+export interface PhoneStaff {
+  userId: string;
+  name: string | null;
+}
 
 /** Cobrança vencida que não deu para conferir no gateway: depois deste tempo, o pedido é cancelado mesmo assim. */
 const EXPIRE_GRACE_MS = 24 * 3_600_000;
@@ -858,12 +864,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Conta do carrinho antes de fechar: subtotal, taxa, promoções e cupom, calculados pelo servidor. */
-  async quotePublicOrder(slug: string, dto: QuoteOrderDto, customerToken?: string) {
-    const store = await this.findPublicStore(slug);
+  async quotePublicOrder(slug: string, dto: QuoteOrderDto & { address?: Partial<AddressInputDto> }, customerToken?: string, staff?: PhoneStaff) {
+    const store = this.forStaff(await this.findPublicStore(slug), staff);
     const phone = dto.phone ? normalizePhone(dto.phone) : null;
     const confirmed = !!phone && readCustomerToken(customerToken, store.tenantId, customerSecret()) === phone;
     // Antes de escolher o bairro a taxa ainda não existe: calcula sem ela.
-    const location = { lat: dto.lat, lng: dto.lng };
+    // Pedido por telefone na taxa por distância: o ponto sai do endereço digitado (o atendente não tem o GPS do cliente).
+    const location = staff && dto.type === 'DELIVERY' ? await this.staffPoint(slug, store, { ...dto, ...dto.address }) : { lat: dto.lat, lng: dto.lng };
     const zoneless = dto.type === 'DELIVERY' && !dto.zoneId && !(isGeoPoint(location) && this.publicDistance(store));
     const { priced, coupon, boost, loyalty, totalCents, distance } = await this.quoteFor(store, { ...dto, location, confirmed }, phone, zoneless);
     return {
@@ -893,22 +900,48 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async createPublicOrder(slug: string, dto: CreateOrderDto) {
-    const store = await this.findPublicStore(slug);
+  /**
+   * Pedido por telefone: o atendente lança no PDV pela mesma regra do cardápio (preço, taxa, cupom,
+   * Pix/cartão online ou pagar no local). Se a ligação está acontecendo, a loja está atendendo:
+   * não trava pelo horário. Agendamento e fidelidade por código ficam só no cardápio.
+   */
+  private forStaff<S extends { isOpen: boolean }>(store: S, staff?: PhoneStaff): S {
+    return staff ? { ...store, isOpen: true } : store;
+  }
+
+  /** Taxa por distância no pedido por telefone: localiza o endereço digitado no mapa. Sem mapa ou não achado: erro claro. */
+  private async staffPoint(
+    slug: string,
+    store: Awaited<ReturnType<OrdersService['findPublicStore']>>,
+    a: { lat?: number; lng?: number; street?: string; number?: string; neighborhood?: string; postalCode?: string },
+  ): Promise<Partial<GeoPoint>> {
+    if (isGeoPoint({ lat: a.lat, lng: a.lng })) return { lat: a.lat, lng: a.lng };
+    if (!this.publicDistance(store) || !a.street?.trim() || !a.number?.trim()) return { lat: undefined, lng: undefined };
+    const fee = await this.deliveryFee(slug, { street: a.street, number: a.number, neighborhood: a.neighborhood, postalCode: a.postalCode });
+    return { lat: fee.lat, lng: fee.lng };
+  }
+
+  async createPublicOrder(slug: string, dto: CreateOrderDto, staff?: PhoneStaff) {
+    const store = this.forStaff(await this.findPublicStore(slug), staff);
     const tenantId = store.tenantId;
 
     // Bloqueio por atraso na fatura da Restora360: só se ligado no admin (desligado por padrão).
-    if (await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
+    if (!staff && await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     // Mesmo pedido mandado de novo (a resposta se perdeu, toque duplo): devolve o que já foi criado, sem outro Pix.
-    const requestKey = dto.requestKey ? `loja:${phone}:${dto.requestKey}` : null;
+    const requestKey = dto.requestKey ? `${staff ? 'fone' : 'loja'}:${phone}:${dto.requestKey}` : null;
     const repeated = await this.orderByRequestKey(tenantId, requestKey);
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
+    if (staff && dto.scheduledFor) throw new BadRequestException('Pedido por telefone sai para agora. Para agendar, use o cardápio digital.');
     const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);
 
-    const checked = dto.type === 'DELIVERY' && dto.address ? await this.checkedLocation(store, dto.address) : null;
+    const checked = dto.type === 'DELIVERY' && dto.address
+      ? staff
+        ? { point: await this.staffPoint(slug, store, dto.address), unverified: false }
+        : await this.checkedLocation(store, dto.address)
+      : null;
     const location = checked?.point ?? null;
     // Número confirmado pelo WhatsApp: só assim usa pontos e cashback (e muda um cadastro que já existe).
     const verified = readCustomerToken(dto.customer.token, tenantId, customerSecret()) === phone;
@@ -995,6 +1028,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           addressComplement: dto.type === 'DELIVERY' ? dto.address!.complement?.trim() || null : null,
           addressPostalCode: dto.type === 'DELIVERY' ? dto.address?.postalCode?.replace(/\D/g, '') : null,
           addressReference: dto.type === 'DELIVERY' ? dto.address!.reference?.trim() || null : null,
+          addressCity: dto.type === 'DELIVERY' ? dto.address!.city?.trim() || null : null,
+          viaPhone: !!staff,
+          customerDocument: staff ? document : null,
+          waiterName: staff?.name ?? null,
           deliveryZoneId: priced.zone?.id ?? null,
           // Taxa por distância: o bairro é o que o cliente digitou; o ponto já serve para o mapa do motoboy.
           deliveryZoneName: priced.zone?.name ?? (distance ? dto.address?.neighborhood?.trim() || null : null),
@@ -1045,8 +1082,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           statusHistory: {
             create: {
               status,
+              userId: staff?.userId ?? null,
               note: [
-                online ? 'Aguardando pagamento' : 'Pagamento na entrega',
+                staff ? `Pedido por telefone${staff.name ? ` · ${staff.name}` : ''}` : null,
+                online ? 'Aguardando pagamento' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
                 scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor)}` : null,
                 checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
               ].filter(Boolean).join(' · '),

@@ -61,7 +61,7 @@ export function stationTicketHtml(o: BoardOrder, station: ProductionStation, sto
     <div class="st">${STATION_LABELS[station].toUpperCase()}</div>
     ${copy > 1 ? `<div class="rp">REIMPRESSÃO (${copy}ª via)</div>` : ''}
     <h1>PEDIDO #${o.number}</h1>
-    <div class="c"><b>Origem: ${esc(orderOrigin(o.type, o.channel, !!o.totemId))}</b>${o.externalCode ? ` ${esc(o.externalCode)}` : ''}</div>
+    <div class="c"><b>Origem: ${esc(orderOrigin(o.type, o.channel, !!o.totemId, !!o.viaPhone))}</b>${o.externalCode ? ` ${esc(o.externalCode)}` : ''}</div>
     <div class="c">${when}</div><hr>
     ${whoHtml(o)}<hr>
     ${items}
@@ -78,7 +78,7 @@ export function cancelNoticeHtml(o: BoardOrder, station: ProductionStation, stor
     `<div class="c">${esc(storeName)}</div>
     <div class="st">${STATION_LABELS[station].toUpperCase()}</div>
     <h1>*** CANCELADO ***</h1><h1>PEDIDO #${o.number}</h1>
-    <div class="c"><b>Origem: ${esc(orderOrigin(o.type, o.channel, !!o.totemId))}</b></div><hr>
+    <div class="c"><b>Origem: ${esc(orderOrigin(o.type, o.channel, !!o.totemId, !!o.viaPhone))}</b></div><hr>
     ${whoHtml(o)}<hr>
     <div class="obs">NÃO PREPARAR:</div>
     ${lines.map((l) => `<div class="it">${l.quantity}x ${esc(l.name)}</div>`).join('')}`,

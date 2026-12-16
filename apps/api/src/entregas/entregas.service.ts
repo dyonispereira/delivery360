@@ -11,7 +11,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 
@@ -53,6 +53,7 @@ const orderSummary = {
   deliveryIssueAt: true,
   channel: true,
   externalCode: true,
+  viaPhone: true,
   createdAt: true,
 } satisfies Prisma.OrderSelect;
 
@@ -285,7 +286,15 @@ export class EntregasService {
       this.prisma.deliveryBatch.findMany({
         where: { courierId: courier.id, OR: [{ status: 'OUT' }, { status: 'DONE', finishedAt: { gte: since } }] },
         orderBy: [{ createdAt: 'asc' }, { number: 'asc' }],
-        include: { orders: { select: { ...orderSummary, customerPhone: true, deliveryCode: true }, orderBy: { number: 'asc' } } },
+        include: {
+          orders: {
+            select: {
+              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true,
+              payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
+            },
+            orderBy: { number: 'asc' },
+          },
+        },
       }),
     ]);
     return {
@@ -296,9 +305,13 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, ...o }) => ({
           ...o,
           phoneHint: maskPhone(customerPhone),
+          // Pedido por telefone: o motoboy vê o número inteiro para ligar se precisar.
+          contactPhone: o.viaPhone ? customerPhone : null,
+          // Pago (online confirmado, no app ou já recebido) ou quanto cobrar, com o troco.
+          payment: paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: payments[0]?.status ?? null, changeForCents: o.changeForCents, orderStatus: o.status }),
           // Pedido de app com código próprio: o cliente informa o código que o app mostrou para ele.
           appCode: !!deliveryCode,
           locked: deliveryCodeFails >= MAX_CODE_FAILS,
