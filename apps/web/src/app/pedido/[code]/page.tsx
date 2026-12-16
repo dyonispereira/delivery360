@@ -9,7 +9,11 @@ import { LiveMap } from '@/components/live-map';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
 import { LoyaltyOrderCard } from '@/components/loyalty';
 
-const DELIVERY_STEPS: OrderStatus[] = ['PAID', 'IN_PREPARATION', 'OUT_FOR_DELIVERY', 'COMPLETED'];
+const DELIVERY_STEPS: OrderStatus[] = ['PAID', 'IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED'];
+
+/** Nome da etapa para o cliente (entrega pronta = esperando o motoboy retirar). */
+const stepLabel = (s: OrderStatus, type: string) =>
+  s === 'COMPLETED' && type === 'PICKUP' ? 'Retirado' : s === 'READY' && type === 'DELIVERY' ? 'Pronto · aguardando motoboy' : s === 'OUT_FOR_DELIVERY' ? 'A caminho' : s === 'COMPLETED' ? 'Entregue' : ORDER_STATUS_LABELS[s];
 const PICKUP_STEPS: OrderStatus[] = ['PAID', 'IN_PREPARATION', 'READY', 'COMPLETED'];
 const FINAL: OrderStatus[] = ['COMPLETED', 'CANCELLED'];
 
@@ -47,17 +51,33 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
     }
   }
 
+  const [offline, setOffline] = useState(false);
   const load = useCallback(() => {
     api<OrderTracking>(`/public/orders/${encodeURIComponent(code)}`)
       .then((o) => {
         setOrder(o);
         setError(null);
+        setOffline(false);
       })
-      .catch((e: ApiError) => setError(e.status === 404 ? 'Pedido não encontrado.' : e.message));
+      .catch((e: ApiError) => {
+        // Sem sinal: mantém a última situação na tela e avisa; volta sozinho quando reconectar.
+        if (!e.status) setOffline(true);
+        else setError(e.status === 404 ? 'Pedido não encontrado.' : e.message);
+      });
   }, [code]);
 
   useEffect(() => {
     load();
+    // Ao voltar para a página ou reconectar, busca a situação atual no servidor.
+    const resume = () => {
+      if (!document.hidden) load();
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+    };
   }, [load]);
 
   // Atualiza sozinho enquanto o pedido está em andamento (mais rápido enquanto espera o PIX).
@@ -67,7 +87,8 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
     if (!order || (FINAL.includes(order.status) && !waitingTip)) return;
     // Mais rápido enquanto espera o PIX e enquanto o motoboy está a caminho (mapa ao vivo).
     const fast = order.status === 'AWAITING_PAYMENT' || order.status === 'OUT_FOR_DELIVERY' || waitingTip;
-    const t = setInterval(load, fast ? 5000 : 15000);
+    // Entrega em andamento também atualiza rápido, para a etapa avançar sem recarregar a página.
+    const t = setInterval(load, fast || order.type === 'DELIVERY' ? 5000 : 15000);
     return () => clearInterval(t);
   }, [order, load]);
 
@@ -92,6 +113,11 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
   if (!order) return <Spinner />;
 
   const steps = order.type === 'DELIVERY' ? DELIVERY_STEPS : PICKUP_STEPS;
+  /** Horário em que o pedido chegou na etapa (último registro dela no histórico). */
+  const stepTime = (s: OrderStatus) => {
+    const at = [...order.history].reverse().find((h) => h.status === s)?.createdAt;
+    return at ? new Date(at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : null;
+  };
   const current = steps.indexOf(order.status);
   const pix = order.paymentMethod === 'PIX' && order.payment;
   const card = order.paymentMethod === 'CREDIT_CARD' && order.payment;
@@ -114,8 +140,9 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
       <section className="card">
         <p className="text-sm text-zinc-500">Situação</p>
         <p className={`text-lg font-semibold ${order.status === 'CANCELLED' ? 'text-red-600' : ''}`}>
-          {expired ? 'Pagamento expirado' : order.type === 'PICKUP' && order.status === 'COMPLETED' ? 'Retirado' : ORDER_STATUS_LABELS[order.status]}
+          {expired ? 'Pagamento expirado' : stepLabel(order.status, order.type)}
         </p>
+        {offline && <p role="status" className="mt-1 text-xs font-medium text-red-700">Sem conexão. Atualizamos sozinhos assim que a internet voltar.</p>}
         {order.status !== 'AWAITING_PAYMENT' && order.status !== 'CANCELLED' && (
           <ol className="mt-4 space-y-3">
             {steps.map((s, i) => (
@@ -128,8 +155,9 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
                   {i < current || order.status === 'COMPLETED' ? '✓' : i + 1}
                 </span>
                 <span className={i <= current ? 'font-medium' : 'text-zinc-500'}>
-                  {s === 'COMPLETED' && order.type === 'PICKUP' ? 'Retirado' : ORDER_STATUS_LABELS[s]}
+                  {stepLabel(s, order.type)}
                 </span>
+                {i <= current && stepTime(s) && <span className="ml-auto text-xs text-zinc-500">{stepTime(s)}</span>}
               </li>
             ))}
           </ol>

@@ -98,6 +98,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/gestao': 'wallet',
     '/app/cardapio': 'menu',
     '/app/entregas': 'bike',
+    '/app/motoboy': 'bike',
     '/app/trafego': 'megaphone',
     '/app/faturas': 'shield',
   };
@@ -113,6 +114,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
           { href: '/app/cozinha', label: 'Cozinha' },
         ]
       : []),
+    ...(tenant.activeModules.includes('entregas') ? [{ href: '/app/motoboy', label: 'Painel Motoboy' }] : []),
     ...(tenant.activeModules.includes('pdv') ? [{ href: '/app/pdv', label: 'PDV (balcão)' }] : []),
     ...(tenant.activeModules.includes('salao') ? [{ href: '/app/salao', label: 'Salão (garçom)' }] : []),
     ...(tenant.activeModules.includes('cardapio') ? [{ href: '/app/fidelidade', label: 'Fidelidade' }] : []),

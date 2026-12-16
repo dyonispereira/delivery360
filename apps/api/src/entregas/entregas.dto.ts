@@ -20,6 +20,14 @@ export class CreateBatchDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @IsUUID('all', { each: true }) orderIds: string[];
 }
 
+export class PickupDto {
+  @IsArray() @ArrayMinSize(1, { message: 'Escolha os pedidos que você pegou.' }) @ArrayMaxSize(20) @IsUUID('all', { each: true }) orderIds: string[];
+}
+
+export class ReassignDto {
+  @IsUUID() courierId: string;
+}
+
 export class DeliverDto {
   @IsString() @Matches(/^\D*(\d\D*){4}$/, { message: 'Digite os 4 números.' }) code: string;
   @IsString() @MinLength(2, { message: 'Informe o nome de quem recebeu.' }) @MaxLength(80) receiverName: string;

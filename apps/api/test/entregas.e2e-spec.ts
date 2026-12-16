@@ -36,6 +36,15 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
   const staff = () => as(staffToken);
 
   /** Cria um pedido de entrega pago na entrega e já em preparo; devolve id e código de acompanhamento. */
+  /** Atribui ao motoboy, marca pronto e confirma a retirada (pelo app do motoboy ou, sem link, pelo painel). */
+  async function sendOut(courierId: string, orderIds: string[], token?: string) {
+    const batch = await staff().post('/entregas/batches').send({ courierId, orderIds }).expect(201);
+    for (const id of orderIds) await staff().patch(`/cardapio/orders/${id}/status`).send({ status: 'READY' });
+    if (token) await http().post(`/public/courier/${token}/pickup`).send({ orderIds }).expect(200);
+    else for (const id of orderIds) await staff().patch(`/cardapio/orders/${id}/status`).send({ status: 'OUT_FOR_DELIVERY' }).expect(200);
+    return batch.body;
+  }
+
   async function readyOrder(phone = '(11) 98765-4321') {
     const res = await http()
       .post(`/public/stores/${slug}/orders`)
@@ -92,7 +101,7 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     expect((await staff().get('/entregas/couriers')).body).toHaveLength(1);
   });
 
-  it('monta lote com pedidos prontos: saem para entrega com o motoboy', async () => {
+  it('atribuir não tira o pedido do restaurante; só a retirada confirmada pelo motoboy põe a caminho', async () => {
     const a = await readyOrder();
     const b = await readyOrder('(11) 97777-0099');
     ids.a = a.id;
@@ -109,9 +118,41 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     ids.batch = batch.body.id;
     expect(batch.body.routeOrderIds).toEqual([a.id, b.id]);
     const dispatch = await staff().get('/entregas/overview');
+    expect(dispatch.body.batches[0]).toMatchObject({ status: 'ASSIGNED', courier: { name: 'Carlos Moto' } });
     expect(dispatch.body.batches[0].orders.map((o: { id: string }) => o.id)).toEqual([a.id, b.id]);
+    expect(dispatch.body.batches[0].orders[0]).toMatchObject({ status: 'READY', stageSince: expect.any(String), items: [expect.objectContaining({ name: 'X-Burger', quantity: 1 })] });
 
-    const track = await http().get(`/public/orders/${a.code}`);
+    // Atribuído: o cliente continua vendo "pronto / em preparo", sem motoboy a caminho.
+    let track = await http().get(`/public/orders/${a.code}`);
+    expect(track.body).toMatchObject({ status: 'READY', courierName: null });
+    expect((await http().get(`/public/courier/${ids.token}`)).body.batches[0].orders).toHaveLength(2);
+
+    // Retirar antes de pronto: nada é registrado (tudo ou nada).
+    const early = await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [a.id, b.id] });
+    expect(early.status).toBe(409);
+    expect(early.body.message).toContain('ainda não está pronto');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('READY');
+
+    await staff().patch(`/cardapio/orders/${b.id}/status`).send({ status: 'READY' }).expect(200);
+    // Motoboy de outra loja não retira.
+    const otherTenant2 = (await http().post('/admin/tenants').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Vizinho' })).body.id;
+    const intruder = await prisma.courier.create({ data: { tenantId: otherTenant2, name: 'Intruso', phone: '11900000001', accessToken: 'token-intruso-1234567890' } });
+    expect((await http().post(`/public/courier/${intruder.accessToken}/pickup`).send({ orderIds: [a.id] })).status).toBe(404);
+
+    const pick = await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [a.id, b.id] });
+    expect(pick.status).toBe(200);
+    expect(pick.body).toMatchObject({ already: false, pickedUp: [expect.objectContaining({ status: 'OUT_FOR_DELIVERY' }), expect.objectContaining({ status: 'OUT_FOR_DELIVERY' })] });
+    // Toque repetido: devolve o já registrado, sem novo evento nem histórico.
+    const again = await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [a.id, b.id] });
+    expect(again.body.already).toBe(true);
+    const evs = await prisma.domainEvent.findMany({ where: { tenantId, type: 'pedido.status' } });
+    expect(evs.filter((ev: { payload: { orderId: string; to: string } }) => ev.payload.orderId === a.id && ev.payload.to === 'OUT_FOR_DELIVERY')).toHaveLength(1);
+    expect(await prisma.orderStatusHistory.count({ where: { orderId: a.id, status: 'OUT_FOR_DELIVERY' } })).toBe(1);
+    const picked = await prisma.order.findUniqueOrThrow({ where: { id: a.id } });
+    expect(picked).toMatchObject({ pickedUpCourierId: ids.courier, pickedUpAt: expect.any(Date) });
+    expect((await prisma.deliveryBatch.findUniqueOrThrow({ where: { id: ids.batch } })).status).toBe('OUT');
+
+    track = await http().get(`/public/orders/${a.code}`);
     expect(track.body.status).toBe('OUT_FOR_DELIVERY');
     expect(track.body.courierName).toBe('Carlos');
     // o mesmo pedido não sai em dois lotes
@@ -197,6 +238,10 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     expect(detail.deliveredAt).not.toBeNull();
     const e = await readyOrder();
     await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [e.id] });
+    // Entregar sem ter retirado: recusa.
+    expect((await http().post(`/public/courier/${ids.token}/orders/${e.id}/deliver`).send({ code: '4321', receiverName: 'Maria' })).status).toBe(409);
+    await staff().patch(`/cardapio/orders/${e.id}/status`).send({ status: 'READY' });
+    await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [e.id] }).expect(200);
     const noName = await http().post(`/public/courier/${ids.token}/orders/${e.id}/deliver`).send({ code: '4321' });
     expect(noName.status).toBe(400);
     expect(noName.body.message.join(' ')).toContain('nome de quem recebeu');
@@ -232,6 +277,7 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     // reenviar: a ocorrência sai do pedido e fica só no histórico
     await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [ids.e] });
     expect((await prisma.order.findUniqueOrThrow({ where: { id: ids.e } })).deliveryIssue).toBeNull();
+    await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [ids.e] }).expect(200);
     await http().post(`/public/courier/${ids.token}/orders/${ids.e}/fail`).send({ reason: 'CUSTOMER_REFUSED' });
     expect((await owner().patch(`/cardapio/orders/${ids.e}/status`).send({ status: 'CANCELLED', note: 'Cliente desistiu' })).status).toBe(200);
     const detail = (await owner().get(`/cardapio/orders/${ids.e}/detail`)).body;
@@ -282,18 +328,61 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
 
   it('tirar pedido do lote volta para "pronto"; lote vazio é cancelado', async () => {
     const c = await readyOrder();
-    const batch = (await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [c.id] })).body;
+    const batch = await sendOut(ids.courier, [c.id], ids.token);
     expect((await staff().post(`/entregas/orders/${c.id}/remove-from-batch`)).status).toBe(200);
     expect((await http().get(`/public/orders/${c.code}`)).body.status).toBe('READY');
     expect((await prisma.deliveryBatch.findUniqueOrThrow({ where: { id: batch.id } })).status).toBe('CANCELLED');
   });
 
+  it('Painel Motoboy: reatribuir antes da saída, outro motoboy não retira, cancelado não sai, lote retira só o selecionado', async () => {
+    const pedro = (await owner().post('/entregas/couriers').send({ name: 'Pedro Moto', phone: '(11) 95555-6666', feeCents: 800 })).body;
+    const [x, y, z] = [await readyOrder(), await readyOrder(), await readyOrder()];
+    for (const o of [x, y, z]) await staff().patch(`/cardapio/orders/${o.id}/status`).send({ status: 'READY' }).expect(200);
+    const batch = (await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [x.id, y.id, z.id] }).expect(201)).body;
+
+    // Pedro não está com esses pedidos.
+    const wrong = await http().post(`/public/courier/${pedro.accessToken}/pickup`).send({ orderIds: [x.id] });
+    expect(wrong.status).toBe(409);
+    expect(wrong.body.message).toContain('não está mais com você');
+
+    // Reatribui o Z para o Pedro antes da retirada: a etapa não muda.
+    await staff().post(`/entregas/orders/${z.id}/reassign`).send({ courierId: pedro.id }).expect(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: z.id } })).status).toBe('READY');
+    expect((await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [z.id] })).status).toBe(409);
+
+    // Y cancelado na fila: sai da tela do motoboy e não pode ser retirado.
+    await owner().patch(`/cardapio/orders/${y.id}/status`).send({ status: 'CANCELLED', note: 'Cliente desistiu' }).expect(200);
+    const view = (await http().get(`/public/courier/${ids.token}`)).body;
+    const mine = view.batches.find((b: { id: string }) => b.id === batch.id);
+    expect(mine.orders.map((o: { id: string }) => o.id)).toEqual([x.id]);
+    const cancelled = await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [x.id, y.id] });
+    expect(cancelled.status).toBe(409);
+    expect(cancelled.body.message).toContain('cancelado');
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: x.id } })).status).toBe('READY');
+
+    // Retira só o X; o lote do Pedro continua atribuído.
+    await http().post(`/public/courier/${ids.token}/pickup`).send({ orderIds: [x.id] }).expect(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: z.id } })).status).toBe('READY');
+    const panel = (await staff().get('/entregas/overview')).body;
+    expect(panel.batches.find((b: { courier: { id: string } }) => b.courier.id === pedro.id)).toMatchObject({ status: 'ASSIGNED' });
+    // Depois de retirado, não reatribui.
+    expect((await staff().post(`/entregas/orders/${x.id}/reassign`).send({ courierId: pedro.id })).status).toBe(409);
+    // Tirar o Z do Pedro antes de sair: volta à fila sem mudar de etapa e o lote vazio é cancelado.
+    await staff().post(`/entregas/orders/${z.id}/remove-from-batch`).expect(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: z.id } })).status).toBe('READY');
+    expect((await staff().get('/entregas/overview')).body.queue.map((o: { id: string }) => o.id)).toContain(z.id);
+    await owner().patch(`/cardapio/orders/${z.id}/status`).send({ status: 'CANCELLED' }).expect(200);
+  });
+
   it('redistribuído e finalizado pelo painel: um único custo, para o último motoboy', async () => {
     const e = await readyOrder();
-    await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [e.id] }).expect(201);
+    await sendOut(ids.courier, [e.id], ids.token);
     await staff().post(`/entregas/orders/${e.id}/remove-from-batch`).expect(200);
     const julia = (await owner().post('/entregas/couriers').send({ name: 'Júlia Moto', phone: '(11) 93333-4444', feeCents: 900 })).body;
     await staff().post('/entregas/batches').send({ courierId: julia.id, orderIds: [e.id] }).expect(201);
+    // Saída marcada pelo painel vale como retirada.
+    await staff().patch(`/cardapio/orders/${e.id}/status`).send({ status: 'OUT_FOR_DELIVERY' }).expect(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: e.id } })).pickedUpCourierId).toBe(julia.id);
     await staff().patch(`/cardapio/orders/${e.id}/status`).send({ status: 'COMPLETED' }).expect(200);
     const evs = await prisma.domainEvent.findMany({ where: { tenantId, type: 'entrega.concluida' } });
     const mine = evs.filter((ev: { payload: { orderId: string } }) => ev.payload.orderId === e.id);

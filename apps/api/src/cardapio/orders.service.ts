@@ -1656,6 +1656,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         tx,
       );
       await this.events.publish(tenantId, to === 'CANCELLED' ? 'pedido.cancelado' : 'pedido.status', { orderId, from: order.status, to, totalCents: order.totalCents }, tx);
+      // Saída marcada pelo painel num pedido já atribuído a um motoboy: vale como retirada (o lote sai).
+      if (to === 'OUT_FOR_DELIVERY' && order.batchId) {
+        const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true } });
+        const now = new Date();
+        await tx.order.update({ where: { id: orderId }, data: { pickedUpAt: now, pickedUpCourierId: batch?.courierId ?? null } });
+        await tx.deliveryBatch.updateMany({ where: { id: order.batchId, status: 'ASSIGNED' }, data: { status: 'OUT', pickedUpAt: now } });
+      }
       if (to === 'COMPLETED') {
         await tx.order.update({ where: { id: orderId }, data: { deliveredAt: new Date() } });
         await awardOrderPoints(tx, orderId);

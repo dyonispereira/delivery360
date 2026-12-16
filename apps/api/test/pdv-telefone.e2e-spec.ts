@@ -181,6 +181,10 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
     expect(queue[0]).toMatchObject({ status: 'READY', viaPhone: true });
 
     await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [ids.delivery] }).expect(201);
+    // Atribuído: continua "Aguardando motoboy" e o telefone inteiro só aparece depois da retirada.
+    expect((await http().get(`/public/orders/${o.trackingCode}`)).body.status).toBe('READY');
+    expect((await http().get(`/public/courier/${ids.courierToken}`)).body.batches[0].orders[0].contactPhone).toBeNull();
+    await http().post(`/public/courier/${ids.courierToken}/pickup`).send({ orderIds: [ids.delivery] }).expect(200);
     const view = (await http().get(`/public/courier/${ids.courierToken}`)).body;
     const mine = view.batches[0].orders[0];
     expect(mine).toMatchObject({

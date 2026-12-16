@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
-import { OrderStatus, Prisma } from '@prisma/client';
+import { BatchStatus, OrderStatus, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
@@ -14,10 +14,13 @@ import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
 import { DELIVERY_FAIL_LABELS, paymentSituation } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
+import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
 
 /** Pedidos que podem sair em lote: entrega, já em preparo ou prontos, ainda sem motoboy. */
 const DISPATCHABLE: OrderStatus[] = ['IN_PREPARATION', 'READY'];
 const MAP_STATUSES: OrderStatus[] = [...DISPATCHABLE, 'OUT_FOR_DELIVERY'];
+/** Lotes ainda em andamento: atribuído (motoboy no restaurante) ou na rua. */
+const OPEN_BATCH: BatchStatus[] = ['ASSIGNED', 'OUT'];
 
 const token = () => randomBytes(18).toString('base64url');
 
@@ -55,17 +58,48 @@ const orderSummary = {
   externalCode: true,
   viaPhone: true,
   createdAt: true,
+  pickedUpAt: true,
 } satisfies Prisma.OrderSelect;
+
+/** Itens e quantidades para conferir na retirada (sem preço). */
+const pickupItems = {
+  orderBy: { id: 'asc' },
+  select: { name: true, quantity: true, notes: true, options: { select: { name: true } } },
+} satisfies Prisma.Order$itemsArgs;
 
 const routeOrderSelect = {
   ...orderSummary,
   statusHistory: {
-    where: { status: 'READY' },
+    where: { status: { in: ['IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY'] } },
     orderBy: { createdAt: 'asc' },
-    take: 1,
     select: { status: true, createdAt: true },
   },
 } satisfies Prisma.OrderSelect;
+
+/** Painel Motoboy: o que a operação confere (itens, produção da cozinha/bar e tempo na etapa). */
+const panelOrderSelect = {
+  ...routeOrderSelect,
+  type: true,
+  trackingCode: true,
+  items: pickupItems,
+  stations: { select: { station: true, readyAt: true } },
+} satisfies Prisma.OrderSelect;
+
+type PanelOrder = Prisma.OrderGetPayload<{ select: typeof panelOrderSelect }>;
+
+/** Desde quando o pedido está na etapa atual (para o "tempo na etapa"). */
+const stageSince = (o: { status: OrderStatus; createdAt: Date; pickedUpAt: Date | null; statusHistory: { status: string; createdAt: Date }[] }) =>
+  (o.status === 'OUT_FOR_DELIVERY' ? o.pickedUpAt : null)
+  ?? [...o.statusHistory].reverse().find((h) => h.status === o.status)?.createdAt
+  ?? o.createdAt;
+
+const panelOrder = ({ statusHistory, stations, ...o }: PanelOrder) => ({
+  ...o,
+  readyAt: readyAt({ ...o, statusHistory }),
+  stageSince: stageSince({ ...o, statusHistory }),
+  // Produção por estação (cozinha/bar) quando a loja separa: quantas já marcaram pronto.
+  production: stations.length > 1 ? { total: stations.length, ready: stations.filter((st) => st.readyAt).length } : null,
+});
 
 @Injectable()
 export class EntregasService {
@@ -118,25 +152,27 @@ export class EntregasService {
 
   // ---------- Lotes ----------
 
-  /** Fila para despachar + lotes na rua + lotes concluídos nas últimas 12 horas. */
+  /**
+   * Painel Motoboy: fila sem motoboy, lotes atribuídos (aguardando retirada), na rua e concluídos nas últimas 12 horas.
+   * Só pedidos de entrega; retirada no balcão fica fora.
+   */
   async overview(tenantId: string) {
     const since = new Date(Date.now() - 12 * 60 * 60 * 1000);
     const [queue, batches] = await Promise.all([
       this.prisma.order.findMany({
         where: { tenantId, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
-        select: routeOrderSelect,
+        select: panelOrderSelect,
       }),
       this.prisma.deliveryBatch.findMany({
-        where: { tenantId, OR: [{ status: 'OUT' }, { status: 'DONE', finishedAt: { gte: since } }] },
+        where: { tenantId, OR: [{ status: { in: OPEN_BATCH } }, { status: 'DONE', finishedAt: { gte: since } }] },
         orderBy: { createdAt: 'desc' },
-        include: { courier: { select: { id: true, name: true } }, orders: { select: orderSummary, orderBy: { number: 'asc' } } },
+        include: { courier: { select: { id: true, name: true } }, orders: { select: panelOrderSelect, orderBy: { number: 'asc' } } },
       }),
     ]);
     return {
-      queue: queue.sort(dispatchPriority).map(({ statusHistory, ...order }) => ({
-        ...order, readyAt: readyAt({ ...order, statusHistory }),
-      })),
-      batches: batches.map((batch) => ({ ...batch, orders: inRouteOrder(batch.orders, batch.routeOrderIds) })),
+      serverTime: new Date(),
+      queue: queue.sort(dispatchPriority).map(panelOrder),
+      batches: batches.map((batch) => ({ ...batch, orders: inRouteOrder(batch.orders, batch.routeOrderIds).map(panelOrder) })),
     };
   }
 
@@ -210,41 +246,133 @@ export class EntregasService {
     return road ? { kind: 'ROAD', points: road } : { kind: 'DIRECT', points };
   }
 
+  /**
+   * Atribui pedidos a um motoboy (novo lote). Atribuir NÃO tira o pedido do restaurante: ele continua
+   * "em preparo" ou "pronto" até o motoboy confirmar a retirada no app dele.
+   */
   async createBatch(tenantId: string, userId: string, dto: CreateBatchDto) {
     const courier = await this.ownCourier(tenantId, dto.courierId);
     if (!courier.active) throw new BadRequestException('Este motoboy está inativo.');
     const ids = [...new Set(dto.orderIds)];
+    return this.withBatchNumber(async (tx) => {
+      const batch = await this.assignInTx(tx, tenantId, userId, courier, ids);
+      await this.audit.log({ tenantId, userId, action: 'batch.create', entity: 'delivery_batch', entityId: batch.id, after: { courierId: courier.id, orderIds: batch.routeOrderIds } }, tx);
+      return batch;
+    });
+  }
 
+  /** Troca o motoboy de um pedido que ainda não saiu (atribuído, aguardando retirada). */
+  async reassign(tenantId: string, userId: string, orderId: string, courierId: string) {
+    const courier = await this.ownCourier(tenantId, courierId);
+    if (!courier.active) throw new BadRequestException('Este motoboy está inativo.');
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { batchId: true, batch: { select: { courierId: true } } } });
+    if (!order) throw new NotFoundException('Pedido não encontrado.');
+    if (order.batch?.courierId === courier.id) return { ok: true, already: true };
+    return this.withBatchNumber(async (tx) => {
+      if (order.batchId) await this.unassignInTx(tx, tenantId, userId, orderId, order.batchId, `Trocado para ${courier.name}`);
+      const batch = await this.assignInTx(tx, tenantId, userId, courier, [orderId]);
+      await this.audit.log({ tenantId, userId, action: 'batch.reassign', entity: 'order', entityId: orderId, before: { batchId: order.batchId }, after: { batchId: batch.id, courierId: courier.id } }, tx);
+      return batch;
+    });
+  }
+
+  /** O número do lote é sequencial por loja: tenta de novo se duas telas criarem ao mesmo tempo. */
+  private async withBatchNumber<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        return await this.prisma.$transaction(async (tx) => {
-          const last = await tx.deliveryBatch.aggregate({ where: { tenantId }, _max: { number: true } });
-          const orders = await tx.order.findMany({ where: { tenantId, id: { in: ids } }, select: routeOrderSelect });
-          const routeOrderIds = planRoute(orders).map((order) => order.id);
-          const batch = await tx.deliveryBatch.create({
-            data: { tenantId, number: (last._max.number ?? 0) + 1, courierId: courier.id, createdBy: userId, routeOrderIds },
-          });
-          // Condicional: se outro lote pegou o pedido no meio do caminho, ninguém sai duplicado.
-          const { count } = await tx.order.updateMany({
-            where: { tenantId, id: { in: ids }, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
-            // Pedido que voltou com ocorrência sai de novo: a ocorrência fica só no histórico.
-            data: { batchId: batch.id, status: 'OUT_FOR_DELIVERY', deliveryIssue: null, deliveryIssueAt: null, deliveryCodeFails: 0 },
-          });
-          if (count !== ids.length) {
-            throw new ConflictException('Algum pedido já saiu em outro lote ou não está pronto para entrega. Atualize a tela.');
-          }
-          await tx.orderStatusHistory.createMany({
-            data: ids.map((orderId) => ({ orderId, status: 'OUT_FOR_DELIVERY' as const, userId, note: `Lote ${batch.number} · ${courier.name}` })),
-          });
-          for (const o of orders) {
-            await this.events.publish(tenantId, 'pedido.status', { orderId: o.id, from: o.status, to: 'OUT_FOR_DELIVERY', totalCents: o.totalCents }, tx);
-          }
-          await this.audit.log({ tenantId, userId, action: 'batch.create', entity: 'delivery_batch', entityId: batch.id, after: { courierId: courier.id, orderIds: routeOrderIds } }, tx);
-          return batch;
-        });
+        return await this.prisma.$transaction(fn);
       } catch (err) {
         const retry = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
         if (!retry || attempt === 4) throw err;
+      }
+    }
+    throw new ConflictException('Tente novamente.');
+  }
+
+  private async assignInTx(tx: Prisma.TransactionClient, tenantId: string, userId: string, courier: { id: string; name: string }, ids: string[]) {
+    const last = await tx.deliveryBatch.aggregate({ where: { tenantId }, _max: { number: true } });
+    const orders = await tx.order.findMany({ where: { tenantId, id: { in: ids } }, select: routeOrderSelect });
+    const routeOrderIds = planRoute(orders).map((order) => order.id);
+    const batch = await tx.deliveryBatch.create({
+      data: { tenantId, number: (last._max.number ?? 0) + 1, courierId: courier.id, createdBy: userId, routeOrderIds, status: 'ASSIGNED' },
+    });
+    // Condicional: se outro lote pegou o pedido no meio do caminho, ninguém fica com dois motoboys.
+    const { count } = await tx.order.updateMany({
+      where: { tenantId, id: { in: ids }, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
+      // Pedido que voltou com ocorrência pode sair de novo: a ocorrência fica só no histórico.
+      data: { batchId: batch.id, deliveryIssue: null, deliveryIssueAt: null, deliveryCodeFails: 0, pickedUpAt: null, pickedUpCourierId: null },
+    });
+    if (count !== ids.length) {
+      throw new ConflictException('Algum pedido já está com outro motoboy, foi cancelado ou não é de entrega. Atualize a tela.');
+    }
+    // A etapa do pedido não muda ao atribuir (nem o histórico de status): fica só na auditoria.
+    return batch;
+  }
+
+  /** Tira o pedido do motoboy antes da retirada; ele volta para a fila sem mudar de etapa. */
+  private async unassignInTx(tx: Prisma.TransactionClient, tenantId: string, userId: string, orderId: string, batchId: string, note: string) {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, tenantId, batchId, status: { in: DISPATCHABLE }, pickedUpAt: null },
+      data: { batchId: null },
+    });
+    if (count === 0) throw new ConflictException('O motoboy já retirou este pedido ou ele mudou de situação. Atualize a tela.');
+    await this.audit.log({ tenantId, userId, action: 'batch.unassign', entity: 'order', entityId: orderId, before: { batchId }, after: { note } }, tx);
+    await closeBatchIfDone(tx, batchId);
+  }
+
+  /**
+   * O motoboy confirma que recebeu os pedidos no balcão. Só aqui o pedido fica "a caminho".
+   * Tudo ou nada, numa transação: confere loja, motoboy do lote e pedido pronto (cozinha e bar).
+   * Tocar de novo (ou reenviar sem internet) devolve o que já foi registrado, sem repetir eventos nem mensagens.
+   */
+  async pickup(accessToken: string, orderIds: string[]) {
+    const courier = await this.courierByToken(accessToken);
+    const ids = [...new Set(orderIds)];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const batches = await tx.deliveryBatch.findMany({
+            where: { tenantId: courier.tenantId, courierId: courier.id, status: { in: OPEN_BATCH } },
+            select: { id: true, number: true, status: true },
+          });
+          const orders = await tx.order.findMany({
+            where: { id: { in: ids }, tenantId: courier.tenantId },
+            select: { id: true, number: true, status: true, batchId: true, pickedUpAt: true, pickedUpCourierId: true, totalCents: true },
+          });
+          const byId = new Map(orders.map((o) => [o.id, o]));
+          const checks = ids.map((id) => ({ id, order: byId.get(id) ?? null, check: pickupCheck(byId.get(id) ?? null, courier.id, batches.map((b) => b.id)) }));
+          const blocked = checks.filter((c) => c.check !== 'OK' && c.check !== 'ALREADY');
+          if (blocked.length) {
+            throw new ConflictException(
+              blocked.map((c) => (c.order ? `Pedido #${c.order.number} ${PICKUP_MESSAGES[c.check as keyof typeof PICKUP_MESSAGES]}` : 'Pedido não está mais com você')).join('. ') +
+                '. Nada foi registrado: confira com o restaurante.',
+            );
+          }
+          const toPick = checks.filter((c) => c.check === 'OK').map((c) => c.order!);
+          const now = new Date();
+          if (toPick.length) {
+            const { count } = await tx.order.updateMany({
+              where: { id: { in: toPick.map((o) => o.id) }, status: 'READY', batchId: { in: batches.map((b) => b.id) }, pickedUpAt: null },
+              data: { status: 'OUT_FOR_DELIVERY', pickedUpAt: now, pickedUpCourierId: courier.id, deliveryCodeFails: 0 },
+            });
+            // Outra tela (ou o mesmo toque repetido) mudou no meio: desfaz e confere de novo.
+            if (count !== toPick.length) throw new RetryPickup();
+            const batchIds = [...new Set(toPick.map((o) => o.batchId!))];
+            await tx.deliveryBatch.updateMany({ where: { id: { in: batchIds }, status: 'ASSIGNED' }, data: { status: 'OUT', pickedUpAt: now } });
+            const number = new Map(batches.map((b) => [b.id, b.number]));
+            await tx.orderStatusHistory.createMany({
+              data: toPick.map((o) => ({ orderId: o.id, status: 'OUT_FOR_DELIVERY' as const, note: `Retirado por ${courier.name} · lote ${number.get(o.batchId!)}` })),
+            });
+            for (const o of toPick) {
+              await this.events.publish(courier.tenantId, 'pedido.status', { orderId: o.id, from: 'READY', to: 'OUT_FOR_DELIVERY', totalCents: o.totalCents }, tx);
+            }
+            await this.audit.log({ tenantId: courier.tenantId, action: 'courier.pickup', entity: 'courier', entityId: courier.id, after: { orderIds: toPick.map((o) => o.id) } }, tx);
+          }
+          const result = await tx.order.findMany({ where: { id: { in: ids } }, select: { id: true, number: true, status: true, pickedUpAt: true }, orderBy: { number: 'asc' } });
+          return { pickedUp: result, already: toPick.length === 0 };
+        });
+      } catch (err) {
+        if (!(err instanceof RetryPickup) || attempt === 2) throw err instanceof RetryPickup ? new ConflictException('O pedido mudou agora há pouco. Atualize a tela e tente de novo.') : err;
       }
     }
     throw new ConflictException('Tente novamente.');
@@ -254,10 +382,18 @@ export class EntregasService {
   async removeFromBatch(tenantId: string, userId: string, orderId: string) {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId } });
     if (!order || !order.batchId) throw new NotFoundException('Pedido não está em um lote.');
+    const batchId = order.batchId;
+    // Ainda no restaurante (atribuído, sem retirada): só volta para a fila, sem mudar de etapa.
+    if (DISPATCHABLE.includes(order.status) && !order.pickedUpAt) {
+      return this.prisma.$transaction(async (tx) => {
+        await this.unassignInTx(tx, tenantId, userId, orderId, batchId, 'Tirado do motoboy antes da retirada');
+        return { ok: true };
+      });
+    }
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: 'OUT_FOR_DELIVERY', batchId: order.batchId },
-        data: { batchId: null, status: 'READY', deliveryCodeFails: 0 },
+        data: { batchId: null, status: 'READY', deliveryCodeFails: 0, pickedUpAt: null, pickedUpCourierId: null },
       });
       if (count === 0) throw new ConflictException('O pedido já foi entregue ou mudou de situação.');
       await tx.orderStatusHistory.create({ data: { orderId, status: 'READY', userId, note: 'Retirado do lote' } });
@@ -284,13 +420,16 @@ export class EntregasService {
     const [store, batches] = await Promise.all([
       this.prisma.store.findUnique({ where: { tenantId: courier.tenantId }, select: { displayName: true, whatsapp: true, city: true } }),
       this.prisma.deliveryBatch.findMany({
-        where: { courierId: courier.id, OR: [{ status: 'OUT' }, { status: 'DONE', finishedAt: { gte: since } }] },
+        where: { courierId: courier.id, OR: [{ status: { in: OPEN_BATCH } }, { status: 'DONE', finishedAt: { gte: since } }] },
         orderBy: [{ createdAt: 'asc' }, { number: 'asc' }],
         include: {
           orders: {
+            where: { status: { not: 'CANCELLED' } },
             select: {
               ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true,
               payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
+              items: pickupItems,
+              statusHistory: { where: { status: { in: ['IN_PREPARATION', 'READY'] } }, orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
             },
             orderBy: { number: 'asc' },
           },
@@ -298,6 +437,7 @@ export class EntregasService {
       }),
     ]);
     return {
+      serverTime: new Date(),
       courier: { name: courier.name },
       store,
       batches: batches.map((b) => ({
@@ -305,11 +445,12 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, ...o }) => ({
           ...o,
+          stageSince: stageSince({ ...o, statusHistory }),
           phoneHint: maskPhone(customerPhone),
-          // Pedido por telefone: o motoboy vê o número inteiro para ligar se precisar.
-          contactPhone: o.viaPhone ? customerPhone : null,
+          // Pedido por telefone: o motoboy vê o número inteiro para ligar, só depois de retirar.
+          contactPhone: o.viaPhone && o.pickedUpAt ? customerPhone : null,
           // Pago (online confirmado, no app ou já recebido) ou quanto cobrar, com o troco.
           payment: paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: payments[0]?.status ?? null, changeForCents: o.changeForCents, orderStatus: o.status }),
           // Pedido de app com código próprio: o cliente informa o código que o app mostrou para ele.
@@ -327,6 +468,7 @@ export class EntregasService {
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
     if (order.status === 'COMPLETED') return { ok: true, already: true };
+    if (!order.pickedUpAt && DISPATCHABLE.includes(order.status)) throw new ConflictException('Confirme a retirada no restaurante antes de entregar.');
     if (order.status !== 'OUT_FOR_DELIVERY') throw new ConflictException('Este pedido não está mais em entrega. Fale com o restaurante.');
     if (order.deliveryCodeFails >= MAX_CODE_FAILS) {
       throw new HttpException('Código bloqueado depois de 5 tentativas. Peça ao restaurante para liberar.', HttpStatus.LOCKED);
@@ -400,7 +542,7 @@ export class EntregasService {
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: 'OUT_FOR_DELIVERY', batchId: order.batchId },
-        data: { status: 'READY', batchId: null, deliveryCodeFails: 0, deliveryIssue: dto.reason, deliveryIssueAt: new Date() },
+        data: { status: 'READY', batchId: null, deliveryCodeFails: 0, deliveryIssue: dto.reason, deliveryIssueAt: new Date(), pickedUpAt: null, pickedUpCourierId: null },
       });
       if (count === 0) throw new ConflictException('Este pedido mudou de situação. Atualize a tela.');
       await tx.orderStatusHistory.create({
@@ -578,3 +720,6 @@ export class EntregasService {
     return courier;
   }
 }
+
+/** Sinal interno: a retirada mudou no meio da transação; confere de novo. */
+class RetryPickup extends Error {}
