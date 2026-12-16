@@ -757,6 +757,8 @@ model Order {
   addressComplement       String?              @map("address_complement")
   addressReference        String?              @map("address_reference")
   addressPostalCode       String?              @map("address_postal_code")
+  /// Cidade/UF da entrega (pedido por telefone; vazio = a cidade da loja).
+  addressCity             String?              @map("address_city")
   destinationLookupAt     DateTime?            @map("destination_lookup_at")
   destinationLookupResult String?              @map("destination_lookup_result")
   destinationLat          Float?               @map("destination_lat")
@@ -868,6 +870,8 @@ model Order {
   payHint                 String?              @map("pay_hint")
   /// Chave que a tela manda ao criar o pedido: se a internet piscar e ela mandar de novo, não duplica.
   requestKey              String?              @map("request_key")
+  /// Pedido por telefone: o atendente lançou no PDV (origem "Telefone"; a modalidade fica em `type`).
+  viaPhone                Boolean              @default(false) @map("via_phone")
 
   @@unique([tenantId, number])
   @@unique([tenantId, requestKey])
