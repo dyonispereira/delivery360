@@ -153,6 +153,12 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
     que pegou (tudo ou nada, toque repetido não duplica evento nem mensagem). Aí o pedido fica "A caminho" com horário e quem
     retirou. Reatribuir e tirar do motoboy só antes da retirada. Rastreio do cliente mostra "Pronto · aguardando motoboy" e o
     horário de cada etapa, e atualiza sozinho; o PDV copia o mesmo link nos pedidos por telefone. Retirada no balcão fica fora.
+  - **App Restora360 Motoboy** (PR #153, guia `docs/app-motoboy.md`): endereço fixo `/motoboy` (vai para `/entregador/app`),
+    instalável (PWA). Entra com CPF + senha de 6 números (`CourierAccount`, bcrypt; um CPF pode ter várias lojas, uma por
+    `Courier.accountId`). Dono/gerente libera em Entregas > Motoboys ("Liberar app") e recebe uma senha provisória, trocada no
+    primeiro acesso; "Esqueci minha senha" manda código pelo WhatsApp da loja ao celular cadastrado. Tentativas erradas travam
+    por CPF e por IP com espera crescente (`entregas/courier-auth-rules.ts`). As ações chamam as mesmas regras do link secreto,
+    que continua valendo. Service worker guarda só ícones e manifesto.
 - **Gestão (dono e gerente):**
   - **Indicadores** (PR #45, aba da Gestão, API `GET /gestao/indicadores?from&to`): faturamento pelo valor pago, pedidos, ticket
     médio e comparação com o período anterior; vendas por origem (`orderOrigin()`), por hora, dia da semana e dia a dia
@@ -361,6 +367,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #91 | PDV: pagamento único por padrão, volta para nova venda, Pix com QR Code no caixa (Asaas da loja, sem split) |
 | #147 | Pedido por telefone no PDV: retirada e entrega, origem Telefone, taxa, Pix/link ou pagar no local, Aguardando motoboy, cobrança no app do motoboy, recebimento no caixa |
 | #148 | Painel Motoboy: atribuir separado da saída, Confirmar retirada no app do motoboy (atômica e idempotente), reatribuir antes da saída, rastreio com "Pronto · aguardando motoboy" e horários, link de rastreio no PDV |
+| #153 | App Restora360 Motoboy instalável: CPF + senha de 6 números, senha provisória da loja, Esqueci minha senha pelo WhatsApp, várias lojas, limite de tentativas, link antigo mantido |
 | #149 | Home: botão Abrir/Fechar cardápio digital (pausa só o site, inclusive agendado; validada no servidor; PDV, telefone, totem, mesa e apps seguem) |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
 
