@@ -13,6 +13,7 @@ import { CoreModule } from './core/core.module';
 import { HealthController } from './health/health.controller';
 import { CardapioModule } from './cardapio/cardapio.module';
 import { EntregasModule } from './entregas/entregas.module';
+import { CourierAppModule } from './entregas/courier-app.module';
 import { GestaoModule } from './gestao/gestao.module';
 import { EstoqueModule } from './estoque/estoque.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -39,6 +40,7 @@ import { TrafegoModule } from './trafego/trafego.module';
     UploadsModule,
     CardapioModule,
     EntregasModule,
+    CourierAppModule,
     GestaoModule,
     EstoqueModule,
     TrafegoModule,

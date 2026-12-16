@@ -6,5 +6,6 @@ import { EntregasService } from './entregas.service';
 @Module({
   controllers: [EntregasManageController, CourierPublicController],
   providers: [EntregasService, GeocodingService],
+  exports: [EntregasService],
 })
 export class EntregasModule {}

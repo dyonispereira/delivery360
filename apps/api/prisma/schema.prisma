@@ -496,22 +496,22 @@ model Product {
 /// Preparo de produção própria (hambúrguer, molho...): matéria-prima e rendimento dão o custo de 1 unidade,
 /// que entra na ficha técnica dos produtos (costItems com prepId).
 model Prep {
-  id            String   @id @default(uuid()) @db.Uuid
-  tenantId      String   @map("tenant_id") @db.Uuid
-  name          String
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  name           String
   /// Quantas unidades a receita rende (ex.: 100 hambúrgueres).
-  yieldQty      Int      @map("yield_qty")
+  yieldQty       Int      @map("yield_qty")
   /// Nome da unidade pronta (ex.: "hambúrguer de 100 g").
-  yieldLabel    String   @default("unidade") @map("yield_label")
+  yieldLabel     String   @default("unidade") @map("yield_label")
   /// Matéria-prima: [{ name, qty, unit: KG|G|L|ML|UN, priceCents }].
-  inputs        Json     @default("[]")
+  inputs         Json     @default("[]")
   /// Custo de 1 unidade pronta, em centavos (calculado ao salvar).
-  unitCostCents Int      @default(0) @map("unit_cost_cents")
+  unitCostCents  Int      @default(0) @map("unit_cost_cents")
   /// Blend por percentual: peso cru de 1 unidade em gramas (ex.: 120). Vazio = receita em quantidades.
-  blendUnitGrams Int?    @map("blend_unit_grams")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
-  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  blendUnitGrams Int?     @map("blend_unit_grams")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, name])
   @@map("preps")
@@ -664,40 +664,40 @@ model Option {
 
 /// Cliente final que pediu pela loja online (por restaurante, identificado pelo telefone).
 model Customer {
-  id                String                @id @default(uuid()) @db.Uuid
-  tenantId          String                @map("tenant_id") @db.Uuid
-  name              String
+  id                      String                @id @default(uuid()) @db.Uuid
+  tenantId                String                @map("tenant_id") @db.Uuid
+  name                    String
   /// Só dígitos, com DDD (ex.: 11987654321).
-  phone             String
+  phone                   String
   /// CPF ou CNPJ, só dígitos (o Asaas exige para gerar o Pix).
-  document          String?
+  document                String?
   /// Id do cliente na conta Asaas do restaurante (para não cadastrar de novo).
-  gatewayCustomerId String?               @map("gateway_customer_id")
+  gatewayCustomerId       String?               @map("gateway_customer_id")
   /// Indique e Ganhe: código do link de indicação deste cliente (ex.: ANA7K2). Criado no primeiro pedido.
-  referralCode      String?               @map("referral_code")
+  referralCode            String?               @map("referral_code")
   /// Quem indicou este cliente (só vale no primeiro pedido).
-  referredById      String?               @map("referred_by_id") @db.Uuid
+  referredById            String?               @map("referred_by_id") @db.Uuid
   /// WhatsApp marketing: o cliente pediu para não receber (link "não quero mais receber").
-  marketingOptOut   Boolean               @default(false) @map("marketing_opt_out")
+  marketingOptOut         Boolean               @default(false) @map("marketing_opt_out")
   /// Aniversário (sem o ano), informado no carrinho. Para a mensagem de parabéns.
-  birthDay          Int?                  @map("birth_day")
-  birthMonth        Int?                  @map("birth_month")
+  birthDay                Int?                  @map("birth_day")
+  birthMonth              Int?                  @map("birth_month")
   /// Autorização de ofertas pelo WhatsApp desta loja: GRANTED, REVOKED ou vazio (nunca escolheu = fora das campanhas).
-  marketingConsent        MarketingConsent? @map("marketing_consent")
-  marketingConsentAt      DateTime?         @map("marketing_consent_at")
+  marketingConsent        MarketingConsent?     @map("marketing_consent")
+  marketingConsentAt      DateTime?             @map("marketing_consent_at")
   /// CHECKOUT, CONVITE, PERFIL ou LINK_SAIR.
-  marketingConsentSource  String?           @map("marketing_consent_source")
+  marketingConsentSource  String?               @map("marketing_consent_source")
   /// Versão do texto da autorização que o cliente viu (MARKETING_CONSENT_VERSION).
-  marketingConsentVersion String?           @map("marketing_consent_version")
-  consentLog        CustomerConsentLog[]
-  whatsappOutbox    WhatsappOutbox[]
-  referredBy        Customer?             @relation("Referral", fields: [referredById], references: [id], onDelete: SetNull)
-  referrals         Customer[]            @relation("Referral")
-  createdAt         DateTime              @default(now()) @map("created_at")
-  tenant            Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  orders            Order[]
-  loyaltyMoves      LoyaltyTransaction[]
-  cashbackMoves     CashbackTransaction[]
+  marketingConsentVersion String?               @map("marketing_consent_version")
+  consentLog              CustomerConsentLog[]
+  whatsappOutbox          WhatsappOutbox[]
+  referredBy              Customer?             @relation("Referral", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals               Customer[]            @relation("Referral")
+  createdAt               DateTime              @default(now()) @map("created_at")
+  tenant                  Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders                  Order[]
+  loyaltyMoves            LoyaltyTransaction[]
+  cashbackMoves           CashbackTransaction[]
 
   @@unique([tenantId, phone])
   @@unique([tenantId, referralCode])
@@ -1339,15 +1339,80 @@ model Courier {
   lastLocationAt DateTime?         @map("last_location_at")
   /// Placa da moto (aparece no registro de cada entrega).
   plate          String?
+  /// Acesso ao app Restora360 Motoboy (CPF + senha). O mesmo CPF pode trabalhar em várias lojas.
+  accountId      String?           @map("account_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at")
   updatedAt      DateTime          @updatedAt @map("updated_at")
   tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account        CourierAccount?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
   batches        DeliveryBatch[]
   attempts       DeliveryAttempt[]
   tips           Tip[]
 
+  @@unique([tenantId, accountId])
   @@index([tenantId])
+  @@index([accountId])
   @@map("couriers")
+}
+
+/// Pessoa que entra no app do motoboy com CPF e senha de 6 números. Liga-se a um Courier por loja.
+model CourierAccount {
+  id            String             @id @default(uuid()) @db.Uuid
+  /// Só números (11).
+  cpf           String             @unique
+  /// bcrypt da senha de 6 números (nunca a senha).
+  pinHash       String             @map("pin_hash")
+  /// Senha provisória dada pela loja: troca obrigatória no primeiro acesso.
+  mustChangePin Boolean            @default(true) @map("must_change_pin")
+  pinChangedAt  DateTime?          @map("pin_changed_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+  couriers      Courier[]
+  sessions      CourierSession[]
+  resetCodes    CourierResetCode[]
+
+  @@map("courier_accounts")
+}
+
+/// Sessão do app do motoboy. Guarda só o hash da chave; redefinir a senha encerra todas.
+model CourierSession {
+  id         String         @id @default(uuid()) @db.Uuid
+  accountId  String         @map("account_id") @db.Uuid
+  tokenHash  String         @unique @map("token_hash")
+  createdAt  DateTime       @default(now()) @map("created_at")
+  lastSeenAt DateTime       @default(now()) @map("last_seen_at")
+  expiresAt  DateTime       @map("expires_at")
+  revokedAt  DateTime?      @map("revoked_at")
+  account    CourierAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("courier_sessions")
+}
+
+/// Código de "Esqueci minha senha", enviado pelo WhatsApp da loja ao celular cadastrado do motoboy.
+model CourierResetCode {
+  id        String         @id @default(uuid()) @db.Uuid
+  accountId String         @map("account_id") @db.Uuid
+  codeHash  String         @map("code_hash")
+  attempts  Int            @default(0)
+  expiresAt DateTime       @map("expires_at")
+  usedAt    DateTime?      @map("used_at")
+  createdAt DateTime       @default(now()) @map("created_at")
+  account   CourierAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@map("courier_reset_codes")
+}
+
+/// Tentativas erradas de entrar no app do motoboy, por CPF ("cpf:...") e por origem ("ip:...").
+/// Vale também para CPF sem cadastro, para a resposta não revelar quem tem conta.
+model CourierLoginGuard {
+  key         String    @id
+  failures    Int       @default(0)
+  lockedUntil DateTime? @map("locked_until")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("courier_login_guards")
 }
 
 /// Lote: pedidos que saem juntos com um motoboy.
