@@ -283,4 +283,13 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
     expect(r.body.customer).toMatchObject({ name: 'Maria das Dores Silva', lastAddress: { street: 'Rua das Flores', number: '120', zoneId: ids.zone, reference: 'Portão azul' } });
     expect((await staff().get('/cardapio/pdv/telefone/cliente?telefone=65900000000')).body.customer).toBeNull();
   });
+  it('pagar no local sempre disponível no telefone, mesmo com o cardápio online só em Pix', async () => {
+    await owner().put('/cardapio/store').send({ paymentMethods: ['PIX'] });
+    const opts = (await staff().get('/cardapio/pdv/telefone/opcoes')).body;
+    expect(opts.methods).toEqual(expect.arrayContaining(['CASH_ON_DELIVERY', 'CARD_ON_DELIVERY', 'PIX']));
+    const res = await staff().post('/cardapio/pdv/telefone/pedidos').send(delivery({ requestKey: 'so-pix-0001' }));
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ paymentMethod: 'CASH_ON_DELIVERY', status: 'PAID' });
+    await owner().put('/cardapio/store').send({ paymentMethods: ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] });
+  });
 });

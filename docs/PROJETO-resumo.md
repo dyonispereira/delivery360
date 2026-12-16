@@ -60,7 +60,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 - **Salão/garçom:** mesas, rodadas, conta com taxa de serviço e divisão; QR Code na mesa (cliente pede e vê a conta); painel com ocupação, a receber, filtros e prioridade por sinal (pronto, paga para
   liberar), Fechar conta com Recebimento externo, lugares da mesa e pessoas corrigíveis (`shared/salao-panel.ts`).
 - **Entregas:** motoboy por link secreto, lotes, código de 4 dígitos (final do telefone do cliente), ocorrências,
-  mapa ao vivo. Painel Motoboy (PR #148): atribuir não põe a caminho; só a "Confirmar retirada" do motoboy (idempotente).
+  mapa ao vivo. Painel Motoboy (PR #148): atribuir não põe a caminho; só a "Confirmar retirada" do motoboy (idempotente). Home: botão Abrir/Fechar cardápio digital (pausa só o site, por cima do horário).
   App nativo ainda não existe (tela web).
 - **Gestão:** plano de contas, contas a pagar/receber, DRE, indicadores (vendas por origem, horário, curva ABC,
   entregas e motoboys), ficha técnica (produto pronto e Preparos/blend), **estoque** (compra com custo médio, produção,
