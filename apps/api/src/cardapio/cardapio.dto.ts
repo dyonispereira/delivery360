@@ -45,6 +45,11 @@ export class HoursExceptionDto {
   @IsOptional() @Matches(HHMM, { message: 'Horário: use HH:MM (ex.: 16:00).' }) closes?: string;
 }
 
+/** Botão da Home: true fecha o cardápio digital, false abre. */
+export class DigitalMenuDto {
+  @IsBoolean() paused!: boolean;
+}
+
 export class UpdateStoreDto {
   @IsOptional() @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { message: 'Link da loja: use só letras minúsculas, números e hífen (ex.: pizzaria-do-ze).' }) @MinLength(3, { message: 'Link da loja: use pelo menos 3 caracteres.' }) @MaxLength(60, { message: 'Link da loja: use no máximo 60 caracteres.' })
   slug?: string;
