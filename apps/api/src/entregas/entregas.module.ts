@@ -8,5 +8,6 @@ import { WhatsappModule } from '../whatsapp/whatsapp.module';
   imports: [WhatsappModule],
   controllers: [EntregasManageController, CourierPublicController],
   providers: [EntregasService, GeocodingService],
+  exports: [EntregasService],
 })
 export class EntregasModule {}

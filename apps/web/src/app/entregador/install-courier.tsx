@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 
 type InstallPrompt = Event & { prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }> };
 
+/**
+ * "Instalar app" (Android/Chrome, quando o navegador oferece) ou a instrução "Adicionar à Tela de
+ * Início" (iPhone/Safari, que não tem botão de instalar). Some quando já está aberto como app.
+ */
 export function InstallCourier() {
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
@@ -19,7 +23,7 @@ export function InstallCourier() {
     };
     const complete = () => { setPrompt(null); setInstalled(true); setHelp(false); };
     standalone();
-    setIos(/iPhone|iPad|iPod/.test(navigator.userAgent));
+    setIos(/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
     mode.addEventListener('change', standalone);
     window.addEventListener('beforeinstallprompt', offer);
     window.addEventListener('appinstalled', complete);
@@ -37,6 +41,17 @@ export function InstallCourier() {
 
   if (installed) return null;
 
+  if (ios) {
+    return (
+      <section className="flex items-start gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700">
+        <span aria-hidden className="text-xl leading-none">📲</span>
+        <p>
+          <b>Instale no iPhone:</b> no Safari, toque em <b>Compartilhar</b> <span aria-hidden>(⬆︎)</span> e depois em <b>Adicionar à Tela de Início</b>.
+        </p>
+      </section>
+    );
+  }
+
   async function install() {
     if (!prompt) { setHelp((show) => !show); return; }
     try {
@@ -51,13 +66,12 @@ export function InstallCourier() {
 
   return (
     <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-2.5">
-      <button type="button" className="btn-ghost w-full text-sm" onClick={install} aria-expanded={help}>
-        Instalar app de entregas
+      <button type="button" className="btn-ghost w-full py-3 text-base font-bold" onClick={install} aria-expanded={help}>
+        📲 Instalar app
       </button>
       {help && (
         <p className="px-2 pb-2 text-xs leading-relaxed text-zinc-600">
-          {ios ? 'No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início.'
-            : 'No menu do navegador, escolha Instalar aplicativo ou Adicionar à tela inicial.'}
+          No menu do navegador (⋮), escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.
         </p>
       )}
     </section>

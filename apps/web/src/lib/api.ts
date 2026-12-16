@@ -47,11 +47,13 @@ interface RequestOptions {
   tenant?: boolean | string;
   /** Cabeçalhos extras (ex.: x-customer-token do cliente que confirmou o WhatsApp). */
   headers?: Record<string, string>;
+  /** Sem o login da equipe (telas públicas como a do motoboy): não manda o token nem desloga em 401. */
+  anonymous?: boolean;
 }
 
 export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { ...(opts.headers ?? {}) };
-  const token = session.getToken();
+  const token = opts.anonymous ? null : session.getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.tenant) {

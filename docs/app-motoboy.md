@@ -1,0 +1,54 @@
+# App Restora360 Motoboy
+
+App instalável (PWA) para o motoboy ver e confirmar as entregas. Funciona no Android e no iPhone, instalado ou
+pelo navegador. Endereço fixo: **app.restora360.com.br/motoboy** (abre `/entregador/app`).
+
+O link secreto antigo (`/entregador/<código>`) continua funcionando igual. Os dois mostram as mesmas entregas.
+
+## 1. A loja libera o primeiro acesso (dono ou gerente)
+
+1. Abra **Entregas > Motoboys**.
+2. No cartão do motoboy, toque em **Liberar app** e digite o CPF dele.
+3. Aparece uma **senha provisória de 6 números**. Ela só aparece agora.
+4. Toque em **Enviar no WhatsApp**: a mensagem já leva o endereço do app, como instalar e a senha provisória.
+
+No primeiro acesso, o motoboy cria a própria senha. A senha provisória deixa de valer.
+
+- **O motoboy já trabalha em outra loja com o app?** Liberar só liga o CPF à sua loja. Ele entra com a senha que já
+  tem e escolhe a loja na tela. Sua loja não troca a senha dele.
+- **Esqueceu a senha?** Ele toca em **Esqueci minha senha** no app e recebe um código no WhatsApp cadastrado na loja.
+  Se o código não chegar, use **Gerar senha provisória** no cartão. Isso só funciona se ele não usa o app em outra loja.
+- **Saiu da loja ou perdeu o celular?** Use **Tirar acesso** ou desative o motoboy. A sessão no celular termina.
+
+## 2. O motoboy instala o app
+
+- **Android (Chrome):** abra o endereço e toque em **Instalar app**. Se o botão não instalar, use o menu (⋮) e escolha
+  **Instalar app** ou **Adicionar à tela inicial**.
+- **iPhone (Safari):** abra o endereço, toque em **Compartilhar** (⬆︎) e depois em **Adicionar à Tela de Início**.
+
+Para entrar, ele digita o **CPF** (com ou sem pontos) e a **senha de 6 números**. A senha pode começar com zero e tem o
+botão **Mostrar**. Depois de entrar, o app abre direto em **Minhas entregas**. Para sair, ele toca em **Sair**.
+
+## 3. No dia a dia
+
+| Etapa | O que o motoboy vê |
+|---|---|
+| Em preparo | Pedido atribuído a ele com o botão **Aguardar preparo** |
+| Pronto para retirar | Itens e quantidades para conferir. Ele toca em **Confirmei a retirada** |
+| A caminho | **Abrir mapa** (ou Waze), **Confirmar entrega** com os 4 números, **Tive um problema** e **Ligar para o cliente** quando o número está liberado |
+| Entregue | Confirmação e horário no **Histórico** |
+
+O cliente vê **A caminho** quando o servidor confirma a retirada e **Entregue** na conclusão, sem recarregar.
+Sem internet, o app avisa "Sem conexão. Tente novamente quando a internet voltar." e nada é confirmado até voltar.
+Tocar duas vezes ou repetir depois de perder o sinal não duplica a retirada nem a entrega.
+
+## Segurança (resumo técnico)
+
+- Senha guardada só como hash (bcrypt). A sessão é uma chave aleatória; o banco guarda só o hash dela.
+- 5 erros seguidos no mesmo CPF (ou 20 na mesma origem) travam por 1, 5, 15 e 60 minutos. A resposta é igual para CPF
+  sem cadastro e senha errada.
+- Trocar ou redefinir a senha encerra as outras sessões. Senhas fáceis (111111, 123456) são recusadas.
+- Cada ação confere no servidor se o pedido está com aquele motoboy, como no link secreto.
+- O service worker guarda só ícones e o manifesto. Pedidos, endereços e respostas da API nunca ficam no celular.
+- Código: `apps/api/src/entregas/courier-app.*`, `courier-auth-rules.ts`, `packages/shared/src/courier-login.ts`,
+  telas em `apps/web/src/app/entregador/`.
