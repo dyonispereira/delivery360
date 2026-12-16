@@ -121,13 +121,16 @@ export interface PublicStore {
       /** Dá para achar a localização pelo endereço digitado (sem isso, só pela localização do celular). */
       addressLookup: boolean;
     } | null;
+    /** Cidade da loja ("Sinop - MT"). */
+    city?: string | null;
   };
   categories: { id: string; name: string; products: PublicProduct[] }[];
   /** Produtos mais pedidos nos últimos 30 dias, do mais para o menos pedido. */
   topProductIds: string[];
   /** "Peça também" no carrinho: do maior para o menor lucro por real vendido. */
   upsellProductIds: string[];
-  zones: { id: string; name: string; feeCents: number }[];
+  /** Bairros atendidos, com a cidade de cada um (vazia = loja sem cidade). */
+  zones: { id: string; name: string; city?: string; feeCents: number }[];
   /** Cupons que a loja mostra para todos (os outros só com o código). */
   coupons: PublicCoupon[];
   /** Descontos especiais automáticos (impulso Restora360): o cliente não faz nada, o carrinho já desconta. */

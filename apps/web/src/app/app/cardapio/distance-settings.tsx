@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatBRL, parseBRL } from '@delivery360/shared';
+import { formatBRL, parseBRL, usesDistance, type DeliveryFeeMode } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
 interface DistanceStore {
-  deliveryFeeMode: 'ZONE' | 'DISTANCE';
+  deliveryFeeMode: DeliveryFeeMode;
   storeLat: number | null;
   storeLng: number | null;
   deliveryDistanceTiers: { upToKm: number; feeCents: number }[];
@@ -31,10 +31,17 @@ function parsePoint(text: string) {
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
 }
 
+const MODE_LABEL: Record<DeliveryFeeMode, string> = { ZONE: 'Por bairro', DISTANCE: 'Por distância (raio)', BOTH: 'Bairro e distância' };
+const MODE_HELP: Record<DeliveryFeeMode, string> = {
+  ZONE: 'O cliente escolhe o bairro da lista abaixo e paga a taxa dele. Bairro fora da lista não recebe entrega.',
+  DISTANCE: 'A taxa sai pela distância da loja até o cliente, nas faixas abaixo. A lista de bairros não é usada.',
+  BOTH: 'Bairro da lista paga a taxa dele. Quem mora em outro bairro paga pela distância, nas faixas abaixo.',
+};
+
 /** Como cobrar a entrega: por bairro (lista abaixo) ou por distância da loja até o cliente. */
 export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
   const [store, setStore] = useState<DistanceStore | null>(null);
-  const [mode, setMode] = useState<'ZONE' | 'DISTANCE'>('ZONE');
+  const [mode, setMode] = useState<DeliveryFeeMode>('ZONE');
   const [point, setPoint] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +51,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
 
   const fill = (s: DistanceStore) => {
     setStore(s);
-    setMode(s.deliveryFeeMode === 'DISTANCE' ? 'DISTANCE' : 'ZONE');
+    setMode(s.deliveryFeeMode === 'DISTANCE' || s.deliveryFeeMode === 'BOTH' ? s.deliveryFeeMode : 'ZONE');
     setPoint(s.storeLat != null && s.storeLng != null ? `${s.storeLat}, ${s.storeLng}` : '');
     setRows(toRows(s));
   };
@@ -78,7 +85,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
     if (saving) return;
     setError(null);
     const body: Record<string, unknown> = { deliveryFeeMode: mode };
-    if (mode === 'DISTANCE') {
+    if (usesDistance(mode)) {
       const p = parsePoint(point);
       if (!p) return setError('Localização da loja: use "Usar a localização deste aparelho" ou cole do Google Maps (ex.: -15.5961, -56.0967).');
       const tiers = [];
@@ -109,17 +116,18 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
     <form onSubmit={save} className="card max-w-2xl space-y-4">
       <div>
         <h2 className="font-semibold">Como cobrar a entrega</h2>
-        <p className="text-sm text-zinc-500">Por bairro (lista abaixo) ou pela distância da loja até o cliente.</p>
+        <p className="text-sm text-zinc-500">Por bairro (lista abaixo), pela distância da loja até o cliente (raio) ou pelos dois.</p>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        {(['ZONE', 'DISTANCE'] as const).map((m) => (
+      <div className="grid gap-2 sm:grid-cols-3">
+        {(['ZONE', 'DISTANCE', 'BOTH'] as const).map((m) => (
           <button key={m} type="button" disabled={!canEdit} className={mode === m ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode(m); changed(); }}>
-            {m === 'ZONE' ? 'Por bairro' : 'Por distância (km)'}
+            {MODE_LABEL[m]}
           </button>
         ))}
       </div>
+      <p className="text-xs text-zinc-500">{MODE_HELP[mode]}</p>
 
-      {mode === 'DISTANCE' && (
+      {usesDistance(mode) && (
         <>
           <div>
             <label className="label" htmlFor="ds-point">Onde fica a loja</label>
@@ -166,7 +174,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
             )}
             <p className="text-xs text-zinc-500">
               A distância é em linha reta (raio) da loja até o cliente. Acima da última faixa a loja não entrega e o cliente vê a opção de retirar.
-              O cliente toca em &quot;Usar minha localização&quot; no carrinho. Se ele não quiser, pode escolher um bairro da lista abaixo (deixe a lista vazia para aceitar só por distância).
+              O cliente toca em &quot;Usar minha localização&quot; no carrinho (ou o atendente digita o endereço no pedido por telefone).
             </p>
           </div>
         </>

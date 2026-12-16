@@ -3,8 +3,6 @@
  * A distância é em linha reta entre a loja e o cliente. Acima da última faixa a loja não entrega.
  */
 
-export type DeliveryFeeMode = 'ZONE' | 'DISTANCE';
-
 export interface GeoPoint {
   lat: number;
   lng: number;
