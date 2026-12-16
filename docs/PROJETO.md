@@ -376,6 +376,7 @@ Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em p
 | #147 | Pedido por telefone no PDV: retirada e entrega, origem Telefone, taxa, Pix/link ou pagar no local, Aguardando motoboy, cobrança no app do motoboy, recebimento no caixa |
 | #148 | Painel Motoboy: atribuir separado da saída, Confirmar retirada no app do motoboy (atômica e idempotente), reatribuir antes da saída, rastreio com "Pronto · aguardando motoboy" e horários, link de rastreio no PDV |
 | #155 | Rastreio do cliente com mapa ao vivo: loja, motoboy andando e casa do cliente, distância |
+| #156 | Alertas no celular do cliente: só a etapa atual, sem repetir, até 5 tentativas, link Acompanhar pedido em todo aviso e resultado do aviso na linha do tempo do pedido |
 | #153 | App Restora360 Motoboy instalável: CPF + senha de 6 números, senha provisória da loja, Esqueci minha senha pelo WhatsApp, várias lojas, limite de tentativas, link antigo mantido |
 | #149 | Home: botão Abrir/Fechar cardápio digital (pausa só o site, inclusive agendado; validada no servidor; PDV, telefone, totem, mesa e apps seguem) |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
