@@ -909,8 +909,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Pix/cartão online ou pagar no local). Se a ligação está acontecendo, a loja está atendendo:
    * não trava pelo horário. Agendamento e fidelidade por código ficam só no cardápio.
    */
-  private forStaff<S extends { isOpen: boolean }>(store: S, staff?: PhoneStaff): S {
-    return staff ? { ...store, isOpen: true } : store;
+  private forStaff<S extends { isOpen: boolean; paymentMethods: PaymentMethod[] }>(store: S, staff?: PhoneStaff): S {
+    if (!staff) return store;
+    // No telefone o caixa sempre recebe no local (dinheiro ou maquininha), mesmo que o cardápio online só aceite Pix.
+    // Pix e cartão online seguem exigindo a conta Asaas (conferido ao criar a cobrança).
+    const methods = [...new Set<PaymentMethod>([...store.paymentMethods, 'PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'])];
+    return { ...store, isOpen: true, paymentMethods: methods };
   }
 
   /**
