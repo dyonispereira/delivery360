@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
+import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel, COURIER_FEEDBACK_TAGS, type CourierFeedbackTag } from '@delivery360/shared';
 import { ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
@@ -621,6 +621,7 @@ function PickupCard({ client, orders, offset, onDone, gps, onRetryGps }: { clien
 function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClient; order: CourierOrder; onClose: () => void; onDone: () => void }) {
   const [code, setCode] = useState('');
   const [receiver, setReceiver] = useState('');
+  const [feedback, setFeedback] = useState<Feedback>({ tags: [], note: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState(false);
@@ -630,7 +631,7 @@ function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClie
     setBusy(true);
     setError(null);
     try {
-      await client.call(`/orders/${order.id}/deliver`, { method: 'POST', body: { code, receiverName: receiver.trim() } });
+      await client.call(`/orders/${order.id}/deliver`, { method: 'POST', body: { code, receiverName: receiver.trim(), ...feedbackBody(feedback) } });
       setOk(true);
       setTimeout(onDone, 1200);
     } catch (err) {
@@ -644,7 +645,7 @@ function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClie
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <form role="dialog" aria-label="Confirmar entrega" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-4 rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
+      <form role="dialog" aria-label="Confirmar entrega" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         {ok ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <span className="flex h-16 w-16 animate-rise items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg">
@@ -689,6 +690,7 @@ function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClie
                 Foi o próprio cliente ({order.customerName.split(' ')[0]})
               </button>
             </div>
+            <CustomerFeedback value={feedback} onChange={setFeedback} />
             <p className="text-xs text-zinc-500">Depois de confirmar, a entrega não pode ser alterada por você. Só o restaurante corrige.</p>
             <ErrorBox message={error} />
             <div className="grid grid-cols-2 gap-2">
@@ -699,6 +701,47 @@ function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClie
         )}
       </form>
     </div>
+  );
+}
+
+interface Feedback {
+  tags: CourierFeedbackTag[];
+  note: string;
+}
+
+const feedbackBody = (f: Feedback) => (f.tags.length || f.note.trim() ? { customerTags: f.tags, customerNote: f.note.trim() || undefined } : {});
+
+/** Como foi com o cliente (opcional). Fica no pedido e no cadastro do cliente, para a loja ver. */
+function CustomerFeedback({ value, onChange }: { value: Feedback; onChange: (v: Feedback) => void }) {
+  const toggle = (tag: CourierFeedbackTag) => {
+    const on = value.tags.includes(tag);
+    const tags = on ? value.tags.filter((t) => t !== tag) : tag === 'GOOD' ? ['GOOD' as const] : [...value.tags.filter((t) => t !== 'GOOD'), tag];
+    onChange({ ...value, tags });
+  };
+  return (
+    <fieldset className="space-y-2 rounded-2xl bg-zinc-50 p-3">
+      <legend className="sr-only">Como foi com o cliente</legend>
+      <p className="text-sm font-semibold">Como foi com o cliente? <span className="font-normal text-zinc-500">(opcional)</span></p>
+      <div className="flex flex-wrap gap-1.5">
+        {COURIER_FEEDBACK_TAGS.map((t) => {
+          const on = value.tags.includes(t.tag);
+          return (
+            <button
+              key={t.tag}
+              type="button"
+              aria-pressed={on}
+              onClick={() => toggle(t.tag)}
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium ${on ? (t.negative ? 'border-red-500 bg-red-50 text-red-800' : 'border-emerald-500 bg-emerald-50 text-emerald-800') : 'border-zinc-200 bg-white text-zinc-700'}`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+      {value.tags.some((t) => t !== 'GOOD') && (
+        <input className="input" maxLength={300} placeholder="Conte rapidinho (opcional)" value={value.note} onChange={(e) => onChange({ ...value, note: e.target.value })} />
+      )}
+    </fieldset>
   );
 }
 
@@ -713,6 +756,7 @@ const FAIL_OPTIONS: { reason: DeliveryFailReason; hint: string }[] = [
 function FailDialog({ client, order, onClose, onDone }: { client: CourierClient; order: CourierOrder; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState<DeliveryFailReason | null>(null);
   const [note, setNote] = useState('');
+  const [feedback, setFeedback] = useState<Feedback>({ tags: [], note: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [ok, setOk] = useState(false);
@@ -723,7 +767,7 @@ function FailDialog({ client, order, onClose, onDone }: { client: CourierClient;
     setBusy(true);
     setError(null);
     try {
-      await client.call(`/orders/${order.id}/fail`, { method: 'POST', body: { reason, note: note.trim() || undefined } });
+      await client.call(`/orders/${order.id}/fail`, { method: 'POST', body: { reason, note: note.trim() || undefined, ...feedbackBody(feedback) } });
       setOk(true);
       setTimeout(onDone, 2000);
     } catch (err) {
@@ -765,6 +809,7 @@ function FailDialog({ client, order, onClose, onDone }: { client: CourierClient;
               <label className="label" htmlFor="fail-note">O que aconteceu? {reason === 'OTHER' ? '' : '(opcional)'}</label>
               <textarea id="fail-note" className="input" rows={2} maxLength={300} placeholder="Ex.: toquei 3 vezes e liguei, ninguém atendeu" value={note} onChange={(e) => setNote(e.target.value)} />
             </div>
+            <CustomerFeedback value={feedback} onChange={setFeedback} />
             <ErrorBox message={error} />
             <div className="grid grid-cols-2 gap-2">
               <button type="button" className="btn-ghost py-3" onClick={onClose}>Voltar</button>

@@ -1,4 +1,5 @@
-import { IsEnum, IsLatitude, IsLongitude, IsNumber, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { COURIER_FEEDBACK_CODES } from '@delivery360/shared';
 
 export class CourierDto {
   @IsString() @MinLength(2) @MaxLength(80) name: string;
@@ -31,6 +32,8 @@ export class ReassignDto {
 export class DeliverDto {
   @IsString() @Matches(/^\D*(\d\D*){4}$/, { message: 'Digite os 4 números.' }) code: string;
   @IsString() @MinLength(2, { message: 'Informe o nome de quem recebeu.' }) @MaxLength(80) receiverName: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(COURIER_FEEDBACK_CODES, { each: true, message: 'Marcação inválida.' }) customerTags?: string[];
+  @IsOptional() @IsString() @MaxLength(300) customerNote?: string;
 }
 
 export const FAIL_REASONS = ['ADDRESS_NOT_FOUND', 'CUSTOMER_ABSENT', 'CUSTOMER_REFUSED', 'OTHER'] as const;
@@ -39,6 +42,8 @@ export type FailReason = (typeof FAIL_REASONS)[number];
 export class FailDeliveryDto {
   @IsEnum(FAIL_REASONS, { message: 'Escolha o motivo.' }) reason: FailReason;
   @IsOptional() @IsString() @MaxLength(300) note?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(6) @IsIn(COURIER_FEEDBACK_CODES, { each: true, message: 'Marcação inválida.' }) customerTags?: string[];
+  @IsOptional() @IsString() @MaxLength(300) customerNote?: string;
 }
 
 export class FixAttemptDto {

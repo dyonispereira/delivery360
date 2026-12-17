@@ -11,7 +11,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS, paymentSituation } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
@@ -479,7 +479,7 @@ export class EntregasService {
     };
   }
 
-  async deliver(accessToken: string, orderId: string, code: string, receiverName: string) {
+  async deliver(accessToken: string, orderId: string, code: string, receiverName: string, feedback?: { customerTags?: string[]; customerNote?: string }) {
     const courier = await this.courierByToken(accessToken);
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, tenantId: courier.tenantId, batch: { courierId: courier.id } },
@@ -522,6 +522,8 @@ export class EntregasService {
           batchNumber: batch?.number ?? null,
           outcome: 'DELIVERED',
           receiverName: receiver,
+          customerTags: cleanFeedbackTags(feedback?.customerTags),
+          customerNote: feedback?.customerNote?.trim() || null,
           code: code.replace(/\D/g, ''),
           courierName: courier.name,
           courierPlate: courier.plate,
@@ -576,6 +578,8 @@ export class EntregasService {
           outcome: 'FAILED',
           failReason: dto.reason,
           note,
+          customerTags: cleanFeedbackTags(dto.customerTags),
+          customerNote: dto.customerNote?.trim() || null,
           courierName: courier.name,
           courierPlate: courier.plate,
           ...recentFix(courier),

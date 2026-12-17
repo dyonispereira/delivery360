@@ -9,6 +9,7 @@ import {
   TAB_PAYMENT_METHODS,
   RATING_LABELS,
   type DeliveryAttemptInfo,
+  COURIER_FEEDBACK_LABELS,
   type OrderStatus,
 } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
@@ -138,6 +139,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
                     {a.batchNumber ? ` · lote ${a.batchNumber}` : ''}
                   </div>
                   {a.note && <div className="text-xs">“{a.note}”</div>}
+                  <CourierFeedbackLine a={a} />
                   <MapLink a={a} />
                 </div>
               ))}
@@ -253,6 +255,12 @@ function DeliveredInfo({ attempt: a, canEdit, reload }: { attempt: DeliveryAttem
         )}
         {error && <span className="block text-xs text-red-600">{error}</span>}
       </dd>
+      {(a.customerTags?.length > 0 || a.customerNote) && (
+        <>
+          <dt className="text-zinc-500">Motoboy sobre o cliente</dt>
+          <dd><CourierFeedbackLine a={a} /></dd>
+        </>
+      )}
       {a.batchNumber && (
         <>
           <dt className="text-zinc-500">Lote</dt>
@@ -378,4 +386,19 @@ function NotifyBadge({ result, note }: { result?: 'SENT' | 'FAILED' | 'SKIPPED' 
     return <span className="ml-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700" title={note ?? undefined}>📲 aviso não saiu{note ? ` · ${note}` : ''}</span>;
   }
   return note ? <span className="ml-1 text-xs text-zinc-500">📲 sem aviso: {note}</span> : null;
+}
+
+/** Experiência do motoboy com o cliente (marcada no app ao entregar ou na ocorrência). */
+function CourierFeedbackLine({ a }: { a: DeliveryAttemptInfo }) {
+  if (!a.customerTags?.length && !a.customerNote) return null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+      {a.customerTags?.map((t) => (
+        <span key={t} className={`rounded-full px-2 py-0.5 ${t === 'GOOD' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+          {COURIER_FEEDBACK_LABELS[t]}
+        </span>
+      ))}
+      {a.customerNote && <span className="text-zinc-600">“{a.customerNote}”</span>}
+    </div>
+  );
 }

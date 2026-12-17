@@ -1,3 +1,4 @@
+import type { CourierFeedbackTag } from './customer-feedback';
 /** Tipos e rótulos do módulo Cardápio e pedidos, usados pela web e pelos apps. */
 
 /** DINE_IN = salão (lançado pelo garçom na mesa). COUNTER = venda de balcão (PDV). */
@@ -337,6 +338,9 @@ export interface DeliveryAttemptInfo {
   code: string | null;
   courierName: string;
   courierPlate: string | null;
+  /** Como foi com o cliente, na visão do motoboy (ver COURIER_FEEDBACK_TAGS). */
+  customerTags: CourierFeedbackTag[];
+  customerNote: string | null;
   batchNumber: number | null;
   lat: number | null;
   lng: number | null;

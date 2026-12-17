@@ -1520,6 +1520,9 @@ model DeliveryAttempt {
   code         String?
   courierName  String              @map("courier_name")
   courierPlate String?             @map("courier_plate")
+  /// Como foi com o cliente, na visão do motoboy (COURIER_FEEDBACK_TAGS no shared).
+  customerTags String[]            @default([]) @map("customer_tags")
+  customerNote String?             @map("customer_note")
   /// Onde o celular do motoboy estava (se tinha sinal recente).
   lat          Float?
   lng          Float?

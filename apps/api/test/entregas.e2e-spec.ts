@@ -427,6 +427,21 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     await owner().patch(`/cardapio/orders/${plain.id}/status`).send({ status: 'CANCELLED', note: 'Teste' }).expect(200);
   });
 
+  it('motoboy marca como foi com o cliente ao entregar e na ocorrência; fica no pedido', async () => {
+    const a = await readyOrder('(11) 96666-5555');
+    const b = await readyOrder('(11) 96666-4444');
+    await sendOut(ids.courier, [a.id, b.id], ids.token);
+    expect((await http().post(`/public/courier/${ids.token}/orders/${a.id}/deliver`).send({ code: '5555', receiverName: 'Ana', customerTags: ['INVENTADA'] })).status).toBe(400);
+    await http().post(`/public/courier/${ids.token}/orders/${a.id}/deliver`)
+      .send({ code: '5555', receiverName: 'Ana', customerTags: ['GOOD', 'SLOW_TO_RECEIVE', 'SLOW_TO_RECEIVE'], customerNote: ' Demorou 10 min para descer ' }).expect(200);
+    await http().post(`/public/courier/${ids.token}/orders/${b.id}/fail`).send({ reason: 'ADDRESS_NOT_FOUND', customerTags: ['HARD_TO_FIND'] }).expect(200);
+    const da = (await owner().get(`/cardapio/orders/${a.id}/detail`)).body.attempts.at(-1);
+    expect(da).toMatchObject({ customerTags: ['SLOW_TO_RECEIVE'], customerNote: 'Demorou 10 min para descer' });
+    const db = (await owner().get(`/cardapio/orders/${b.id}/detail`)).body.attempts.at(-1);
+    expect(db).toMatchObject({ outcome: 'FAILED', customerTags: ['HARD_TO_FIND'], customerNote: null });
+    await owner().patch(`/cardapio/orders/${b.id}/status`).send({ status: 'CANCELLED', note: 'Teste' }).expect(200);
+  });
+
   it('motoboy de outro restaurante não confirma pedido daqui; link novo derruba o antigo', async () => {
     const d = await readyOrder();
     await staff().post('/entregas/batches').send({ courierId: ids.courier, orderIds: [d.id] });

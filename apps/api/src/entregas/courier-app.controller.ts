@@ -137,7 +137,7 @@ export class CourierAppController {
   @Post('couriers/:courierId/orders/:id/deliver')
   @HttpCode(200)
   async deliver(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string, @Body() dto: DeliverDto) {
-    return this.entregas.deliver(await this.app.courierKey(s, courierId), id, dto.code, dto.receiverName);
+    return this.entregas.deliver(await this.app.courierKey(s, courierId), id, dto.code, dto.receiverName, dto);
   }
 
   @Throttle({ default: { limit: test ? 1000 : 20, ttl: 60_000 } })

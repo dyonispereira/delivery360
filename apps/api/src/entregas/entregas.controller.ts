@@ -126,7 +126,7 @@ export class CourierPublicController {
   @Post(':token/orders/:id/deliver')
   @HttpCode(200)
   deliver(@Param('token') token: string, @Param('id', UUID) id: string, @Body() dto: DeliverDto) {
-    return this.entregas.deliver(token, id, dto.code, dto.receiverName);
+    return this.entregas.deliver(token, id, dto.code, dto.receiverName, dto);
   }
 
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 20, ttl: 60_000 } })
