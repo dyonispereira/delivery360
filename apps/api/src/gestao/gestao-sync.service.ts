@@ -1,9 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod } from '@delivery360/shared';
+import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod, WRITE_OFF_LABELS, writeOffReasonLabel, type WriteOffKind } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
 import { StockService } from '../estoque/stock.service';
+import { writeOffReclass, type WriteOffCostLine } from '../estoque/write-off-rules';
 
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, unknown>;
@@ -26,9 +27,11 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - pedido.reativado  → pedido cancelado por engano voltou: o a receber, o imposto e as deduções voltam a valer
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
  * - pdv.venda_paga   → cada pagamento do balcão: 1.8 Balcão (já recebido) + taxa 2.3; do totem: 1.9 Totem
+ * - fiado.pagamento → recebimento do fiado: pedaço pago (competência da venda, caixa no dia) e o aberto diminui
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
  * - gorjeta.recebida  → entrada 11.1 + a pagar 11.2 ao motoboy (fora da DRE)
  * - gorjeta.repassada → baixa do 11.2
+ * - estoque.baixa     → perda/uso e consumo: memo que tira o custo de 3.1/3.2/3.3 e põe em 3.4 ou 8.6
  * - estoque.compra    → conta a pagar 3.1/3.2/3.3 da compra; estoque.compra_cancelada cancela
  * - pedido.recebido/pedido.cancelado também baixam/devolvem o estoque pela ficha técnica
  */
@@ -175,6 +178,27 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           status: c.paid ? 'PAID' : 'OPEN',
           source: 'estoque',
         });
+        return;
+      }
+      case 'estoque.baixa': {
+        // Perda ou uso e consumo: o custo muda de linha na DRE (memo), o caixa não mexe.
+        const w = await tx.stockWriteOff.findUnique({ where: { id: String(p.writeOffId) } });
+        if (!w) return;
+        const kind = w.kind as WriteOffKind;
+        const items = (w.items as unknown as (WriteOffCostLine & { name: string })[]) ?? [];
+        const { target, sources } = writeOffReclass(kind, items);
+        if (target.amountCents <= 0) return;
+        const names = items.map((i) => i.name);
+        const label = `${WRITE_OFF_LABELS[kind]} (${writeOffReasonLabel(kind, w.reason)}): ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` e mais ${names.length - 3}` : ''}`;
+        const wDay = localDate(w.createdAt);
+        const base = { day: wDay, status: 'PAID' as EntryStatus, source: 'estoque', memo: true };
+        await this.upsert(tx, t, `estoque:baixa:${w.id}`, { ...base, type: 'PAYABLE', code: target.code, description: label, amountCents: target.amountCents });
+        for (const src of sources) {
+          await this.upsert(tx, t, `estoque:baixa:${w.id}:${src.code}`, {
+            ...base, type: 'RECEIVABLE', code: src.code, amountCents: src.amountCents,
+            description: `${label} · custo transferido para ${target.code}`,
+          });
+        }
         return;
       }
       case 'estoque.compra_cancelada': {
@@ -539,6 +563,21 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           const method = pay.method as PaymentMethod;
           const label = `${pdvPayLabel(method, pay.cardKind)}${many ? ` ${i + 1}/${order.counterPayments.length}` : ''}${pay.label ? ` (${pay.label})` : ''}`;
           const base = { day, status: 'PAID' as EntryStatus, source: 'cardapio', paymentMethod: method, channel: 'LOJA' as const };
+          if (method === 'FIADO') {
+            // Fiado: a venda fica em aberto no nome do cliente até ele pagar (fiado.pagamento). Não entra no caixa.
+            const charge = await tx.fiadoCharge.findUnique({ where: { counterPaymentId: pay.id }, include: { customer: { select: { name: true } } } });
+            await this.upsert(tx, t, `pdvpay:${pay.id}:sale`, {
+              ...base,
+              status: 'OPEN',
+              dueDay: charge ? fromDbDate(charge.dueDate) : day,
+              type: 'RECEIVABLE',
+              code: order.totemId ? '1.9' : '1.8',
+              description: `Fiado · Balcão · pedido #${order.number}${many ? ` · ${label}` : ''}`,
+              counterparty: charge?.customer.name ?? order.customerName,
+              amountCents: pay.amountCents,
+            });
+            continue;
+          }
           await this.upsert(tx, t, `pdvpay:${pay.id}:sale`, {
             ...base,
             type: 'RECEIVABLE',
@@ -552,6 +591,48 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           if (fee > 0) {
             await this.upsert(tx, t, `pdvpay:${pay.id}:fee`, { ...base, type: 'PAYABLE', code: '2.3', description: `Taxa ${label} · ${order.totemId ? 'totem' : 'balcão'} #${order.number}`, amountCents: fee });
           }
+        }
+        return;
+      }
+      case 'fiado.pagamento': {
+        // Cliente pagou o fiado (parte ou tudo): cada pedaço entra no caixa no dia do pagamento, com a competência
+        // da venda; o que ficou em aberto diminui. Quitado = o aberto sai (a venda fica nos pedaços pagos).
+        const pay = await tx.fiadoPayment.findUnique({ where: { id: String(p.paymentId) }, include: { customer: { select: { name: true } } } });
+        if (!pay) return;
+        const rates = await this.rates(tx, t);
+        const method = pay.method as PaymentMethod;
+        const label = pdvPayLabel(method, pay.cardKind);
+        for (const a of pay.allocations as { chargeId: string; amountCents: number }[]) {
+          const charge = await tx.fiadoCharge.findUnique({ where: { id: a.chargeId }, include: { order: { select: { number: true, totemId: true } } } });
+          if (!charge) continue;
+          const saleKey = `pdvpay:${charge.counterPaymentId}:sale`;
+          const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: saleKey } }, include: { account: { select: { code: true } } } });
+          const saleDay = sale ? fromDbDate(sale.competenceDate) : day;
+          const piecePrefix = `fiado:${charge.id}:pay:`;
+          await this.upsert(tx, t, `${piecePrefix}${pay.id}`, {
+            type: 'RECEIVABLE',
+            code: sale?.account.code ?? (charge.order.totemId ? '1.9' : '1.8'),
+            description: `Fiado recebido · pedido #${charge.order.number} · ${label}`,
+            counterparty: pay.customer.name,
+            amountCents: a.amountCents,
+            day: saleDay,
+            paidDay: day,
+            status: 'PAID',
+            source: 'cardapio',
+            paymentMethod: method,
+            channel: 'LOJA',
+          });
+          const fee = Math.round((a.amountCents * paymentFeeBps(rates, method)) / 10_000);
+          if (fee > 0) {
+            await this.upsert(tx, t, `${piecePrefix}${pay.id}:fee`, { type: 'PAYABLE', code: '2.3', description: `Taxa ${label} · fiado #${charge.order.number}`, amountCents: fee, day, status: 'PAID', source: 'cardapio', paymentMethod: method, channel: 'LOJA' });
+          }
+          if (!sale || sale.status === 'CANCELLED') continue;
+          const pieces = await tx.financialEntry.findMany({ where: { tenantId: t, externalKey: { startsWith: piecePrefix, not: { endsWith: ':fee' } }, status: { not: 'CANCELLED' } }, select: { amountCents: true } });
+          const left = charge.amountCents - pieces.reduce((s2, x) => s2 + x.amountCents, 0);
+          await tx.financialEntry.update({
+            where: { id: sale.id },
+            data: left > 0 ? { amountCents: left } : { status: 'CANCELLED', notes: 'Fiado quitado: o valor entrou nos recebimentos' },
+          });
         }
         return;
       }
@@ -774,6 +855,8 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
       amountCents: number;
       day: string;
       dueDay?: string;
+      /** Dia em que o dinheiro entrou (padrão: o dia da competência). */
+      paidDay?: string;
       status: EntryStatus;
       source: string;
       paymentMethod?: string;
@@ -799,7 +882,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         dueDate: e.dueDay ? toDbDate(e.dueDay) : date,
         paymentMethod: e.paymentMethod ?? null,
         status: e.status,
-        paidAt: e.status === 'PAID' ? date : null,
+        paidAt: e.status === 'PAID' ? (e.paidDay ? toDbDate(e.paidDay) : date) : null,
         source: e.source,
         channel: e.channel ?? null,
         memo: e.memo ?? false,

@@ -137,7 +137,7 @@ export class CourierAppController {
   @Post('couriers/:courierId/orders/:id/deliver')
   @HttpCode(200)
   async deliver(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string, @Body() dto: DeliverDto) {
-    return this.entregas.deliver(await this.app.courierKey(s, courierId), id, dto.code, dto.receiverName);
+    return this.entregas.deliver(await this.app.courierKey(s, courierId), id, dto.code, dto.receiverName, dto);
   }
 
   @Throttle({ default: { limit: test ? 1000 : 20, ttl: 60_000 } })
@@ -145,6 +145,12 @@ export class CourierAppController {
   @HttpCode(200)
   async fail(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string, @Body() dto: FailDeliveryDto) {
     return this.entregas.fail(await this.app.courierKey(s, courierId), id, dto);
+  }
+
+  @Post('couriers/:courierId/avisos/:id/lido')
+  @HttpCode(200)
+  async readNotice(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string) {
+    return this.entregas.readNotice(await this.app.courierKey(s, courierId), id);
   }
 
   @Get('couriers/:courierId/history')

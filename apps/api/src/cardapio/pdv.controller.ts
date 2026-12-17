@@ -4,8 +4,9 @@ import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../acces
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { receiptPdf } from '../fiscal/receipt-pdf';
-import { CancelSaleDto, CashMovementDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
+import { CancelSaleDto, CashMovementDto, FiadoLimitDto, FiadoPaymentDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
 import { PdvPhoneService } from './pdv-phone.service';
+import { FiadoService } from './fiado.service';
 import { PdvService } from './pdv.service';
 import { PdvPixService } from './pdv-pix.service';
 import { TotemService } from './totem.service';
@@ -25,7 +26,31 @@ export class PdvController {
     private readonly totem: TotemService,
     private readonly pix: PdvPixService,
     private readonly phone: PdvPhoneService,
+    private readonly fiado: FiadoService,
   ) {}
+
+  // ---------- Fiado: quem deve, extrato, recebimento e limite ----------
+
+  @Get('fiado')
+  fiadoList(@CurrentTenant() t: TenantContext, @Query('todos') all?: string) {
+    return this.fiado.list(t.tenantId, all === '1');
+  }
+
+  @Get('fiado/:customerId')
+  fiadoDetail(@CurrentTenant() t: TenantContext, @Param('customerId', UUID) id: string) {
+    return this.fiado.detail(t.tenantId, id);
+  }
+
+  @Post('fiado/:customerId/pagamentos')
+  fiadoReceive(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('customerId', UUID) id: string, @Body() dto: FiadoPaymentDto) {
+    return this.fiado.receive(t.tenantId, u.id, id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('fiado/:customerId/limite')
+  fiadoLimit(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('customerId', UUID) id: string, @Body() dto: FiadoLimitDto) {
+    return this.fiado.setLimit(t.tenantId, u.id, id, dto);
+  }
 
   // ---------- Pedido por telefone: retirada no balcão ou entrega ----------
 

@@ -11,7 +11,7 @@ export type StockUnit = PrepUnit;
 export const STOCK_UNIT_SHORT: Record<StockUnit, string> = { KG: 'kg', G: 'g', L: 'L', ML: 'ml', UN: 'un' };
 
 /** Tipos de movimento do estoque. */
-export type StockMoveKind = 'COMPRA' | 'PRODUCAO_ENTRADA' | 'PRODUCAO_SAIDA' | 'VENDA' | 'ESTORNO_VENDA' | 'AJUSTE' | 'PERDA' | 'COMPRA_CANCELADA' | 'ENTRADA_AVULSA' | 'SAIDA_AVULSA';
+export type StockMoveKind = 'COMPRA' | 'PRODUCAO_ENTRADA' | 'PRODUCAO_SAIDA' | 'VENDA' | 'ESTORNO_VENDA' | 'AJUSTE' | 'PERDA' | 'COMPRA_CANCELADA' | 'ENTRADA_AVULSA' | 'SAIDA_AVULSA' | 'USO_CONSUMO';
 
 export const STOCK_MOVE_LABELS: Record<StockMoveKind, string> = {
   COMPRA: 'Compra',
@@ -23,8 +23,43 @@ export const STOCK_MOVE_LABELS: Record<StockMoveKind, string> = {
   ESTORNO_VENDA: 'Pedido cancelado (voltou)',
   AJUSTE: 'Ajuste de contagem',
   PERDA: 'Perda',
+  USO_CONSUMO: 'Uso e consumo',
   COMPRA_CANCELADA: 'Compra cancelada',
 };
+
+/**
+ * Baixa interna: produto perdido (vencido, estragado...) ou usado na casa (refeição da equipe, cortesia...).
+ * Sai do estoque pelo custo médio e, na DRE, o custo sai da conta da compra (3.1/3.2/3.3) e vai para
+ * 3.4 Perdas ou 8.6 Uso e consumo interno. Não mexe no caixa: o dinheiro já saiu na compra.
+ */
+export type WriteOffKind = 'PERDA' | 'USO_CONSUMO';
+
+export const WRITE_OFF_LABELS: Record<WriteOffKind, string> = { PERDA: 'Perda', USO_CONSUMO: 'Uso e consumo' };
+
+/** Conta da DRE que recebe o custo da baixa. */
+export const WRITE_OFF_ACCOUNT: Record<WriteOffKind, string> = { PERDA: '3.4', USO_CONSUMO: '8.6' };
+
+export const WRITE_OFF_REASONS: Record<WriteOffKind, { code: string; label: string }[]> = {
+  PERDA: [
+    { code: 'VENCIDO', label: 'Vencido' },
+    { code: 'ESTRAGADO', label: 'Estragado ou mal armazenado' },
+    { code: 'DANIFICADO', label: 'Danificado (caiu, quebrou, amassou)' },
+    { code: 'PREPARO_ERRADO', label: 'Preparo errado ou queimado' },
+    { code: 'DEVOLUCAO', label: 'Devolução de entrega sem condição de venda' },
+    { code: 'OUTRO', label: 'Outro motivo' },
+  ],
+  USO_CONSUMO: [
+    { code: 'REFEICAO_EQUIPE', label: 'Refeição da equipe' },
+    { code: 'CORTESIA', label: 'Cortesia para cliente' },
+    { code: 'DEGUSTACAO', label: 'Degustação ou teste de receita' },
+    { code: 'DEVOLUCAO', label: 'Devolução de entrega usada na casa' },
+    { code: 'OUTRO', label: 'Outro motivo' },
+  ],
+};
+
+export function writeOffReasonLabel(kind: WriteOffKind, code: string) {
+  return WRITE_OFF_REASONS[kind]?.find((r) => r.code === code)?.label ?? code;
+}
 
 /** Contas do DRE para a compra de estoque (vira conta a pagar). */
 export const STOCK_PURCHASE_ACCOUNTS = [

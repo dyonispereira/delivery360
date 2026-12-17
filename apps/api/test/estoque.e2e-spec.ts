@@ -419,4 +419,40 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     expect(row.lines.map((l: { name: string; targetPct: number; realPct: number }) => [l.name, l.targetPct, l.realPct])).toEqual([['Patinho', 60, 63.6], ['Bacon', 40, 36.4]]);
     expect((await as(staffToken).get(`/estoque/producao/proporcao?from=${day}&to=${day}`)).status).toBe(403);
   });
+  it('perda e uso e consumo: saem do estoque, mudam de linha na DRE (memo) e aparecem no relatório', async () => {
+    const before = await item('Pão brioche');
+    const requestId = '0b6d4a50-1c2e-4f7a-9a3b-6c1d2e3f4a5b';
+    const body = { kind: 'PERDA', reason: 'VENCIDO', note: 'Lote de ontem', requestId, items: [{ itemId: before.id, qty: 4 }, { itemId: before.id, qty: 1 }] };
+    expect((await as(staffToken).post('/estoque/baixas').send(body)).status).toBe(403);
+    expect((await owner().post('/estoque/baixas').send({ ...body, reason: 'INVENTADO' })).status).toBe(400);
+    const first = await owner().post('/estoque/baixas').send(body);
+    expect(first.status).toBe(201);
+    const again = await owner().post('/estoque/baixas').send(body);
+    expect(again.body.id).toBe(first.body.id);
+    const pao = await item('Pão brioche');
+    expect(pao.qtyMilli).toBe(before.qtyMilli - 5000);
+    expect(first.body.items).toHaveLength(1);
+    expect(first.body.items[0]).toMatchObject({ qtyMilli: 5000, accountCode: '3.1' });
+    const cost = first.body.totalCents;
+    expect(cost).toBeGreaterThan(0);
+
+    expect((await owner().post('/estoque/baixas').send({ kind: 'USO_CONSUMO', reason: 'OUTRO', requestId: '1c7e5b61-2d3f-4a8b-8b4c-7d2e3f4a5b6c', items: [{ itemId: before.id, qty: 1 }] })).status).toBe(400);
+    const uso = await owner().post('/estoque/baixas').send({ kind: 'USO_CONSUMO', reason: 'REFEICAO_EQUIPE', requestId: '2d8f6c72-3e4a-4b9c-9c5d-8e3f4a5b6c7d', items: [{ itemId: before.id, qty: 2 }] });
+    expect(uso.status).toBe(201);
+
+    await sync();
+    const entries = await prisma.financialEntry.findMany({ where: { tenantId, externalKey: { startsWith: `estoque:baixa:${first.body.id}` } }, include: { account: true } });
+    expect(entries.map((e: { account: { code: string }; type: string; amountCents: number; memo: boolean }) => [e.account.code, e.type, e.amountCents, e.memo]).sort()).toEqual([
+      ['3.1', 'RECEIVABLE', cost, true],
+      ['3.4', 'PAYABLE', cost, true],
+    ]);
+    const usoEntry = await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `estoque:baixa:${uso.body.id}` }, include: { account: true } });
+    expect(usoEntry!.account.code).toBe('8.6');
+
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const rel = await owner().get(`/estoque/baixas?from=${day}&to=${day}`);
+    expect(rel.status).toBe(200);
+    expect(rel.body.totals).toEqual({ PERDA: cost, USO_CONSUMO: uso.body.totalCents });
+    expect(rel.body.rows[0]).toMatchObject({ kind: 'USO_CONSUMO', reasonLabel: 'Refeição da equipe', userName: 'Dono' });
+  });
 });

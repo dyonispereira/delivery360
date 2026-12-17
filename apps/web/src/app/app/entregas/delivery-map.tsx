@@ -5,6 +5,7 @@ import type { LatLngBounds, Map as LeafletMap, LayerGroup } from 'leaflet';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
+import { sharedPointLabel, WhatsappLocationInput } from '@/components/whatsapp-location';
 
 type Point = { lat: number; lng: number };
 type Courier = { id: string; name: string; active: boolean; point: Point | null; simulated: boolean };
@@ -32,6 +33,7 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
   const [courierId, setCourierId] = useState('');
   const [selected, setSelected] = useState('');
   const [pin, setPin] = useState<Point | null>(null);
+  const [pinInfo, setPinInfo] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -103,7 +105,7 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
   useEffect(() => {
     const view = map.current;
     if (!view || !editing) return;
-    const onClick = (event: { latlng: Point }) => setPin({ lat: event.latlng.lat, lng: event.latlng.lng });
+    const onClick = (event: { latlng: Point }) => { setPin({ lat: event.latlng.lat, lng: event.latlng.lng }); setPinInfo(null); };
     view.on('click', onClick);
     return () => { view.off('click', onClick); };
   }, [editing, leaflet]);
@@ -232,7 +234,9 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
               )}
               {canManage && (editing ? (
                 <div className="space-y-2">
-                  <p>{pin ? 'Confirme para gravar este ponto.' : 'Toque no local da entrega no mapa.'}</p>
+                  <p>{pin ? 'Confirme para gravar este ponto.' : 'Toque no local da entrega no mapa ou cole a localização do WhatsApp.'}</p>
+                  <WhatsappLocationInput tenant={tenantId} onResolved={(p) => { setPin({ lat: p.lat, lng: p.lng }); setPinInfo(sharedPointLabel(p)); map.current?.panTo([p.lat, p.lng]); }} />
+                  {pin && pinInfo && <p className="text-xs text-zinc-600">📍 {pinInfo}</p>}
                   <button type="button" className="btn-primary" disabled={!pin || saving} onClick={savePin}>Salvar ponto</button>
                   <button type="button" className="btn-ghost" onClick={() => { setEditing(false); setPin(null); }}>Cancelar</button>
                 </div>

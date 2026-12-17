@@ -25,6 +25,7 @@ import { api } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, type CartLine } from '../salao/menu-picker';
 import { storeTz } from '@/lib/timezone';
+import { sharedPointLabel, WhatsappLocationInput, type SharedPoint } from '@/components/whatsapp-location';
 
 interface PhoneOptions {
   acceptsDelivery: boolean;
@@ -131,12 +132,13 @@ export function PhoneCheckout({
   const [moment, setMoment] = useState<PhonePayMoment>('ON_SITE');
   const [method, setMethod] = useState<PaymentMethod>('CASH_ON_DELIVERY');
   const [changeFor, setChangeFor] = useState('');
+  const [geo, setGeo] = useState<SharedPoint | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const items = cart.map((l) => ({ productId: l.product.id, quantity: l.quantity, optionIds: l.optionIds, notes: l.notes || undefined }));
-  const requestKey = useRequestKey(JSON.stringify({ items, type, phone, name, address, method, coupon }));
+  const requestKey = useRequestKey(JSON.stringify({ items, type, phone, name, address, method, coupon, geo }));
 
   useEffect(() => {
     api<PhoneOptions>('/cardapio/pdv/telefone/opcoes', { tenant: true })
@@ -169,6 +171,8 @@ export function PhoneCheckout({
             street: address.street.trim() || undefined,
             number: address.number.trim() || undefined,
             postalCode: /^\d{5}-?\d{3}$/.test(address.postalCode.trim()) ? address.postalCode.trim() : undefined,
+            lat: geo?.lat,
+            lng: geo?.lng,
           }
         : undefined,
   });
@@ -267,6 +271,8 @@ export function PhoneCheckout({
                   city: address.city.trim() || undefined,
                   complement: address.complement.trim() || undefined,
                   reference: address.reference.trim() || undefined,
+                  lat: geo?.lat,
+                  lng: geo?.lng,
                 }
               : undefined,
           items,
@@ -353,6 +359,14 @@ export function PhoneCheckout({
                 Confirmei com o cliente: usar
               </button>
             </div>
+          )}
+          {geo ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+              <span>📍 Localização do WhatsApp: {sharedPointLabel(geo)}. A taxa por distância sai deste ponto e o motoboy vai direto nele.</span>
+              <button type="button" className="font-semibold underline" onClick={() => setGeo(null)}>Tirar</button>
+            </div>
+          ) : (
+            <WhatsappLocationInput onResolved={setGeo} />
           )}
           <div className="grid gap-2 sm:grid-cols-[140px_minmax(0,1fr)_100px]">
             <label className="block">
@@ -700,7 +714,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
         {row.type === 'DELIVERY' ? `Prestação de contas${row.courierName ? ` de ${row.courierName}` : ' do motoboy'}` : 'Recebimento na retirada'}: forma que o cliente pagou de fato.
       </p>
       <div className="flex flex-wrap gap-2">
-        {PDV_PAYMENT_METHODS.map((m) => (
+        {PDV_PAYMENT_METHODS.filter((m) => m.key !== 'FIADO').map((m) => (
           <label key={m.key} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${key === m.key ? 'border-[var(--brand)] bg-orange-50' : 'border-zinc-200'}`}>
             <input type="radio" name={`rcv-${row.id}`} checked={key === m.key} onChange={() => setKey(m.key)} />
             {m.label}

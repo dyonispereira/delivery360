@@ -1,9 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { CourierDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
+import { CourierDto, CourierNoticeDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { EntregasService } from './entregas.service';
+import { CourierNoticeService } from './courier-notice.service';
 
 const UUID = new ParseUUIDPipe();
 
@@ -11,11 +12,35 @@ const UUID = new ParseUUIDPipe();
 @RequireModule('entregas')
 @Controller('entregas')
 export class EntregasManageController {
-  constructor(private readonly entregas: EntregasService) {}
+  constructor(
+    private readonly entregas: EntregasService,
+    private readonly notices: CourierNoticeService,
+  ) {}
+
+  // ---------- Avisos para os motoboys ----------
+
+  @Get('avisos')
+  noticeList(@CurrentTenant() t: TenantContext) {
+    return this.notices.list(t.tenantId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('avisos')
+  noticeCreate(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: CourierNoticeDto) {
+    return this.notices.create(t.tenantId, u.id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Delete('avisos/:id')
+  noticeArchive(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.notices.archive(t.tenantId, u.id, id);
+  }
 
   @Get('couriers')
-  couriers(@CurrentTenant() t: TenantContext) {
-    return this.entregas.listCouriers(t.tenantId);
+  async couriers(@CurrentTenant() t: TenantContext) {
+    const list = await this.entregas.listCouriers(t.tenantId);
+    // Chave Pix e observação interna: só dono e gerente.
+    return t.role === 'STAFF' ? list.map(({ pixKey: _p, notes: _n, ...c }) => c) : list;
   }
 
   @TenantRoles('OWNER', 'MANAGER')
@@ -126,7 +151,7 @@ export class CourierPublicController {
   @Post(':token/orders/:id/deliver')
   @HttpCode(200)
   deliver(@Param('token') token: string, @Param('id', UUID) id: string, @Body() dto: DeliverDto) {
-    return this.entregas.deliver(token, id, dto.code, dto.receiverName);
+    return this.entregas.deliver(token, id, dto.code, dto.receiverName, dto);
   }
 
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 20, ttl: 60_000 } })
@@ -134,6 +159,12 @@ export class CourierPublicController {
   @HttpCode(200)
   fail(@Param('token') token: string, @Param('id', UUID) id: string, @Body() dto: FailDeliveryDto) {
     return this.entregas.fail(token, id, dto);
+  }
+
+  @Post(':token/avisos/:id/lido')
+  @HttpCode(200)
+  readNotice(@Param('token') token: string, @Param('id', UUID) id: string) {
+    return this.entregas.readNotice(token, id);
   }
 
   @Get(':token/history')

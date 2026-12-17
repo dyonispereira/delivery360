@@ -9,6 +9,7 @@ import { useCurrentTenant } from '../tenant-context';
 import { CashPanel, OpenCash } from './cash';
 import { SalesList } from './sales';
 import { PhoneOrders } from './phone';
+import { FiadoPanel } from './fiado';
 import { SellView } from './sell';
 import { PdvSettings } from './settings';
 import { TotemSettings } from './totems';
@@ -21,7 +22,7 @@ export interface PdvState {
   pixQr: boolean;
 }
 
-type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'totens' | 'config';
+type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
 
 /**
  * PDV de balcão: o caixa abre com o fundo de troco, lança a venda, recebe (dividido, com troco)
@@ -62,6 +63,7 @@ export default function PdvPage() {
     { id: 'telefone', label: 'Pedidos por telefone' },
     { id: 'caixa', label: 'Caixa' },
     { id: 'vendas', label: 'Vendas' },
+    { id: 'fiado', label: 'Fiado' },
     ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal e impressoras' }] : []),
   ];
 
@@ -110,6 +112,7 @@ export default function PdvPage() {
       {tab === 'telefone' && <PhoneOrders nfceAvailable={state.nfce.available} onChange={load} />}
       {tab === 'caixa' && <CashPanel session={state.session} onChange={load} />}
       {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} onChange={load} />}
+      {tab === 'fiado' && <FiadoPanel canManage={canManage} cashOpen={!!state.session} onChange={load} />}
       {tab === 'totens' && canManage && <TotemSettings />}
       {tab === 'config' && canManage && <PdvSettings onSaved={load} />}
     </div>

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, HttpException, HttpStatus, Inje
 import { BatchStatus, OrderStatus, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { noticesForCourier, readCourierNotice } from './courier-notice.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { normalizePhone } from '../cardapio/order-pricing';
@@ -11,7 +12,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS, paymentSituation } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
@@ -458,6 +459,8 @@ export class EntregasService {
       serverTime: new Date(),
       courier: { name: courier.name },
       store,
+      // Avisos, orientações e incentivos da loja (os não lidos aparecem em destaque no app).
+      notices: await noticesForCourier(this.prisma, courier),
       batches: batches.map((b) => ({
         id: b.id,
         number: b.number,
@@ -479,7 +482,7 @@ export class EntregasService {
     };
   }
 
-  async deliver(accessToken: string, orderId: string, code: string, receiverName: string) {
+  async deliver(accessToken: string, orderId: string, code: string, receiverName: string, feedback?: { customerTags?: string[]; customerNote?: string }) {
     const courier = await this.courierByToken(accessToken);
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, tenantId: courier.tenantId, batch: { courierId: courier.id } },
@@ -522,6 +525,8 @@ export class EntregasService {
           batchNumber: batch?.number ?? null,
           outcome: 'DELIVERED',
           receiverName: receiver,
+          customerTags: cleanFeedbackTags(feedback?.customerTags),
+          customerNote: feedback?.customerNote?.trim() || null,
           code: code.replace(/\D/g, ''),
           courierName: courier.name,
           courierPlate: courier.plate,
@@ -576,6 +581,8 @@ export class EntregasService {
           outcome: 'FAILED',
           failReason: dto.reason,
           note,
+          customerTags: cleanFeedbackTags(dto.customerTags),
+          customerNote: dto.customerNote?.trim() || null,
           courierName: courier.name,
           courierPlate: courier.plate,
           ...recentFix(courier),
@@ -726,6 +733,11 @@ export class EntregasService {
   }
 
   /** Link inválido, motoboy inativo ou restaurante sem o módulo Entregas: mesma resposta (não revela nada). */
+  /** O motoboy tocou em "Entendi" num aviso da loja. */
+  async readNotice(accessToken: string, noticeId: string) {
+    return readCourierNotice(this.prisma, await this.courierByToken(accessToken), noticeId);
+  }
+
   private async courierByToken(accessToken: string) {
     const courier = await this.prisma.courier.findUnique({
       where: { accessToken },

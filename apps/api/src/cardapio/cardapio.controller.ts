@@ -1,3 +1,5 @@
+import { SharedLocationService } from './shared-location.service';
+import { OrderReturnService } from './order-return.service';
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { OrderStatus } from '@prisma/client';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
@@ -18,6 +20,8 @@ import {
   UpdateOptionDto,
   UpdateOptionGroupDto,
   UpdateOrderStatusDto,
+  ReturnTreatmentDto,
+  SharedLocationDto,
   UpdateProductDto,
   UpdateStoreDto,
   DigitalMenuDto,
@@ -50,6 +54,8 @@ export class CardapioManageController {
     private readonly preps: PrepsService,
     private readonly campaigns: CampaignsService,
     private readonly production: ProductionService,
+    private readonly orderReturn: OrderReturnService,
+    private readonly sharedLocation: SharedLocationService,
   ) {}
 
   @Get('store')
@@ -236,7 +242,7 @@ export class CardapioManageController {
     if (dto.status === 'CANCELLED' && t.role === 'STAFF') {
       throw new ForbiddenException('Só o dono ou o gerente pode cancelar pedidos.');
     }
-    return this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note);
+    return this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note, dto.cancelCause);
   }
 
   /** Pedido cancelado por engano volta para a operação (dono e gerente). */
@@ -245,6 +251,21 @@ export class CardapioManageController {
   @HttpCode(200)
   reactivateOrder(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Param('id', UUID) id: string) {
     return this.orders.reactivate(t.tenantId, user.id, id);
+  }
+
+  /** Devolução de entrega: Perda ou Uso e consumo (cancela o pedido e registra a baixa). Dono e gerente. */
+  @Post('orders/:id/return-treatment')
+  @TenantRoles('OWNER', 'MANAGER')
+  @HttpCode(200)
+  treatReturn(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Param('id', UUID) id: string, @Body() dto: ReturnTreatmentDto) {
+    return this.orderReturn.treat(t.tenantId, user.id, id, dto.kind, dto.note);
+  }
+
+  /** Localização que o cliente mandou no WhatsApp: ponto, distância da loja em linha reta e pela rota. */
+  @Post('location')
+  @HttpCode(200)
+  resolveLocation(@CurrentTenant() t: TenantContext, @Body() dto: SharedLocationDto) {
+    return this.sharedLocation.resolve(t.tenantId, dto.text);
   }
 
   @Get('orders/:id/detail')

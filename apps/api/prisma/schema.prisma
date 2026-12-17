@@ -80,6 +80,10 @@ model Tenant {
   stockItems          StockItem[]
   stockMoves          StockMove[]
   stockPurchases      StockPurchase[]
+  stockWriteOffs      StockWriteOff[]
+  fiadoCharges        FiadoCharge[]
+  fiadoPayments       FiadoPayment[]
+  courierNotices      CourierNotice[]
   customers           Customer[]
   orders              Order[]
   couriers            Courier[]
@@ -312,6 +316,8 @@ enum PaymentMethod {
   CARD_ON_DELIVERY
   /// Pago dentro do app de delivery (iFood, 99Food, Keeta); o app repassa depois.
   APP_ONLINE
+  /// Venda fiada (a prazo) no balcão: fica em aberto no nome do cliente até ele pagar.
+  FIADO
 }
 
 /// Canal de venda: loja própria ou app de delivery.
@@ -333,6 +339,8 @@ enum PaymentStatus {
 /// Configuração da loja online do restaurante (1 por restaurante).
 model Store {
   tenantId              String          @id @map("tenant_id") @db.Uuid
+  /// Pesos do score da carteira de clientes (vazio = padrão de shared/customer-score.ts).
+  customerScoreWeights  Json?           @map("customer_score_weights")
   /// Endereço público: /loja/<slug>
   slug                  String          @unique
   displayName           String          @map("display_name")
@@ -625,6 +633,84 @@ model StockPurchase {
   @@map("stock_purchases")
 }
 
+/// Baixa interna do estoque: perda (vencido, estragado...) ou uso e consumo (refeição da equipe, cortesia...).
+/// Os itens saem do estoque (StockMove PERDA/USO_CONSUMO com refKey "baixa:<id>") e o custo é reclassificado
+/// na DRE pelo evento "estoque.baixa" (3.4 Perdas ou 8.6 Uso e consumo), sem mexer no caixa.
+model StockWriteOff {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  /// PERDA ou USO_CONSUMO.
+  kind       String
+  /// Código do motivo (WRITE_OFF_REASONS no shared).
+  reason     String
+  note       String?
+  /// Pedido de onde veio (devolução de entrega), quando houver.
+  orderId    String?  @map("order_id") @db.Uuid
+  /// [{ itemId, name, unit, qtyMilli, unitCostCents, costCents, accountCode }]
+  items      Json     @default("[]")
+  totalCents Int      @map("total_cents")
+  userId     String?  @map("user_id") @db.Uuid
+  userName   String?  @map("user_name")
+  /// Chave do envio da tela: clicar duas vezes devolve a mesma baixa.
+  requestKey String   @map("request_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, createdAt])
+  @@map("stock_write_offs")
+}
+
+/// Fiado: cada pagamento FIADO de uma venda do balcão vira uma dívida do cliente, com vencimento.
+/// O financeiro deixa o valor em contas a receber (aberto) até o cliente pagar (FiadoPayment).
+model FiadoCharge {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  customerId       String   @map("customer_id") @db.Uuid
+  orderId          String   @map("order_id") @db.Uuid
+  counterPaymentId String   @unique @map("counter_payment_id") @db.Uuid
+  amountCents      Int      @map("amount_cents")
+  paidCents        Int      @default(0) @map("paid_cents")
+  dueDate          DateTime @map("due_date") @db.Date
+  /// OPEN, PAID ou CANCELLED (venda cancelada).
+  status           String   @default("OPEN")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId, status])
+  @@index([tenantId, status, dueDate])
+  @@map("fiado_charges")
+}
+
+/// Pagamento do fiado (parcial ou total). Abate as dívidas mais antigas primeiro (allocations).
+/// Com caixa aberto, o dinheiro entra na gaveta daquele caixa.
+model FiadoPayment {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  customerId  String        @map("customer_id") @db.Uuid
+  sessionId   String?       @map("session_id") @db.Uuid
+  method      PaymentMethod
+  cardKind    String?       @map("card_kind")
+  amountCents Int           @map("amount_cents")
+  /// [{ chargeId, amountCents }]
+  allocations Json          @default("[]")
+  note        String?
+  userId      String?       @map("user_id") @db.Uuid
+  userName    String?       @map("user_name")
+  requestKey  String        @map("request_key")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer    Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, customerId, createdAt])
+  @@index([sessionId])
+  @@map("fiado_payments")
+}
+
 /// Grupo de adicionais de um produto (ex.: "Escolha a borda", mín. 1, máx. 1).
 model OptionGroup {
   id        String   @id @default(uuid()) @db.Uuid
@@ -677,6 +763,8 @@ model Customer {
   phone                   String
   /// CPF ou CNPJ, só dígitos (o Asaas exige para gerar o Pix).
   document                String?
+  /// Limite do fiado (saldo em aberto máximo). Vazio = sem limite.
+  creditLimitCents        Int?                  @map("credit_limit_cents")
   /// Id do cliente na conta Asaas do restaurante (para não cadastrar de novo).
   gatewayCustomerId       String?               @map("gateway_customer_id")
   /// Indique e Ganhe: código do link de indicação deste cliente (ex.: ANA7K2). Criado no primeiro pedido.
@@ -704,6 +792,8 @@ model Customer {
   orders                  Order[]
   loyaltyMoves            LoyaltyTransaction[]
   cashbackMoves           CashbackTransaction[]
+  fiadoCharges            FiadoCharge[]
+  fiadoPayments           FiadoPayment[]
 
   @@unique([tenantId, phone])
   @@unique([tenantId, referralCode])
@@ -849,6 +939,8 @@ model Order {
   /// Última ocorrência ainda não resolvida (o motoboy não conseguiu entregar). Some quando o pedido sai de novo.
   deliveryIssue           DeliveryFailReason?  @map("delivery_issue")
   deliveryIssueAt         DateTime?            @map("delivery_issue_at")
+  /// Quem causou o cancelamento: CUSTOMER, STORE ou PAYMENT (carteira de clientes: só o do cliente tira ponto).
+  cancelCause             String?              @map("cancel_cause")
   /// Salão: a conta da mesa em que o pedido foi lançado, o nome da mesa e quem lançou.
   tabId                   String?              @map("tab_id") @db.Uuid
   tab                     TableTab?            @relation(fields: [tabId], references: [id], onDelete: SetNull)
@@ -873,6 +965,7 @@ model Order {
   /// PDV: CPF ou CNPJ na nota (só números).
   customerDocument        String?              @map("customer_document")
   counterPayments         CounterPayment[]
+  fiadoCharges            FiadoCharge[]
   fiscalDocuments         FiscalDocument[]
   /// Totem de autoatendimento: de qual totem veio (vazio = não veio do totem), comer aqui ou levar,
   /// a senha de chamada e como o cliente disse que ia pagar no caixa (só aviso).
@@ -1361,6 +1454,10 @@ model Courier {
   lastLocationAt DateTime?         @map("last_location_at")
   /// Placa da moto (aparece no registro de cada entrega).
   plate          String?
+  /// Moto (modelo e cor), chave Pix para o repasse e observações da loja.
+  vehicle        String?
+  pixKey         String?           @map("pix_key")
+  notes          String?
   /// Acesso ao app Restora360 Motoboy (CPF + senha). O mesmo CPF pode trabalhar em várias lojas.
   accountId      String?           @map("account_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at")
@@ -1370,6 +1467,7 @@ model Courier {
   batches        DeliveryBatch[]
   attempts       DeliveryAttempt[]
   tips           Tip[]
+  noticeReads    CourierNoticeRead[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -1491,6 +1589,9 @@ model DeliveryAttempt {
   code         String?
   courierName  String              @map("courier_name")
   courierPlate String?             @map("courier_plate")
+  /// Como foi com o cliente, na visão do motoboy (COURIER_FEEDBACK_TAGS no shared).
+  customerTags String[]            @default([]) @map("customer_tags")
+  customerNote String?             @map("customer_note")
   /// Onde o celular do motoboy estava (se tinha sinal recente).
   lat          Float?
   lng          Float?
@@ -2674,4 +2775,41 @@ model PdvPixCharge {
   @@index([tenantId, createdAt])
   @@index([orderId])
   @@map("pdv_pix_charges")
+}
+
+/// Avisos da loja para os motoboys (aviso, orientação ou incentivo/bônus). Aparecem no app e no link do motoboy.
+model CourierNotice {
+  id         String              @id @default(uuid()) @db.Uuid
+  tenantId   String              @map("tenant_id") @db.Uuid
+  /// AVISO, ORIENTACAO ou INCENTIVO.
+  kind       String
+  title      String
+  body       String
+  /// Só para um motoboy (vazio = todos os motoboys da loja).
+  courierId  String?             @map("courier_id") @db.Uuid
+  /// Some do app depois desta data (vazio = até a loja tirar).
+  expiresAt  DateTime?           @map("expires_at")
+  active     Boolean             @default(true)
+  userId     String?             @map("user_id") @db.Uuid
+  userName   String?             @map("user_name")
+  /// Resultado do envio pelo WhatsApp (quantos saíram), quando a loja pediu.
+  whatsappSent Int?              @map("whatsapp_sent")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  reads      CourierNoticeRead[]
+
+  @@index([tenantId, active, createdAt])
+  @@map("courier_notices")
+}
+
+/// O motoboy abriu o aviso ("Entendi").
+model CourierNoticeRead {
+  noticeId  String        @map("notice_id") @db.Uuid
+  courierId String        @map("courier_id") @db.Uuid
+  readAt    DateTime      @default(now()) @map("read_at")
+  notice    CourierNotice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  courier   Courier       @relation(fields: [courierId], references: [id], onDelete: Cascade)
+
+  @@id([noticeId, courierId])
+  @@map("courier_notice_reads")
 }

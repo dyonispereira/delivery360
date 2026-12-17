@@ -262,6 +262,13 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - emissor **Focus NFe** (PR #86): emitir, consultar (nota que ficou "processando") e cancelar; token da empresa por loja (cifrado) ou token geral `FOCUS_NFE_TOKEN_HOMOLOG/PROD`; CNPJ, certificado A1 e CSC ficam no cadastro da empresa na Focus. Guia: `docs/nfce-focus.md`;
   - **emissor simulado** continua para teste sem certificado.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
+- **Fiado (venda a prazo):** forma "Fiado" no pagamento da venda do balcão (sozinha ou junto com outras). Pede telefone,
+  nome e vencimento (padrão 30 dias); a dívida (`FiadoCharge`) fica no nome do cliente. Limite por cliente (dono/gerente).
+  Aba **PDV > Fiado**: quem deve, quanto venceu, extrato e "Receber" (parcial ou total, abate a compra que vence antes,
+  `FiadoPayment` idempotente). No caixa: a venda fiada aparece em "Fiado (a receber)" e não entra na gaveta; o
+  recebimento entra na forma usada no caixa aberto. Financeiro: a venda fica em aberto em 1.8 (sem taxa); cada
+  recebimento (`fiado.pagamento`) vira um lançamento pago (competência da venda, caixa no dia do pagamento) e o aberto
+  diminui. Venda com parte paga não cancela. Só no balcão (totem e telefone recusam). NFC-e: tPag 05 (crédito loja).
 - **Pedido por telefone (PR #147):** no Vender, o atendente escolhe Balcão (atalho de sempre), Telefone · Retirada ou
   Telefone · Entrega. Origem (`Order.viaPhone` → "Telefone") e modalidade (`type` PICKUP/DELIVERY) são separadas.
   Usa o mesmo caminho do pedido do cardápio (`createPublicOrder(..., staff)`): preço, taxa por bairro/distância, cupom,
@@ -274,6 +281,24 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   (retirada ou prestação de contas do motoboy), com forma efetiva, troco e quem recebeu (`CounterPayment` no caixa
   aberto, evento `pedido.recebido_no_local` baixa o 1.2; não lança 1.8). Pix não pago pode virar "pagar no local"
   (cancela a cobrança no Asaas antes). Cancelar depois de receber gera devolução 2.5.
+
+### Avisos e cadastro do motoboy (Entregas > Avisos / Motoboys)
+- **Avisos:** aviso, orientação ou incentivo/bônus, para todos ou um motoboy, com validade opcional e envio opcional no
+  WhatsApp da loja. Aparecem no app do motoboy com "Entendi"; a loja vê quantos e quem leu. "Tirar do app" some do
+  celular e fica no histórico. Publicar e tirar: dono e gerente.
+- **Cadastro:** "Editar cadastro" no card do motoboy (dono e gerente): nome, celular, placa, moto, chave Pix do repasse,
+  valor por entrega e observação interna (o funcionário não vê Pix nem observação). CPF e senha do app seguem em
+  "App Restora360 Motoboy".
+
+### Carteira de clientes (`/app/clientes`, dono e gerente)
+- Lista quem já comprou (ou tem fiado): pedidos concluídos, quanto gastou, ticket médio, último pedido e alertas
+  (cancelamentos do cliente, reclamações do motoboy, fiado em aberto/vencido). Busca por nome/telefone e filtro por faixa.
+- **Score 0 a 100** (`shared/customer-score.ts`): parte de 50; soma por pedido concluído (com teto) e por "tudo certo" do
+  motoboy; tira por cancelamento do cliente, reclamação do motoboy, fiado vencido e 60 dias sem pedir. Cada cliente mostra
+  "De onde vem o score". Pesos editáveis pela loja (`Store.customerScoreWeights`). Faixas: 75+ Ótimo, 50+ Bom, 30+ Atenção.
+- **Cancelamento com causa** (`Order.cancelCause`): ao cancelar no Painel de pedidos, o dono escolhe "Do cliente" ou "Da
+  loja"; devolução do motoboy (ninguém atendeu, recusou, endereço não achado) conta como do cliente; Pix/cartão vencido =
+  pagamento. Só o do cliente tira ponto.
 
 ---
 
@@ -436,6 +461,10 @@ Outras pendências:
 ### Operação de estoque
 
 - Em **Cardápio > Estoque**, compras integram contas a pagar. Entradas e saídas avulsas exigem motivo e movimentam apenas o estoque. A contagem continua disponível para acertar o saldo físico.
+- **Perda / uso e consumo** (botão no Estoque): escolhe o tipo, o motivo (vencido, danificado, refeição da equipe, cortesia...) e os itens. Sai do estoque pelo custo médio; na DRE o custo passa da conta da compra para 3.4 Perdas ou 8.6 Uso e consumo interno (o lucro não muda, o caixa não mexe). Relatório "Perdas e uso e consumo" por período e motivo, com quem lançou.
+- **Devolução no Painel Motoboy**: pedido que voltou da entrega aparece como "Devolução" com três saídas: Novo despacho (atribuir de novo), Perda ou Uso e consumo (cancela o pedido e tira do estoque o que a ficha técnica usa, sem baixar duas vezes) e Só cancelar.
+- **Como foi com o cliente** (app do motoboy): ao entregar ou registrar problema, o motoboy marca (opcional) difícil de localizar, endereço errado, demorou para receber, ausente, grosseria ou tudo certo, com observação. Fica na entrega do pedido (detalhe do pedido) e no cadastro do cliente.
+- **Localização do WhatsApp**: no pedido por telefone (PDV) e no mapa de Entregas, cola-se a localização que o cliente mandou (link do Google Maps, link curto ou coordenadas). O sistema acha o ponto, mostra a distância da loja (pela rota quando o servidor de rotas está ligado) e a taxa por distância sai desse ponto.
 - Em **Produtos**, Gerenciar estoque dá baixa pelos itens vinculados à ficha técnica na venda. A disponibilidade manual do produto continua valendo. A falta de saldo gera aviso, inclusive para lojas que tinham ativado o bloqueio por insumo em uma versão anterior.
 - Itens podem ter custo por medida de referência. O custo médio positivo tem prioridade. O custo de referência alimenta produtos e preparos enquanto não houver custo médio positivo. A ficha converte g/kg e mL/L para a medida cadastrada.
 - O relatório mostra saldos valorizados atuais e entradas/saídas pelo custo registrado no movimento, com filtro por data da movimentação. O saldo negativo aparece em separado. As vendas anteriores mantêm os custos salvos no pedido.

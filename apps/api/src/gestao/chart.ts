@@ -63,6 +63,7 @@ export const DEFAULT_ACCOUNTS: [code: string, name: string][] = [
   ['8.3', 'Internet e telefone'],
   ['8.4', 'Material de limpeza'],
   ['8.5', 'Manutenção'],
+  ['8.6', 'Uso e consumo interno'],
   ['9.1', 'Juros e tarifas bancárias'],
   ['9.2', 'Rendimentos'],
   ['9.3', 'Juros de empréstimos'],

@@ -14,6 +14,8 @@ const { AppModule } = require('../src/app.module');
 const { setupApp } = require('../src/setup-app');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PrismaService } = require('../src/prisma/prisma.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
 
 describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
   let app: INestApplication;
@@ -392,6 +394,52 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     const costs = await prisma.financialEntry.findMany({ where: { tenantId, source: 'entregas', externalKey: { startsWith: `delivery:${e.id}` } } });
     expect(costs).toHaveLength(1);
     expect(costs[0]).toMatchObject({ amountCents: 900, counterparty: 'Júlia Moto' });
+  });
+
+  it('devolução no despacho: perda cancela o pedido e baixa a ficha técnica uma vez só', async () => {
+    const buy = await owner().post('/estoque/compras').send({ supplier: 'Mercado', date: '2026-12-17', accountCode: '3.1', paid: true, items: [{ name: 'Pão da devolução', unit: 'UN', qty: 10, totalCents: 2000 }] });
+    expect(buy.status).toBe(201);
+    const pao = (await owner().get('/estoque/itens')).body.find((i: { name: string }) => i.name === 'Pão da devolução');
+    expect((await owner().patch(`/cardapio/products/${ids.product}`).send({ costItems: [{ name: 'Pão', kind: 'INGREDIENT', costCents: 0, stockItemId: pao.id, stockQty: 1 }], manageStock: true })).status).toBe(200);
+    const o = await readyOrder('(11) 97777-1111');
+    await sendOut(ids.courier, [o.id], ids.token);
+    await http().post(`/public/courier/${ids.token}/orders/${o.id}/fail`).send({ reason: 'CUSTOMER_REFUSED' }).expect(200);
+    const sync = () => app.get(GestaoSyncService).processPending(tenantId);
+    await sync();
+    const before = (await prisma.stockItem.findUniqueOrThrow({ where: { id: pao.id } })).qtyMilli;
+
+    expect((await staff().post(`/cardapio/orders/${o.id}/return-treatment`).send({ kind: 'PERDA' })).status).toBe(403);
+    const r = await owner().post(`/cardapio/orders/${o.id}/return-treatment`).send({ kind: 'PERDA', note: 'Lanche frio' });
+    expect(r.status).toBe(200);
+    expect(r.body.writeOff).toMatchObject({ kind: 'PERDA', reason: 'DEVOLUCAO', orderId: o.id, totalCents: 200 });
+    const again = await owner().post(`/cardapio/orders/${o.id}/return-treatment`).send({ kind: 'USO_CONSUMO' });
+    expect(again.body).toMatchObject({ already: true, writeOff: { id: r.body.writeOff.id } });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CANCELLED');
+    await sync();
+    await sync();
+    // Cancelamento devolve o que a venda tirou (se tirou) e a perda tira de novo: no fim, um pão a menos.
+    const sold = before < 10000 ? 1000 : 0;
+    expect((await prisma.stockItem.findUniqueOrThrow({ where: { id: pao.id } })).qtyMilli).toBe(before + sold - 1000);
+    expect(await prisma.stockMove.count({ where: { itemId: pao.id, kind: 'PERDA' } })).toBe(1);
+
+    const plain = await readyOrder('(11) 97777-2222');
+    expect((await owner().post(`/cardapio/orders/${plain.id}/return-treatment`).send({ kind: 'PERDA' })).status).toBe(400);
+    await owner().patch(`/cardapio/orders/${plain.id}/status`).send({ status: 'CANCELLED', note: 'Teste' }).expect(200);
+  });
+
+  it('motoboy marca como foi com o cliente ao entregar e na ocorrência; fica no pedido', async () => {
+    const a = await readyOrder('(11) 96666-5555');
+    const b = await readyOrder('(11) 96666-4444');
+    await sendOut(ids.courier, [a.id, b.id], ids.token);
+    expect((await http().post(`/public/courier/${ids.token}/orders/${a.id}/deliver`).send({ code: '5555', receiverName: 'Ana', customerTags: ['INVENTADA'] })).status).toBe(400);
+    await http().post(`/public/courier/${ids.token}/orders/${a.id}/deliver`)
+      .send({ code: '5555', receiverName: 'Ana', customerTags: ['GOOD', 'SLOW_TO_RECEIVE', 'SLOW_TO_RECEIVE'], customerNote: ' Demorou 10 min para descer ' }).expect(200);
+    await http().post(`/public/courier/${ids.token}/orders/${b.id}/fail`).send({ reason: 'ADDRESS_NOT_FOUND', customerTags: ['HARD_TO_FIND'] }).expect(200);
+    const da = (await owner().get(`/cardapio/orders/${a.id}/detail`)).body.attempts.at(-1);
+    expect(da).toMatchObject({ customerTags: ['SLOW_TO_RECEIVE'], customerNote: 'Demorou 10 min para descer' });
+    const db = (await owner().get(`/cardapio/orders/${b.id}/detail`)).body.attempts.at(-1);
+    expect(db).toMatchObject({ outcome: 'FAILED', customerTags: ['HARD_TO_FIND'], customerNote: null });
+    await owner().patch(`/cardapio/orders/${b.id}/status`).send({ status: 'CANCELLED', note: 'Teste' }).expect(200);
   });
 
   it('motoboy de outro restaurante não confirma pedido daqui; link novo derruba o antigo', async () => {

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type CashSession } from '@prisma/client';
-import { localDay, pdvPayLabel, PdvPaymentError, settlePayments, storeTimezone, type CashSessionView, type CashSummary, type PdvSaleRow } from '@delivery360/shared';
+import { addDaysToDay, checkFiadoLimit, FIADO_DEFAULT_DAYS, FiadoError, fiadoOpenCents, localDay, pdvPayLabel, PdvPaymentError, settlePayments, storeTimezone, type CashSessionView, type CashSummary, type PdvSaleRow } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
@@ -8,6 +8,7 @@ import { FiscalService } from '../fiscal/fiscal.service';
 import { normalizeDocument } from './document';
 import { CashMovementDto, CloseCashDto, OpenCashDto, PdvSaleDto } from './cardapio.dto';
 import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
+import { normalizePhone } from './order-pricing';
 import { refundOrderPoints } from './loyalty.service';
 import { attachPdvPix } from './pdv-pix.service';
 
@@ -162,11 +163,13 @@ export class PdvService {
 
   /** Vendas do balcão e pagamentos do salão no período do caixa, por forma de pagamento. */
   private async summary(db: Db, s: CashSession, until = new Date()): Promise<CashSummary> {
-    const [pdv, tabPays, movements, cancelled] = await Promise.all([
+    const [pdv, tabPays, movements, cancelled, fiadoPays] = await Promise.all([
       db.counterPayment.findMany({ where: { sessionId: s.id, order: { status: { not: 'CANCELLED' } } }, select: { orderId: true, method: true, cardKind: true, amountCents: true, changeCents: true } }),
       db.tabPayment.findMany({ where: { tenantId: s.tenantId, createdAt: { gte: s.openedAt, lte: s.closedAt ?? until } }, select: { method: true, amountCents: true } }),
       db.cashMovement.findMany({ where: { sessionId: s.id }, select: { kind: true, amountCents: true } }),
       db.order.count({ where: { tenantId: s.tenantId, type: 'COUNTER', status: 'CANCELLED', counterPayments: { some: { sessionId: s.id } } } }),
+      // Fiado recebido com este caixa aberto: entra na gaveta/forma de pagamento dele.
+      db.fiadoPayment.findMany({ where: { sessionId: s.id }, select: { method: true, cardKind: true, amountCents: true } }),
     ]);
     const rows = new Map<string, { label: string; pdvCents: number; salaoCents: number; totalCents: number }>();
     const add = (label: string, pdvCents: number, salaoCents: number) => {
@@ -176,11 +179,13 @@ export class PdvService {
       r.totalCents += pdvCents + salaoCents;
       rows.set(label, r);
     };
-    for (const p of pdv) add(pdvPayLabel(p.method, p.cardKind), p.amountCents, 0);
+    // Venda fiada não entra na gaveta: aparece numa linha própria, a receber.
+    for (const p of pdv) add(p.method === 'FIADO' ? 'Fiado (a receber)' : pdvPayLabel(p.method, p.cardKind), p.amountCents, 0);
+    for (const p of fiadoPays) add(`${pdvPayLabel(p.method, p.cardKind)}`, p.amountCents, 0);
     for (const p of tabPays) add(p.method === CASH ? 'Dinheiro' : p.method === 'PIX' ? 'Pix' : 'Cartão (salão)', 0, p.amountCents);
-    const order = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Cartão (salão)'];
+    const order = ['Dinheiro', 'Pix', 'Débito', 'Crédito', 'Cartão (salão)', 'Fiado (a receber)'];
     const byMethod = [...rows.values()].sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
-    const cashSalesCents = pdv.filter((p) => p.method === CASH).reduce((t, p) => t + p.amountCents, 0) + tabPays.filter((p) => p.method === CASH).reduce((t, p) => t + p.amountCents, 0);
+    const cashSalesCents = [...pdv, ...fiadoPays].filter((p) => p.method === CASH).reduce((t, p) => t + p.amountCents, 0) + tabPays.filter((p) => p.method === CASH).reduce((t, p) => t + p.amountCents, 0);
     const suprimentoCents = movements.filter((m) => m.kind === 'SUPRIMENTO').reduce((t, m) => t + m.amountCents, 0);
     const sangriaCents = movements.filter((m) => m.kind === 'SANGRIA').reduce((t, m) => t + m.amountCents, 0);
     const salesCents = pdv.reduce((t, p) => t + p.amountCents, 0);
@@ -195,6 +200,8 @@ export class PdvService {
       suprimentoCents,
       sangriaCents,
       expectedCashCents: s.openingCents + cashSalesCents + suprimentoCents - sangriaCents,
+      fiadoSoldCents: pdv.filter((p) => p.method === 'FIADO').reduce((t, p) => t + p.amountCents, 0),
+      fiadoReceivedCents: fiadoPays.reduce((t, p) => t + p.amountCents, 0),
     };
   }
 
@@ -206,7 +213,7 @@ export class PdvService {
    */
   async sale(tenantId: string, userId: string, dto: PdvSaleDto) {
     if (!dto.items.length) throw new BadRequestException('Adicione pelo menos um item.');
-    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { tenantId: true } });
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { tenantId: true, timezone: true, city: true } });
     if (!store) throw new BadRequestException('Configure a loja em Cardápio e pedidos antes de usar o PDV.');
     // Venda mandada de novo (resposta perdida, duplo clique): devolve a mesma, sem gravar outra no caixa.
     const requestKey = dto.requestKey ? `pdv:${dto.requestKey}` : null;
@@ -234,17 +241,44 @@ export class PdvService {
     const byMethod = new Map<string, number>();
     for (const p of settled) byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + p.amountCents);
     const main = [...byMethod.entries()].sort((a, b) => b[1] - a[1])[0][0] as (typeof settled)[number]['method'];
+    // Fiado: a dívida fica no nome do cliente (telefone), com vencimento. Sem cliente não dá para vender fiado.
+    const fiadoCents = settled.filter((p) => p.key === 'FIADO').reduce((s, p) => s + p.amountCents, 0);
+    let fiado: { phone: string; name: string; dueDate: string } | null = null;
+    if (fiadoCents > 0) {
+      if (!dto.fiado) throw new BadRequestException('Venda fiada: informe o telefone e o nome do cliente.');
+      const phone = normalizePhone(dto.fiado.phone);
+      if (!phone) throw new BadRequestException('Telefone do cliente inválido. Use DDD + número.');
+      const today = localDay(new Date(), storeTimezone(store));
+      const dueDate = dto.fiado.dueDate || addDaysToDay(today, FIADO_DEFAULT_DAYS);
+      if (dueDate < today) throw new BadRequestException('O vencimento do fiado não pode ser antes de hoje.');
+      fiado = { phone, name: dto.fiado.name.trim(), dueDate };
+    }
     const cashier = await this.userName(userId);
     const status = dto.kitchen ? 'PAID' : 'COMPLETED';
     const now = new Date();
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
       const session = await this.lockOpen(tx, tenantId);
-      const customer = await tx.customer.upsert({
-        where: { tenantId_phone: { tenantId, phone: BALCAO_CUSTOMER_KEY } },
-        update: {},
-        create: { tenantId, phone: BALCAO_CUSTOMER_KEY, name: 'Balcão' },
-      });
+      const customer = fiado
+        ? await tx.customer.upsert({
+            where: { tenantId_phone: { tenantId, phone: fiado.phone } },
+            update: {},
+            create: { tenantId, phone: fiado.phone, name: fiado.name },
+          })
+        : await tx.customer.upsert({
+            where: { tenantId_phone: { tenantId, phone: BALCAO_CUSTOMER_KEY } },
+            update: {},
+            create: { tenantId, phone: BALCAO_CUSTOMER_KEY, name: 'Balcão' },
+          });
+      if (fiado) {
+        const open = await tx.fiadoCharge.findMany({ where: { tenantId, customerId: customer.id, status: 'OPEN' }, select: { amountCents: true, paidCents: true } });
+        try {
+          checkFiadoLimit(open.reduce((s, c) => s + fiadoOpenCents({ ...c, id: '', dueDate: '' }), 0), fiadoCents, customer.creditLimitCents);
+        } catch (e) {
+          if (e instanceof FiadoError) throw new BadRequestException(e.message);
+          throw e;
+        }
+      }
       const created = await tx.order.create({
         data: {
           tenantId,
@@ -255,8 +289,8 @@ export class PdvService {
           type: 'COUNTER',
           status,
           channel: 'LOJA',
-          customerName: dto.customerName?.trim() || 'Balcão',
-          customerPhone: '',
+          customerName: dto.customerName?.trim() || fiado?.name || 'Balcão',
+          customerPhone: fiado?.phone ?? '',
           customerDocument: document,
           waiterName: cashier,
           notes: dto.notes?.trim() || null,
@@ -290,7 +324,15 @@ export class PdvService {
             ],
           },
         },
+        include: { counterPayments: { select: { id: true, method: true, amountCents: true } } },
       });
+      if (fiado) {
+        for (const pay of created.counterPayments.filter((p) => p.method === 'FIADO')) {
+          await tx.fiadoCharge.create({
+            data: { tenantId, customerId: customer.id, orderId: created.id, counterPaymentId: pay.id, amountCents: pay.amountCents, dueDate: new Date(`${fiado.dueDate}T00:00:00Z`) },
+          });
+        }
+      }
       await attachPdvPix(tx, tenantId, created.id, dto.pixChargeIds ?? [], settled.filter((p) => p.key === 'PIX').reduce((s, p) => s + p.amountCents, 0));
       await this.orders.publishReceived(tx, created.id, tenantId, totalCents, main);
       await this.events.publish(tenantId, 'pdv.venda_paga', { orderId: created.id }, tx);
@@ -361,12 +403,19 @@ export class PdvService {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId, type: 'COUNTER' } });
     if (!order) throw new NotFoundException('Venda não encontrada.');
     if (order.status === 'CANCELLED') throw new ConflictException('Esta venda já foi cancelada.');
+    // Fiado com parte já paga: o dinheiro recebido está no caixa; cancelar aqui deixaria a conta sem dono.
+    if (await this.prisma.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) {
+      throw new ConflictException('Este fiado já tem pagamento recebido. Não dá para cancelar a venda.');
+    }
     // A nota primeiro: se a SEFAZ não deixar (passou de 30 min), a venda continua de pé.
     await this.fiscal.cancel(tenantId, userId, orderId, reason);
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: 'CANCELLED' } });
       if (!count) throw new ConflictException('A venda acabou de mudar em outra tela. Confira e tente de novo.');
       await tx.orderStatusHistory.create({ data: { orderId, status: 'CANCELLED', userId, note: reason.trim() } });
+      // A dívida do fiado some junto (se um pagamento entrou agora, desfaz tudo).
+      await tx.fiadoCharge.updateMany({ where: { orderId, paidCents: 0, status: 'OPEN' }, data: { status: 'CANCELLED' } });
+      if (await tx.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) throw new ConflictException('Este fiado acabou de receber um pagamento. Não dá para cancelar a venda.');
       await this.events.publish(tenantId, 'pedido.cancelado', { orderId, from: order.status, to: 'CANCELLED', totalCents: order.totalCents }, tx);
       await refundOrderPoints(tx, orderId);
       await this.audit.log({ tenantId, userId, action: 'pdv.cancel', entity: 'order', entityId: orderId, before: { status: order.status }, after: { reason } }, tx);

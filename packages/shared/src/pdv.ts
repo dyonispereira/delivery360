@@ -8,8 +8,10 @@ export const PDV_PAYMENT_METHODS: { key: PdvPayKey; method: PaymentMethod; cardK
   { key: 'PIX', method: 'PIX', cardKind: null, label: 'Pix' },
   { key: 'DEBIT', method: 'CARD_ON_DELIVERY', cardKind: 'DEBIT', label: 'Débito' },
   { key: 'CREDIT', method: 'CARD_ON_DELIVERY', cardKind: 'CREDIT', label: 'Crédito' },
+  /** Fiado: o cliente leva e paga depois (fica em aberto no nome dele). Não entra na gaveta. */
+  { key: 'FIADO', method: 'FIADO', cardKind: null, label: 'Fiado' },
 ];
-export type PdvPayKey = 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT';
+export type PdvPayKey = 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT' | 'FIADO';
 
 export function pdvPayLabel(method: PaymentMethod, cardKind?: string | null) {
   return PDV_PAYMENT_METHODS.find((m) => m.method === method && (m.cardKind ?? null) === (cardKind ?? null))?.label ?? (method === 'CARD_ON_DELIVERY' ? 'Cartão' : method);
@@ -95,6 +97,10 @@ export interface CashSummary {
   suprimentoCents: number;
   sangriaCents: number;
   expectedCashCents: number;
+  /** Vendido fiado neste caixa (não entrou dinheiro). */
+  fiadoSoldCents?: number;
+  /** Fiado de vendas antigas recebido com este caixa aberto (já somado nas formas de pagamento). */
+  fiadoReceivedCents?: number;
 }
 
 export interface CashSessionView {

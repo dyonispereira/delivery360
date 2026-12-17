@@ -99,6 +99,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/salao': 'table',
     '/app/pdv': 'register',
     '/app/fidelidade': 'star',
+    '/app/clientes': 'users',
     '/app/gestao': 'wallet',
     '/app/cardapio': 'menu',
     '/app/entregas': 'bike',
@@ -122,6 +123,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     ...(tenant.activeModules.includes('pdv') ? [{ href: '/app/pdv', label: 'PDV (balcão)' }] : []),
     ...(tenant.activeModules.includes('salao') ? [{ href: '/app/salao', label: 'Salão (garçom)' }] : []),
     ...(tenant.activeModules.includes('cardapio') ? [{ href: '/app/fidelidade', label: 'Fidelidade' }] : []),
+    ...(tenant.activeModules.includes('cardapio') && ownerOrManager ? [{ href: '/app/clientes', label: 'Clientes' }] : []),
     // Financeiro (Gestão) é só do dono e do gerente. PDV e Salão já entraram acima; serviços não têm tela.
     ...tenant.activeModules
       .filter((m) => !MODULES[m].service && m !== 'pdv' && m !== 'salao')

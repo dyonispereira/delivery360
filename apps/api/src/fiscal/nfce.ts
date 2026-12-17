@@ -12,7 +12,7 @@ export const UF_CODES: Record<string, string> = {
 };
 
 /** Formas de pagamento da NFC-e (tPag). */
-export const TPAG = { CASH: '01', CREDIT: '03', DEBIT: '04', PIX: '17', OTHER: '99' } as const;
+export const TPAG = { CASH: '01', CREDIT: '03', DEBIT: '04', STORE_CREDIT: '05', PIX: '17', OTHER: '99' } as const;
 
 export class FiscalError extends Error {}
 

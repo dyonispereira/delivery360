@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { OrderReturnService } from './order-return.service';
+import { SharedLocationService } from './shared-location.service';
 import { PublicController } from '../public/public.controller';
 import { CardapioManageController } from './cardapio.controller';
 import { CatalogService } from './catalog.service';
@@ -24,6 +26,9 @@ import { PdvController } from './pdv.controller';
 import { TotemService } from './totem.service';
 import { PdvPhoneService } from './pdv-phone.service';
 import { PdvService } from './pdv.service';
+import { FiadoService } from './fiado.service';
+import { CustomerWalletService } from './customer-wallet.service';
+import { CustomerWalletController } from './customer-wallet.controller';
 import { PdvPixService } from './pdv-pix.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { ProductionController } from './production.controller';
@@ -31,8 +36,8 @@ import { ProductionService } from './production.service';
 
 @Module({
   imports: [EstoqueModule],
-  controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService],
+  controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController, CustomerWalletController],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiadoService, CustomerWalletService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService],
   exports: [OrdersService],
 })
 export class CardapioModule {}

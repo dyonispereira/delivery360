@@ -1,10 +1,11 @@
+import type { CourierFeedbackTag } from './customer-feedback';
 /** Tipos e rótulos do módulo Cardápio e pedidos, usados pela web e pelos apps. */
 
 /** DINE_IN = salão (lançado pelo garçom na mesa). COUNTER = venda de balcão (PDV). */
 export type OrderType = 'DELIVERY' | 'PICKUP' | 'DINE_IN' | 'COUNTER';
 export type OrderStatus = 'AWAITING_PAYMENT' | 'PAID' | 'IN_PREPARATION' | 'READY' | 'OUT_FOR_DELIVERY' | 'COMPLETED' | 'CANCELLED';
 /** APP_ONLINE = pago dentro do app de delivery (iFood, 99Food, Keeta); o app repassa depois. */
-export type PaymentMethod = 'PIX' | 'CREDIT_CARD' | 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY' | 'APP_ONLINE';
+export type PaymentMethod = 'PIX' | 'CREDIT_CARD' | 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY' | 'APP_ONLINE' | 'FIADO';
 export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'REFUNDED';
 
 export const TIP_MIN_CENTS = 500;
@@ -26,6 +27,7 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   CASH_ON_DELIVERY: 'Dinheiro na entrega',
   CARD_ON_DELIVERY: 'Cartão na entrega (maquininha)',
   APP_ONLINE: 'Pago no app',
+  FIADO: 'Fiado (a prazo)',
 };
 
 /** Centavos -> "R$ 12,50". */
@@ -337,6 +339,9 @@ export interface DeliveryAttemptInfo {
   code: string | null;
   courierName: string;
   courierPlate: string | null;
+  /** Como foi com o cliente, na visão do motoboy (ver COURIER_FEEDBACK_TAGS). */
+  customerTags: CourierFeedbackTag[];
+  customerNote: string | null;
   batchNumber: number | null;
   lat: number | null;
   lng: number | null;

@@ -98,6 +98,7 @@ export function paymentSituation(o: PaymentSituationInput): PaymentSituation {
     CREDIT_CARD: 'Cartão online',
     CASH_ON_DELIVERY: 'Dinheiro',
     CARD_ON_DELIVERY: 'Cartão/Pix na maquininha',
+    FIADO: 'Fiado',
     APP_ONLINE: 'Pago no app',
   }[o.paymentMethod];
   const onlineConfirmed = ONLINE.includes(o.paymentMethod) && !!o.orderStatus && o.orderStatus !== 'AWAITING_PAYMENT' && o.orderStatus !== 'CANCELLED';
