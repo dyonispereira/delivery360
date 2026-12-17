@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { OrderReturnService } from './order-return.service';
+import { SharedLocationService } from './shared-location.service';
 import { PublicController } from '../public/public.controller';
 import { CardapioManageController } from './cardapio.controller';
 import { CatalogService } from './catalog.service';
@@ -33,7 +34,7 @@ import { ProductionService } from './production.service';
 @Module({
   imports: [EstoqueModule],
   controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService, OrderReturnService],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService],
   exports: [OrdersService],
 })
 export class CardapioModule {}

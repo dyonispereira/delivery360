@@ -43,3 +43,21 @@ export async function roadGeometry(base: string | undefined, from: MapPoint, to:
     return null;
   }
 }
+
+/** Distância da rota por ruas (metros), pelo mesmo servidor de rotas do mapa. null = sem servidor ou sem rota. */
+export async function roadDistance(base: string | undefined, from: MapPoint, to: MapPoint): Promise<number | null> {
+  if (!base) return null;
+  try {
+    const coords = [from, to].map(({ lng, lat }) => `${lng.toFixed(5)},${lat.toFixed(5)}`).join(';');
+    const url = new URL(`${base.replace(/\/$/, '')}/route/v1/driving/${coords}`);
+    url.searchParams.set('overview', 'false');
+    url.searchParams.set('radiuses', '100;100');
+    const response = await fetch(url, { signal: AbortSignal.timeout(5_000), redirect: 'error' });
+    if (!response.ok) return null;
+    const result = await response.json() as { routes?: { distance?: number }[] };
+    const meters = result.routes?.[0]?.distance;
+    return typeof meters === 'number' && Number.isFinite(meters) && meters >= 0 && meters < 1_000_000 ? Math.round(meters) : null;
+  } catch {
+    return null;
+  }
+}

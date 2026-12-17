@@ -292,4 +292,22 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
     expect(res.body).toMatchObject({ paymentMethod: 'CASH_ON_DELIVERY', status: 'PAID' });
     await owner().put('/cardapio/store').send({ paymentMethods: ['PIX', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] });
   });
+  it('localização do WhatsApp: acha o ponto no link e a taxa por distância sai dele', async () => {
+    const LOJA = { lat: -15.6014, lng: -56.0979 };
+    const before = (await owner().get('/cardapio/store')).body;
+    await owner().put('/cardapio/store').send({ deliveryFeeMode: 'DISTANCE', storeLat: LOJA.lat, storeLng: LOJA.lng, deliveryDistanceTiers: [{ upToKm: 2, feeCents: 500 }, { upToKm: 6, feeCents: 900 }] }).expect(200);
+    try {
+      const loc = await staff().post('/cardapio/location').send({ text: 'Olha minha localização https://maps.google.com/maps?q=-15.6314%2C-56.0979&z=17' });
+      expect(loc.status).toBe(200);
+      expect(loc.body).toMatchObject({ lat: -15.6314, lng: -56.0979, roadMeters: null });
+      expect(loc.body.straightMeters).toBeGreaterThan(3000);
+      expect((await staff().post('/cardapio/location').send({ text: 'Rua das Flores, 120' })).status).toBe(400);
+      const q = await staff().post('/cardapio/pdv/telefone/previa').send({ type: 'DELIVERY', items: items(), address: { lat: loc.body.lat, lng: loc.body.lng } });
+      expect(q.status).toBe(201);
+      expect(q.body).toMatchObject({ deliveryFeeCents: 900, zonePending: false });
+      expect(q.body.distanceMeters).toBe(loc.body.straightMeters);
+    } finally {
+      await owner().put('/cardapio/store').send({ deliveryFeeMode: before.deliveryFeeMode ?? 'ZONE' }).expect(200);
+    }
+  });
 });

@@ -824,6 +824,9 @@ export class PhoneAddressDto {
   @IsOptional() @Matches(/^\d{5}-?\d{3}$/) postalCode?: string;
   /** Cidade/UF digitada: mostra e confere só os bairros dessa cidade. */
   @IsOptional() @IsString() @MaxLength(80) city?: string;
+  /** Localização que o cliente mandou no WhatsApp: a taxa por distância sai deste ponto. */
+  @IsOptional() @IsNumber() @Min(-90) @Max(90) lat?: number;
+  @IsOptional() @IsNumber() @Min(-180) @Max(180) lng?: number;
 }
 
 /** Prévia da conta: muda a modalidade, o bairro ou o endereço e o total é recalculado. */
@@ -868,4 +871,9 @@ export class PhoneSwitchDto {
 export class ReturnTreatmentDto {
   @IsIn(['PERDA', 'USO_CONSUMO'], { message: 'Escolha Perda ou Uso e consumo.' }) kind: 'PERDA' | 'USO_CONSUMO';
   @IsOptional() @IsString() @MaxLength(200) note?: string;
+}
+
+/** Localização colada do WhatsApp (link do Google Maps, coordenadas ou geo:). */
+export class SharedLocationDto {
+  @IsString() @MinLength(3, { message: 'Cole a localização.' }) @MaxLength(2000) text: string;
 }

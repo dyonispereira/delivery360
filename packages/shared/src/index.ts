@@ -30,3 +30,4 @@ export * from './courier-login';
 export * from './courier-gps';
 export * from './timezone';
 export * from './customer-feedback';
+export * from './shared-location';

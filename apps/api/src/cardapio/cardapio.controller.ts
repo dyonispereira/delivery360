@@ -1,3 +1,4 @@
+import { SharedLocationService } from './shared-location.service';
 import { OrderReturnService } from './order-return.service';
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { OrderStatus } from '@prisma/client';
@@ -20,6 +21,7 @@ import {
   UpdateOptionGroupDto,
   UpdateOrderStatusDto,
   ReturnTreatmentDto,
+  SharedLocationDto,
   UpdateProductDto,
   UpdateStoreDto,
   DigitalMenuDto,
@@ -53,6 +55,7 @@ export class CardapioManageController {
     private readonly campaigns: CampaignsService,
     private readonly production: ProductionService,
     private readonly orderReturn: OrderReturnService,
+    private readonly sharedLocation: SharedLocationService,
   ) {}
 
   @Get('store')
@@ -256,6 +259,13 @@ export class CardapioManageController {
   @HttpCode(200)
   treatReturn(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Param('id', UUID) id: string, @Body() dto: ReturnTreatmentDto) {
     return this.orderReturn.treat(t.tenantId, user.id, id, dto.kind, dto.note);
+  }
+
+  /** Localização que o cliente mandou no WhatsApp: ponto, distância da loja em linha reta e pela rota. */
+  @Post('location')
+  @HttpCode(200)
+  resolveLocation(@CurrentTenant() t: TenantContext, @Body() dto: SharedLocationDto) {
+    return this.sharedLocation.resolve(t.tenantId, dto.text);
   }
 
   @Get('orders/:id/detail')
