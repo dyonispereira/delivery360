@@ -28,7 +28,7 @@ import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } fro
 import { DIGITAL_MENU_PAUSED_MESSAGE } from './digital-menu';
 import { liveCourierLocation, trackingMap } from './tracking-map';
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
-import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, storeTimezone, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
+import { activePromoPrice, causeFromDeliveryIssue, cleanTiers, type CancelCause, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, storeTimezone, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder, type PaymentMethodCode } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
@@ -1585,7 +1585,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.$transaction(async (tx) => {
         const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
         if (res.count === 0) return;
-        await tx.order.updateMany({ where: { id: p.orderId, status: 'AWAITING_PAYMENT' }, data: { status: 'CANCELLED' } });
+        await tx.order.updateMany({ where: { id: p.orderId, status: 'AWAITING_PAYMENT' }, data: { status: 'CANCELLED', cancelCause: 'PAYMENT' } });
         await refundOrderPoints(tx, p.orderId);
         await tx.orderStatusHistory.create({ data: { orderId: p.orderId, status: 'CANCELLED', note: p.method === 'CREDIT_CARD' ? 'Cartão não pago no prazo' : 'PIX não pago no prazo' } });
       });
@@ -1682,7 +1682,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Muda o status seguindo o fluxo permitido; grava histórico, auditoria e evento. */
-  async updateStatus(tenantId: string, userId: string, orderId: string, to: OrderStatus, note?: string) {
+  async updateStatus(tenantId: string, userId: string, orderId: string, to: OrderStatus, note?: string, cause?: CancelCause) {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId } });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
     if (order.status === to) return order;
@@ -1699,7 +1699,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     ].filter(Boolean).join(' · ') || null;
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
-      const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to } });
+      // Cancelamento guarda quem causou (carteira de clientes): o que a tela mandou ou, se o motoboy voltou, pela ocorrência.
+      const cancelCause = to === 'CANCELLED' ? (cause ?? causeFromDeliveryIssue(order.deliveryIssue)) : undefined;
+      const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to, ...(to === 'CANCELLED' ? { cancelCause } : {}) } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
       await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
       await this.audit.log(
@@ -1771,7 +1773,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: 'CANCELLED' },
         // Sai do lote antigo (já fechado no cancelamento) para ir de novo à lista "para despachar".
-        data: { status: plan.to, batchId: null, pickedUpAt: null, pickedUpCourierId: null, deliveryCodeFails: 0 },
+        data: { status: plan.to, batchId: null, pickedUpAt: null, pickedUpCourierId: null, deliveryCodeFails: 0, cancelCause: null },
       });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
       await tx.orderStatusHistory.create({ data: { orderId, status: plan.to, userId, note } });

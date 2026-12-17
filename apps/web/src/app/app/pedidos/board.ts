@@ -164,10 +164,10 @@ export function useBoard(intervalMs: number, onNew?: (orders: BoardOrder[]) => v
   }, [load, intervalMs]);
 
   const move = useCallback(
-    async (id: string, to: OrderStatus, note?: string) => {
+    async (id: string, to: OrderStatus, note?: string, cancelCause?: 'CUSTOMER' | 'STORE') => {
       setOrders((cur) => cur?.map((o) => (o.id === id ? { ...o, status: to } : o)) ?? cur);
       try {
-        await api(`/cardapio/orders/${id}/status`, { method: 'PATCH', tenant: true, body: { status: to, note } });
+        await api(`/cardapio/orders/${id}/status`, { method: 'PATCH', tenant: true, body: { status: to, note, cancelCause } });
       } catch (e) {
         setError((e as Error).message);
       }

@@ -133,7 +133,7 @@ export default function PainelPedidosPage() {
                     canCancel={canCancel}
                     withCouriers={withCouriers}
                     onSeen={() => setFlash((cur) => { const n = new Set(cur); n.delete(o.id); return n; })}
-                    onMove={(to, note) => void move(o.id, to, note)}
+                    onMove={(to, note, cause) => void move(o.id, to, note, cause)}
                     onPrint={() => printOrder(o, tenant.name)}
                     onDetails={() => setDetailId(o.id)}
                   />
@@ -202,7 +202,7 @@ function OrderCard({
   canCancel: boolean;
   withCouriers: boolean;
   onSeen: () => void;
-  onMove: (to: OrderStatus, note?: string) => void;
+  onMove: (to: OrderStatus, note?: string, cause?: 'CUSTOMER' | 'STORE') => void;
   onPrint: () => void;
   onDetails: () => void;
 }) {
@@ -210,6 +210,9 @@ function OrderCard({
   const awaitingCourier = withCouriers && o.type === 'DELIVERY' && o.status === 'READY';
   const mins = minutesSince(o, now);
   const late = mins >= 30;
+  /** Cancelando: pede o motivo e quem causou (conta no score da carteira de clientes). */
+  const [canceling, setCanceling] = useState(false);
+  const [cancelNote, setCancelNote] = useState('');
 
   return (
     <article
@@ -285,16 +288,31 @@ function OrderCard({
         {canCancel && (
           <button
             className="btn-ghost py-1.5 text-red-600"
-            onClick={() => {
-              const refund = o.paymentMethod === 'PIX' ? ' O PIX já foi pago: a devolução ao cliente ainda é feita por fora.' : '';
-              const note = window.prompt(`Cancelar o pedido #${o.number}?${refund} Informe o motivo:`);
-              if (note !== null) onMove('CANCELLED', note || undefined);
-            }}
+            onClick={() => setCanceling((v) => !v)}
           >
             Cancelar
           </button>
         )}
       </div>
+      {canceling && (
+        <div className="mt-2 space-y-2 rounded-xl border border-red-200 bg-red-50 p-2 text-sm">
+          <p className="font-semibold text-red-800">Cancelar o pedido #{o.number}?</p>
+          {o.paymentMethod === 'PIX' && <p className="text-xs text-red-700">O PIX já foi pago: a devolução ao cliente ainda é feita por fora.</p>}
+          <input className="input py-1.5" placeholder="Motivo (ex.: cliente desistiu, acabou o produto)" maxLength={200} value={cancelNote} onChange={(e) => setCancelNote(e.target.value)} />
+          <p className="text-xs text-zinc-600">De quem foi o motivo? Só o do cliente pesa no score da carteira de clientes.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-ghost flex-1 py-1.5 text-red-700" onClick={() => onMove('CANCELLED', cancelNote.trim() || undefined, 'CUSTOMER')}>
+              Do cliente
+            </button>
+            <button type="button" className="btn-ghost flex-1 py-1.5 text-red-700" onClick={() => onMove('CANCELLED', cancelNote.trim() || undefined, 'STORE')}>
+              Da loja
+            </button>
+            <button type="button" className="px-2 text-xs text-zinc-500 underline" onClick={() => setCanceling(false)}>
+              Voltar
+            </button>
+          </div>
+        </div>
+      )}
     </article>
   );
 }

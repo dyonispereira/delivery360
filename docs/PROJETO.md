@@ -282,6 +282,16 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   aberto, evento `pedido.recebido_no_local` baixa o 1.2; não lança 1.8). Pix não pago pode virar "pagar no local"
   (cancela a cobrança no Asaas antes). Cancelar depois de receber gera devolução 2.5.
 
+### Carteira de clientes (`/app/clientes`, dono e gerente)
+- Lista quem já comprou (ou tem fiado): pedidos concluídos, quanto gastou, ticket médio, último pedido e alertas
+  (cancelamentos do cliente, reclamações do motoboy, fiado em aberto/vencido). Busca por nome/telefone e filtro por faixa.
+- **Score 0 a 100** (`shared/customer-score.ts`): parte de 50; soma por pedido concluído (com teto) e por "tudo certo" do
+  motoboy; tira por cancelamento do cliente, reclamação do motoboy, fiado vencido e 60 dias sem pedir. Cada cliente mostra
+  "De onde vem o score". Pesos editáveis pela loja (`Store.customerScoreWeights`). Faixas: 75+ Ótimo, 50+ Bom, 30+ Atenção.
+- **Cancelamento com causa** (`Order.cancelCause`): ao cancelar no Painel de pedidos, o dono escolhe "Do cliente" ou "Da
+  loja"; devolução do motoboy (ninguém atendeu, recusou, endereço não achado) conta como do cliente; Pix/cartão vencido =
+  pagamento. Só o do cliente tira ponto.
+
 ---
 
 ## 5. Regras de negócio do Dono (não mudar sem falar com o Dyonis)

@@ -338,6 +338,8 @@ enum PaymentStatus {
 /// Configuração da loja online do restaurante (1 por restaurante).
 model Store {
   tenantId              String          @id @map("tenant_id") @db.Uuid
+  /// Pesos do score da carteira de clientes (vazio = padrão de shared/customer-score.ts).
+  customerScoreWeights  Json?           @map("customer_score_weights")
   /// Endereço público: /loja/<slug>
   slug                  String          @unique
   displayName           String          @map("display_name")
@@ -936,6 +938,8 @@ model Order {
   /// Última ocorrência ainda não resolvida (o motoboy não conseguiu entregar). Some quando o pedido sai de novo.
   deliveryIssue           DeliveryFailReason?  @map("delivery_issue")
   deliveryIssueAt         DateTime?            @map("delivery_issue_at")
+  /// Quem causou o cancelamento: CUSTOMER, STORE ou PAYMENT (carteira de clientes: só o do cliente tira ponto).
+  cancelCause             String?              @map("cancel_cause")
   /// Salão: a conta da mesa em que o pedido foi lançado, o nome da mesa e quem lançou.
   tabId                   String?              @map("tab_id") @db.Uuid
   tab                     TableTab?            @relation(fields: [tabId], references: [id], onDelete: SetNull)

@@ -242,7 +242,7 @@ export class CardapioManageController {
     if (dto.status === 'CANCELLED' && t.role === 'STAFF') {
       throw new ForbiddenException('Só o dono ou o gerente pode cancelar pedidos.');
     }
-    return this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note);
+    return this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note, dto.cancelCause);
   }
 
   /** Pedido cancelado por engano volta para a operação (dono e gerente). */

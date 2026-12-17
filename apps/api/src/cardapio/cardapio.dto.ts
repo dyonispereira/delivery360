@@ -359,6 +359,20 @@ export class UpdateOrderStatusDto {
   @IsIn(['IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED', 'CANCELLED'])
   status: 'IN_PREPARATION' | 'READY' | 'OUT_FOR_DELIVERY' | 'COMPLETED' | 'CANCELLED';
   @IsOptional() @IsString() @MaxLength(200) note?: string;
+  /** Só no cancelamento: quem causou (cliente ou loja). Conta no score da carteira de clientes. */
+  @IsOptional() @IsIn(['CUSTOMER', 'STORE']) cancelCause?: 'CUSTOMER' | 'STORE';
+}
+
+/** Pesos do score da carteira de clientes (0 a 100 cada). */
+export class CustomerScoreWeightsDto {
+  @IsOptional() @IsInt() @Min(0) @Max(100) base?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) perOrder?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) perOrderCap?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) customerCancel?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) complaint?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) praise?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) fiadoOverdue?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(100) inactive?: number;
 }
 
 export class RateOrderDto {
