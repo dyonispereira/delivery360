@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { cleanExceptions, cleanIntervals, closeNowUntil, openState } from './opening-hours';
-import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, sameCity, usesDistance, type CostItem } from '@delivery360/shared';
+import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, sameCity, storeTimezone, usesDistance, type CostItem } from '@delivery360/shared';
 import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
 import { digitalMenuStatus } from './digital-menu';
@@ -92,6 +92,7 @@ export class CatalogService {
         hoursOpen: hours.open,
         opensAt: hours.opensAt,
         canSchedule: scheduleSlots(store, now).length > 0,
+        timezone: storeTimezone(store),
       }),
     };
   }
@@ -115,7 +116,7 @@ export class CatalogService {
   }
 
   withHours<T extends Parameters<typeof openState>[0]>(store: T) {
-    return { ...store, hours: openState(store) };
+    return { ...store, hours: openState(store), effectiveTimezone: storeTimezone(store) };
   }
 
   /**
@@ -190,6 +191,8 @@ export class CatalogService {
         ...(deliveryDistanceTiers ? { deliveryDistanceTiers: tiers as unknown as Prisma.InputJsonValue } : {}),
         ...(dto.metaPixelId !== undefined ? { metaPixelId: dto.metaPixelId || null } : {}),
         ...(dto.gaMeasurementId !== undefined ? { gaMeasurementId: dto.gaMeasurementId || null } : {}),
+        // Fuso: vazio volta para o automático (pela cidade).
+        ...(dto.timezone !== undefined ? { timezone: dto.timezone || null } : {}),
         // Impressora escolhida na lista: a largura do papel vem do modelo.
         ...printerFields('receipt', dto.receiptPrinterModel),
         ...printerFields('kitchen', dto.kitchenPrinterModel),

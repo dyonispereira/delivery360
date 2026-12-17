@@ -7,6 +7,7 @@ import { MODULES, TENANT_ROLE_LABELS } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Icon, Wordmark, type IconName } from '@/components/icons';
 import { api, session } from '@/lib/api';
+import { setStoreTz } from '@/lib/timezone';
 import { useSession } from '@/lib/session-context';
 import { CurrentTenant, TenantCtx } from './tenant-context';
 import { OverdueBanner } from './faturas/overdue-banner';
@@ -24,7 +25,10 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
   const loadTenant = useCallback(async (tenantId: string) => {
     setError(null);
     try {
-      setTenant(await api<CurrentTenant>('/tenant/context', { tenant: tenantId }));
+      const t = await api<CurrentTenant>('/tenant/context', { tenant: tenantId });
+      // Antes de mostrar as telas: as horas do painel saem no fuso da loja.
+      setStoreTz(t.timezone);
+      setTenant(t);
     } catch (err) {
       setTenant(null);
       setError(err instanceof Error ? err.message : 'Erro ao carregar o restaurante.');

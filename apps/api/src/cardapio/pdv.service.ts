@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type CashSession } from '@prisma/client';
-import { pdvPayLabel, PdvPaymentError, settlePayments, type CashSessionView, type CashSummary, type PdvSaleRow } from '@delivery360/shared';
+import { localDay, pdvPayLabel, PdvPaymentError, settlePayments, storeTimezone, type CashSessionView, type CashSummary, type PdvSaleRow } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
@@ -11,11 +11,11 @@ import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
 import { refundOrderPoints } from './loyalty.service';
 import { attachPdvPix } from './pdv-pix.service';
 
-/** Dia (AAAA-MM-DD) em Brasília. */
-const brDate = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
-const brDay = (d: Date) => brDate(d).split('-').reverse().join('/');
-/** Caixa aberto num dia anterior ao de hoje (Brasília). */
-export const isStaleCash = (openedAt: Date, now = new Date()) => brDate(openedAt) < brDate(now);
+/**
+ * Caixa aberto num dia anterior ao de hoje, no fuso da loja. Só serve de aviso: não trava nada, porque
+ * muita loja vende depois da meia-noite e fecha o caixa no fim do expediente.
+ */
+export const isStaleCash = (openedAt: Date, tz: string, now = new Date()) => localDay(openedAt, tz) < localDay(now, tz);
 
 type Db = Prisma.TransactionClient | PrismaService;
 const BALCAO_CUSTOMER_KEY = 'balcao';
@@ -70,17 +70,13 @@ export class PdvService {
   }
 
   /**
-   * Trava o caixa aberto para a operação. Para vender (`sale`), o caixa tem que ser de hoje (Brasília):
-   * caixa que virou o dia aberto bloqueia a venda até alguém fechar e abrir o de hoje.
+   * Trava o caixa aberto para a operação. Não olha o horário: o caixa que passou da meia-noite continua
+   * vendendo até alguém fechar (a tela só avisa).
    */
-  async lockOpen(tx: Prisma.TransactionClient, tenantId: string, opts: { sale?: boolean } = {}) {
+  async lockOpen(tx: Prisma.TransactionClient, tenantId: string) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
     if (!rows.length) throw new ConflictException('Abra o caixa antes.');
-    const s = await tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
-    if (opts.sale && isStaleCash(s.openedAt)) {
-      throw new ConflictException(`O caixa aberto é de ${brDay(s.openedAt)}. Feche esse caixa (aba Caixa) e abra o de hoje para continuar vendendo.`);
-    }
-    return s;
+    return tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
   }
 
   /** Sangria (tirar dinheiro da gaveta) ou suprimento (colocar troco). */
@@ -142,15 +138,16 @@ export class PdvService {
   }
 
   private async view(db: Db, s: CashSession): Promise<CashSessionView> {
-    const [movements, summary] = await Promise.all([
+    const [movements, summary, store] = await Promise.all([
       db.cashMovement.findMany({ where: { sessionId: s.id }, orderBy: { createdAt: 'asc' } }),
       s.status === 'CLOSED' && s.summary ? Promise.resolve(s.summary as unknown as CashSummary) : this.summary(db, s),
+      db.store.findUnique({ where: { tenantId: s.tenantId }, select: { timezone: true, city: true } }),
     ]);
     return {
       id: s.id,
       status: s.status,
       openedAt: s.openedAt.toISOString(),
-      stale: s.status === 'OPEN' && isStaleCash(s.openedAt),
+      stale: s.status === 'OPEN' && isStaleCash(s.openedAt, storeTimezone(store)),
       openedByName: s.openedByName,
       closedAt: s.closedAt?.toISOString() ?? null,
       closedByName: s.closedByName,
@@ -242,7 +239,7 @@ export class PdvService {
     const now = new Date();
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
-      const session = await this.lockOpen(tx, tenantId, { sale: true });
+      const session = await this.lockOpen(tx, tenantId);
       const customer = await tx.customer.upsert({
         where: { tenantId_phone: { tenantId, phone: BALCAO_CUSTOMER_KEY } },
         update: {},

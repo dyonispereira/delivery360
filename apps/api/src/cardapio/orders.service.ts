@@ -28,7 +28,7 @@ import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } fro
 import { DIGITAL_MENU_PAUSED_MESSAGE } from './digital-menu';
 import { liveCourierLocation, trackingMap } from './tracking-map';
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
-import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
+import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, storeTimezone, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
@@ -282,6 +282,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         /** O pagamento online desta loja (Pix ou cartão) pede CPF (exigência do Asaas). */
         pixNeedsDocument: !!gateway?.requiresDocument,
         estimatedMinutes: store.estimatedMinutes,
+        /** Fuso da loja (IANA): a página mostra os horários nele. */
+        timezone: storeTimezone(store),
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
         schedule: store.schedulingEnabled && !store.digitalMenuPaused ? { days: scheduleSlots(store, now) } : null,
         /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
@@ -1139,7 +1141,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               note: [
                 staff ? `Pedido por telefone${staff.name ? ` · ${staff.name}` : ''}` : null,
                 online ? 'Aguardando pagamento' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
-                scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor)}` : null,
+                scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor, storeTimezone(store))}` : null,
                 checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
               ].filter(Boolean).join(' · '),
             },
@@ -1203,7 +1205,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         items: { include: { options: true } },
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
         payments: { orderBy: { createdAt: 'desc' }, take: 1 },
-        tenant: { select: { store: { select: { slug: true, displayName: true, whatsapp: true, estimatedMinutes: true, storeLat: true, storeLng: true } } } },
+        tenant: { select: { store: { select: { slug: true, displayName: true, whatsapp: true, estimatedMinutes: true, storeLat: true, storeLng: true, timezone: true, city: true } } } },
         batch: { select: { courier: { select: { name: true, lastLat: true, lastLng: true, lastLocationAt: true } } } },
         tip: true,
         deliveryAttempts: { where: { outcome: 'DELIVERED' }, orderBy: { createdAt: 'desc' }, take: 1, select: { courierName: true } },
@@ -1217,7 +1219,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const feedbackOpen = this.feedbackOpen(order);
     // A posição da loja vai só no mapa (map.store), não no bloco da loja.
     const publicStore = order.tenant.store
-      ? { slug: order.tenant.store.slug, displayName: order.tenant.store.displayName, whatsapp: order.tenant.store.whatsapp, estimatedMinutes: order.tenant.store.estimatedMinutes }
+      ? { slug: order.tenant.store.slug, displayName: order.tenant.store.displayName, whatsapp: order.tenant.store.whatsapp, estimatedMinutes: order.tenant.store.estimatedMinutes, timezone: storeTimezone(order.tenant.store) }
       : null;
     const tip = order.tip;
     const tipExpired = tip?.status === 'PENDING' && !!tip.expiresAt && tip.expiresAt < new Date();

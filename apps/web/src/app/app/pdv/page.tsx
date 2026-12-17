@@ -12,6 +12,7 @@ import { PhoneOrders } from './phone';
 import { SellView } from './sell';
 import { PdvSettings } from './settings';
 import { TotemSettings } from './totems';
+import { storeTz } from '@/lib/timezone';
 
 export interface PdvState {
   session: CashSessionView | null;
@@ -71,7 +72,7 @@ export default function PdvPage() {
           <h1 className="text-xl font-semibold">PDV (balcão)</h1>
           <p className="text-sm text-zinc-500">
             {state.session
-              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
+              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
               : 'Caixa fechado. Abra o caixa para começar a vender.'}
           </p>
         </div>
@@ -97,9 +98,9 @@ export default function PdvPage() {
         <button
           type="button"
           onClick={() => setTab('caixa')}
-          className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-900 hover:border-red-300"
+          className="w-full rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900 hover:border-amber-300"
         >
-          <b>O caixa aberto é de {new Date(state.session.openedAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.</b> As vendas ficam travadas até fechar esse caixa e abrir o de hoje.{' '}
+          <b>Caixa aberto desde {new Date(state.session.openedAt).toLocaleDateString('pt-BR', { timeZone: storeTz() })}.</b> Pode continuar vendendo normalmente. Quando terminar o expediente, feche o caixa para conferir a gaveta.{' '}
           <span className="underline">Ir para o fechamento</span>
         </button>
       )}

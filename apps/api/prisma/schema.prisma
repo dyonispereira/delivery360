@@ -343,11 +343,14 @@ model Store {
   whatsapp              String?
   /// Cidade e UF (ex.: "Campinas - SP"), usada na rota do motoboy.
   city                  String?
+  /// Fuso horário (IANA, ex.: "America/Cuiaba"). Vazio = automático pela UF da cidade (Brasília se não achar).
+  /// Vale para o horário de funcionamento, o agendamento, o dia do caixa e as horas mostradas.
+  timezone              String?
   isOpen                Boolean         @default(false) @map("is_open")
   /// Pausa manual só do cardápio digital (botão na Home): bloqueia pedidos novos do site, inclusive agendados.
   /// PDV, telefone, totem, salão e apps seguem normais. Desligada por padrão; o horário continua valendo por baixo.
   digitalMenuPaused     Boolean         @default(false) @map("digital_menu_paused")
-  /// Horário automático (CFG-02): abre e fecha sozinha pelos intervalos abaixo (Brasília); isOpen fica sem efeito.
+  /// Horário automático (CFG-02): abre e fecha sozinha pelos intervalos abaixo (no fuso da loja); isOpen fica sem efeito.
   hoursEnabled          Boolean         @default(false) @map("hours_enabled")
   /// [{ weekday 0-6, opens "HH:MM", closes "HH:MM" }]; fechar antes de abrir = passa da meia-noite.
   openingHours          Json            @default("[]") @map("opening_hours")
@@ -369,7 +372,7 @@ model Store {
   tableQrEnabled        Boolean         @default(false) @map("table_qr_enabled")
   /// Pedido agendado: o cliente escolhe dia e horário (vale também com a loja fechada agora).
   schedulingEnabled     Boolean         @default(false) @map("scheduling_enabled")
-  /// Janela de horários para agendar, no horário de Brasília (ex.: 18:00 às 23:00; fechar antes de abrir = passa da meia-noite).
+  /// Janela de horários para agendar, no fuso da loja (ex.: 18:00 às 23:00; fechar antes de abrir = passa da meia-noite).
   scheduleOpensAt       String          @default("18:00") @map("schedule_opens_at")
   scheduleClosesAt      String          @default("23:00") @map("schedule_closes_at")
   /// Dias da semana com agendamento (0 = domingo). Vazio = todos.

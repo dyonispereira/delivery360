@@ -24,6 +24,7 @@ import {
 import { OrderDetailModal, Stars } from './order-detail';
 import { api } from '@/lib/api';
 import { SoundSettings } from './sound-settings';
+import { storeTz } from '@/lib/timezone';
 
 const COLUMNS: { title: string; statuses: OrderStatus[]; tone: string }[] = [
   { title: 'Novos', statuses: ['PAID'], tone: 'border-t-red-500' },
@@ -234,7 +235,7 @@ function OrderCard({
       {o.scheduledFor && (
         <div className={`mt-2 rounded-lg px-2 py-1.5 text-xs ${o.held ? 'bg-violet-50 text-violet-900' : 'bg-violet-600 font-semibold text-white'}`}>
           🗓️ Agendado: {o.type === 'PICKUP' ? 'retirada' : 'entrega'} {scheduleText(o.scheduledFor)}
-          {o.held && o.releaseAt && <> · vai para a cozinha às {new Date(o.releaseAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}</>}
+          {o.held && o.releaseAt && <> · vai para a cozinha às {new Date(o.releaseAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: storeTz() })}</>}
         </div>
       )}
 

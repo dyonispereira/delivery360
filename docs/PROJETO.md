@@ -57,7 +57,7 @@ Referências de mercado:
 | Hospedagem | Render, serviço `delivery360` (plano grátis, auto deploy da main): sistema em app.restora360.com.br, site em restora360.com.br. Piloto exige plano Starter (o grátis dorme e para o polling do iFood) |
 | Testes | Jest: cerca de 110 unitários e 119 e2e; o CI roda em todo PR |
 
-Dinheiro sempre em centavos. O fuso é Brasília. Os textos do sistema são em português simples.
+Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade, ex.: Mato Grosso UTC−4, ou escolhido na configuração da loja) para horário de funcionamento, agendamento, caixa e horas das telas; relatórios e financeiro da plataforma seguem Brasília. Os textos do sistema são em português simples.
 
 ---
 

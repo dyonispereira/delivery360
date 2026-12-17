@@ -106,6 +106,8 @@ export interface PublicStore {
     /** O Pix desta loja pede CPF (exigência do Asaas). */
     pixNeedsDocument?: boolean;
     estimatedMinutes: number;
+    /** Fuso da loja (IANA). Os horários da página saem nele. */
+    timezone?: string;
     /** Pedido agendado: dias e horários (ISO) que o cliente pode escolher agora. null = loja não agenda. */
     schedule?: { days: { date: string; label: string; slots: string[] }[] } | null;
     /** Nota média das avaliações (null com menos de 3 avaliações). */
@@ -297,7 +299,7 @@ export interface OrderTracking {
   changeForCents: number | null;
   payment: { status: PaymentStatus; pixCopyPaste: string | null; pixQrImage?: string | null; pixCheckoutUrl?: string | null; /** Cartão: mostra o formulário do cartão na página do pedido (checkout transparente). */ cardForm?: boolean; expiresAt: string | null; canSimulate: boolean } | null;
   history: { status: OrderStatus; createdAt: string }[];
-  store: { slug: string; displayName: string; whatsapp: string | null; estimatedMinutes: number } | null;
+  store: { slug: string; displayName: string; whatsapp: string | null; estimatedMinutes: number; timezone?: string } | null;
   courierName: string | null;
   /** Posição ao vivo do motoboy (null fora da entrega ou sem sinal recente). */
   courierLocation: { lat: number; lng: number; at: string } | null;

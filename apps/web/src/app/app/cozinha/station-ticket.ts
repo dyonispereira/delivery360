@@ -3,6 +3,7 @@
 import { BRAND_SIGNATURE, orderOrigin, printerProfile, splitByStation, STATION_LABELS, totemTicketLine, type ProductionStation } from '@delivery360/shared';
 import { printHtml } from '@/components/receipt';
 import type { BoardOrder } from '../pedidos/board';
+import { storeTz } from '@/lib/timezone';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -45,7 +46,7 @@ function page(p: StationPrinter, title: string, body: string) {
  */
 export function stationTicketHtml(o: BoardOrder, station: ProductionStation, storeName: string, p: StationPrinter, copy: number) {
   const lines = stationLines(o, station);
-  const when = new Date(o.releaseAt ?? o.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+  const when = new Date(o.releaseAt ?? o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' });
   const items = lines
     .map(
       (l) => `<div class="it">${l.quantity}x ${esc(l.name)}</div>

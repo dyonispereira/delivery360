@@ -9,6 +9,8 @@ export interface CurrentTenant {
   status: string;
   role: TenantRole | null;
   activeModules: ModuleCode[];
+  /** Fuso da loja (IANA). */
+  timezone: string;
 }
 
 export const TenantCtx = createContext<CurrentTenant | null>(null);

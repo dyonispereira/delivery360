@@ -27,6 +27,7 @@ import { ErrorBox, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
 import { ProportionReport } from './proportion-report';
+import { storeTz } from '@/lib/timezone';
 
 const plain = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 /** Aceita 1,5 ou 1.5. */
@@ -40,7 +41,7 @@ export const fmtQty = (milli: number, unit: string) =>
 /** Custo por medida: centavos com fração (ml, g) aparecem com até 4 casas; kg, L e un com 2. */
 export const fmtCost = (cents: number) =>
   (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: cents < 100 && cents % 1 !== 0 ? 4 : 2 });
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: storeTz() });
 const brDate = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
 
 interface Buildable {
@@ -857,7 +858,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
                 <span>
                   {STOCK_MOVE_LABELS[m.kind] ?? m.kind}
                   <span className="block text-xs text-zinc-500">
-                    {new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
+                    {new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: storeTz(), dateStyle: 'short', timeStyle: 'short' })}
                     {m.note ? ` · ${m.note}` : ''}
                     {m.alert && ` · ${m.alert === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'} (${fmtQty(m.balanceAfterMilli ?? 0, item.unit)})`}
                   </span>
@@ -940,7 +941,7 @@ function StockReport({ revision }: { revision: number }) {
           <summary className="cursor-pointer font-medium">Últimas 100 movimentações do período</summary>
           <ul className="divide-y divide-zinc-100">{data.movements.map((m) => (
             <li key={m.id} className="flex flex-wrap justify-between gap-2 py-2">
-              <span>{m.item.name} · {STOCK_MOVE_LABELS[m.kind] ?? m.kind}<span className="block text-xs text-zinc-500">{new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}{m.note ? ` · ${m.note}` : ''}</span></span>
+              <span>{m.item.name} · {STOCK_MOVE_LABELS[m.kind] ?? m.kind}<span className="block text-xs text-zinc-500">{new Date(m.createdAt).toLocaleString('pt-BR', { timeZone: storeTz() })}{m.note ? ` · ${m.note}` : ''}</span></span>
               <span>{fmtQty(m.qtyMilli, m.item.unit)}{m.alert && <span className="block text-xs text-red-800">{m.alert === 'BAIXO' ? 'Saldo baixo' : 'Sem saldo'}</span>}</span>
             </li>
           ))}</ul>

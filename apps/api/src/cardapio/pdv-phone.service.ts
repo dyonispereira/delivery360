@@ -225,7 +225,7 @@ export class PdvPhoneService {
     const label = courier ? `Motoboy ${courier.split(' ')[0]}` : null;
 
     await this.prisma.$transaction(async (tx) => {
-      const session = await this.pdv.lockOpen(tx, tenantId, { sale: true });
+      const session = await this.pdv.lockOpen(tx, tenantId);
       const { count } = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
       if (!count) throw new ConflictException('Este pedido acabou de ser recebido em outra tela.');
       await tx.counterPayment.createMany({

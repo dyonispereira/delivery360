@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { storeTz } from '@/lib/timezone';
 
 export interface PanelCourier {
   id: string;
@@ -66,7 +67,7 @@ function noticeText(name: string, n: CourierNotice): { ok: boolean; text: string
   return { ok: false, text: `Pedido atribuído, mas o link não saiu para ${name}. Mande o link manualmente (aba Motoboys › Copiar link).` };
 }
 
-const hhmm = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+const hhmm = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' });
 const address = (o: PanelOrder) =>
   [[o.addressStreet, o.addressNumber].filter(Boolean).join(', '), o.addressComplement, o.deliveryZoneName].filter(Boolean).join(' · ') || 'Endereço não informado';
 const minutes = (ms: number) => {
@@ -271,7 +272,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
           <span className={`h-2 w-2 rounded-full ${online ? 'animate-pulse bg-emerald-500' : 'bg-red-500'}`} />
           {online ? 'Ao vivo' : 'Sem conexão: tentando de novo'}
         </span>
-        {lastOk && <span className="text-zinc-500">Atualizado às {new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</span>}
+        {lastOk && <span className="text-zinc-500">Atualizado às {new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: storeTz() })}</span>}
         <span className="text-zinc-500">Só pedidos de entrega. Retirada no balcão fica no painel de pedidos.</span>
       </div>
       {!online && <ErrorBox message="Sem conexão com o servidor. Os dados podem estar desatualizados; nada é confirmado até o servidor responder." />}

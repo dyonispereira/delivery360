@@ -1,4 +1,4 @@
-import { formatBRL, PRINTER_MODEL_IDS, TIP_MAX_CENTS, TIP_MIN_CENTS } from '@delivery360/shared';
+import { BR_TIMEZONES, formatBRL, PRINTER_MODEL_IDS, TIP_MAX_CENTS, TIP_MIN_CENTS } from '@delivery360/shared';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
@@ -59,6 +59,8 @@ export class UpdateStoreDto {
   @IsOptional() @IsImageUrl() coverUrl?: string;
   @IsOptional() @Matches(/^\d{10,13}$/, { message: 'WhatsApp: só números, com DDD.' }) whatsapp?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
+  /** Fuso da loja. Vazio = automático pela UF da cidade. */
+  @IsOptional() @IsIn(['', ...BR_TIMEZONES.map((t) => t.id)], { message: 'Fuso horário inválido.' }) timezone?: string;
   @IsOptional() @IsBoolean() isOpen?: boolean;
   @IsOptional() @IsBoolean() hoursEnabled?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(28) @ValidateNested({ each: true }) @Type(() => OpeningIntervalDto) openingHours?: OpeningIntervalDto[];

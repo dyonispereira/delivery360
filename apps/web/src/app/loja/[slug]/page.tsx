@@ -32,6 +32,8 @@ import { BirthdayField, ConfirmAfterOrder, ConsentField, PhoneConfirm, SignupInv
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
+import { setStoreTz, storeTz } from '@/lib/timezone';
+import { tzOffsetMinutes } from '@delivery360/shared';
 
 interface CartItem {
   key: string;
@@ -135,7 +137,10 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
       .then(setLoyalty)
       .catch(() => setLoyalty(null));
     api<PublicStore>(`/public/stores/${encodeURIComponent(slug)}`)
-      .then(setData)
+      .then((d) => {
+        setStoreTz(d.store.timezone);
+        setData(d);
+      })
       .catch((e: ApiError) => setError(e.status === 404 ? 'Loja não encontrada.' : e.message));
     const mesaToken = new URLSearchParams(window.location.search).get('mesa');
     if (mesaToken) {
@@ -688,7 +693,7 @@ function OffBadge({ product, className = '' }: { product: PublicProduct; classNa
 }
 
 const untilLabel = (iso: string | null) =>
-  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
+  iso ? `até ${new Date(iso).toLocaleString('pt-BR', { timeZone: storeTz(), weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : null;
 
 function ProductImage({ product, className }: { product: PublicProduct; className: string }) {
   if (product.imageUrl) {
@@ -1669,17 +1674,17 @@ function Checkout({
   );
 }
 
-/** "hoje às 18:00", "amanhã às 11:00" ou "sábado às 18:00" (Brasília). */
+/** "hoje às 18:00", "amanhã às 11:00" ou "sábado às 18:00" (fuso da loja). */
 function opensLabel(iso: string) {
-  const day = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  const day = (d: Date) => new Date(d.getTime() + tzOffsetMinutes(storeTz()) * 60_000).toISOString().slice(0, 10);
   const d = new Date(iso);
-  const which = day(d) === day(new Date()) ? 'hoje' : day(d) === day(new Date(Date.now() + 86_400_000)) ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' });
+  const which = day(d) === day(new Date()) ? 'hoje' : day(d) === day(new Date(Date.now() + 86_400_000)) ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: storeTz() });
   return `${which} às ${hourLabel(iso)}`;
 }
 
-/** "20:30" no horário de Brasília. */
+/** "20:30" no fuso da loja. */
 function hourLabel(iso: string) {
-  return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+  return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: storeTz() });
 }
 
 const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];

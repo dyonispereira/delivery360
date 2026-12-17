@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { PAYMENT_METHOD_LABELS, formatBRL, parseBRL, type PaymentMethod } from '@delivery360/shared';
+import { BR_TIMEZONES, PAYMENT_METHOD_LABELS, formatBRL, timezoneForCity, parseBRL, type PaymentMethod } from '@delivery360/shared';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
+import { setStoreTz } from '@/lib/timezone';
 import type { Store } from './types';
 import { ImageField } from '@/components/image-field';
 import { OpeningHoursEditor, whenLabel } from './opening-hours-editor';
@@ -57,6 +58,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
         coverUrl: form.coverUrl || undefined,
         whatsapp: form.whatsapp?.replace(/\D/g, '') || undefined,
         city: form.city?.trim() || undefined,
+        timezone: form.timezone ?? '',
         acceptsDelivery: form.acceptsDelivery,
         acceptsPickup: form.acceptsPickup,
         minOrderCents,
@@ -65,6 +67,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
       };
       const s = await api<Store>('/cardapio/store', { method: 'PUT', body, tenant: true });
       setStore(s);
+      setStoreTz(s.effectiveTimezone);
       setForm({ ...s, minOrder: (s.minOrderCents / 100).toFixed(2).replace('.', ',') });
       setSaved(true);
     } catch (e) {
@@ -115,8 +118,21 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
             <input className="input" disabled={!canEdit} value={form.description ?? ''} onChange={(e) => set('description', e.target.value)} placeholder="Ex.: Pizzas artesanais no forno a lenha" />
           </div>
           <div>
-            <label className="label">Cidade (para a rota do motoboy)</label>
-            <input className="input" disabled={!canEdit} value={form.city ?? ''} onChange={(e) => set('city', e.target.value)} placeholder="Ex.: Campinas - SP" />
+            <label className="label">Cidade e UF</label>
+            <input className="input" disabled={!canEdit} value={form.city ?? ''} onChange={(e) => set('city', e.target.value)} placeholder="Ex.: Cuiabá - MT" />
+            <p className="mt-1 text-xs text-zinc-500">Usada na rota do motoboy e para acertar o fuso horário da loja.</p>
+          </div>
+          <div>
+            <label className="label">Fuso horário</label>
+            <select className="input" disabled={!canEdit} value={form.timezone ?? ''} onChange={(e) => set('timezone', e.target.value || null)}>
+              <option value="">Automático pela cidade ({BR_TIMEZONES.find((t) => t.id === timezoneForCity(form.city))?.label.split(':')[0]})</option>
+              {BR_TIMEZONES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-zinc-500">Vale para o horário de funcionamento, o agendamento, o dia do caixa e as horas das telas.</p>
           </div>
           <div>
             <label className="label">WhatsApp da loja</label>
