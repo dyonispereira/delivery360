@@ -290,6 +290,19 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   valor por entrega e observação interna (o funcionário não vê Pix nem observação). CPF e senha do app seguem em
   "App Restora360 Motoboy".
 
+### Chat da entrega (motoboy ↔ cliente)
+- Abre quando o motoboy confirma a retirada e fecha na entrega ou no cancelamento (regra `shared/delivery-chat.ts`,
+  `entregas/delivery-chat.service.ts`, tabela `DeliveryChatMessage`).
+- App do motoboy: "Chat com o cliente" no cartão (com o número de mensagens novas). Com o GPS a até 200 m do endereço
+  (sinal de até 3 min), aparece "Cheguei · avisar o cliente", que manda a mensagem pronta e abre a conversa. Respostas
+  rápidas dos dois lados; até 300 caracteres e 40 mensagens por lado por pedido.
+- Cliente: card "Fale com o entregador" na página do pedido (`/pedido/<código>`), com aviso "chegou na frente do seu
+  endereço". Mensagem do motoboy também vai ao WhatsApp do cliente pelo número da loja, com o link para responder (só
+  pedidos do próprio cardápio/telefone; no máximo um aviso a cada 3 min; nunca trava o chat).
+- Loja: a conversa aparece no detalhe do pedido (só leitura), com o resultado do aviso no WhatsApp.
+- Rotas: `GET/POST /public/courier/:token/orders/:id/chat`, `/public/courier-app/couriers/:id/orders/:id/chat`,
+  `GET/POST /public/orders/:code/chat`, `GET /entregas/orders/:id/chat`.
+
 ### Carteira de clientes (`/app/clientes`, dono e gerente)
 - Lista quem já comprou (ou tem fiado): pedidos concluídos, quanto gastou, ticket médio, último pedido e alertas
   (cancelamentos do cliente, reclamações do motoboy, fiado em aberto/vencido). Busca por nome/telefone e filtro por faixa.

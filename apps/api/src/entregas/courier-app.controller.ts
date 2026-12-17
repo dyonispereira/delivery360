@@ -4,7 +4,8 @@ import { IsString, Matches, MaxLength } from 'class-validator';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { clientIp } from '../core/client-ip';
-import { DeliverDto, FailDeliveryDto, LocationDto, PickupDto } from './entregas.dto';
+import { ChatMessageDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto } from './entregas.dto';
+import { DeliveryChatService } from './delivery-chat.service';
 import { EntregasService } from './entregas.service';
 import { CourierAppService } from './courier-app.service';
 
@@ -78,6 +79,7 @@ export class CourierAppController {
   constructor(
     private readonly app: CourierAppService,
     private readonly entregas: EntregasService,
+    private readonly chat: DeliveryChatService,
   ) {}
 
   @Throttle({ default: { limit: test ? 1000 : 10, ttl: 60_000 } })
@@ -156,6 +158,20 @@ export class CourierAppController {
   @Get('couriers/:courierId/history')
   async history(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string) {
     return this.entregas.courierHistory(await this.app.courierKey(s, courierId));
+  }
+
+  // ---------- Chat da entrega com o cliente ----------
+
+  @Get('couriers/:courierId/orders/:id/chat')
+  async chatMessages(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string) {
+    return this.chat.courierMessages(await this.app.courierKey(s, courierId), id);
+  }
+
+  @Throttle({ default: { limit: test ? 1000 : 20, ttl: 60_000 } })
+  @Post('couriers/:courierId/orders/:id/chat')
+  @HttpCode(200)
+  async chatSend(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string, @Body() dto: ChatMessageDto) {
+    return this.chat.courierSend(await this.app.courierKey(s, courierId), id, dto.text);
   }
 
   @Throttle({ default: { limit: test ? 1000 : 30, ttl: 60_000 } })
