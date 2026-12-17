@@ -7,7 +7,6 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { BulkTablesDto, CloseTabDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto } from './cardapio.dto';
 import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
-import { isStaleCash } from './pdv.service';
 import { activeModuleCodes } from '../access/access.rules';
 
 /** Cliente único do salão: o pedido de mesa não tem telefone (o "cliente" é a mesa). */
@@ -510,17 +509,14 @@ export class SalaoService {
 
   /**
    * Dinheiro no salão entra na gaveta do caixa do PDV (o resumo do caixa soma os pagamentos da mesa no horário dele).
-   * Com o PDV contratado, receber em dinheiro exige caixa aberto e de hoje; sem isso o dinheiro não entraria
+   * Com o PDV contratado, receber em dinheiro exige caixa aberto (de qualquer dia: o horário não trava); sem isso o dinheiro não entraria
    * em caixa nenhum e não apareceria na conferência. A trava (FOR UPDATE) impede fechar o caixa no meio.
    */
   private async requireCashDrawer(tx: Prisma.TransactionClient, tenantId: string) {
     const pdv = await tx.tenantModule.findUnique({ where: { tenantId_moduleCode: { tenantId, moduleCode: 'pdv' } } });
     if (!pdv || !activeModuleCodes([pdv]).includes('pdv')) return;
-    const rows = await tx.$queryRaw<{ opened_at: Date }[]>`SELECT opened_at FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
     if (!rows.length) throw new ConflictException('Abra o caixa (PDV > Caixa) antes de receber em dinheiro na mesa.');
-    if (isStaleCash(rows[0].opened_at)) {
-      throw new ConflictException('O caixa aberto é de outro dia. Feche esse caixa e abra o de hoje (PDV > Caixa) antes de receber em dinheiro.');
-    }
   }
 
   /** Desfaz um pagamento lançado errado (só com a conta aberta). */

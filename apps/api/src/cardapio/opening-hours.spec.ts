@@ -55,4 +55,14 @@ describe('horário de funcionamento', () => {
     ]);
     expect(cleanExceptions([{ date: 'x' }, { date: '2026-12-25', closed: true }, { date: '2026-12-31', opens: '10:00', closes: '15:00' }])).toHaveLength(2);
   });
+
+  it('loja de Mato Grosso abre e fecha pela hora de Cuiabá (UTC−4)', () => {
+    const mt = rules({ city: 'Várzea Grande - MT' });
+    const cuiaba = (x: string) => new Date(`${x}-04:00`);
+    // 18:00 em Brasília = 17:00 em Cuiabá: ainda fechada.
+    expect(openState(mt, cuiaba('2026-12-18T17:00:00'))).toMatchObject({ open: false, opensAt: cuiaba('2026-12-18T18:00:00').toISOString() });
+    expect(openState(mt, cuiaba('2026-12-18T18:00:00'))).toMatchObject({ open: true, closesAt: cuiaba('2026-12-19T02:00:00').toISOString() });
+    // O fuso escolhido à mão vence a cidade.
+    expect(openState({ ...mt, timezone: 'America/Sao_Paulo' }, br('2026-12-18T18:00:00')).open).toBe(true);
+  });
 });

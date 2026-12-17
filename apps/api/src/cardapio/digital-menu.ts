@@ -5,6 +5,8 @@
  * PDV, telefone, totem, salão pelo QR e apps (iFood...) não olham esta pausa.
  */
 
+import { tzOffsetMinutes } from '@delivery360/shared';
+
 export const DIGITAL_MENU_PAUSED_MESSAGE = 'Loja fechada para pedidos pelo cardápio digital.';
 
 export type DigitalMenuState = 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED';
@@ -28,23 +30,25 @@ export function digitalMenuStatus(input: {
   opensAt?: string | null;
   /** Há horários de agendamento para o cliente escolher agora. */
   canSchedule: boolean;
+  /** Fuso da loja (vazio = Brasília). */
+  timezone?: string | null;
 }): DigitalMenuStatus {
   const { paused } = input;
   if (paused) {
     return { paused, state: 'PAUSED', open: false, reason: 'Você fechou o cardápio digital. Ninguém finaliza pedido pelo site, nem agendado, até você abrir de novo.' };
   }
   if (input.hoursOpen) return { paused, state: 'OPEN', open: true, reason: 'Recebendo pedidos pelo cardápio digital.' };
-  const when = input.opensAt ? ` Abre ${opensLabel(input.opensAt)}.` : '';
+  const when = input.opensAt ? ` Abre ${opensLabel(input.opensAt, input.timezone)}.` : '';
   if (input.canSchedule) {
     return { paused, state: 'SCHEDULE_ONLY', open: false, reason: `Fora do horário de funcionamento: o site aceita só pedido agendado.${when}` };
   }
   return { paused, state: 'CLOSED_BY_HOURS', open: false, reason: `Fora do horário de funcionamento (ou a loja está marcada como fechada na configuração).${when}` };
 }
 
-/** "às 18:00" ou "sex. às 18:00", em Brasília. */
-function opensLabel(iso: string): string {
+/** "às 18:00" ou "sex. às 18:00", no fuso da loja. */
+function opensLabel(iso: string, tz?: string | null): string {
   const d = new Date(iso);
-  const br = (x: Date) => new Date(x.getTime() - 3 * 3600_000);
+  const br = (x: Date) => new Date(x.getTime() + tzOffsetMinutes(tz) * 60_000);
   const day = br(d).toISOString().slice(0, 10);
   const today = br(new Date()).toISOString().slice(0, 10);
   const hhmm = br(d).toISOString().slice(11, 16);

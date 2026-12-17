@@ -24,6 +24,7 @@ import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, type CartLine } from '../salao/menu-picker';
+import { storeTz } from '@/lib/timezone';
 
 interface PhoneOptions {
   acceptsDelivery: boolean;
@@ -620,7 +621,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
                   </span>
                 </p>
                 <p className="text-sm text-zinc-500">
-                  {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · {statusLabel(o)}
+                  {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })} · {statusLabel(o)}
                   {o.courierName ? ` · ${o.courierName}` : ''}
                 </p>
               </div>

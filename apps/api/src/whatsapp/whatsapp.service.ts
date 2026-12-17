@@ -7,6 +7,7 @@ import { AuditService } from '../core/audit.service';
 import { courierAssignedMessage, publicWebUrl, statusMessage, whatsappNumber } from './order-messages';
 import { EvolutionProvider, FakeWhatsapp, WhatsappError, type WhatsappProvider } from './whatsapp.provider';
 import { scheduleLabel } from '../cardapio/schedule';
+import { storeTimezone } from '@delivery360/shared';
 
 /** Avisos mais velhos que isso não saem mais (ex.: WhatsApp ficou desconectado por horas). */
 /** Resultado do envio do link ao motoboy: enviado, sem telefone válido, loja sem WhatsApp conectado, ou falhou. */
@@ -266,7 +267,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
               trackingCode: true,
               scheduledFor: true,
               batch: { select: { courier: { select: { name: true } } } },
-              tenant: { select: { whatsappAccount: true, store: { select: { displayName: true, estimatedMinutes: true } } } },
+              tenant: { select: { whatsappAccount: true, store: { select: { displayName: true, estimatedMinutes: true, timezone: true, city: true } } } },
             },
           },
         },
@@ -298,7 +299,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           trackingUrl: web ? `${web}/pedido/${o.trackingCode}` : null,
           courierName: o.batch?.courier.name,
           estimatedMinutes: o.tenant.store?.estimatedMinutes,
-          scheduledLabel: o.scheduledFor ? scheduleLabel(o.scheduledFor) : null,
+          scheduledLabel: o.scheduledFor ? scheduleLabel(o.scheduledFor, storeTimezone(o.tenant.store)) : null,
         });
         const skip = text
           ? skipReason({ createdAt: row.createdAt, latestAt: latestAt.get(o.id) ?? row.createdAt, alreadySent: sentKeys.has(`${o.id}:${row.status}`), hasNumber: !!number })

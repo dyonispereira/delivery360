@@ -26,7 +26,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 
 ## Convenções
 - Textos de tela, erros e comentários em **português do Brasil**, simples (o dono não é técnico).
-- Dinheiro sempre em centavos. O fuso é Brasília (UTC−3 fixo); veja `cardapio/schedule.ts` e `gestao/chart.ts`.
+- Dinheiro sempre em centavos. Fuso da loja (`shared/timezone.ts`, `Store.timezone`; vazio = pela UF da cidade, ex.: MT = UTC−4): vale no horário de funcionamento, agendamento, dia do caixa e horas das telas da loja (web: `storeTz()` de `lib/timezone.ts`). Relatórios, financeiro e telas da plataforma seguem Brasília (UTC−3 fixo, `gestao/chart.ts`).
 - Acesso:
   - `@RequireModule('cardapio')` e cabeçalho `x-tenant-id`;
   - papéis com `@TenantRoles('OWNER','MANAGER')`;
@@ -69,7 +69,7 @@ Nunca use `migrate reset` nem `migrate dev`.
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;
    - use `orderOrigin()` de `@delivery360/shared`.
-5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. Caixa aberto de um dia anterior (Brasília) trava venda e totem até fechar (`lockOpen(..., { sale: true })`). O pagamento pode ter vários cartões e rateio entre clientes.
+5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. O caixa não tem trava de horário: aberto desde outro dia (no fuso da loja) só mostra aviso e segue vendendo até alguém fechar. O pagamento pode ter vários cartões e rateio entre clientes.
    - Emissor de NFC-e: **Focus NFe** (`fiscal/focus-nfe.ts`, conta GestorPec), um token por loja ou o geral `FOCUS_NFE_TOKEN_*`. Guia: `docs/nfce-focus.md`.
 
 ## Fluxo de trabalho

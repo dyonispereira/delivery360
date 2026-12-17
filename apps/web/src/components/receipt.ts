@@ -3,10 +3,11 @@
 import QRCode from 'qrcode';
 import { BRAND_SIGNATURE, formatAccessKey, formatBRL, formatDocument, printerLabel, printerProfile, printerSummary, type PrinterProfile, type Receipt } from '@delivery360/shared';
 import { apiBlobUrl } from '@/lib/api';
+import { storeTz } from '@/lib/timezone';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const when = (iso: string) =>
-  new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  new Date(iso).toLocaleString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** HTML do cupom para a impressora térmica (58 ou 80 mm): não fiscal ou DANFE NFC-e, com QR Code. */
 export async function receiptHtml(r: Receipt): Promise<string> {

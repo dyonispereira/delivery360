@@ -1,4 +1,5 @@
-import { brDate, checkSlot, releaseAt, scheduleLabel, scheduleSlots, type ScheduleRules } from './schedule';
+import { localDay } from '@delivery360/shared';
+import { checkSlot, releaseAt, scheduleLabel, scheduleSlots, type ScheduleRules } from './schedule';
 
 const rules = (over: Partial<ScheduleRules> = {}): ScheduleRules => ({
   schedulingEnabled: true,
@@ -45,6 +46,14 @@ describe('pedido agendado', () => {
 
   it('entra na cozinha no horário menos o tempo da loja', () => {
     expect(releaseAt(new Date('2026-11-28T23:00:00Z'), 40).toISOString()).toBe('2026-11-28T22:20:00.000Z');
-    expect(brDate(new Date('2026-11-29T02:00:00Z'))).toBe('2026-11-28');
+    expect(localDay(new Date('2026-11-29T02:00:00Z'), null)).toBe('2026-11-28');
+  });
+
+  it('loja de Mato Grosso: horários na hora de Cuiabá', () => {
+    const mtNow = new Date('2026-11-28T19:10:00-04:00');
+    const days = scheduleSlots(rules({ city: 'Cuiabá - MT' }), mtNow);
+    expect(days[0].label).toBe('Hoje');
+    expect(days[0].slots[0]).toBe(new Date('2026-11-28T20:30:00-04:00').toISOString());
+    expect(scheduleLabel(new Date(days[0].slots[0]), 'America/Cuiaba')).toBe('sáb 28/11 às 20:30');
   });
 });

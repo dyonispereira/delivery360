@@ -436,7 +436,7 @@ export class EntregasService {
     const courier = await this.courierByToken(accessToken);
     const since = new Date(Date.now() - 12 * 60 * 60 * 1000);
     const [store, batches] = await Promise.all([
-      this.prisma.store.findUnique({ where: { tenantId: courier.tenantId }, select: { displayName: true, whatsapp: true, city: true } }),
+      this.prisma.store.findUnique({ where: { tenantId: courier.tenantId }, select: { displayName: true, whatsapp: true, city: true, timezone: true } }),
       this.prisma.deliveryBatch.findMany({
         where: { courierId: courier.id, OR: [{ status: { in: OPEN_BATCH } }, { status: 'DONE', finishedAt: { gte: since } }] },
         orderBy: [{ createdAt: 'asc' }, { number: 'asc' }],

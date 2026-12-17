@@ -4,8 +4,9 @@ import { useEffect, useState } from 'react';
 import { formatBRL, STOCK_UNIT_SHORT, type ProportionRow, type StockUnit } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { storeTz } from '@/lib/timezone';
 
-const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+const today = () => new Date().toLocaleDateString('en-CA', { timeZone: storeTz() });
 const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-yellow-800', 'bg-rose-500', 'bg-lime-600', 'bg-sky-600'];
 const pct = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('pt-BR')}%`);
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}`;

@@ -1,7 +1,7 @@
 /**
- * Pedido agendado (funções puras). Horários no fuso de Brasília (UTC−3, sem horário de verão desde 2019),
- * o mesmo usado no financeiro.
+ * Pedido agendado (funções puras). Horários no fuso da loja (pela cidade ou escolhido; Brasília se não tiver).
  */
+import { localAt, localDay, storeTimezone, tzOffsetMinutes } from '@delivery360/shared';
 
 export interface ScheduleRules {
   schedulingEnabled: boolean;
@@ -13,11 +13,13 @@ export interface ScheduleRules {
   scheduleLeadMinutes: number;
   scheduleMaxDays: number;
   scheduleSlotMinutes: number;
+  /** Fuso escolhido (vazio = pela cidade). */
+  timezone?: string | null;
+  city?: string | null;
 }
 
 export class ScheduleError extends Error {}
 
-const OFFSET = '-03:00';
 const MIN = 60_000;
 const WEEKDAYS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 
@@ -27,14 +29,6 @@ const toMinutes = (hhmm: string) => {
   return h * 60 + m;
 };
 
-/** Data local (AAAA-MM-DD) em Brasília. */
-export function brDate(d: Date): string {
-  return new Date(d.getTime() - 3 * 60 * MIN).toISOString().slice(0, 10);
-}
-/** "2026-11-28" + minutos desde meia-noite (pode passar de 24h) → instante. */
-function at(day: string, minutes: number): Date {
-  return new Date(new Date(`${day}T00:00:00${OFFSET}`).getTime() + minutes * MIN);
-}
 function addDays(day: string, n: number) {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -59,7 +53,8 @@ export function scheduleSlots(r: ScheduleRules, now = new Date()): ScheduleDay[]
   let close = toMinutes(r.scheduleClosesAt);
   if (close <= open) close += 24 * 60; // passa da meia-noite
   const earliest = now.getTime() + Math.max(0, r.scheduleLeadMinutes) * MIN;
-  const today = brDate(now);
+  const tz = storeTimezone(r);
+  const today = localDay(now, tz);
   const days: ScheduleDay[] = [];
   // Começa ontem: uma janela que passa da meia-noite pode ainda estar aberta.
   for (let i = -1; i <= Math.max(0, r.scheduleMaxDays); i++) {
@@ -67,7 +62,7 @@ export function scheduleSlots(r: ScheduleRules, now = new Date()): ScheduleDay[]
     if (r.scheduleWeekdays.length && !r.scheduleWeekdays.includes(weekday(day))) continue;
     const slots: string[] = [];
     for (let m = open; m <= close; m += step) {
-      const t = at(day, m);
+      const t = localAt(day, m, tz);
       if (t.getTime() >= earliest && t.getTime() <= now.getTime() + (r.scheduleMaxDays + 1) * 24 * 60 * MIN) slots.push(t.toISOString());
     }
     if (!slots.length) continue;
@@ -97,9 +92,9 @@ export function releaseAt(scheduledFor: Date, prepMinutes: number): Date {
   return new Date(scheduledFor.getTime() - Math.max(0, prepMinutes) * MIN);
 }
 
-/** "sáb 29/11 às 20:00" no horário de Brasília. */
-export function scheduleLabel(d: Date): string {
-  const local = new Date(d.getTime() - 3 * 60 * MIN);
+/** "sáb 29/11 às 20:00" no fuso da loja (Brasília se não passar). */
+export function scheduleLabel(d: Date, tz?: string | null): string {
+  const local = new Date(d.getTime() + tzOffsetMinutes(tz) * MIN);
   const day = local.toISOString().slice(0, 10);
   const hm = local.toISOString().slice(11, 16);
   return `${WEEKDAYS[local.getUTCDay()].slice(0, 3)} ${day.slice(8, 10)}/${day.slice(5, 7)} às ${hm}`;

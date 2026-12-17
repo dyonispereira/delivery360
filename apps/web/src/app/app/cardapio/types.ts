@@ -64,6 +64,10 @@ export interface Store {
   coverUrl: string | null;
   whatsapp: string | null;
   city: string | null;
+  /** Fuso escolhido (vazio = automático pela cidade). */
+  timezone?: string | null;
+  /** Fuso que vale agora (o escolhido ou o da cidade). */
+  effectiveTimezone?: string;
   isOpen: boolean;
   hoursEnabled?: boolean;
   openingHours?: OpeningInterval[];

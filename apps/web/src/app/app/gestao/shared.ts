@@ -1,4 +1,5 @@
 'use client';
+import { storeTz } from '@/lib/timezone';
 
 export type EntryType = 'RECEIVABLE' | 'PAYABLE';
 export type EntryStatus = 'OPEN' | 'PAID' | 'CANCELLED';
@@ -39,7 +40,7 @@ export interface Entry {
 }
 
 /** Hoje (AAAA-MM-DD) no horário de Brasília. */
-export const todayStr = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+export const todayStr = () => new Date().toLocaleDateString('en-CA', { timeZone: storeTz() });
 export const monthStart = (d = todayStr()) => `${d.slice(0, 8)}01`;
 export const monthEnd = (d = todayStr()) => {
   const [y, m] = d.split('-').map(Number);

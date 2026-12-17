@@ -5,6 +5,7 @@ import { formatBRL, type PdvSaleRow, type Receipt } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
+import { storeTz } from '@/lib/timezone';
 
 const FISCAL_LABEL: Record<string, string> = { AUTHORIZED: 'NFC-e autorizada', CANCELLED: 'NFC-e cancelada', REJECTED: 'NFC-e recusada', PROCESSING: 'NFC-e em processamento' };
 
@@ -67,7 +68,7 @@ export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: b
                     {r.customerName !== 'Balcão' && <span className="font-normal text-zinc-500"> · {r.customerName}</span>}
                   </p>
                   <p className="text-xs text-zinc-500">
-                    {new Date(r.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })} · {r.payments}
+                    {new Date(r.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })} · {r.payments}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">

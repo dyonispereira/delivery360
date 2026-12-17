@@ -9,6 +9,7 @@ import { Icon, type IconName } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from './tenant-context';
 import { DigitalMenuCard } from './digital-menu-card';
+import { storeTz } from '@/lib/timezone';
 
 interface OrderRow {
   id: string;
@@ -277,7 +278,7 @@ export default function RestaurantHome() {
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold">{o.customerName}</div>
                       <div className="text-xs text-zinc-500">
-                        {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}
+                        {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}
                         {o.channel && o.channel !== 'LOJA' ? ` · ${CHANNEL_LABELS[o.channel]}` : ''}
                       </div>
                     </div>

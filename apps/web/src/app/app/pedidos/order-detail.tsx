@@ -17,6 +17,7 @@ import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import type { Receipt } from '@delivery360/shared';
 import type { BoardOrder } from './board';
 import { ChannelTag } from './channel-tag';
+import { storeTz } from '@/lib/timezone';
 
 interface OrderDetail extends BoardOrder {
   deliveredAt: string | null;
@@ -36,7 +37,7 @@ interface OrderDetail extends BoardOrder {
 }
 
 const dateTime = (iso: string) =>
-  new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  new Date(iso).toLocaleString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export function Stars({ value, size = 'text-base' }: { value: number; size?: string }) {
   return (

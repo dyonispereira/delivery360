@@ -1,6 +1,7 @@
 'use client';
 
 import { formatBRL } from '@delivery360/shared';
+import { storeTz } from '@/lib/timezone';
 
 export interface Invoice {
   id: string;
@@ -52,7 +53,7 @@ export function InvoiceOrders({ detail }: { detail: InvoiceDetail }) {
           {detail.orders.map((o) => (
             <tr key={o.number}>
               <td className="px-3 py-2">#{o.number} <span className="text-zinc-400">{o.customer}</span></td>
-              <td className="px-3 py-2">{new Date(o.createdAt).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</td>
+              <td className="px-3 py-2">{new Date(o.createdAt).toLocaleDateString('pt-BR', { timeZone: storeTz() })}</td>
               <td className="px-3 py-2">{o.origin}</td>
               <td className="px-3 py-2">{o.payment}</td>
               <td className="px-3 py-2 text-right">{formatBRL(o.totalCents)}</td>

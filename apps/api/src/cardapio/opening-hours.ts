@@ -1,9 +1,10 @@
 /**
- * Horário de funcionamento (funções puras), no fuso de Brasília (UTC−3, sem horário de verão).
+ * Horário de funcionamento (funções puras), no fuso da loja (pela cidade ou escolhido; Brasília se não tiver).
  * Com o horário automático ligado, a loja abre e fecha sozinha pelos intervalos de cada dia da semana;
  * uma exceção por data (feriado) troca os intervalos daquele dia. "Fechar agora" vale até o fim do
  * intervalo em que a loja está. Pedidos dos apps (iFood...) seguem o horário do app: não passam por aqui.
  */
+import { localAt, localDay, storeTimezone } from '@delivery360/shared';
 
 export interface OpeningInterval {
   /** 0 = domingo. */
@@ -28,6 +29,9 @@ export interface HoursRules {
   openingHours: unknown;
   hoursExceptions: unknown;
   closedUntil: Date | null;
+  /** Fuso escolhido (vazio = pela cidade). */
+  timezone?: string | null;
+  city?: string | null;
 }
 
 export interface OpenState {
@@ -49,14 +53,12 @@ const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
 };
-const brDay = (d: Date) => new Date(d.getTime() - 180 * MIN).toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => {
   const d = new Date(`${day}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
-const at = (day: string, minutes: number) => new Date(new Date(`${day}T00:00:00-03:00`).getTime() + minutes * MIN);
 
 /** Lista guardada no banco (Json) → intervalos válidos, sem repetir, em ordem. */
 export function cleanIntervals(v: unknown): OpeningInterval[] {
@@ -83,15 +85,15 @@ export function cleanExceptions(v: unknown): HoursException[] {
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Intervalos que COMEÇAM no dia (Brasília), já como instantes. A exceção da data troca os do dia da semana. */
-function intervalsOn(day: string, hours: OpeningInterval[], exceptions: HoursException[]): [Date, Date][] {
+/** Intervalos que COMEÇAM no dia (no fuso da loja), já como instantes. A exceção da data troca os do dia da semana. */
+function intervalsOn(day: string, hours: OpeningInterval[], exceptions: HoursException[], tz: string): [Date, Date][] {
   const ex = exceptions.find((e) => e.date === day);
   const list = ex ? (ex.closed ? [] : [{ opens: ex.opens!, closes: ex.closes! }]) : hours.filter((h) => h.weekday === weekday(day));
   return list.map((i) => {
     const o = toMinutes(i.opens);
     let c = toMinutes(i.closes);
     if (c <= o) c += 24 * 60;
-    return [at(day, o), at(day, c)];
+    return [localAt(day, o, tz), localAt(day, c, tz)];
   });
 }
 
@@ -100,10 +102,11 @@ export function openState(r: HoursRules, now = new Date()): OpenState {
   if (!r.hoursEnabled) return { open: r.isOpen, auto: false, closesAt: null, opensAt: null, closedEarly: false };
   const hours = cleanIntervals(r.openingHours);
   const exceptions = cleanExceptions(r.hoursExceptions);
-  const today = brDay(now);
+  const tz = storeTimezone(r);
+  const today = localDay(now, tz);
   const t = now.getTime();
   // Ontem também: intervalo que passa da meia-noite (ex.: sexta 18:00 às 02:00 ainda vale no sábado de madrugada).
-  const current = [...intervalsOn(addDays(today, -1), hours, exceptions), ...intervalsOn(today, hours, exceptions)]
+  const current = [...intervalsOn(addDays(today, -1), hours, exceptions, tz), ...intervalsOn(today, hours, exceptions, tz)]
     .filter(([o, c]) => o.getTime() <= t && t < c.getTime())
     .sort((a, b) => b[1].getTime() - a[1].getTime())[0];
   const closedEarly = !!current && !!r.closedUntil && r.closedUntil.getTime() > t;
@@ -111,7 +114,7 @@ export function openState(r: HoursRules, now = new Date()): OpenState {
   const after = closedEarly ? Math.max(t, r.closedUntil!.getTime()) : t;
   let opensAt: string | null = null;
   for (let i = 0; i <= 8 && !opensAt; i++) {
-    const next = intervalsOn(addDays(today, i), hours, exceptions)
+    const next = intervalsOn(addDays(today, i), hours, exceptions, tz)
       .filter(([o]) => o.getTime() >= after)
       .sort((a, b) => a[0].getTime() - b[0].getTime())[0];
     if (next) opensAt = next[0].toISOString();

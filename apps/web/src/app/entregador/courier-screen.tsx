@@ -7,6 +7,8 @@ import { ErrorBox, Spinner } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
 import { InstallCourier } from './install-courier';
 import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gate';
+import { setStoreTz, storeTz } from '@/lib/timezone';
+import { storeTimezone } from '@delivery360/shared';
 
 /**
  * Como a tela fala com a API: pelo link secreto (/public/courier/:token) ou pela sessão do app
@@ -58,7 +60,7 @@ interface CourierOrder {
 interface CourierView {
   serverTime?: string;
   courier: { name: string };
-  store: { displayName: string; whatsapp: string | null; city: string | null } | null;
+  store: { displayName: string; whatsapp: string | null; city: string | null; timezone?: string | null } | null;
   batches: { id: string; number: number; status: 'ASSIGNED' | 'OUT' | 'DONE'; createdAt: string; orders: CourierOrder[] }[];
 }
 
@@ -231,6 +233,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         }
         known.current = new Set(ids);
         if (d.serverTime) setOffset(new Date(d.serverTime).getTime() - Date.now());
+        setStoreTz(storeTimezone(d.store));
         setData(d);
         setError(null);
         setOnline(true);
@@ -333,7 +336,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       <ErrorBox message={error} />
       {!online && (
         <div role="status" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
-          📶 {OFFLINE_TEXT} Mostrando os dados de {lastOk ? new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }) : 'antes'}. Nada é confirmado até a conexão voltar.
+          📶 {OFFLINE_TEXT} Mostrando os dados de {lastOk ? new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' }) : 'antes'}. Nada é confirmado até a conexão voltar.
         </div>
       )}
       <InstallCourier />
@@ -824,7 +827,7 @@ function History({ client }: { client: CourierClient }) {
             <article key={i.id} className={`card space-y-1 p-3 text-sm ${i.outcome === 'FAILED' ? 'border-red-200' : ''}`}>
               <header className="flex items-center justify-between gap-2">
                 <b>#{i.order.number} · {i.order.customerName}</b>
-                <span className="text-xs text-zinc-500">{new Date(i.createdAt).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })}</span>
+                <span className="text-xs text-zinc-500">{new Date(i.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}</span>
               </header>
               {i.order.address && <div className="text-xs text-zinc-500">{i.order.address} · {i.order.zone}</div>}
               {i.outcome === 'DELIVERED' ? (

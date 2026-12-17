@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
+import { storeTz } from '@/lib/timezone';
 
 type Test = {
   login: boolean;
@@ -123,7 +124,7 @@ export function IfoodLive() {
           {test.login && test.pollingOn && (
             <li className={test.lastAutoPoll?.error ? 'text-red-700' : 'text-zinc-600'}>
               {test.lastAutoPoll
-                ? `Última busca automática: ${new Date(test.lastAutoPoll.at).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })} (${test.lastAutoPoll.received} aviso(s))${test.lastAutoPoll.error ? ` com erro: ${test.lastAutoPoll.error}` : ''}.`
+                ? `Última busca automática: ${new Date(test.lastAutoPoll.at).toLocaleTimeString('pt-BR', { timeZone: storeTz() })} (${test.lastAutoPoll.received} aviso(s))${test.lastAutoPoll.error ? ` com erro: ${test.lastAutoPoll.error}` : ''}.`
                 : 'A busca automática ainda não rodou desde que o sistema ligou (roda a cada 30 s).'}
             </li>
           )}
@@ -137,7 +138,7 @@ export function IfoodLive() {
           <ul className="divide-y divide-zinc-200">
             {events.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center gap-x-2 py-1">
-                <span>{new Date(e.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                <span>{new Date(e.createdAt).toLocaleString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                 <span>{TYPES[e.type] ?? e.type}</span>
                 <span className={e.status === 'FAILED' ? 'text-red-700' : e.status === 'PROCESSED' ? 'text-emerald-700' : ''}>{STATUS[e.status]}</span>
                 {e.status === 'FAILED' && (

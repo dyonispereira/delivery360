@@ -4,11 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, type CashSessionView } from '@delivery360/shared';
 import { Badge, ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
+import { storeTz } from '@/lib/timezone';
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
+const time = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' });
 /** Dia no fuso da loja, para saber se o caixa fechou em outro dia. */
-const dayOf = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: storeTz() });
+const dateTime = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** Caixa aberto: resumo por forma de pagamento, sangria/suprimento e fechamento com a contagem. Embaixo, os caixas anteriores. */
 export function CashPanel({ session, onChange }: { session: CashSessionView | null; onChange: () => void }) {

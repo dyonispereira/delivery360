@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { HoursException, OpeningInterval, Store } from './types';
+import { storeTz } from '@/lib/timezone';
+import { tzOffsetMinutes } from '@delivery360/shared';
 
 /** Hora "HH:MM" digitada (24 h, sem depender do idioma do navegador): "1830" vira "18:30". */
 function TimeInput({ value, onChange, disabled, ...rest }: { value: string; onChange: (v: string) => void; disabled?: boolean; 'aria-label': string }) {
@@ -30,11 +32,11 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** "18:00" a partir de um instante, no horário de Brasília; "hoje", "amanhã" ou o dia da semana. */
 export function whenLabel(iso: string) {
   const d = new Date(iso);
-  const day = (x: Date) => new Date(x.getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+  const day = (x: Date) => new Date(x.getTime() + tzOffsetMinutes(storeTz()) * 60_000).toISOString().slice(0, 10);
   const today = day(new Date());
   const tomorrow = day(new Date(Date.now() + 86_400_000));
-  const hour = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
-  const which = day(d) === today ? 'hoje' : day(d) === tomorrow ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' });
+  const hour = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: storeTz() });
+  const which = day(d) === today ? 'hoje' : day(d) === tomorrow ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: storeTz() });
   return `${which} às ${hour}`;
 }
 
@@ -93,7 +95,7 @@ export function OpeningHoursEditor({ store, canEdit, onSaved }: { store: Store; 
     }
   }
 
-  const today = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const today = new Date(Date.now() + tzOffsetMinutes(storeTz()) * 60_000).toISOString().slice(0, 10);
 
   return (
     <div className="space-y-3 border-t border-zinc-100 pt-4">
