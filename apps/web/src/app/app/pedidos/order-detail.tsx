@@ -9,6 +9,8 @@ import {
   TAB_PAYMENT_METHODS,
   RATING_LABELS,
   type DeliveryAttemptInfo,
+  OUT_OF_ORDER_LABELS,
+  type OutOfOrderReason,
   COURIER_FEEDBACK_LABELS,
   type OrderStatus,
 } from '@delivery360/shared';
@@ -259,6 +261,15 @@ function DeliveredInfo({ attempt: a, canEdit, reload }: { attempt: DeliveryAttem
         <>
           <dt className="text-zinc-500">Motoboy sobre o cliente</dt>
           <dd><CourierFeedbackLine a={a} /></dd>
+        </>
+      )}
+      {a.outOfOrderReason && (
+        <>
+          <dt className="text-zinc-500">Fora da ordem do GPS</dt>
+          <dd>
+            {OUT_OF_ORDER_LABELS[a.outOfOrderReason as OutOfOrderReason] ?? a.outOfOrderReason}
+            {a.outOfOrderNote && <span className="text-zinc-600"> · “{a.outOfOrderNote}”</span>}
+          </dd>
         </>
       )}
       {a.batchNumber && (

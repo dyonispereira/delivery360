@@ -342,6 +342,9 @@ export interface DeliveryAttemptInfo {
   /** Como foi com o cliente, na visão do motoboy (ver COURIER_FEEDBACK_TAGS). */
   customerTags: CourierFeedbackTag[];
   customerNote: string | null;
+  /** Item 07: entregue fora da ordem sugerida pelo GPS (código de OUT_OF_ORDER_REASONS). */
+  outOfOrderReason?: string | null;
+  outOfOrderNote?: string | null;
   batchNumber: number | null;
   lat: number | null;
   lng: number | null;
