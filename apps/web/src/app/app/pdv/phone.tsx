@@ -714,7 +714,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
         {row.type === 'DELIVERY' ? `Prestação de contas${row.courierName ? ` de ${row.courierName}` : ' do motoboy'}` : 'Recebimento na retirada'}: forma que o cliente pagou de fato.
       </p>
       <div className="flex flex-wrap gap-2">
-        {PDV_PAYMENT_METHODS.map((m) => (
+        {PDV_PAYMENT_METHODS.filter((m) => m.key !== 'FIADO').map((m) => (
           <label key={m.key} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${key === m.key ? 'border-[var(--brand)] bg-orange-50' : 'border-zinc-200'}`}>
             <input type="radio" name={`rcv-${row.id}`} checked={key === m.key} onChange={() => setKey(m.key)} />
             {m.label}

@@ -30,7 +30,7 @@ import { liveCourierLocation, trackingMap } from './tracking-map';
 import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
 import { activePromoPrice, cleanTiers, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, storeTimezone, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
-import { MenuProduct, OrderValidationError, normalizePhone, priceOrder } from './order-pricing';
+import { MenuProduct, OrderValidationError, normalizePhone, priceOrder, type PaymentMethodCode } from './order-pricing';
 import { applyConsent, birthdayData } from './customer-consent';
 import { customerSecret, readCustomerToken } from './customer-session';
 import type { SaleLine } from '../estoque/stock.service';
@@ -617,7 +617,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           type: zoneless ? 'PICKUP' : input.type,
           zoneId: input.zoneId,
           distanceFeeCents: distance?.feeCents,
-          paymentMethod: input.paymentMethod ?? (store.paymentMethods.find((m) => !ONLINE_METHODS.includes(m)) ?? store.paymentMethods[0]),
+          paymentMethod: (input.paymentMethod as PaymentMethodCode | undefined) ?? ((store.paymentMethods.find((m) => !ONLINE_METHODS.includes(m)) ?? store.paymentMethods[0]) as PaymentMethodCode),
           // O troco é conferido depois do cupom, contra o total final.
           items: input.items,
         },

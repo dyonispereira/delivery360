@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { formatBRL, parseBRL, PDV_PAYMENT_METHODS, splitAmong, type PdvPayKey, type PublicProduct, type Receipt, type ReceiptKind, type TotemPendingOrder } from '@delivery360/shared';
+import { formatBRL, parseBRL, PDV_PAYMENT_METHODS, splitAmong, type FiadoCustomerRow, type PdvPayKey, type PublicProduct, type Receipt, type ReceiptKind, type TotemPendingOrder } from '@delivery360/shared';
 import { TotemQueue } from './totem-queue';
 import { PhoneCheckout, PhoneOrderDone, type PhoneOrderResult } from './phone';
 import type { PhoneOrderType } from '@delivery360/shared';
@@ -36,7 +36,7 @@ interface SaleResult {
   receipt: Receipt;
 }
 
-const ICON: Record<PdvPayKey, string> = { CASH: '💵', PIX: '⚡', DEBIT: '💳', CREDIT: '💳' };
+const ICON: Record<PdvPayKey, string> = { CASH: '💵', PIX: '⚡', DEBIT: '💳', CREDIT: '💳', FIADO: '📒' };
 const cents = (v: string) => parseBRL(v) ?? 0;
 const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 
@@ -232,6 +232,8 @@ function Checkout({
   const [people, setPeople] = useState(2);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Fiado: telefone, nome e vencimento do cliente que vai pagar depois. */
+  const [fiado, setFiado] = useState<FiadoInfo>({ phone: '', name: '', dueDate: '' });
 
   const discountCents = Math.min(subtotal, cents(discount));
   // Desconto digitado errado (negativo, texto ou maior que a venda): avisa e trava o finalizar, em vez de ajustar calado.
@@ -244,6 +246,8 @@ function Checkout({
   const waitingPix = pixQr && lines.some((p) => p.key === 'PIX' && !p.pixPaid && !p.pixManual);
   const paid = lines.reduce((s, p) => s + cents(p.amount), 0);
   const left = total - paid;
+  const hasFiado = lines.some((p) => p.key === 'FIADO');
+  const fiadoMissing = hasFiado && (fiado.phone.replace(/\D/g, '').length < 10 || fiado.name.trim().length < 2);
   const change = lines.filter((p) => p.key === 'CASH').reduce((s, p) => s + Math.max(0, cents(p.received) - cents(p.amount)), 0);
 
   const addPay = (key: PdvPayKey) => setPays((ps) => [...ps, { id: Date.now(), key, amount: money(Math.max(0, total - ps.reduce((s, p) => s + cents(p.amount), 0))), received: '', label: '' }]);
@@ -275,6 +279,10 @@ function Checkout({
     if (left > 0) return setError(`Falta receber ${formatBRL(left)}.`);
     setBusy(true);
     if (waitingPix) return setError('Espere o Pix cair para finalizar.');
+    if (fiadoMissing) {
+      setBusy(false);
+      return setError('Fiado: informe o telefone (com DDD) e o nome do cliente.');
+    }
     const pixChargeIds = lines.filter((p) => p.key === 'PIX' && p.pixPaid && p.pixId).map((p) => p.pixId!);
     const payments = lines.map((p) => ({ key: p.key, amountCents: cents(p.amount), receivedCents: p.key === 'CASH' && p.received ? cents(p.received) : undefined, label: p.label.trim() || undefined }));
     try {
@@ -288,13 +296,14 @@ function Checkout({
         body: {
           items: cart.map((l) => ({ productId: l.product.id, quantity: l.quantity, optionIds: l.optionIds, notes: l.notes || undefined })),
           payments,
-          customerName: customer.trim() || undefined,
+          customerName: customer.trim() || (hasFiado ? fiado.name.trim() : undefined),
           document: doc.trim() || undefined,
           discountCents: discountCents || undefined,
           kitchen,
           receipt,
           pixChargeIds,
           requestKey,
+          fiado: hasFiado ? { phone: fiado.phone, name: fiado.name.trim(), dueDate: fiado.dueDate || undefined } : undefined,
         },
       });
       onDone(r);
@@ -399,7 +408,7 @@ function Checkout({
             </button>
           </div>
           <p className="text-xs text-zinc-500">Toque numa forma para somar mais um pagamento (ex.: dois cartões).</p>
-          <MethodButtons onPick={addPay} />
+          <MethodButtons onPick={addPay} noFiado={!!totem} />
           <div className="flex flex-wrap items-center gap-2 rounded-xl bg-zinc-50 p-2 text-sm">
             <span className="font-medium">Ratear entre</span>
             <div className="flex items-center rounded-lg border border-zinc-200 bg-white">
@@ -425,7 +434,7 @@ function Checkout({
                     <input className="input mb-2 py-1 text-sm" aria-label="De quem é este pagamento" placeholder="De quem? (opcional, ex.: Ana)" maxLength={40} value={p.label} onChange={(e) => setPay(p.id, { label: e.target.value })} />
                     <div className="flex items-center gap-2">
                       <select className="input w-24 py-1.5 text-sm font-semibold" aria-label="Forma de pagamento" disabled={!!p.pixId} value={p.key} onChange={(e) => setPay(p.id, { key: e.target.value as PdvPayKey })}>
-                        {PDV_PAYMENT_METHODS.map((m) => (
+                        {PDV_PAYMENT_METHODS.filter((m) => !totem || m.key !== 'FIADO').map((m) => (
                           <option key={m.key} value={m.key}>
                             {m.label}
                           </option>
@@ -449,7 +458,7 @@ function Checkout({
       ) : (
         <div className="space-y-2">
           <p className="text-sm font-semibold">Forma de pagamento</p>
-          <MethodButtons selected={method} locked={!!single.pixId} onPick={setMethod} />
+          <MethodButtons selected={method} locked={!!single.pixId} onPick={setMethod} noFiado={!!totem} />
           {method === 'CASH' && <CashReceived amount={total} received={received} onChange={setReceived} />}
           {method === 'PIX' && pixQr && total > 0 && (
             <PixQr amountCents={total} document={doc} state={single} onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))} />
@@ -460,6 +469,8 @@ function Checkout({
         </div>
       )}
 
+      {hasFiado && !totem && <FiadoFields value={fiado} onChange={setFiado} />}
+
       {change > 0 && (
         <div className="rounded-xl bg-emerald-50 p-3 text-center">
           <p className="text-sm text-emerald-800">Troco</p>
@@ -469,7 +480,7 @@ function Checkout({
       {divide && pays.length > 0 && left !== 0 && <p className={`text-sm font-medium ${left > 0 ? 'text-amber-700' : 'text-red-700'}`}>{left > 0 ? `Falta ${formatBRL(left)}` : `Passou ${formatBRL(-left)} do total`}</p>}
       {waitingPix && <p className="text-sm font-medium text-amber-700">Esperando o Pix cair para finalizar.</p>}
       <ErrorBox message={error} />
-      <button className="btn-primary w-full py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix || !!discountError} onClick={() => void finish()}>
+      <button className="btn-primary w-full py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix || !!discountError || fiadoMissing} onClick={() => void finish()}>
         {busy ? 'Finalizando...' : `${totem ? 'Recebido, mandar para a cozinha' : 'Finalizar venda'} · ${receipt === 'NFCE' ? 'NFC-e' : 'cupom não fiscal'}`}
       </button>
     </div>
@@ -477,10 +488,11 @@ function Checkout({
 }
 
 /** Botões das formas de pagamento. Com `selected`, funcionam como escolha única (o escolhido fica marcado). */
-function MethodButtons({ selected, locked, onPick }: { selected?: PdvPayKey | null; locked?: boolean; onPick: (k: PdvPayKey) => void }) {
+function MethodButtons({ selected, locked, onPick, noFiado }: { selected?: PdvPayKey | null; locked?: boolean; onPick: (k: PdvPayKey) => void; noFiado?: boolean }) {
+  const methods = PDV_PAYMENT_METHODS.filter((m) => !noFiado || m.key !== 'FIADO');
   return (
-    <div className="grid grid-cols-4 gap-2" role={selected !== undefined ? 'radiogroup' : undefined} aria-label="Forma de pagamento">
-      {PDV_PAYMENT_METHODS.map((m) => {
+    <div className={`grid gap-2 ${methods.length > 4 ? 'grid-cols-3 sm:grid-cols-5' : 'grid-cols-4'}`} role={selected !== undefined ? 'radiogroup' : undefined} aria-label="Forma de pagamento">
+      {methods.map((m) => {
         const on = selected === m.key;
         return (
           <button
@@ -499,6 +511,70 @@ function MethodButtons({ selected, locked, onPick }: { selected?: PdvPayKey | nu
           </button>
         );
       })}
+    </div>
+  );
+}
+
+interface FiadoInfo {
+  phone: string;
+  name: string;
+  /** AAAA-MM-DD; vazio = 30 dias. */
+  dueDate: string;
+}
+
+/**
+ * Fiado: o cliente leva e paga depois. A dívida fica no nome dele (pelo telefone), com vencimento.
+ * Cliente já cadastrado: o nome e o saldo em aberto aparecem sozinhos.
+ */
+function FiadoFields({ value, onChange }: { value: FiadoInfo; onChange: (v: FiadoInfo) => void }) {
+  const [open, setOpen] = useState<{ openCents: number; overdueCents: number; creditLimitCents: number | null } | null>(null);
+  const digits = value.phone.replace(/\D/g, '');
+  const latest = useRef(value);
+  latest.current = value;
+  useEffect(() => {
+    setOpen(null);
+    if (digits.length < 10) return;
+    let alive = true;
+    void Promise.all([
+      api<{ customer: { name: string } | null }>(`/cardapio/pdv/telefone/cliente?telefone=${digits}`, { tenant: true }).catch(() => ({ customer: null })),
+      api<FiadoCustomerRow[]>('/cardapio/pdv/fiado', { tenant: true }).catch(() => [] as FiadoCustomerRow[]),
+    ]).then(([c, list]) => {
+      if (!alive) return;
+      if (c.customer && !latest.current.name.trim()) onChange({ ...latest.current, name: c.customer.name });
+      const row = list.find((r) => r.phone === digits || r.phone === digits.replace(/^55/, ''));
+      if (row) setOpen(row);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [digits]);
+  const in30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  return (
+    <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+      <p className="font-semibold">📒 Fiado: quem vai pagar depois?</p>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="label">Telefone (com DDD)</span>
+          <input className="input" inputMode="tel" value={value.phone} maxLength={20} onChange={(e) => onChange({ ...value, phone: e.target.value })} placeholder="(65) 99999-0000" />
+        </label>
+        <label className="block">
+          <span className="label">Nome</span>
+          <input className="input" value={value.name} maxLength={60} onChange={(e) => onChange({ ...value, name: e.target.value })} placeholder="Nome do cliente" />
+        </label>
+        <label className="col-span-2 block">
+          <span className="label">Vence em</span>
+          <input className="input" type="date" value={value.dueDate || in30} min={new Date().toISOString().slice(0, 10)} onChange={(e) => onChange({ ...value, dueDate: e.target.value })} />
+          <span className="mt-1 block text-xs text-zinc-500">Padrão: 30 dias. O cliente pode pagar aos poucos na aba Fiado.</span>
+        </label>
+      </div>
+      {open && open.openCents > 0 && (
+        <p className={`rounded-lg px-2 py-1 ${open.overdueCents > 0 ? 'bg-red-100 text-red-800' : 'bg-white text-zinc-700'}`}>
+          Já deve {formatBRL(open.openCents)}
+          {open.overdueCents > 0 ? ` (${formatBRL(open.overdueCents)} vencido)` : ''}
+          {open.creditLimitCents != null ? ` · limite ${formatBRL(open.creditLimitCents)}` : ''}
+        </p>
+      )}
     </div>
   );
 }

@@ -81,6 +81,8 @@ model Tenant {
   stockMoves          StockMove[]
   stockPurchases      StockPurchase[]
   stockWriteOffs      StockWriteOff[]
+  fiadoCharges        FiadoCharge[]
+  fiadoPayments       FiadoPayment[]
   customers           Customer[]
   orders              Order[]
   couriers            Courier[]
@@ -313,6 +315,8 @@ enum PaymentMethod {
   CARD_ON_DELIVERY
   /// Pago dentro do app de delivery (iFood, 99Food, Keeta); o app repassa depois.
   APP_ONLINE
+  /// Venda fiada (a prazo) no balcão: fica em aberto no nome do cliente até ele pagar.
+  FIADO
 }
 
 /// Canal de venda: loja própria ou app de delivery.
@@ -654,6 +658,56 @@ model StockWriteOff {
   @@map("stock_write_offs")
 }
 
+/// Fiado: cada pagamento FIADO de uma venda do balcão vira uma dívida do cliente, com vencimento.
+/// O financeiro deixa o valor em contas a receber (aberto) até o cliente pagar (FiadoPayment).
+model FiadoCharge {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  customerId       String   @map("customer_id") @db.Uuid
+  orderId          String   @map("order_id") @db.Uuid
+  counterPaymentId String   @unique @map("counter_payment_id") @db.Uuid
+  amountCents      Int      @map("amount_cents")
+  paidCents        Int      @default(0) @map("paid_cents")
+  dueDate          DateTime @map("due_date") @db.Date
+  /// OPEN, PAID ou CANCELLED (venda cancelada).
+  status           String   @default("OPEN")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  order            Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId, status])
+  @@index([tenantId, status, dueDate])
+  @@map("fiado_charges")
+}
+
+/// Pagamento do fiado (parcial ou total). Abate as dívidas mais antigas primeiro (allocations).
+/// Com caixa aberto, o dinheiro entra na gaveta daquele caixa.
+model FiadoPayment {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  customerId  String        @map("customer_id") @db.Uuid
+  sessionId   String?       @map("session_id") @db.Uuid
+  method      PaymentMethod
+  cardKind    String?       @map("card_kind")
+  amountCents Int           @map("amount_cents")
+  /// [{ chargeId, amountCents }]
+  allocations Json          @default("[]")
+  note        String?
+  userId      String?       @map("user_id") @db.Uuid
+  userName    String?       @map("user_name")
+  requestKey  String        @map("request_key")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer    Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, customerId, createdAt])
+  @@index([sessionId])
+  @@map("fiado_payments")
+}
+
 /// Grupo de adicionais de um produto (ex.: "Escolha a borda", mín. 1, máx. 1).
 model OptionGroup {
   id        String   @id @default(uuid()) @db.Uuid
@@ -706,6 +760,8 @@ model Customer {
   phone                   String
   /// CPF ou CNPJ, só dígitos (o Asaas exige para gerar o Pix).
   document                String?
+  /// Limite do fiado (saldo em aberto máximo). Vazio = sem limite.
+  creditLimitCents        Int?                  @map("credit_limit_cents")
   /// Id do cliente na conta Asaas do restaurante (para não cadastrar de novo).
   gatewayCustomerId       String?               @map("gateway_customer_id")
   /// Indique e Ganhe: código do link de indicação deste cliente (ex.: ANA7K2). Criado no primeiro pedido.
@@ -733,6 +789,8 @@ model Customer {
   orders                  Order[]
   loyaltyMoves            LoyaltyTransaction[]
   cashbackMoves           CashbackTransaction[]
+  fiadoCharges            FiadoCharge[]
+  fiadoPayments           FiadoPayment[]
 
   @@unique([tenantId, phone])
   @@unique([tenantId, referralCode])
@@ -902,6 +960,7 @@ model Order {
   /// PDV: CPF ou CNPJ na nota (só números).
   customerDocument        String?              @map("customer_document")
   counterPayments         CounterPayment[]
+  fiadoCharges            FiadoCharge[]
   fiscalDocuments         FiscalDocument[]
   /// Totem de autoatendimento: de qual totem veio (vazio = não veio do totem), comer aqui ou levar,
   /// a senha de chamada e como o cliente disse que ia pagar no caixa (só aviso).

@@ -708,10 +708,17 @@ export class CloseCashDto {
 }
 
 export class PdvPaymentDto {
-  @IsIn(['CASH', 'PIX', 'DEBIT', 'CREDIT']) key: 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT';
+  @IsIn(['CASH', 'PIX', 'DEBIT', 'CREDIT', 'FIADO']) key: 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT' | 'FIADO';
   @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) receivedCents?: number;
   @IsOptional() @IsString() @MaxLength(40) label?: string;
+}
+
+export class PdvFiadoDto {
+  @IsString() @MaxLength(20) phone: string;
+  @IsString() @MinLength(2, { message: 'Informe o nome do cliente.' }) @MaxLength(60) name: string;
+  /** AAAA-MM-DD. Vazio = 30 dias. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Data de vencimento inválida.' }) dueDate?: string;
 }
 
 export class PdvSaleDto {
@@ -731,6 +738,21 @@ export class PdvSaleDto {
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
   /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+  /** Venda fiada: de quem é a dívida e quando vence (obrigatório se algum pagamento for Fiado). */
+  @IsOptional() @ValidateNested() @Type(() => PdvFiadoDto) fiado?: PdvFiadoDto;
+}
+
+/** Recebimento do fiado (parcial ou total). */
+export class FiadoPaymentDto {
+  @IsInt() @Min(1, { message: 'Informe o valor recebido.' }) @Max(MAX_CENTS) amountCents: number;
+  @IsIn(['CASH', 'PIX', 'DEBIT', 'CREDIT']) key: 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT';
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
+  @IsString() @MinLength(8) @MaxLength(64) requestKey: string;
+}
+
+/** Limite do fiado do cliente, em centavos. null = sem limite. */
+export class FiadoLimitDto {
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) creditLimitCents?: number | null;
 }
 
 /** Pix do balcão: valor a cobrar e, se o cliente quiser, o CPF/CNPJ dele. */

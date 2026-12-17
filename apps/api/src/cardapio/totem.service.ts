@@ -212,6 +212,8 @@ export class TotemService {
       document = normalizeDocument(dto.document);
       if (!document) throw new BadRequestException('CPF/CNPJ inválido. Confira os números.');
     }
+    // Fiado só na venda do balcão (precisa do cliente e do vencimento).
+    if (dto.payments.some((p) => p.key === 'FIADO')) throw new BadRequestException('Fiado só na venda do balcão.');
     let settled;
     try {
       settled = settlePayments(order.totalCents, dto.payments);

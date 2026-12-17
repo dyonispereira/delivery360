@@ -447,10 +447,10 @@ export function missingFields(s: {
 function paymentsOf(order: OrderFull) {
   if (order.counterPayments.length) {
     return order.counterPayments.map((p) => ({
-      tPag: p.method === 'CASH_ON_DELIVERY' ? TPAG.CASH : p.method === 'PIX' ? TPAG.PIX : p.cardKind === 'DEBIT' ? TPAG.DEBIT : TPAG.CREDIT,
+      tPag: p.method === 'CASH_ON_DELIVERY' ? TPAG.CASH : p.method === 'PIX' ? TPAG.PIX : p.method === 'FIADO' ? TPAG.STORE_CREDIT : p.cardKind === 'DEBIT' ? TPAG.DEBIT : TPAG.CREDIT,
       amountCents: p.amountCents,
     }));
   }
-  const tPag = { PIX: TPAG.PIX, CREDIT_CARD: TPAG.CREDIT, CASH_ON_DELIVERY: TPAG.CASH, CARD_ON_DELIVERY: TPAG.CREDIT, APP_ONLINE: TPAG.OTHER }[order.paymentMethod];
+  const tPag = { PIX: TPAG.PIX, CREDIT_CARD: TPAG.CREDIT, CASH_ON_DELIVERY: TPAG.CASH, CARD_ON_DELIVERY: TPAG.CREDIT, APP_ONLINE: TPAG.OTHER, FIADO: TPAG.STORE_CREDIT }[order.paymentMethod];
   return [{ tPag, amountCents: order.totalCents }];
 }

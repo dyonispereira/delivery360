@@ -262,6 +262,13 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - emissor **Focus NFe** (PR #86): emitir, consultar (nota que ficou "processando") e cancelar; token da empresa por loja (cifrado) ou token geral `FOCUS_NFE_TOKEN_HOMOLOG/PROD`; CNPJ, certificado A1 e CSC ficam no cadastro da empresa na Focus. Guia: `docs/nfce-focus.md`;
   - **emissor simulado** continua para teste sem certificado.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
+- **Fiado (venda a prazo):** forma "Fiado" no pagamento da venda do balcão (sozinha ou junto com outras). Pede telefone,
+  nome e vencimento (padrão 30 dias); a dívida (`FiadoCharge`) fica no nome do cliente. Limite por cliente (dono/gerente).
+  Aba **PDV > Fiado**: quem deve, quanto venceu, extrato e "Receber" (parcial ou total, abate a compra que vence antes,
+  `FiadoPayment` idempotente). No caixa: a venda fiada aparece em "Fiado (a receber)" e não entra na gaveta; o
+  recebimento entra na forma usada no caixa aberto. Financeiro: a venda fica em aberto em 1.8 (sem taxa); cada
+  recebimento (`fiado.pagamento`) vira um lançamento pago (competência da venda, caixa no dia do pagamento) e o aberto
+  diminui. Venda com parte paga não cancela. Só no balcão (totem e telefone recusam). NFC-e: tPag 05 (crédito loja).
 - **Pedido por telefone (PR #147):** no Vender, o atendente escolhe Balcão (atalho de sempre), Telefone · Retirada ou
   Telefone · Entrega. Origem (`Order.viaPhone` → "Telefone") e modalidade (`type` PICKUP/DELIVERY) são separadas.
   Usa o mesmo caminho do pedido do cardápio (`createPublicOrder(..., staff)`): preço, taxa por bairro/distância, cupom,
