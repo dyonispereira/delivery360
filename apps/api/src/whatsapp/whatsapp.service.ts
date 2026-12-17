@@ -216,6 +216,24 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Mensagem avulsa da loja para um cliente pelo WhatsApp da loja (ex.: chat da entrega).
+   * Nunca lança erro: devolve o resultado para quem chamou registrar.
+   */
+  async sendStoreText(tenantId: string, phone: string, text: string): Promise<'SENT' | 'NO_PHONE' | 'NO_WHATSAPP' | 'FAILED'> {
+    const number = whatsappNumber(phone);
+    if (!number) return 'NO_PHONE';
+    const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
+    if (!this.provider || a?.status !== 'CONNECTED') return 'NO_WHATSAPP';
+    try {
+      await this.provider.sendText(a.instanceName, number, text);
+      return 'SENT';
+    } catch (e) {
+      this.log.warn(`WhatsApp da loja ${tenantId}: mensagem ao cliente não saiu (${(e as Error).message})`);
+      return 'FAILED';
+    }
+  }
+
+  /**
    * Manda um aviso da loja para os motoboys pelo WhatsApp da loja (um por vez, com intervalo para não parecer spam).
    * Devolve quantos saíram; sem WhatsApp conectado devolve null (o aviso continua no app).
    */
