@@ -79,7 +79,7 @@ const minutes = (ms: number) => {
 function stage(o: PanelOrder): { label: string; tone: 'zinc' | 'green' | 'amber' | 'red' } {
   if (o.status === 'COMPLETED') return { label: 'Entregue', tone: 'green' };
   if (o.status === 'OUT_FOR_DELIVERY') return { label: 'A caminho', tone: 'green' };
-  if (o.deliveryIssue) return { label: 'Voltou: não entregue', tone: 'red' };
+  if (o.deliveryIssue) return { label: 'Devolução', tone: 'red' };
   if (o.status === 'READY') return { label: 'Pronto · aguardando motoboy', tone: 'amber' };
   return { label: 'Em preparo', tone: 'zinc' };
 }
@@ -302,15 +302,36 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
                 card(
                   o,
                   o.deliveryIssue && canManage ? (
-                    <button
-                      className="font-medium text-red-600 underline"
-                      onClick={() => {
-                        const note = window.prompt(`Cancelar o pedido #${o.number}? Informe o motivo:`, DELIVERY_FAIL_LABELS[o.deliveryIssue!]);
-                        if (note !== null) void act(() => api(`/cardapio/orders/${o.id}/status`, { method: 'PATCH', tenant: true, body: { status: 'CANCELLED', note: note || undefined } }));
-                      }}
-                    >
-                      Cancelar o pedido
-                    </button>
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-zinc-700">Devolução: o que fazer com o produto?</p>
+                      <p className="text-xs text-zinc-500">Novo despacho: selecione e atribua a um motoboy.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {(['PERDA', 'USO_CONSUMO'] as const).map((kind) => (
+                          <button
+                            key={kind}
+                            className="rounded-lg border border-zinc-300 px-2 py-1 text-xs font-medium"
+                            disabled={busy}
+                            onClick={() => {
+                              const label = kind === 'PERDA' ? 'Perda' : 'Uso e consumo';
+                              const note = window.prompt(`${label}: o pedido #${o.number} será cancelado e os itens da ficha técnica saem do estoque como ${label.toLowerCase()}. Observação (opcional):`, '');
+                              if (note !== null) void act(() => api(`/cardapio/orders/${o.id}/return-treatment`, { method: 'POST', tenant: true, body: { kind, note: note || undefined } }));
+                            }}
+                          >
+                            {kind === 'PERDA' ? 'Perda' : 'Uso e consumo'}
+                          </button>
+                        ))}
+                        <button
+                          className="px-1 text-xs font-medium text-red-600 underline"
+                          disabled={busy}
+                          onClick={() => {
+                            const note = window.prompt(`Cancelar o pedido #${o.number} sem baixa no estoque? Informe o motivo:`, DELIVERY_FAIL_LABELS[o.deliveryIssue!]);
+                            if (note !== null) void act(() => api(`/cardapio/orders/${o.id}/status`, { method: 'PATCH', tenant: true, body: { status: 'CANCELLED', note: note || undefined } }));
+                          }}
+                        >
+                          Só cancelar
+                        </button>
+                      </div>
+                    </div>
                   ) : null,
                   true,
                 ),

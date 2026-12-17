@@ -1,3 +1,4 @@
+import { OrderReturnService } from './order-return.service';
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { OrderStatus } from '@prisma/client';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
@@ -18,6 +19,7 @@ import {
   UpdateOptionDto,
   UpdateOptionGroupDto,
   UpdateOrderStatusDto,
+  ReturnTreatmentDto,
   UpdateProductDto,
   UpdateStoreDto,
   DigitalMenuDto,
@@ -50,6 +52,7 @@ export class CardapioManageController {
     private readonly preps: PrepsService,
     private readonly campaigns: CampaignsService,
     private readonly production: ProductionService,
+    private readonly orderReturn: OrderReturnService,
   ) {}
 
   @Get('store')
@@ -245,6 +248,14 @@ export class CardapioManageController {
   @HttpCode(200)
   reactivateOrder(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Param('id', UUID) id: string) {
     return this.orders.reactivate(t.tenantId, user.id, id);
+  }
+
+  /** Devolução de entrega: Perda ou Uso e consumo (cancela o pedido e registra a baixa). Dono e gerente. */
+  @Post('orders/:id/return-treatment')
+  @TenantRoles('OWNER', 'MANAGER')
+  @HttpCode(200)
+  treatReturn(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Param('id', UUID) id: string, @Body() dto: ReturnTreatmentDto) {
+    return this.orderReturn.treat(t.tenantId, user.id, id, dto.kind, dto.note);
   }
 
   @Get('orders/:id/detail')

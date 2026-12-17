@@ -150,6 +150,7 @@ interface WriteOffRow {
   note: string | null;
   userName: string | null;
   totalCents: number;
+  orderNumber: number | null;
   createdAt: string;
   items: { name: string; unit: string; qtyMilli: number; costCents: number }[];
 }
@@ -205,9 +206,9 @@ export function WriteOffReport({ revision }: { revision: number }) {
             <ul className="divide-y divide-zinc-100">{data.rows.map((r) => (
               <li key={r.id} className="flex flex-wrap justify-between gap-2 py-2">
                 <span>
-                  {WRITE_OFF_LABELS[r.kind]} · {r.reasonLabel}
+                  {WRITE_OFF_LABELS[r.kind]} · {r.reasonLabel}{r.orderNumber ? ` · pedido #${r.orderNumber}` : ''}
                   <span className="block text-xs text-zinc-500">
-                    {r.items.map((i) => `${i.name} ${fmtQty(i.qtyMilli, i.unit)}`).join(', ')}
+                    {r.items.length ? r.items.map((i) => `${i.name} ${fmtQty(i.qtyMilli, i.unit)}`).join(', ') : 'Sem itens de estoque na ficha técnica'}
                   </span>
                   <span className="block text-xs text-zinc-500">
                     {new Date(r.createdAt).toLocaleString('pt-BR', { timeZone: storeTz() })}{r.userName ? ` · ${r.userName}` : ''}{r.note ? ` · ${r.note}` : ''}

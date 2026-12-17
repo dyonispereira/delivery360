@@ -863,3 +863,9 @@ export class PhoneSwitchDto {
   @IsIn(['CASH_ON_DELIVERY', 'CARD_ON_DELIVERY']) method: 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY';
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) changeForCents?: number;
 }
+
+/** Devolução de entrega que não volta para a venda: perda ou uso e consumo. */
+export class ReturnTreatmentDto {
+  @IsIn(['PERDA', 'USO_CONSUMO'], { message: 'Escolha Perda ou Uso e consumo.' }) kind: 'PERDA' | 'USO_CONSUMO';
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
+}

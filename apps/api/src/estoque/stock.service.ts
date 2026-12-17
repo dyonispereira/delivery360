@@ -454,41 +454,75 @@ export class StockService implements OnApplicationBootstrap {
    * (evento "estoque.baixa": 3.4 Perdas ou 8.6 Uso e consumo). O caixa não muda: o dinheiro saiu na compra.
    * Clicar duas vezes (mesmo requestId) devolve a mesma baixa.
    */
-  async writeOff(tenantId: string, userId: string | null, dto: WriteOffDto, orderId?: string) {
+  async writeOff(tenantId: string, userId: string | null, dto: WriteOffDto) {
     const kind = dto.kind as WriteOffKind;
     if (!WRITE_OFF_REASONS[kind].some((r) => r.code === dto.reason)) throw new BadRequestException('Escolha o motivo.');
     const note = dto.note?.trim() || null;
     if (dto.reason === 'OUTRO' && !note) throw new BadRequestException('Descreva o motivo.');
-    const lines = mergeWriteOffLines(dto.items);
-    const existing = () => this.prisma.stockWriteOff.findUnique({ where: { tenantId_requestKey: { tenantId, requestKey: dto.requestId } } });
+    const lines = mergeWriteOffLines(dto.items).map((l) => ({ itemId: l.itemId, qtyMilli: toMilli(l.qty) }));
+    return this.createWriteOff(tenantId, userId, { kind, reason: dto.reason, note, requestKey: dto.requestId }, async () => lines);
+  }
+
+  /**
+   * Devolução de entrega que não volta para a venda (perda ou uso e consumo): o pedido já foi cancelado
+   * (o cancelamento devolve ao estoque o que a venda tirou) e aqui sai de novo o que a ficha técnica usa,
+   * agora como perda/consumo. Assim a baixa não duplica: no fim sai uma vez só. Uma por pedido.
+   */
+  async writeOffOrder(tenantId: string, userId: string | null, orderId: string, kind: WriteOffKind, note: string | null) {
+    return this.createWriteOff(tenantId, userId, { kind, reason: 'DEVOLUCAO', note, orderId, requestKey: `devolucao:${orderId}` }, async (tx) => {
+      const order = await tx.order.findFirst({
+        where: { id: orderId, tenantId },
+        select: { items: { select: { productId: true, quantity: true, options: { select: { optionId: true } } } } },
+      });
+      if (!order) return [];
+      const total = await this.consumptionOf(tx, tenantId, order.items.map(toLine));
+      const lines: { itemId: string; qtyMilli: number }[] = [];
+      for (const [itemId, qtyMilli] of [...total].sort(([a], [b]) => a.localeCompare(b))) {
+        if (qtyMilli > 0 && (await tx.stockItem.findFirst({ where: { id: itemId, tenantId }, select: { id: true } }))) lines.push({ itemId, qtyMilli });
+      }
+      return lines;
+    });
+  }
+
+  findOrderWriteOff(tenantId: string, orderId: string) {
+    return this.prisma.stockWriteOff.findUnique({ where: { tenantId_requestKey: { tenantId, requestKey: `devolucao:${orderId}` } } });
+  }
+
+  private async createWriteOff(
+    tenantId: string,
+    userId: string | null,
+    h: { kind: WriteOffKind; reason: string; note: string | null; orderId?: string; requestKey: string },
+    linesOf: (tx: Prisma.TransactionClient) => Promise<{ itemId: string; qtyMilli: number }[]>,
+  ) {
+    const { kind } = h;
+    const existing = () => this.prisma.stockWriteOff.findUnique({ where: { tenantId_requestKey: { tenantId, requestKey: h.requestKey } } });
     const already = await existing();
     if (already) return already;
     const user = userId ? await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }) : null;
-    const label = `${WRITE_OFF_LABELS[kind]}: ${writeOffReasonLabel(kind, dto.reason)}${note ? ` · ${note}` : ''}`;
+    const label = `${WRITE_OFF_LABELS[kind]}: ${writeOffReasonLabel(kind, h.reason)}${h.note ? ` · ${h.note}` : ''}`;
     try {
       return await this.prisma.$transaction(async (tx) => {
         const id = randomUUID();
         const saved: { itemId: string; name: string; unit: string; qtyMilli: number; unitCostCents: number; costCents: number; accountCode: string }[] = [];
-        for (const line of lines) {
+        for (const line of await linesOf(tx)) {
           const item = await this.lockItem(tx, tenantId, line.itemId);
-          const qtyMilli = toMilli(line.qty);
-          if (qtyMilli <= 0) throw new BadRequestException(`Informe a quantidade de ${item.name}.`);
+          if (line.qtyMilli <= 0) throw new BadRequestException(`Informe a quantidade de ${item.name}.`);
           const unitCostCents = stockUnitCost(item);
-          await this.move(tx, tenantId, item.id, kind, -qtyMilli, { refKey: `baixa:${id}`, userId: userId ?? undefined, note: label, unitCents: unitCostCents });
+          await this.move(tx, tenantId, item.id, kind, -line.qtyMilli, { refKey: `baixa:${id}`, userId: userId ?? undefined, note: label, unitCents: unitCostCents });
           saved.push({
-            itemId: item.id, name: item.name, unit: item.unit, qtyMilli, unitCostCents,
-            costCents: costOfMilli(qtyMilli, unitCostCents),
+            itemId: item.id, name: item.name, unit: item.unit, qtyMilli: line.qtyMilli, unitCostCents,
+            costCents: costOfMilli(line.qtyMilli, unitCostCents),
             accountCode: await this.purchaseAccount(tx, tenantId, item.id),
           });
         }
         const created = await tx.stockWriteOff.create({
           data: {
-            id, tenantId, kind, reason: dto.reason, note, orderId: orderId ?? null, items: json(saved),
+            id, tenantId, kind, reason: h.reason, note: h.note, orderId: h.orderId ?? null, items: json(saved),
             totalCents: saved.reduce((sum, l) => sum + l.costCents, 0),
-            userId, userName: user?.name ?? null, requestKey: dto.requestId,
+            userId, userName: user?.name ?? null, requestKey: h.requestKey,
           },
         });
-        await this.events.publish(tenantId, 'estoque.baixa', { writeOffId: id }, tx);
+        if (saved.length) await this.events.publish(tenantId, 'estoque.baixa', { writeOffId: id }, tx);
         return created;
       });
     } catch (e) {
@@ -532,10 +566,14 @@ export class StockService implements OnApplicationBootstrap {
       g.totalCents += r.totalCents;
       byReason.set(key, g);
     }
+    const orderIds = rows.map((r) => r.orderId).filter((id): id is string => !!id);
+    const numbers = new Map(
+      (orderIds.length ? await this.prisma.order.findMany({ where: { tenantId, id: { in: orderIds } }, select: { id: true, number: true } }) : []).map((o) => [o.id, o.number]),
+    );
     return {
       totals,
       byReason: [...byReason.values()].sort((a, b) => b.totalCents - a.totalCents),
-      rows: rows.map((r) => ({ ...r, reasonLabel: writeOffReasonLabel(r.kind as WriteOffKind, r.reason) })),
+      rows: rows.map((r) => ({ ...r, reasonLabel: writeOffReasonLabel(r.kind as WriteOffKind, r.reason), orderNumber: r.orderId ? numbers.get(r.orderId) ?? null : null })),
     };
   }
 
