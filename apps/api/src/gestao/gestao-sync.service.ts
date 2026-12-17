@@ -1,9 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod } from '@delivery360/shared';
+import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod, WRITE_OFF_LABELS, writeOffReasonLabel, type WriteOffKind } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
 import { StockService } from '../estoque/stock.service';
+import { writeOffReclass, type WriteOffCostLine } from '../estoque/write-off-rules';
 
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, unknown>;
@@ -29,6 +30,7 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
  * - gorjeta.recebida  → entrada 11.1 + a pagar 11.2 ao motoboy (fora da DRE)
  * - gorjeta.repassada → baixa do 11.2
+ * - estoque.baixa     → perda/uso e consumo: memo que tira o custo de 3.1/3.2/3.3 e põe em 3.4 ou 8.6
  * - estoque.compra    → conta a pagar 3.1/3.2/3.3 da compra; estoque.compra_cancelada cancela
  * - pedido.recebido/pedido.cancelado também baixam/devolvem o estoque pela ficha técnica
  */
@@ -175,6 +177,27 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           status: c.paid ? 'PAID' : 'OPEN',
           source: 'estoque',
         });
+        return;
+      }
+      case 'estoque.baixa': {
+        // Perda ou uso e consumo: o custo muda de linha na DRE (memo), o caixa não mexe.
+        const w = await tx.stockWriteOff.findUnique({ where: { id: String(p.writeOffId) } });
+        if (!w) return;
+        const kind = w.kind as WriteOffKind;
+        const items = (w.items as unknown as (WriteOffCostLine & { name: string })[]) ?? [];
+        const { target, sources } = writeOffReclass(kind, items);
+        if (target.amountCents <= 0) return;
+        const names = items.map((i) => i.name);
+        const label = `${WRITE_OFF_LABELS[kind]} (${writeOffReasonLabel(kind, w.reason)}): ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` e mais ${names.length - 3}` : ''}`;
+        const wDay = localDate(w.createdAt);
+        const base = { day: wDay, status: 'PAID' as EntryStatus, source: 'estoque', memo: true };
+        await this.upsert(tx, t, `estoque:baixa:${w.id}`, { ...base, type: 'PAYABLE', code: target.code, description: label, amountCents: target.amountCents });
+        for (const src of sources) {
+          await this.upsert(tx, t, `estoque:baixa:${w.id}:${src.code}`, {
+            ...base, type: 'RECEIVABLE', code: src.code, amountCents: src.amountCents,
+            description: `${label} · custo transferido para ${target.code}`,
+          });
+        }
         return;
       }
       case 'estoque.compra_cancelada': {

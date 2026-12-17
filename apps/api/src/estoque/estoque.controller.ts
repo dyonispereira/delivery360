@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { AdjustDto, ManualStockMoveDto, StockReportQuery, ProductionDto, PurchaseDto, StockItemDto, UnitChangeQuery, UpdateStockItemDto } from './estoque.dto';
+import { AdjustDto, ManualStockMoveDto, StockReportQuery, ProductionDto, PurchaseDto, StockItemDto, UnitChangeQuery, UpdateStockItemDto, WriteOffDto } from './estoque.dto';
 import { StockService } from './stock.service';
 
 const UUID = new ParseUUIDPipe();
@@ -58,6 +58,16 @@ export class EstoqueController {
   @Get('relatorio')
   report(@CurrentTenant() t: TenantContext, @Query() q: StockReportQuery) {
     return this.stock.report(t.tenantId, q.from, q.to);
+  }
+
+  @Post('baixas')
+  writeOff(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: WriteOffDto) {
+    return this.stock.writeOff(t.tenantId, u.id, dto);
+  }
+
+  @Get('baixas')
+  writeOffs(@CurrentTenant() t: TenantContext, @Query() q: StockReportQuery) {
+    return this.stock.writeOffReport(t.tenantId, q.from, q.to);
   }
 
   @Get('compras')

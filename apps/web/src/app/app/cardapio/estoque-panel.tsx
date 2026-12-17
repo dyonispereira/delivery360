@@ -28,6 +28,7 @@ import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
 import { ProportionReport } from './proportion-report';
 import { storeTz } from '@/lib/timezone';
+import { WriteOffForm, WriteOffReport } from './write-off';
 
 const plain = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 /** Aceita 1,5 ou 1.5. */
@@ -73,7 +74,7 @@ interface Move {
   createdAt: string;
 }
 
-type Panel = { kind: 'compra' } | { kind: 'producao' } | { kind: 'item'; item: StockItem } | { kind: 'novo' } | null;
+type Panel = { kind: 'compra' } | { kind: 'baixa' } | { kind: 'producao' } | { kind: 'item'; item: StockItem } | { kind: 'novo' } | null;
 
 /**
  * Estoque: o dono lança a compra (vira conta a pagar na Gestão), produz os preparos e vê o saldo.
@@ -133,6 +134,7 @@ export function EstoquePanel() {
             <button className="btn-ghost" onClick={() => setPanel({ kind: 'producao' })} disabled={!preps.length} title={preps.length ? '' : 'Cadastre um preparo na aba Preparos'}>
               Registrar produção
             </button>
+            <button className="btn-ghost" onClick={() => setPanel({ kind: 'baixa' })} disabled={!items.length}>Perda / uso e consumo</button>
             <button className="btn-ghost" onClick={() => setPanel({ kind: 'novo' })}>+ Item</button>
           </div>
           <p className="text-xs text-zinc-500">
@@ -212,12 +214,14 @@ export function EstoquePanel() {
         </div>
 
         <ProportionReport revision={revision} />
+        <WriteOffReport revision={revision} />
         <StockReport revision={revision} />
         <PurchasesList purchases={purchases} onChanged={load} />
       </div>
 
       {panel?.kind === 'compra' && <PurchaseForm items={items} onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'producao' && <ProductionForm preps={preps} items={items} onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'baixa' && <WriteOffForm items={items} Aside={Aside} onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'novo' && <ItemForm onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'item' && <ItemDetail key={panel.item.id} item={panel.item} onClose={() => setPanel(null)} onDone={done} />}
     </div>

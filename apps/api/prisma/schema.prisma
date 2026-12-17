@@ -80,6 +80,7 @@ model Tenant {
   stockItems          StockItem[]
   stockMoves          StockMove[]
   stockPurchases      StockPurchase[]
+  stockWriteOffs      StockWriteOff[]
   customers           Customer[]
   orders              Order[]
   couriers            Courier[]
@@ -623,6 +624,34 @@ model StockPurchase {
 
   @@index([tenantId, date])
   @@map("stock_purchases")
+}
+
+/// Baixa interna do estoque: perda (vencido, estragado...) ou uso e consumo (refeição da equipe, cortesia...).
+/// Os itens saem do estoque (StockMove PERDA/USO_CONSUMO com refKey "baixa:<id>") e o custo é reclassificado
+/// na DRE pelo evento "estoque.baixa" (3.4 Perdas ou 8.6 Uso e consumo), sem mexer no caixa.
+model StockWriteOff {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  /// PERDA ou USO_CONSUMO.
+  kind       String
+  /// Código do motivo (WRITE_OFF_REASONS no shared).
+  reason     String
+  note       String?
+  /// Pedido de onde veio (devolução de entrega), quando houver.
+  orderId    String?  @map("order_id") @db.Uuid
+  /// [{ itemId, name, unit, qtyMilli, unitCostCents, costCents, accountCode }]
+  items      Json     @default("[]")
+  totalCents Int      @map("total_cents")
+  userId     String?  @map("user_id") @db.Uuid
+  userName   String?  @map("user_name")
+  /// Chave do envio da tela: clicar duas vezes devolve a mesma baixa.
+  requestKey String   @map("request_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, createdAt])
+  @@map("stock_write_offs")
 }
 
 /// Grupo de adicionais de um produto (ex.: "Escolha a borda", mín. 1, máx. 1).

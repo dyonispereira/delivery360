@@ -24,12 +24,18 @@ import {
   productionLines,
   proportionReport,
   type ProductionLine,
+  WRITE_OFF_LABELS,
+  WRITE_OFF_REASONS,
+  writeOffReasonLabel,
+  type WriteOffKind,
 } from '@delivery360/shared';
+import { randomUUID } from 'node:crypto';
+import { mergeWriteOffLines } from './write-off-rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { brtRange, daysBetween } from '../gestao/indicators';
-import { AdjustDto, ManualStockMoveDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto } from './estoque.dto';
+import { AdjustDto, ManualStockMoveDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto, WriteOffDto } from './estoque.dto';
 
 /** Maior quantidade guardada em milésimos (coluna Int do Postgres). */
 const MAX_MILLI = 2_000_000_000;
@@ -439,6 +445,98 @@ export class StockService implements OnApplicationBootstrap {
       await this.move(tx, tenantId, id, dto.kind, delta, { userId, note: dto.note?.trim() || undefined });
       return tx.stockItem.findUniqueOrThrow({ where: { id } });
     });
+  }
+
+  // ---------- Perdas e uso e consumo ----------
+
+  /**
+   * Baixa interna: os itens saem do estoque pelo custo médio e o custo é reclassificado na DRE
+   * (evento "estoque.baixa": 3.4 Perdas ou 8.6 Uso e consumo). O caixa não muda: o dinheiro saiu na compra.
+   * Clicar duas vezes (mesmo requestId) devolve a mesma baixa.
+   */
+  async writeOff(tenantId: string, userId: string | null, dto: WriteOffDto, orderId?: string) {
+    const kind = dto.kind as WriteOffKind;
+    if (!WRITE_OFF_REASONS[kind].some((r) => r.code === dto.reason)) throw new BadRequestException('Escolha o motivo.');
+    const note = dto.note?.trim() || null;
+    if (dto.reason === 'OUTRO' && !note) throw new BadRequestException('Descreva o motivo.');
+    const lines = mergeWriteOffLines(dto.items);
+    const existing = () => this.prisma.stockWriteOff.findUnique({ where: { tenantId_requestKey: { tenantId, requestKey: dto.requestId } } });
+    const already = await existing();
+    if (already) return already;
+    const user = userId ? await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }) : null;
+    const label = `${WRITE_OFF_LABELS[kind]}: ${writeOffReasonLabel(kind, dto.reason)}${note ? ` · ${note}` : ''}`;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const id = randomUUID();
+        const saved: { itemId: string; name: string; unit: string; qtyMilli: number; unitCostCents: number; costCents: number; accountCode: string }[] = [];
+        for (const line of lines) {
+          const item = await this.lockItem(tx, tenantId, line.itemId);
+          const qtyMilli = toMilli(line.qty);
+          if (qtyMilli <= 0) throw new BadRequestException(`Informe a quantidade de ${item.name}.`);
+          const unitCostCents = stockUnitCost(item);
+          await this.move(tx, tenantId, item.id, kind, -qtyMilli, { refKey: `baixa:${id}`, userId: userId ?? undefined, note: label, unitCents: unitCostCents });
+          saved.push({
+            itemId: item.id, name: item.name, unit: item.unit, qtyMilli, unitCostCents,
+            costCents: costOfMilli(qtyMilli, unitCostCents),
+            accountCode: await this.purchaseAccount(tx, tenantId, item.id),
+          });
+        }
+        const created = await tx.stockWriteOff.create({
+          data: {
+            id, tenantId, kind, reason: dto.reason, note, orderId: orderId ?? null, items: json(saved),
+            totalCents: saved.reduce((sum, l) => sum + l.costCents, 0),
+            userId, userName: user?.name ?? null, requestKey: dto.requestId,
+          },
+        });
+        await this.events.publish(tenantId, 'estoque.baixa', { writeOffId: id }, tx);
+        return created;
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const again = await existing();
+        if (again) return again;
+      }
+      throw e;
+    }
+  }
+
+  /** Conta da última compra do item (3.1/3.2/3.3); preparo ou item sem compra conta como Alimentos. */
+  private async purchaseAccount(tx: Prisma.TransactionClient, tenantId: string, itemId: string) {
+    const last = await tx.stockPurchase.findFirst({
+      where: { tenantId, cancelledAt: null, items: { array_contains: [{ itemId }] } },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      select: { accountCode: true },
+    });
+    return last?.accountCode ?? '3.1';
+  }
+
+  /** Relatório de perdas e uso e consumo do período, separado das vendas. */
+  async writeOffReport(tenantId: string, from: string, to: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || daysBetween(from, to) > 366) {
+      throw new BadRequestException('Escolha um período de até um ano.');
+    }
+    const { start, end } = brtRange(from, to);
+    const rows = await this.prisma.stockWriteOff.findMany({
+      where: { tenantId, createdAt: { gte: start, lt: end } },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+    const totals = { PERDA: 0, USO_CONSUMO: 0 } as Record<WriteOffKind, number>;
+    const byReason = new Map<string, { kind: WriteOffKind; reason: string; label: string; count: number; totalCents: number }>();
+    for (const r of rows) {
+      const kind = r.kind as WriteOffKind;
+      totals[kind] = (totals[kind] ?? 0) + r.totalCents;
+      const key = `${kind}:${r.reason}`;
+      const g = byReason.get(key) ?? { kind, reason: r.reason, label: writeOffReasonLabel(kind, r.reason), count: 0, totalCents: 0 };
+      g.count += 1;
+      g.totalCents += r.totalCents;
+      byReason.set(key, g);
+    }
+    return {
+      totals,
+      byReason: [...byReason.values()].sort((a, b) => b.totalCents - a.totalCents),
+      rows: rows.map((r) => ({ ...r, reasonLabel: writeOffReasonLabel(r.kind as WriteOffKind, r.reason) })),
+    };
   }
 
   // ---------- Produção de preparo ----------

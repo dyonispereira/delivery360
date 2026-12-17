@@ -93,3 +93,17 @@ export class StockReportQuery {
   @IsISO8601({ strict: true }) from: string;
   @IsISO8601({ strict: true }) to: string;
 }
+
+export class WriteOffLineDto {
+  @IsUUID() itemId: string;
+  @IsNumber(QTY, { message: 'Quantidade inválida.' }) @Min(0.001, { message: 'Informe a quantidade.' }) @Max(1_000_000) qty: number;
+}
+
+/** Baixa interna: perda ou uso e consumo, com um ou mais itens do estoque. */
+export class WriteOffDto {
+  @IsIn(['PERDA', 'USO_CONSUMO'], { message: 'Escolha Perda ou Uso e consumo.' }) kind: 'PERDA' | 'USO_CONSUMO';
+  @IsString() @MaxLength(30) reason: string;
+  @IsOptional() @IsString() @MaxLength(200) note?: string;
+  @IsArray() @ArrayMinSize(1, { message: 'Escolha pelo menos um item.' }) @ArrayMaxSize(40) @ValidateNested({ each: true }) @Type(() => WriteOffLineDto) items: WriteOffLineDto[];
+  @IsUUID() requestId: string;
+}
