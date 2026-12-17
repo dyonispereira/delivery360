@@ -73,6 +73,7 @@ interface CourierView {
 function toCollect(o: CourierOrder): { text: string; tone: string } {
   if (o.payment) {
     const p = o.payment;
+    if (p.paid && o.paymentMethod === 'FIADO') return { text: 'Fiado: não cobrar (fica na conta do cliente).', tone: 'bg-sky-100 text-sky-900' };
     if (p.paid) return { text: 'Pago. Não cobrar.', tone: 'bg-emerald-100 text-emerald-900' };
     if (!p.toCollectCents) return { text: `${p.label}. Não cobrar: fale com a loja.`, tone: 'bg-zinc-100 text-zinc-800' };
     const how = o.paymentMethod === 'CASH_ON_DELIVERY' ? 'em dinheiro' : 'na maquininha (cartão ou Pix)';

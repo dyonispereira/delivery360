@@ -43,4 +43,8 @@ describe('pedido por telefone (regras puras)', () => {
     // Recebido no caixa (prestação de contas): pago.
     expect(paymentSituation({ totalCents: 5700, paymentMethod: 'CASH_ON_DELIVERY', paymentStatus: 'PAID' })).toMatchObject({ paid: true });
   });
+
+  it('fiado: ninguém cobra na porta nem no balcão', () => {
+    expect(paymentSituation({ totalCents: 4500, paymentMethod: 'FIADO', paymentStatus: 'PENDING' })).toMatchObject({ paid: true, toCollectCents: 0, label: 'Fiado: não cobrar (fica na conta do cliente)', methodLabel: 'Fiado' });
+  });
 });

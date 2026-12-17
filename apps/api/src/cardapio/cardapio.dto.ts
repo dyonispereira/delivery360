@@ -321,7 +321,8 @@ export class CreateOrderDto {
   @ValidateNested() @Type(() => CustomerInputDto) customer: CustomerInputDto;
   @IsOptional() @ValidateNested() @Type(() => AddressInputDto) address?: AddressInputDto;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
-  @IsIn(PAYMENT_METHODS) paymentMethod: (typeof PAYMENT_METHODS)[number];
+  /** O site aceita só PAYMENT_METHODS; FIADO chega só pelo pedido por telefone (atendente). */
+  @IsIn(PAYMENT_METHODS) paymentMethod: (typeof PAYMENT_METHODS)[number] | 'FIADO';
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) changeForCents?: number;
   @IsOptional() @IsString() @MaxLength(500) notes?: string;
   @IsOptional() @IsString() @MaxLength(100) utmSource?: string;
@@ -870,7 +871,7 @@ export class PhoneQuoteDto {
   @IsIn(['DELIVERY', 'PICKUP']) type: 'DELIVERY' | 'PICKUP';
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
   @IsOptional() @ValidateNested() @Type(() => PhoneAddressDto) address?: PhoneAddressDto;
-  @IsOptional() @IsIn(PAYMENT_METHODS) paymentMethod?: (typeof PAYMENT_METHODS)[number];
+  @IsOptional() @IsIn([...PAYMENT_METHODS, 'FIADO']) paymentMethod?: (typeof PAYMENT_METHODS)[number] | 'FIADO';
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
 }
@@ -882,8 +883,10 @@ export class PhoneOrderDto {
   @ValidateNested() @Type(() => PhoneCustomerDto) customer: PhoneCustomerDto;
   @IsOptional() @ValidateNested() @Type(() => AddressInputDto) address?: AddressInputDto;
   @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => OrderItemInputDto) items: OrderItemInputDto[];
-  /** Pagar agora: PIX ou CREDIT_CARD (link seguro). Pagar no local: CASH_ON_DELIVERY ou CARD_ON_DELIVERY. */
-  @IsIn(['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY']) paymentMethod: 'PIX' | 'CREDIT_CARD' | 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY';
+  /** Pagar agora: PIX ou CREDIT_CARD (link seguro). Pagar no local: CASH_ON_DELIVERY ou CARD_ON_DELIVERY. FIADO = na conta do cliente. */
+  @IsIn(['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY', 'FIADO']) paymentMethod: 'PIX' | 'CREDIT_CARD' | 'CASH_ON_DELIVERY' | 'CARD_ON_DELIVERY' | 'FIADO';
+  /** Fiado: vencimento (AAAA-MM-DD). Vazio = 30 dias. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) fiadoDueDate?: string;
   /** Dinheiro: troco para quanto. */
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) changeForCents?: number;
   @IsOptional() @IsString() @MaxLength(40) couponCode?: string;
@@ -895,6 +898,8 @@ export class PhoneReceiveDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PdvPaymentDto) payments: PdvPaymentDto[];
   @IsOptional() @IsIn(['NAO_FISCAL', 'NFCE']) receipt?: 'NAO_FISCAL' | 'NFCE';
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Parte em fiado: vencimento (AAAA-MM-DD). Vazio = 30 dias. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) fiadoDueDate?: string;
 }
 
 /** Trocar Pix/link não pago por pagar no local. */
