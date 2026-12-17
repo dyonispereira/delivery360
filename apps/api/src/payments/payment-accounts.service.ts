@@ -22,6 +22,15 @@ export const asaasWebhookUrl = (tenantId: string) => {
  * Conta de pagamento de cada restaurante. Hoje: Asaas, com o dinheiro caindo direto na conta do restaurante
  * (a Restora360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
  */
+/** A chave guardada é a mesma? Se não der para abrir, trata como outra. */
+const sameKey = (sealed: string, apiKey: string) => {
+  try {
+    return open(sealed) === apiKey;
+  } catch {
+    return false;
+  }
+};
+
 @Injectable()
 export class PaymentAccountsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(PaymentAccountsService.name);
@@ -103,6 +112,10 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
         webhookId,
       };
       await this.prisma.paymentAccount.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
+      // Outra conta (ou sandbox x produção): os códigos de cliente da conta antiga não valem na nova.
+      if (before && (before.sandbox !== dto.sandbox || !sameKey(before.apiKeyEncrypted, apiKey))) {
+        await this.prisma.customer.updateMany({ where: { tenantId, gatewayCustomerId: { not: null } }, data: { gatewayCustomerId: null } });
+      }
     } catch (e) {
       if (e instanceof AsaasError) throw new BadRequestException(e.message);
       throw e;

@@ -114,6 +114,28 @@ describe('Asaas', () => {
     ]);
   });
 
+  it('cliente guardado de outra conta (sandbox x produção): cadastra na conta atual e tenta de novo', async () => {
+    const asaas = fakeAsaas({
+      'POST /payments': (body) =>
+        (body as { customer: string }).customer === 'cus_sandbox'
+          ? [400, { errors: [{ code: 'invalid_customer', description: 'Customer inválido ou não informado.' }] }]
+          : [200, { id: 'pay_3', status: 'PENDING', value: 37, billingType: 'PIX' }],
+      'GET /customers': () => [200, { data: [] }],
+      'POST /customers': () => [200, { id: 'cus_prod' }],
+      'GET /payments/pay_3/pixQrCode': () => [200, { encodedImage: 'x', payload: 'y' }],
+    });
+    const gw = new AsaasGateway(new AsaasClient('k', false, asaas.fetchImpl));
+    const r = await gw.createCharge({ amountCents: 3700, method: 'PIX', description: 'x', customer: { name: 'B', phone: '1', document: '52998224725', gatewayCustomerId: 'cus_sandbox' } });
+    expect(r).toMatchObject({ externalId: 'pay_3', gatewayCustomerId: 'cus_prod', pixCopyPaste: 'y' });
+    expect(asaas.calls.map((c) => c.method + ' ' + c.url.replace(/\?.*$/, ''))).toEqual([
+      'POST https://api.asaas.com/v3/payments',
+      'GET https://api.asaas.com/v3/customers',
+      'POST https://api.asaas.com/v3/customers',
+      'POST https://api.asaas.com/v3/payments',
+      'GET https://api.asaas.com/v3/payments/pay_3/pixQrCode',
+    ]);
+  });
+
   it('cartão: cria a cobrança de cartão e devolve a página segura do Asaas, sem QR Code', async () => {
     const asaas = fakeAsaas({
       'POST /payments': () => [200, { id: 'pay_3', status: 'PENDING', value: 61, billingType: 'CREDIT_CARD', invoiceUrl: 'https://sandbox.asaas.com/i/pay3' }],

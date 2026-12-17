@@ -113,6 +113,9 @@ export class FakePaymentGateway implements PaymentGateway {
   }
 }
 
+/** Erro do Asaas quando o código do cliente não existe nesta conta. */
+const isInvalidCustomer = (e: unknown) => e instanceof AsaasError && e.status >= 400 && e.status < 500 && /customer|cliente/i.test(e.message);
+
 /** Data de hoje em Brasília (AAAA-MM-DD), que é o vencimento da cobrança Pix. */
 export const todayInBrazil = (now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(now);
 
@@ -151,18 +154,32 @@ export class AsaasGateway implements PaymentGateway {
   async createCharge(input: CreateChargeInput): Promise<ChargeResult> {
     const document = input.customer.document;
     if (!document) throw new Error('CPF obrigatório para pagar pelo Asaas.');
-    let customer = input.customer.gatewayCustomerId ?? (await this.client.findCustomerByDocument(document));
-    if (!customer) customer = await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone || undefined });
-    const { payment, feeCents } = await this.createWithSplit(
-      {
-        customer,
-        billingType: input.method,
-        value: Math.round(input.amountCents) / 100,
-        dueDate: todayInBrazil(),
-        description: input.description.slice(0, 500),
-      },
-      input.platformFeeCents ?? 0,
-    );
+    const resolveCustomer = async () =>
+      (await this.client.findCustomerByDocument(document)) ??
+      (await this.client.createCustomer({ name: input.customer.name, cpfCnpj: document, mobilePhone: input.customer.phone || undefined }));
+    let customer = input.customer.gatewayCustomerId ?? (await resolveCustomer());
+    const create = () =>
+      this.createWithSplit(
+        {
+          customer,
+          billingType: input.method,
+          value: Math.round(input.amountCents) / 100,
+          dueDate: todayInBrazil(),
+          description: input.description.slice(0, 500),
+        },
+        input.platformFeeCents ?? 0,
+      );
+    let created;
+    try {
+      created = await create();
+    } catch (e) {
+      // O cadastro guardado pode ser de outra conta Asaas (ex.: a loja trocou do sandbox para a produção
+      // ou de conta). Aí o Asaas responde "Customer inválido": busca ou cadastra o cliente na conta atual e tenta de novo.
+      if (!input.customer.gatewayCustomerId || !isInvalidCustomer(e)) throw e;
+      customer = await resolveCustomer();
+      created = await create();
+    }
+    const { payment, feeCents } = created;
     if (input.method === 'CREDIT_CARD') {
       // A cobrança fica aberta e é paga pelo checkout transparente (payCard). A fatura do Asaas fica só de reserva.
       // O split vai junto na cobrança, então vale também para o pagamento com cartão.
