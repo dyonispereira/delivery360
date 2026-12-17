@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { BatchStatus, OrderStatus, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -12,7 +12,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, gpsDeliveryOrder } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
@@ -280,11 +280,12 @@ export class EntregasService {
   }
 
   /** Troca o motoboy de um pedido que ainda não saiu (atribuído, aguardando retirada). */
-  async reassign(tenantId: string, userId: string, orderId: string, courierId: string) {
+  async reassign(tenantId: string, userId: string, orderId: string, courierId: string, support = false) {
     const courier = await this.ownCourier(tenantId, courierId);
     if (!courier.active) throw new BadRequestException('Este motoboy está inativo.');
-    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { batchId: true, batch: { select: { courierId: true } } } });
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { batchId: true, batch: { select: { courierId: true, callId: true } } } });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
+    assertCallBatchChange(order.batch, support);
     if (order.batch?.courierId === courier.id) return { ok: true, already: true };
     const batch = await this.withBatchNumber(async (tx) => {
       if (order.batchId) await this.unassignInTx(tx, tenantId, userId, orderId, order.batchId, `Trocado para ${courier.name}`);
@@ -296,7 +297,7 @@ export class EntregasService {
   }
 
   /** O número do lote é sequencial por loja: tenta de novo se duas telas criarem ao mesmo tempo. */
-  private async withBatchNumber<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  async withBatchNumber<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         return await this.prisma.$transaction(fn);
@@ -308,7 +309,7 @@ export class EntregasService {
     throw new ConflictException('Tente novamente.');
   }
 
-  private async assignInTx(tx: Prisma.TransactionClient, tenantId: string, userId: string, courier: { id: string; name: string }, ids: string[]) {
+  async assignInTx(tx: Prisma.TransactionClient, tenantId: string, userId: string, courier: { id: string; name: string }, ids: string[]) {
     const last = await tx.deliveryBatch.aggregate({ where: { tenantId }, _max: { number: true } });
     const orders = await tx.order.findMany({ where: { tenantId, id: { in: ids } }, select: routeOrderSelect });
     const routeOrderIds = planRoute(orders).map((order) => order.id);
@@ -398,9 +399,10 @@ export class EntregasService {
   }
 
   /** Tira um pedido ainda não entregue do lote: volta para "pronto" e pode sair com outro motoboy. */
-  async removeFromBatch(tenantId: string, userId: string, orderId: string) {
-    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId } });
+  async removeFromBatch(tenantId: string, userId: string, orderId: string, support = false) {
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId }, include: { batch: { select: { callId: true } } } });
     if (!order || !order.batchId) throw new NotFoundException('Pedido não está em um lote.');
+    assertCallBatchChange(order.batch, support);
     const batchId = order.batchId;
     // Ainda no restaurante (atribuído, sem retirada): só volta para a fila, sem mudar de etapa.
     if (DISPATCHABLE.includes(order.status) && !order.pickedUpAt) {
@@ -461,6 +463,9 @@ export class EntregasService {
       store,
       // Avisos, orientações e incentivos da loja (os não lidos aparecem em destaque no app).
       notices: await noticesForCourier(this.prisma, courier),
+      // Item 07: próxima entrega sugerida pelo GPS (fora dela pede motivo).
+      nextOrderId: await this.expectedNextOrder(courier.id, courier.tenantId),
+      available: courier.available,
       batches: batches.map((b) => ({
         id: b.id,
         number: b.number,
@@ -482,7 +487,13 @@ export class EntregasService {
     };
   }
 
-  async deliver(accessToken: string, orderId: string, code: string, receiverName: string, feedback?: { customerTags?: string[]; customerNote?: string }) {
+  async deliver(
+    accessToken: string,
+    orderId: string,
+    code: string,
+    receiverName: string,
+    feedback?: { customerTags?: string[]; customerNote?: string; outOfOrderReason?: string; outOfOrderNote?: string },
+  ) {
     const courier = await this.courierByToken(accessToken);
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, tenantId: courier.tenantId, batch: { courierId: courier.id } },
@@ -493,6 +504,12 @@ export class EntregasService {
     if (order.status !== 'OUT_FOR_DELIVERY') throw new ConflictException('Este pedido não está mais em entrega. Fale com o restaurante.');
     if (order.deliveryCodeFails >= MAX_CODE_FAILS) {
       throw new HttpException('Código bloqueado depois de 5 tentativas. Peça ao restaurante para liberar.', HttpStatus.LOCKED);
+    }
+    // Item 07: a ordem sugerida pelo GPS não trava; fora dela, o motoboy escolhe um motivo (fica registrado).
+    const expectedOrderId = await this.expectedNextOrder(courier.id, courier.tenantId);
+    const outOfOrder = !!expectedOrderId && expectedOrderId !== orderId;
+    if (outOfOrder && !feedback?.outOfOrderReason) {
+      throw new ConflictException({ code: 'OUT_OF_ORDER', expectedOrderId, message: 'Este não é o próximo pela ordem sugerida. Escolha o motivo para entregar fora da ordem.' });
     }
 
     if (!checkDeliveryCode(order.deliveryCode ?? order.customerPhone, code)) {
@@ -527,6 +544,9 @@ export class EntregasService {
           receiverName: receiver,
           customerTags: cleanFeedbackTags(feedback?.customerTags),
           customerNote: feedback?.customerNote?.trim() || null,
+          outOfOrderReason: outOfOrder ? feedback!.outOfOrderReason! : null,
+          outOfOrderNote: outOfOrder ? feedback?.outOfOrderNote?.trim() || null : null,
+          expectedOrderId: outOfOrder ? expectedOrderId : null,
           code: code.replace(/\D/g, ''),
           courierName: courier.name,
           courierPlate: courier.plate,
@@ -539,7 +559,8 @@ export class EntregasService {
       await this.events.publish(
         order.tenantId,
         'entrega.concluida',
-        { orderId, courierId: courier.id, batchId: order.batchId, courierFeeCents: courier.feeCents },
+        // Acréscimo da chamada (pendência reenviada com bônus) entra no mesmo custo 6.1.
+        { orderId, courierId: courier.id, batchId: order.batchId, courierFeeCents: courier.feeCents + (order.courierBonusCents ?? 0) },
         tx,
       );
       await closeBatchIfDone(tx, order.batchId);
@@ -708,15 +729,16 @@ export class EntregasService {
   }
 
   /**
-   * Posição do celular do motoboy. Só é guardada enquanto ele tem entrega em andamento:
-   * fora disso não rastreamos ninguém.
+   * Posição do celular do motoboy. Só é guardada enquanto ele tem entrega em andamento ou
+   * marcou "Disponível para chamadas": fora disso não rastreamos ninguém.
    */
   async updateLocation(accessToken: string, dto: LocationDto) {
     const courier = await this.courierByToken(accessToken);
     const delivering = await this.prisma.order.count({
       where: { tenantId: courier.tenantId, status: 'OUT_FOR_DELIVERY', batch: { courierId: courier.id, status: 'OUT' } },
     });
-    if (!delivering) return { tracking: false };
+    // Disponível para chamadas: a posição serve para oferecer a corrida a quem está mais perto.
+    if (!delivering && !courier.available) return { tracking: false };
     await this.prisma.courier.update({
       where: { id: courier.id },
       data: { lastLat: dto.lat, lastLng: dto.lng, lastAccuracy: dto.accuracy ?? null, lastLocationAt: new Date() },
@@ -732,13 +754,41 @@ export class EntregasService {
     return courier;
   }
 
+  /**
+   * Próxima entrega sugerida pelo GPS (item 07): entre os pedidos na rua com o motoboy, o mais perto
+   * de onde ele entregou por último nesta saída (ou da loja), e assim por diante. Sem posição = sem sugestão.
+   */
+  async expectedNextOrder(courierId: string, tenantId: string): Promise<string | null> {
+    const out = await this.prisma.order.findMany({
+      where: { tenantId, status: 'OUT_FOR_DELIVERY', batch: { courierId } },
+      select: { id: true, destinationLat: true, destinationLng: true, pickedUpAt: true },
+    });
+    if (out.length < 2) return null;
+    const since = out.reduce((m, o) => (o.pickedUpAt && o.pickedUpAt < m ? o.pickedUpAt : m), new Date());
+    const last = await this.prisma.deliveryAttempt.findFirst({
+      where: { courierId, outcome: 'DELIVERED', createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      select: { order: { select: { destinationLat: true, destinationLng: true } } },
+    });
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { storeLat: true, storeLng: true } });
+    const from =
+      last?.order.destinationLat != null && last.order.destinationLng != null
+        ? { lat: last.order.destinationLat, lng: last.order.destinationLng }
+        : store?.storeLat != null && store.storeLng != null
+          ? { lat: store.storeLat, lng: store.storeLng }
+          : null;
+    const withPos = out.filter((o) => o.destinationLat != null && o.destinationLng != null);
+    if (!from || withPos.length < 2) return null;
+    return gpsDeliveryOrder(from, withPos.map((o) => ({ id: o.id, lat: o.destinationLat, lng: o.destinationLng })))[0]?.id ?? null;
+  }
+
   /** Link inválido, motoboy inativo ou restaurante sem o módulo Entregas: mesma resposta (não revela nada). */
   /** O motoboy tocou em "Entendi" num aviso da loja. */
   async readNotice(accessToken: string, noticeId: string) {
     return readCourierNotice(this.prisma, await this.courierByToken(accessToken), noticeId);
   }
 
-  private async courierByToken(accessToken: string) {
+  async courierByToken(accessToken: string) {
     const courier = await this.prisma.courier.findUnique({
       where: { accessToken },
       include: { tenant: { select: { status: true, modules: { where: { moduleCode: 'entregas' } } } } },
@@ -749,6 +799,11 @@ export class EntregasService {
     }
     return courier;
   }
+}
+
+/** Lote nascido de chamada aceita no app: a loja não troca o motoboy, só o suporte da Restora360 (item 05). */
+export function assertCallBatchChange(batch: { callId: string | null } | null, support: boolean) {
+  if (batch?.callId && !support) throw new ForbiddenException('Este motoboy aceitou a corrida pelo app. Só o suporte da Restora360 pode trocar o responsável.');
 }
 
 /** Sinal interno: a retirada mudou no meio da transação; confere de novo. */

@@ -2,9 +2,13 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { Throttle } from '@nestjs/throttler';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { CourierDto, CourierNoticeDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
+import { CourierAvailableDto, CourierDto, CourierNoticeDto, DeliveryCallDto, DeliveryCallResendDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { EntregasService } from './entregas.service';
 import { CourierNoticeService } from './courier-notice.service';
+import { DeliveryCallService } from './delivery-call.service';
+
+/** Suporte da Restora360 (equipe do escritório, não vendedor): pode trocar o motoboy de corrida aceita. */
+const isSupport = (u: AuthUser) => !!u.staffRole && u.staffRole !== 'SELLER';
 
 const UUID = new ParseUUIDPipe();
 
@@ -15,7 +19,33 @@ export class EntregasManageController {
   constructor(
     private readonly entregas: EntregasService,
     private readonly notices: CourierNoticeService,
+    private readonly calls: DeliveryCallService,
   ) {}
+
+  // ---------- Chamar motoboy com aceite (itens 05/06) ----------
+
+  @Get('chamadas')
+  callList(@CurrentTenant() t: TenantContext) {
+    return this.calls.list(t.tenantId);
+  }
+
+  @Post('chamadas')
+  callCreate(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: DeliveryCallDto) {
+    return this.calls.request(t.tenantId, u.id, dto.orderIds, dto.bonusCents ?? 0);
+  }
+
+  /** Pendência (10 min sem aceite): muda o acréscimo e chama de novo. */
+  @Post('chamadas/:id/reenviar')
+  @HttpCode(200)
+  callResend(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: DeliveryCallResendDto) {
+    return this.calls.resend(t.tenantId, u.id, id, dto.bonusCents);
+  }
+
+  @Post('chamadas/:id/cancelar')
+  @HttpCode(200)
+  callCancel(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.calls.cancel(t.tenantId, u.id, id);
+  }
 
   // ---------- Avisos para os motoboys ----------
 
@@ -92,13 +122,13 @@ export class EntregasManageController {
   @Post('orders/:id/reassign')
   @HttpCode(200)
   reassign(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: ReassignDto) {
-    return this.entregas.reassign(t.tenantId, u.id, id, dto.courierId);
+    return this.entregas.reassign(t.tenantId, u.id, id, dto.courierId, isSupport(u));
   }
 
   @Post('orders/:id/remove-from-batch')
   @HttpCode(200)
   remove(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
-    return this.entregas.removeFromBatch(t.tenantId, u.id, id);
+    return this.entregas.removeFromBatch(t.tenantId, u.id, id, isSupport(u));
   }
 
   @TenantRoles('OWNER', 'MANAGER')
@@ -132,11 +162,33 @@ export class EntregasManageController {
 @Public()
 @Controller('public/courier')
 export class CourierPublicController {
-  constructor(private readonly entregas: EntregasService) {}
+  constructor(
+    private readonly entregas: EntregasService,
+    private readonly calls: DeliveryCallService,
+  ) {}
 
   @Get(':token')
-  view(@Param('token') token: string) {
-    return this.entregas.courierView(token);
+  async view(@Param('token') token: string) {
+    const [view, state] = await Promise.all([this.entregas.courierView(token), this.calls.courierState(token)]);
+    return { ...view, available: state.available, callOffer: state.offer };
+  }
+
+  @Post(':token/disponivel')
+  @HttpCode(200)
+  available(@Param('token') token: string, @Body() dto: CourierAvailableDto) {
+    return this.calls.setAvailable(token, dto.available);
+  }
+
+  @Post(':token/chamadas/:offerId/aceitar')
+  @HttpCode(200)
+  accept(@Param('token') token: string, @Param('offerId', UUID) offerId: string) {
+    return this.calls.accept(token, offerId);
+  }
+
+  @Post(':token/chamadas/:offerId/recusar')
+  @HttpCode(200)
+  refuse(@Param('token') token: string, @Param('offerId', UUID) offerId: string) {
+    return this.calls.refuse(token, offerId);
   }
 
   /** "Confirmar retirada": o motoboy pegou os pedidos no restaurante e eles ficam a caminho. */
