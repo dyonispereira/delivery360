@@ -108,6 +108,7 @@ describe('Reativar pedido cancelado por engano e mandar de novo ao motoboy (e2e)
     expect((await sale(ids.order))?.status).toBe('CANCELLED');
 
     // Atendente não reativa; dono e gerente sim.
+    expect((await owner().get(`/cardapio/orders/${ids.order}/detail`)).body.canReactivate).toBe(true);
     expect((await staff().post(`/cardapio/orders/${ids.order}/reactivate`)).status).toBe(403);
     const back = await owner().post(`/cardapio/orders/${ids.order}/reactivate`);
     expect(back.status).toBe(200);
@@ -125,6 +126,7 @@ describe('Reativar pedido cancelado por engano e mandar de novo ao motoboy (e2e)
     const last = detail.body.statusHistory.at(-1);
     expect(last).toMatchObject({ status: 'READY' });
     expect(last.note).toMatch(/^Pedido reativado por Dona Lúcia/);
+    expect(last.byName).toBe('Dona Lúcia');
   });
 
   it('só uma vez; o segundo cancelamento cancela o a receber de novo', async () => {
@@ -134,6 +136,10 @@ describe('Reativar pedido cancelado por engano e mandar de novo ao motoboy (e2e)
     const again = await owner().post(`/cardapio/orders/${ids.order}/reactivate`);
     expect(again.status).toBe(409);
     expect(again.body.message).toMatch(/já foi reativado/);
+    // A ficha mostra quem cancelou e não oferece mais o botão.
+    const detail = await owner().get(`/cardapio/orders/${ids.order}/detail`);
+    expect(detail.body.canReactivate).toBe(false);
+    expect(detail.body.statusHistory.at(-1)).toMatchObject({ status: 'CANCELLED', byName: 'Dona Lúcia' });
   });
 
   it('pedido que não está cancelado não reativa', async () => {

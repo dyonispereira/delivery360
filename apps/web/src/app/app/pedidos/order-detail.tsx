@@ -31,7 +31,11 @@ interface OrderDetail extends BoardOrder {
     /** Aviso desta etapa no WhatsApp do cliente: enviado, não saiu ou pulado (com o motivo). */
     notifyResult?: 'SENT' | 'FAILED' | 'SKIPPED' | null;
     notifyNote?: string | null;
+    /** Quem fez a etapa (null = sistema, motoboy ou cliente). */
+    byName?: string | null;
   }[];
+  /** O servidor diz se o pedido cancelado ainda pode ser reativado. */
+  canReactivate?: boolean;
   attempts: DeliveryAttemptInfo[];
   tip: { amountCents: number; paidAt: string; paidOutAt: string | null } | null;
 }
@@ -182,7 +186,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
         </div>
       </section>
 
-      {canEdit && o.status === 'CANCELLED' && (o.type === 'DELIVERY' || o.type === 'PICKUP') && (!o.channel || o.channel === 'LOJA') && (
+      {canEdit && o.status === 'CANCELLED' && o.canReactivate && (
         <ReactivateBox order={o} reload={reload} />
       )}
 
@@ -194,6 +198,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
           {o.statusHistory.map((h, i) => (
             <li key={i}>
               <span className="text-zinc-500">{dateTime(h.createdAt)}</span> · <b>{ORDER_STATUS_LABELS[h.status]}</b>
+              {h.byName && <span className="text-zinc-600"> · por {h.byName}</span>}
               {h.note && <span className="text-zinc-600"> · {h.note}</span>}
               <NotifyBadge result={h.notifyResult} note={h.notifyNote} />
             </li>
