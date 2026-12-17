@@ -268,7 +268,7 @@ export async function autoPrint(o: BoardOrder, storeName: string) {
   }
 }
 
-/** "sáb, 29/11 às 20:00" no horário de Brasília. */
+/** "sáb, 29/11 às 20:00" no fuso da loja. */
 export function scheduleText(iso: string) {
   const d = new Date(iso);
   const day = d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: storeTz() }).replace('.', '');

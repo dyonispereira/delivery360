@@ -29,7 +29,7 @@ function TimeInput({ value, onChange, disabled, ...rest }: { value: string; onCh
 const DAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** "18:00" a partir de um instante, no horário de Brasília; "hoje", "amanhã" ou o dia da semana. */
+/** "18:00" a partir de um instante, no fuso da loja; "hoje", "amanhã" ou o dia da semana. */
 export function whenLabel(iso: string) {
   const d = new Date(iso);
   const day = (x: Date) => new Date(x.getTime() + tzOffsetMinutes(storeTz()) * 60_000).toISOString().slice(0, 10);
@@ -103,7 +103,7 @@ export function OpeningHoursEditor({ store, canEdit, onSaved }: { store: Store; 
         <input type="checkbox" className="mt-1" disabled={!canEdit || saving} checked={enabled} onChange={(e) => { change(); setEnabled(e.target.checked); }} />
         <span>
           <span className="font-semibold">Abrir e fechar sozinha pelo horário</span>
-          <span className="block text-xs text-zinc-500">Horário de Brasília. Vale para a loja online e o totem. iFood e outros apps seguem o horário de lá.</span>
+          <span className="block text-xs text-zinc-500">No fuso da loja (Cidade e UF, ao lado). Vale para a loja online e o totem. iFood e outros apps seguem o horário de lá.</span>
         </span>
       </label>
 

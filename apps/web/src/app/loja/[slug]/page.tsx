@@ -1674,7 +1674,7 @@ function Checkout({
   );
 }
 
-/** "hoje às 18:00", "amanhã às 11:00" ou "sábado às 18:00" (Brasília). */
+/** "hoje às 18:00", "amanhã às 11:00" ou "sábado às 18:00" (fuso da loja). */
 function opensLabel(iso: string) {
   const day = (d: Date) => new Date(d.getTime() + tzOffsetMinutes(storeTz()) * 60_000).toISOString().slice(0, 10);
   const d = new Date(iso);
@@ -1682,7 +1682,7 @@ function opensLabel(iso: string) {
   return `${which} às ${hourLabel(iso)}`;
 }
 
-/** "20:30" no horário de Brasília. */
+/** "20:30" no fuso da loja. */
 function hourLabel(iso: string) {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: storeTz() });
 }

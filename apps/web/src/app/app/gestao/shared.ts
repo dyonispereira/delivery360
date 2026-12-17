@@ -39,7 +39,7 @@ export interface Entry {
   account: { id: string; code: string; name: string; group: number };
 }
 
-/** Hoje (AAAA-MM-DD) no horário de Brasília. */
+/** Hoje (AAAA-MM-DD) no fuso da loja. */
 export const todayStr = () => new Date().toLocaleDateString('en-CA', { timeZone: storeTz() });
 export const monthStart = (d = todayStr()) => `${d.slice(0, 8)}01`;
 export const monthEnd = (d = todayStr()) => {
