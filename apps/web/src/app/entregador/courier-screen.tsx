@@ -8,7 +8,7 @@ import { BrandMark, Icon } from '@/components/icons';
 import { InstallCourier } from './install-courier';
 import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gate';
 import { setStoreTz, storeTz } from '@/lib/timezone';
-import { storeTimezone } from '@delivery360/shared';
+import { COURIER_NOTICE_ICONS, COURIER_NOTICE_LABELS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
 
 /**
  * Como a tela fala com a API: pelo link secreto (/public/courier/:token) ou pela sessão do app
@@ -62,6 +62,8 @@ interface CourierView {
   courier: { name: string };
   store: { displayName: string; whatsapp: string | null; city: string | null; timezone?: string | null } | null;
   batches: { id: string; number: number; status: 'ASSIGNED' | 'OUT' | 'DONE'; createdAt: string; orders: CourierOrder[] }[];
+  /** Avisos, orientações e incentivos da loja. */
+  notices?: CourierNoticeView[];
 }
 
 /** O que o motoboy precisa receber na porta. */
@@ -340,6 +342,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         </div>
       )}
       <InstallCourier />
+      {tab === 'agora' && !!data.notices?.length && <Notices client={client} notices={data.notices} onRead={load} />}
 
       {fresh > 0 && (
         <button className="w-full animate-pulse rounded-2xl bg-[image:var(--grad-ember)] px-4 py-3.5 text-left font-bold text-white shadow-lg" onClick={() => setFresh(0)}>
@@ -892,5 +895,53 @@ function History({ client }: { client: CourierClient }) {
         </section>
       ))}
     </div>
+  );
+}
+
+/**
+ * Avisos da loja (item 03): os não lidos ficam abertos no topo com "Entendi" (a loja vê quem leu);
+ * os já lidos ficam recolhidos em "Avisos anteriores".
+ */
+function Notices({ client, notices, onRead }: { client: CourierClient; notices: CourierNoticeView[]; onRead: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const unread = notices.filter((n) => !n.read);
+  const read = notices.filter((n) => n.read);
+  async function ok(id: string) {
+    setBusy(id);
+    try {
+      await client.call(`/avisos/${id}/lido`, { method: 'POST' });
+      onRead();
+    } catch {
+      // Sem internet: tenta de novo no próximo toque.
+    } finally {
+      setBusy(null);
+    }
+  }
+  const card = (n: CourierNoticeView, highlight: boolean) => (
+    <div key={n.id} className={`rounded-2xl px-4 py-3 ${highlight ? (n.kind === 'INCENTIVO' ? 'bg-emerald-50 ring-1 ring-emerald-200' : 'bg-amber-50 ring-1 ring-amber-200') : 'bg-zinc-50'}`}>
+      <p className="text-xs font-semibold text-zinc-500">
+        {COURIER_NOTICE_ICONS[n.kind]} {COURIER_NOTICE_LABELS[n.kind]} · {new Date(n.createdAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit' })}
+        {n.expiresAt ? ` · vale até ${new Date(n.expiresAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit' })}` : ''}
+      </p>
+      <p className="mt-0.5 font-bold text-zinc-900">{n.title}</p>
+      <p className="whitespace-pre-line text-sm text-zinc-700">{n.body}</p>
+      {!n.read && (
+        <button className="btn-primary mt-2 w-full rounded-xl py-2.5" disabled={busy === n.id} onClick={() => void ok(n.id)}>
+          {busy === n.id ? 'Salvando...' : 'Entendi'}
+        </button>
+      )}
+    </div>
+  );
+  return (
+    <section className="space-y-2" aria-label="Avisos da loja">
+      {unread.map((n) => card(n, true))}
+      {read.length > 0 && (
+        <button className="w-full text-left text-xs font-medium text-zinc-500 underline" onClick={() => setOpen((v) => !v)}>
+          {open ? 'Esconder avisos anteriores' : `Avisos anteriores (${read.length})`}
+        </button>
+      )}
+      {open && read.map((n) => card(n, false))}
+    </section>
   );
 }

@@ -282,6 +282,14 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   aberto, evento `pedido.recebido_no_local` baixa o 1.2; não lança 1.8). Pix não pago pode virar "pagar no local"
   (cancela a cobrança no Asaas antes). Cancelar depois de receber gera devolução 2.5.
 
+### Avisos e cadastro do motoboy (Entregas > Avisos / Motoboys)
+- **Avisos:** aviso, orientação ou incentivo/bônus, para todos ou um motoboy, com validade opcional e envio opcional no
+  WhatsApp da loja. Aparecem no app do motoboy com "Entendi"; a loja vê quantos e quem leu. "Tirar do app" some do
+  celular e fica no histórico. Publicar e tirar: dono e gerente.
+- **Cadastro:** "Editar cadastro" no card do motoboy (dono e gerente): nome, celular, placa, moto, chave Pix do repasse,
+  valor por entrega e observação interna (o funcionário não vê Pix nem observação). CPF e senha do app seguem em
+  "App Restora360 Motoboy".
+
 ### Carteira de clientes (`/app/clientes`, dono e gerente)
 - Lista quem já comprou (ou tem fiado): pedidos concluídos, quanto gastou, ticket médio, último pedido e alertas
   (cancelamentos do cliente, reclamações do motoboy, fiado em aberto/vencido). Busca por nome/telefone e filtro por faixa.

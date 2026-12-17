@@ -147,6 +147,12 @@ export class CourierAppController {
     return this.entregas.fail(await this.app.courierKey(s, courierId), id, dto);
   }
 
+  @Post('couriers/:courierId/avisos/:id/lido')
+  @HttpCode(200)
+  async readNotice(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string) {
+    return this.entregas.readNotice(await this.app.courierKey(s, courierId), id);
+  }
+
   @Get('couriers/:courierId/history')
   async history(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string) {
     return this.entregas.courierHistory(await this.app.courierKey(s, courierId));

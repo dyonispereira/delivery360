@@ -10,6 +10,12 @@ export class CourierDto {
 
 export class UpdateCourierDto {
   @IsOptional() @IsString() @MaxLength(10) plate?: string;
+  /** Moto: modelo e cor (ex.: Honda CG 160 vermelha). */
+  @IsOptional() @IsString() @MaxLength(60) vehicle?: string;
+  /** Chave Pix para o repasse das entregas e gorjetas. */
+  @IsOptional() @IsString() @MaxLength(80) pixKey?: string;
+  /** Observações internas da loja (o motoboy não vê). */
+  @IsOptional() @IsString() @MaxLength(300) notes?: string;
   @IsOptional() @IsString() @MinLength(2) @MaxLength(80) name?: string;
   @IsOptional() @IsString() @MaxLength(20) phone?: string;
   @IsOptional() @IsInt() @Min(0) @Max(100_000) feeCents?: number;
@@ -60,4 +66,17 @@ export class LocationDto {
 export class DeliveryDestinationDto {
   @IsNumber() @IsLatitude() lat: number;
   @IsNumber() @IsLongitude() lng: number;
+}
+
+/** Aviso da loja para os motoboys. */
+export class CourierNoticeDto {
+  @IsIn(['AVISO', 'ORIENTACAO', 'INCENTIVO']) kind: 'AVISO' | 'ORIENTACAO' | 'INCENTIVO';
+  @IsString() @MinLength(3, { message: 'Escreva um título.' }) @MaxLength(80) title: string;
+  @IsString() @MinLength(3, { message: 'Escreva o aviso.' }) @MaxLength(1000) body: string;
+  /** Só para um motoboy (vazio = todos). */
+  @IsOptional() @IsUUID() courierId?: string;
+  /** AAAA-MM-DD: some do app depois deste dia. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) expiresOn?: string;
+  /** Mandar também no WhatsApp dos motoboys (pelo número da loja). */
+  @IsOptional() @IsBoolean() whatsapp?: boolean;
 }

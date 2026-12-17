@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, HttpException, HttpStatus, Inje
 import { BatchStatus, OrderStatus, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { noticesForCourier, readCourierNotice } from './courier-notice.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { normalizePhone } from '../cardapio/order-pricing';
@@ -458,6 +459,8 @@ export class EntregasService {
       serverTime: new Date(),
       courier: { name: courier.name },
       store,
+      // Avisos, orientações e incentivos da loja (os não lidos aparecem em destaque no app).
+      notices: await noticesForCourier(this.prisma, courier),
       batches: batches.map((b) => ({
         id: b.id,
         number: b.number,
@@ -730,6 +733,11 @@ export class EntregasService {
   }
 
   /** Link inválido, motoboy inativo ou restaurante sem o módulo Entregas: mesma resposta (não revela nada). */
+  /** O motoboy tocou em "Entendi" num aviso da loja. */
+  async readNotice(accessToken: string, noticeId: string) {
+    return readCourierNotice(this.prisma, await this.courierByToken(accessToken), noticeId);
+  }
+
   private async courierByToken(accessToken: string) {
     const courier = await this.prisma.courier.findUnique({
       where: { accessToken },

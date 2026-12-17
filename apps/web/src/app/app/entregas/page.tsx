@@ -8,6 +8,8 @@ import { api } from '@/lib/api';
 import { DeliveryMap } from './delivery-map';
 import { MotoboyPanel } from './motoboy-panel';
 import { CourierAppAccess, type AppAccess } from './courier-app-access';
+import { CourierNotices } from './courier-notices';
+import { CourierEditForm } from './courier-edit';
 import { useCurrentTenant } from '../tenant-context';
 
 interface DeliveryOrder {
@@ -45,6 +47,9 @@ interface Courier {
   phone: string;
   feeCents: number;
   plate: string | null;
+  vehicle: string | null;
+  pixKey: string | null;
+  notes: string | null;
   active: boolean;
   accessToken: string;
 }
@@ -67,7 +72,7 @@ const formatPhone = (p: string) => {
 
 export default function EntregasPage() {
   const tenant = useCurrentTenant();
-  const [tab, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'gorjetas'>(() =>
+  const [tab, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'avisos' | 'gorjetas'>(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'motoboys' ? 'motoboys' : 'painel',
   );
   const [couriers, setCouriers] = useState<Courier[] | null>(null);
@@ -93,9 +98,9 @@ export default function EntregasPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Entregas</h1>
         <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
-          {(['painel', 'mapa', 'motoboys', 'gorjetas'] as const).map((t) => (
+          {(['painel', 'mapa', 'motoboys', 'avisos', 'gorjetas'] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
-              {t === 'painel' ? 'Painel Motoboy' : t === 'mapa' ? 'Mapa' : t === 'motoboys' ? 'Motoboys' : 'Gorjetas'}
+              {t === 'painel' ? 'Painel Motoboy' : t === 'mapa' ? 'Mapa' : t === 'motoboys' ? 'Motoboys' : t === 'avisos' ? 'Avisos' : 'Gorjetas'}
             </button>
           ))}
         </div>
@@ -109,6 +114,8 @@ export default function EntregasPage() {
         <MotoboyPanel couriers={couriers} canManage={canManage} />
       ) : tab === 'motoboys' ? (
         <Couriers couriers={couriers} canManage={canManage} reload={loadCouriers} />
+      ) : tab === 'avisos' ? (
+        <CourierNotices couriers={couriers} canManage={canManage} />
       ) : (
         <Tips canManage={canManage} />
       )}
@@ -120,6 +127,8 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
   const [form, setForm] = useState({ name: '', phone: '', fee: '', plate: '' });
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  /** Motoboy com o formulário "Editar cadastro" aberto. */
+  const [editing, setEditing] = useState<string | null>(null);
   const [access, setAccess] = useState<Map<string, AppAccess>>(new Map());
   const loadAccess = useCallback(
     () => (canManage ? api<AppAccess[]>('/entregas/couriers/app-access', { tenant: true }).then((rows) => setAccess(new Map(rows.map((r) => [r.courierId, r])))).catch(() => undefined) : Promise.resolve()),
@@ -188,18 +197,20 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                   </div>
                   <div className="text-sm text-zinc-500">
                     Placa: <span className="font-mono text-zinc-800">{c.plate ?? 'não informada'}</span>
-                    {canManage && (
-                      <button
-                        className="ml-2 text-xs underline"
-                        onClick={() => {
-                          const plate = window.prompt(`Placa da moto de ${c.name}:`, c.plate ?? '');
-                          if (plate !== null) void act(() => api(`/entregas/couriers/${c.id}`, { method: 'PATCH', tenant: true, body: { plate } }));
-                        }}
-                      >
-                        {c.plate ? 'alterar' : 'informar'}
-                      </button>
-                    )}
+                    {c.vehicle ? ` · ${c.vehicle}` : ''}
                   </div>
+                  {canManage && (c.pixKey || c.notes) && (
+                    <div className="text-xs text-zinc-500">
+                      {c.pixKey ? `Pix: ${c.pixKey}` : ''}
+                      {c.pixKey && c.notes ? ' · ' : ''}
+                      {c.notes ?? ''}
+                    </div>
+                  )}
+                  {canManage && (
+                    <button className="mt-1 text-xs font-medium text-[var(--brand)] underline" onClick={() => setEditing(editing === c.id ? null : c.id)}>
+                      {editing === c.id ? 'Fechar edição' : 'Editar cadastro'}
+                    </button>
+                  )}
                 </div>
                 {canManage && (
                   <label className="flex items-center gap-2 text-xs text-zinc-500">
@@ -238,6 +249,15 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                     </button>
                   )}
                 </div>
+              )}
+              {canManage && editing === c.id && (
+                <CourierEditForm
+                  courier={c}
+                  onSaved={async () => {
+                    setEditing(null);
+                    await reload();
+                  }}
+                />
               )}
               {canManage && <CourierAppAccess courier={c} access={access.get(c.id)} onChange={loadAccess} />}
             </article>

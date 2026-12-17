@@ -33,3 +33,4 @@ export * from './customer-feedback';
 export * from './shared-location';
 export * from './fiado';
 export * from './customer-score';
+export * from './courier-notice';

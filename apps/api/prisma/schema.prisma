@@ -83,6 +83,7 @@ model Tenant {
   stockWriteOffs      StockWriteOff[]
   fiadoCharges        FiadoCharge[]
   fiadoPayments       FiadoPayment[]
+  courierNotices      CourierNotice[]
   customers           Customer[]
   orders              Order[]
   couriers            Courier[]
@@ -1453,6 +1454,10 @@ model Courier {
   lastLocationAt DateTime?         @map("last_location_at")
   /// Placa da moto (aparece no registro de cada entrega).
   plate          String?
+  /// Moto (modelo e cor), chave Pix para o repasse e observações da loja.
+  vehicle        String?
+  pixKey         String?           @map("pix_key")
+  notes          String?
   /// Acesso ao app Restora360 Motoboy (CPF + senha). O mesmo CPF pode trabalhar em várias lojas.
   accountId      String?           @map("account_id") @db.Uuid
   createdAt      DateTime          @default(now()) @map("created_at")
@@ -1462,6 +1467,7 @@ model Courier {
   batches        DeliveryBatch[]
   attempts       DeliveryAttempt[]
   tips           Tip[]
+  noticeReads    CourierNoticeRead[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -2769,4 +2775,41 @@ model PdvPixCharge {
   @@index([tenantId, createdAt])
   @@index([orderId])
   @@map("pdv_pix_charges")
+}
+
+/// Avisos da loja para os motoboys (aviso, orientação ou incentivo/bônus). Aparecem no app e no link do motoboy.
+model CourierNotice {
+  id         String              @id @default(uuid()) @db.Uuid
+  tenantId   String              @map("tenant_id") @db.Uuid
+  /// AVISO, ORIENTACAO ou INCENTIVO.
+  kind       String
+  title      String
+  body       String
+  /// Só para um motoboy (vazio = todos os motoboys da loja).
+  courierId  String?             @map("courier_id") @db.Uuid
+  /// Some do app depois desta data (vazio = até a loja tirar).
+  expiresAt  DateTime?           @map("expires_at")
+  active     Boolean             @default(true)
+  userId     String?             @map("user_id") @db.Uuid
+  userName   String?             @map("user_name")
+  /// Resultado do envio pelo WhatsApp (quantos saíram), quando a loja pediu.
+  whatsappSent Int?              @map("whatsapp_sent")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  reads      CourierNoticeRead[]
+
+  @@index([tenantId, active, createdAt])
+  @@map("courier_notices")
+}
+
+/// O motoboy abriu o aviso ("Entendi").
+model CourierNoticeRead {
+  noticeId  String        @map("notice_id") @db.Uuid
+  courierId String        @map("courier_id") @db.Uuid
+  readAt    DateTime      @default(now()) @map("read_at")
+  notice    CourierNotice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  courier   Courier       @relation(fields: [courierId], references: [id], onDelete: Cascade)
+
+  @@id([noticeId, courierId])
+  @@map("courier_notice_reads")
 }

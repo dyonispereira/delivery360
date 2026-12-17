@@ -215,6 +215,29 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Manda um aviso da loja para os motoboys pelo WhatsApp da loja (um por vez, com intervalo para não parecer spam).
+   * Devolve quantos saíram; sem WhatsApp conectado devolve null (o aviso continua no app).
+   */
+  async sendCourierNotice(tenantId: string, couriers: { name: string; phone: string; accessToken: string }[], text: (c: { name: string; url: string | null }) => string): Promise<number | null> {
+    const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
+    if (!this.provider || a?.status !== 'CONNECTED') return null;
+    const web = publicWebUrl();
+    let sent = 0;
+    for (const [i, c] of couriers.entries()) {
+      const number = whatsappNumber(c.phone);
+      if (!number) continue;
+      if (i > 0 && process.env.NODE_ENV !== 'test') await new Promise((r) => setTimeout(r, 1500));
+      try {
+        await this.provider.sendText(a.instanceName, number, text({ name: c.name, url: web ? `${web}/entregador/${c.accessToken}` : null }));
+        sent++;
+      } catch (e) {
+        this.log.warn(`Aviso ao motoboy ${c.name} não saiu: ${(e as Error).message}`);
+      }
+    }
+    return sent;
+  }
+
   /** WhatsApp da loja pronto para mandar avisos (para os painéis alertarem quando não está). */
   async noticeState(tenantId: string) {
     const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId }, select: { status: true, notifyEnabled: true } });
