@@ -4,7 +4,8 @@ import { IsString, Matches, MaxLength } from 'class-validator';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { clientIp } from '../core/client-ip';
-import { ChatMessageDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto } from './entregas.dto';
+import { ChatMessageDto, CourierAvailableDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto } from './entregas.dto';
+import { DeliveryCallService } from './delivery-call.service';
 import { DeliveryChatService } from './delivery-chat.service';
 import { EntregasService } from './entregas.service';
 import { CourierAppService } from './courier-app.service';
@@ -79,6 +80,7 @@ export class CourierAppController {
   constructor(
     private readonly app: CourierAppService,
     private readonly entregas: EntregasService,
+    private readonly calls: DeliveryCallService,
     private readonly chat: DeliveryChatService,
   ) {}
 
@@ -125,7 +127,27 @@ export class CourierAppController {
 
   @Get('couriers/:courierId')
   async view(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string) {
-    return this.entregas.courierView(await this.app.courierKey(s, courierId));
+    const key = await this.app.courierKey(s, courierId);
+    const [view, state] = await Promise.all([this.entregas.courierView(key), this.calls.courierState(key)]);
+    return { ...view, available: state.available, callOffer: state.offer };
+  }
+
+  @Post('couriers/:courierId/disponivel')
+  @HttpCode(200)
+  async available(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Body() dto: CourierAvailableDto) {
+    return this.calls.setAvailable(await this.app.courierKey(s, courierId), dto.available);
+  }
+
+  @Post('couriers/:courierId/chamadas/:offerId/aceitar')
+  @HttpCode(200)
+  async accept(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('offerId', UUID) offerId: string) {
+    return this.calls.accept(await this.app.courierKey(s, courierId), offerId);
+  }
+
+  @Post('couriers/:courierId/chamadas/:offerId/recusar')
+  @HttpCode(200)
+  async refuse(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('offerId', UUID) offerId: string) {
+    return this.calls.refuse(await this.app.courierKey(s, courierId), offerId);
   }
 
   @Throttle({ default: { limit: test ? 1000 : 30, ttl: 60_000 } })

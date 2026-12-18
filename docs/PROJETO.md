@@ -288,6 +288,17 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   aberto, evento `pedido.recebido_no_local` baixa o 1.2; não lança 1.8). Pix não pago pode virar "pagar no local"
   (cancela a cobrança no Asaas antes). Cancelar depois de receber gera devolução 2.5.
 
+### Chamar motoboy com aceite e ordem pelo GPS (PR #166, itens 05/06/07)
+- **Chamar pelo app** (Painel Motoboy, "Chamar motoboy pelo app"): só motoboys da própria loja que ligaram "Disponível para
+  chamadas", sem outra corrida e com localização de até 3 min. A oferta toca para um por vez (45 s, som e vibração, Aceitar/Recusar),
+  do mais perto da loja para o mais longe; até 5 min só quem está a até 3 km (se não sobrar ninguém perto, já chama o de longe);
+  depois de 5 min, todos; 10 min sem aceite = pendência, onde a loja põe acréscimo e chama de novo. O aceite é de um só
+  (atômico) e vira lote travado: a loja não troca nem tira o motoboy, só o suporte da Restora360. Acréscimo entra no 6.1.
+  Código: `entregas/delivery-call.service.ts`, regra `shared/delivery-call.ts`.
+- **Ordem pelo GPS (07):** sem trava. O app mostra primeiro a entrega mais perto de onde ele entregou por último (ou da loja);
+  entregar outra pede motivo (cliente pediu, caminho, trânsito, endereço próximo, outro), que aparece no detalhe do pedido.
+- A posição do motoboy só é guardada com entrega na rua ou com "Disponível para chamadas" ligado.
+
 ### Avisos e cadastro do motoboy (Entregas > Avisos / Motoboys)
 - **Avisos:** aviso, orientação ou incentivo/bônus, para todos ou um motoboy, com validade opcional e envio opcional no
   WhatsApp da loja. Aparecem no app do motoboy com "Entendi"; a loja vê quantos e quem leu. "Tirar do app" some do

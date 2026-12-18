@@ -5,6 +5,7 @@ import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS,
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
+import { DeliveryCalls } from './delivery-calls';
 
 export interface PanelCourier {
   id: string;
@@ -101,6 +102,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [callsKey, setCallsKey] = useState(0);
   const loading = useRef(false);
   const active = couriers.filter((c) => c.active);
 
@@ -290,6 +292,8 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
         </p>
       )}
 
+      <DeliveryCalls refreshKey={callsKey} onChange={() => void load()} />
+
       <div className="grid gap-3 xl:grid-cols-4 md:grid-cols-2">
         {column(
           'Sem motoboy',
@@ -359,6 +363,21 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
                   }
                 >
                   {busy ? 'Atribuindo...' : `Atribuir ${selected.size || ''} pedido${selected.size === 1 ? '' : 's'}`}
+                </button>
+                <button
+                  className="btn-ghost w-full"
+                  disabled={busy || selected.size === 0}
+                  title="Oferece a corrida pelo app, do motoboy disponível mais perto para o mais longe. O primeiro que aceitar fica com ela."
+                  onClick={() =>
+                    act(async () => {
+                      await api('/entregas/chamadas', { method: 'POST', tenant: true, body: { orderIds: [...selected] } });
+                      setSelected(new Set());
+                      setCallsKey((k) => k + 1);
+                      setNotice({ ok: true, text: 'Chamada enviada pelo app. O primeiro motoboy que aceitar fica com a corrida.' });
+                    })
+                  }
+                >
+                  📣 Chamar motoboy pelo app
                 </button>
               </div>
             )}

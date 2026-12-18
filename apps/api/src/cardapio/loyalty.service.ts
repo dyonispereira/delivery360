@@ -82,6 +82,8 @@ export async function ensureReferralCode(db: Db, tenantId: string, customer: { i
   if (customer.referralCode) return customer.referralCode;
   for (let i = 0; i < 6; i++) {
     const code = makeReferralCode(customer.name);
+    // Confere antes: dentro de uma transação, o erro de código repetido aborta tudo (não dá para tentar de novo).
+    if (await db.customer.findFirst({ where: { tenantId, referralCode: code }, select: { id: true } })) continue;
     try {
       await db.customer.update({ where: { id: customer.id }, data: { referralCode: code } });
       return code;

@@ -9,7 +9,8 @@ import { InstallCourier } from './install-courier';
 import { CourierChatButtons, type CourierChatInfo } from './courier-chat';
 import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gate';
 import { setStoreTz, storeTz } from '@/lib/timezone';
-import { COURIER_NOTICE_ICONS, COURIER_NOTICE_LABELS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
+import { COURIER_NOTICE_ICONS, COURIER_NOTICE_LABELS, OUT_OF_ORDER_REASONS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
+import { AvailableCard, CallOfferModal, type CallOffer } from './call-offer';
 
 /**
  * Como a tela fala com a API: pelo link secreto (/public/courier/:token) ou pela sessão do app
@@ -67,6 +68,11 @@ interface CourierView {
   batches: { id: string; number: number; status: 'ASSIGNED' | 'OUT' | 'DONE'; createdAt: string; orders: CourierOrder[] }[];
   /** Avisos, orientações e incentivos da loja. */
   notices?: CourierNoticeView[];
+  /** Chamada com aceite: disponível no app e a corrida tocando agora. */
+  available?: boolean;
+  callOffer?: CallOffer | null;
+  /** Próxima entrega sugerida pelo GPS; entregar outra pede motivo. */
+  nextOrderId?: string | null;
 }
 
 /** O que o motoboy precisa receber na porta. */
@@ -222,7 +228,9 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
   // Primeiro acesso neste celular: tela que pede a localização (some depois de liberada).
   const [gate, setGate] = useState<boolean | null>(null);
   useEffect(() => { void needsGpsGate().then(setGate); }, []);
-  const { state: gps, retry: retryGps } = useShareLocation(client, gate === false && (hasPending || hasPickup), hasPending);
+  const available = !!data?.available;
+  // Disponível para chamadas também envia a posição (a loja chama quem está mais perto).
+  const { state: gps, retry: retryGps } = useShareLocation(client, gate === false && (hasPending || hasPickup || available), hasPending || available);
 
   const load = useCallback(() => {
     client.call<CourierView>('')
@@ -281,9 +289,11 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
     );
 
   const open = data.batches.filter((b) => b.status === 'OUT' || b.status === 'ASSIGNED');
-  const pending = open.flatMap((b) => b.orders
+  const inRoute = open.flatMap((b) => b.orders
     .filter((o) => o.status === 'OUT_FOR_DELIVERY')
     .map((order) => ({ ...order, batchNumber: b.number })));
+  // Ordem sugerida pelo GPS: a próxima vem primeiro (não trava; fora dela o app pede o motivo).
+  const pending = data.nextOrderId ? [...inRoute].sort((a, b) => Number(b.id === data.nextOrderId) - Number(a.id === data.nextOrderId)) : inRoute;
   // Atribuídos a mim e ainda no restaurante: conferir e confirmar a retirada.
   const toPickup = open.flatMap((b) => b.orders
     .filter((o) => !o.pickedUpAt && (o.status === 'READY' || o.status === 'IN_PREPARATION' || o.status === 'PAID'))
@@ -347,6 +357,8 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       )}
       <InstallCourier />
       {tab === 'agora' && !!data.notices?.length && <Notices client={client} notices={data.notices} onRead={load} />}
+      {tab === 'agora' && <AvailableCard client={client} available={available} gpsOk={gps === 'on' || gps === 'ready'} onChange={load} />}
+      {data.callOffer && <CallOfferModal client={client} offer={data.callOffer} offset={offset} onDone={load} />}
 
       {fresh > 0 && (
         <button className="w-full animate-pulse rounded-2xl bg-[image:var(--grad-ember)] px-4 py-3.5 text-left font-bold text-white shadow-lg" onClick={() => setFresh(0)}>
@@ -388,7 +400,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       ) : (
         <div className="px-1">
           <h2 className="text-base font-bold text-zinc-900">Sequência de entregas</h2>
-          <p className="text-xs text-zinc-600">Sugestão por tempo de espera, rua e bairro.</p>
+          <p className="text-xs text-zinc-600">{data.nextOrderId ? 'Ordem sugerida pelo GPS. Fora dela, o app pede o motivo.' : 'Sugestão por tempo de espera, rua e bairro.'}</p>
         </div>
       )}
 
@@ -508,6 +520,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         <ConfirmDialog
           client={client}
           order={confirming}
+          outOfOrder={!!data.nextOrderId && data.nextOrderId !== confirming.id}
           onClose={() => setConfirming(null)}
           onDone={() => {
             setConfirming(null);
@@ -627,8 +640,10 @@ function PickupCard({ client, orders, offset, onDone, gps, onRetryGps }: { clien
   );
 }
 
-function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClient; order: CourierOrder; onClose: () => void; onDone: () => void }) {
+function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client: CourierClient; order: CourierOrder; outOfOrder: boolean; onClose: () => void; onDone: () => void }) {
   const [code, setCode] = useState('');
+  const [outReason, setOutReason] = useState('');
+  const [outNote, setOutNote] = useState('');
   const [receiver, setReceiver] = useState('');
   const [feedback, setFeedback] = useState<Feedback>({ tags: [], note: '' });
   const [error, setError] = useState<string | null>(null);
@@ -640,7 +655,7 @@ function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClie
     setBusy(true);
     setError(null);
     try {
-      await client.call(`/orders/${order.id}/deliver`, { method: 'POST', body: { code, receiverName: receiver.trim(), ...feedbackBody(feedback) } });
+      await client.call(`/orders/${order.id}/deliver`, { method: 'POST', body: { code, receiverName: receiver.trim(), ...feedbackBody(feedback), ...(outOfOrder && outReason ? { outOfOrderReason: outReason, outOfOrderNote: outNote.trim() || undefined } : {}) } });
       setOk(true);
       setTimeout(onDone, 1200);
     } catch (err) {
@@ -699,12 +714,31 @@ function ConfirmDialog({ client, order, onClose, onDone }: { client: CourierClie
                 Foi o próprio cliente ({order.customerName.split(' ')[0]})
               </button>
             </div>
+            {outOfOrder && (
+              <fieldset className="space-y-2 rounded-2xl bg-amber-50 p-3">
+                <legend className="px-1 text-sm font-bold text-amber-900">Fora da ordem sugerida: qual o motivo?</legend>
+                <div className="flex flex-wrap gap-2">
+                  {OUT_OF_ORDER_REASONS.map((r) => (
+                    <button
+                      key={r.code}
+                      type="button"
+                      aria-pressed={outReason === r.code}
+                      onClick={() => setOutReason(r.code)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ${outReason === r.code ? 'bg-amber-600 text-white ring-amber-600' : 'bg-white text-amber-900 ring-amber-300'}`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+                {outReason === 'OUTRO' && <input className="input" placeholder="Conte rapidinho o motivo" maxLength={200} value={outNote} onChange={(e) => setOutNote(e.target.value)} />}
+              </fieldset>
+            )}
             <CustomerFeedback value={feedback} onChange={setFeedback} />
             <p className="text-xs text-zinc-500">Depois de confirmar, a entrega não pode ser alterada por você. Só o restaurante corrige.</p>
             <ErrorBox message={error} />
             <div className="grid grid-cols-2 gap-2">
               <button type="button" className="btn-ghost py-3" onClick={onClose}>Voltar</button>
-              <button className="btn-primary py-3" disabled={busy || code.length !== 4 || receiver.trim().length < 2}>{busy ? 'Conferindo...' : 'Confirmar'}</button>
+              <button className="btn-primary py-3" disabled={busy || code.length !== 4 || receiver.trim().length < 2 || (outOfOrder && !outReason)}>{busy ? 'Conferindo...' : 'Confirmar'}</button>
             </div>
           </>
         )}
