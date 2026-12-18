@@ -3,6 +3,14 @@ import { Prisma } from '@prisma/client';
 import {
   COURIER_FEEDBACK_TAGS,
   customerScore,
+  INSIGHTS_WINDOW_DAYS,
+  isLapsed,
+  ordersByHour,
+  peakHour,
+  rebuyHint,
+  rebuyMessage,
+  topItems,
+  type CustomerInsightsSummary,
   fiadoBalance,
   localDay,
   orderOrigin,
@@ -31,8 +39,9 @@ interface Agg {
   storeCancels: number;
   complaints: number;
   praises: number;
+  favoriteItem: string | null;
 }
-const emptyAgg = (): Agg => ({ completedOrders: 0, spentCents: 0, lastOrderAt: null, customerCancels: 0, storeCancels: 0, complaints: 0, praises: 0 });
+const emptyAgg = (): Agg => ({ completedOrders: 0, spentCents: 0, lastOrderAt: null, customerCancels: 0, storeCancels: 0, complaints: 0, praises: 0, favoriteItem: null });
 
 /**
  * Carteira de clientes: quem compra, quanto, cancelamentos (separando os do cliente e os da loja),
@@ -86,6 +95,10 @@ export class CustomerWalletService {
       a.spentCents = r._sum.totalCents ?? 0;
     }
     for (const r of last) map.get(r.customerId!)!.lastOrderAt = r._max.createdAt;
+    for (const f of await this.favorites(tenantId, ids)) {
+      const a = map.get(f.customer_id);
+      if (a) a.favoriteItem = f.name;
+    }
     for (const r of cancels) {
       const a = map.get(r.customerId!)!;
       if (r.cancelCause === 'CUSTOMER') a.customerCancels += r._count._all;
@@ -111,6 +124,19 @@ export class CustomerWalletService {
     return { map, fiado };
   }
 
+  /** Item mais pedido de cada cliente (soma das quantidades nos pedidos concluídos). */
+  private favorites(tenantId: string, ids: string[]) {
+    return this.prisma.$queryRaw<{ customer_id: string; name: string }[]>`
+      SELECT DISTINCT ON (customer_id) customer_id, name FROM (
+        SELECT o.customer_id, COALESCE(oi.product_id::text, lower(oi.name)) AS k, max(oi.name) AS name,
+               sum(oi.quantity) AS q, count(DISTINCT o.id) AS n
+        FROM order_items oi JOIN orders o ON o.id = oi.order_id
+        WHERE o.tenant_id = ${tenantId}::uuid AND o.status = 'COMPLETED' AND o.customer_id = ANY(${ids}::uuid[])
+        GROUP BY o.customer_id, k
+      ) t
+      ORDER BY customer_id, q DESC, n DESC, name`;
+  }
+
   private row(c: { id: string; name: string; phone: string }, a: Agg, f: { openCents: number; overdueCents: number } | undefined, w: CustomerScoreWeights, now: number) {
     const daysSince = a.lastOrderAt ? Math.floor((now - a.lastOrderAt.getTime()) / DAY_MS) : null;
     const s = customerScore(
@@ -132,19 +158,22 @@ export class CustomerWalletService {
       complaints: a.complaints,
       fiadoOpenCents: f?.openCents ?? 0,
       fiadoOverdueCents: f?.overdueCents ?? 0,
+      favoriteItem: a.favoriteItem,
     };
     return { row, factors: s.factors };
   }
 
   /** Clientes que já pediram (ou têm fiado), com o score. Busca por nome ou telefone; filtro por faixa. */
-  async list(tenantId: string, search?: string, band?: ScoreBand): Promise<CustomerWalletRow[]> {
+  async list(tenantId: string, search?: string, band?: ScoreBand, filters: { lapsedDays?: number; productId?: string } = {}): Promise<CustomerWalletRow[]> {
     const q = search?.trim();
+    const now = new Date();
     const digits = q?.replace(/\D/g, '');
     const customers = await this.prisma.customer.findMany({
       where: {
         tenantId,
         phone: { notIn: HIDDEN_PHONES },
         OR: [{ orders: { some: {} } }, { fiadoCharges: { some: {} } }],
+        ...(filters.productId ? { orders: { some: { status: 'COMPLETED' as const, items: { some: { productId: filters.productId } } } } } : {}),
         ...(q ? { AND: [{ OR: [{ name: { contains: q, mode: 'insensitive' as const } }, ...(digits ? [{ phone: { contains: digits } }] : [])] }] } : {}),
       },
       select: { id: true, name: true, phone: true },
@@ -152,24 +181,26 @@ export class CustomerWalletService {
       take: 1000,
     });
     const [w, { map, fiado }] = await Promise.all([this.weights(tenantId), this.aggregate(tenantId, customers.map((c) => c.id))]);
-    const now = Date.now();
+    const lapsed = filters.lapsedDays;
     return customers
-      .map((c) => this.row(c, map.get(c.id)!, fiado.get(c.id), w, now).row)
+      .map((c) => this.row(c, map.get(c.id)!, fiado.get(c.id), w, now.getTime()).row)
       .filter((r) => !band || r.band === band)
+      .filter((r) => !lapsed || (r.completedOrders > 0 && isLapsed(r.lastOrderAt ? new Date(r.lastOrderAt) : null, lapsed, now)))
       .sort((a, b) => b.spentCents - a.spentCents || b.score - a.score);
   }
 
   async detail(tenantId: string, id: string): Promise<CustomerWalletDetail> {
-    const c = await this.prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true, name: true, phone: true, createdAt: true } });
+    const c = await this.prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true, name: true, phone: true, createdAt: true, marketingConsent: true } });
     if (!c) throw new NotFoundException('Cliente não encontrado.');
-    const [w, { map, fiado }, orders, attempts] = await Promise.all([
+    const [w, { map, fiado }, orders, attempts, ordersTotal, lines, store] = await Promise.all([
       this.weights(tenantId),
       this.aggregate(tenantId, [id]),
       this.prisma.order.findMany({
         where: { tenantId, customerId: id },
         orderBy: { createdAt: 'desc' },
-        take: 30,
+        take: 100,
         select: {
+          items: { select: { name: true, quantity: true } },
           id: true,
           number: true,
           createdAt: true,
@@ -189,8 +220,23 @@ export class CustomerWalletService {
         take: 20,
         select: { createdAt: true, customerTags: true, customerNote: true, courierName: true, order: { select: { number: true } } },
       }),
+      this.prisma.order.count({ where: { tenantId, customerId: id } }),
+      this.prisma.orderItem.findMany({
+        where: { order: { tenantId, customerId: id, status: 'COMPLETED' } },
+        select: { productId: true, name: true, quantity: true, orderId: true, order: { select: { createdAt: true } } },
+      }),
+      this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true, displayName: true } }),
     ]);
-    const { row, factors } = this.row(c, map.get(id)!, fiado.get(id), w, Date.now());
+    const now = new Date();
+    const { row, factors } = this.row(c, map.get(id)!, fiado.get(id), w, now.getTime());
+    const top = topItems(
+      lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, orderId: l.orderId, createdAt: l.order.createdAt })),
+      8,
+    );
+    const doneDates = [...new Map(lines.map((l) => [l.orderId, l.order.createdAt])).values()];
+    const first = doneDates.length ? new Date(Math.min(...doneDates.map((d) => d.getTime()))) : null;
+    const rebuy = rebuyHint(top, row.completedOrders, first, now);
+    const consent = c.marketingConsent === 'GRANTED';
     return {
       ...row,
       factors,
@@ -204,8 +250,60 @@ export class CustomerWalletService {
         origin: orderOrigin(o.type, o.channel, !!o.totemId, o.viaPhone),
         cancelCause: (o.cancelCause as CancelCause | null) ?? null,
         cancelNote: o.statusHistory[0]?.note ?? null,
+        // Mesmo item com adicionais diferentes vira uma linha só (2x Pizza em vez de 1x Pizza, 1x Pizza).
+        items: [...o.items.reduce((m, i) => m.set(i.name, (m.get(i.name) ?? 0) + i.quantity), new Map<string, number>())].map(([name, quantity]) => ({ name, quantity })),
       })),
+      ordersTotal,
+      topItems: top,
+      rebuy,
+      peakHour: peakHour(ordersByHour(doneDates, storeTimezone(store))),
+      marketingConsent: consent,
+      rebuyMessage: consent && rebuy ? rebuyMessage(c.name, rebuy.item, store?.displayName ?? 'restaurante') : null,
       feedbacks: attempts.map((a) => ({ orderNumber: a.order.number, createdAt: a.createdAt.toISOString(), courierName: a.courierName, tags: a.customerTags, note: a.customerNote })),
+    };
+  }
+
+  /**
+   * Resumão da tela de clientes: quantos sumiram há mais de X dias, os itens mais pedidos
+   * e o horário que mais sai pedido (últimos 90 dias, pedidos concluídos, fuso da loja).
+   */
+  async summary(tenantId: string, days: number): Promise<CustomerInsightsSummary> {
+    const now = new Date();
+    const since = new Date(now.getTime() - INSIGHTS_WINDOW_DAYS * DAY_MS);
+    const [last, consented, orders, lines, store] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['customerId'],
+        where: { tenantId, status: 'COMPLETED', customer: { phone: { notIn: HIDDEN_PHONES } } },
+        _max: { createdAt: true },
+      }),
+      this.prisma.customer.findMany({ where: { tenantId, marketingConsent: 'GRANTED' }, select: { id: true } }),
+      this.prisma.order.findMany({ where: { tenantId, status: 'COMPLETED', createdAt: { gte: since } }, select: { createdAt: true } }),
+      this.prisma.orderItem.findMany({
+        where: { order: { tenantId, status: 'COMPLETED', createdAt: { gte: since } } },
+        select: { productId: true, name: true, quantity: true, orderId: true, order: { select: { createdAt: true, customerId: true } } },
+      }),
+      this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } }),
+    ]);
+    const ok = new Set(consented.map((c) => c.id));
+    const lapsedIds = last.filter((r) => isLapsed(r._max.createdAt, days, now)).map((r) => r.customerId);
+    const hours = ordersByHour(
+      orders.map((o) => o.createdAt),
+      storeTimezone(store),
+    );
+    return {
+      lapsedDays: days,
+      windowDays: INSIGHTS_WINDOW_DAYS,
+      customers: last.length,
+      active: last.length - lapsedIds.length,
+      lapsed: lapsedIds.length,
+      lapsedWithConsent: lapsedIds.filter((id) => ok.has(id)).length,
+      topItems: topItems(
+        lines.map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, orderId: l.orderId, createdAt: l.order.createdAt, customerId: l.order.customerId })),
+        10,
+      ),
+      hours,
+      peakHour: peakHour(hours),
+      orders: orders.length,
     };
   }
 }

@@ -118,4 +118,33 @@ describe('Carteira de clientes e score (e2e)', () => {
     expect(ana.score).toBe(80);
     expect(ana.band).toBe('OTIMO');
   });
+
+  it('histórico com itens, o que mais pede, sumidos e resumão', async () => {
+    const ana = (await owner().get('/cardapio/carteira?busca=Ana')).body[0];
+    expect(ana.favoriteItem).toBe('Pastel de carne');
+    const d = (await owner().get(`/cardapio/carteira/${ana.id}`)).body;
+    expect(d.ordersTotal).toBe(5);
+    expect(d.orders[0].items).toEqual([{ name: 'Pastel de carne', quantity: 2 }]);
+    expect(d.topItems[0]).toMatchObject({ name: 'Pastel de carne', quantity: 6, orders: 3 });
+    expect(d.rebuy.text).toContain('Pastel de carne');
+    // Sem autorização de ofertas: não monta a mensagem.
+    expect(d.marketingConsent).toBe(false);
+    expect(d.rebuyMessage).toBeNull();
+
+    // Ana some há 40 dias e autoriza ofertas.
+    await prisma.order.updateMany({ where: { tenantId, customerId: ana.id }, data: { createdAt: new Date(Date.now() - 40 * 86_400_000) } });
+    await prisma.customer.update({ where: { id: ana.id }, data: { marketingConsent: 'GRANTED' } });
+    expect((await owner().get('/cardapio/carteira?sumidos=30')).body.map((r: { name: string }) => r.name)).toEqual(['Ana Souza']);
+    expect((await owner().get('/cardapio/carteira?sumidos=60')).body).toEqual([]);
+    expect((await owner().get(`/cardapio/carteira?produto=${ids.pastel}`)).body.map((r: { name: string }) => r.name).sort()).toEqual(['Ana Souza', 'Bruno']);
+    expect((await owner().get(`/cardapio/carteira/${ana.id}`)).body.rebuyMessage).toContain('Pastel de carne');
+
+    const s = await owner().get('/cardapio/carteira/resumo?dias=30');
+    expect(s.status).toBe(200);
+    expect(s.body).toMatchObject({ lapsedDays: 30, customers: 2, active: 1, lapsed: 1, lapsedWithConsent: 1 });
+    expect(s.body.topItems[0]).toMatchObject({ productId: ids.pastel, name: 'Pastel de carne' });
+    expect(s.body.hours).toHaveLength(24);
+    expect(s.body.peakHour).not.toBeNull();
+    expect((await waiter().get('/cardapio/carteira/resumo')).status).toBe(403);
+  });
 });
