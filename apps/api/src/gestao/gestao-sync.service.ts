@@ -5,6 +5,7 @@ import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFee
 import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
 import { StockService } from '../estoque/stock.service';
 import { writeOffReclass, type WriteOffCostLine } from '../estoque/write-off-rules';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 type Tx = Prisma.TransactionClient;
 type Payload = Record<string, unknown>;
@@ -47,7 +48,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     this.timer = setInterval(() => void this.processPending().catch((e) => this.log.error(e)), 30_000);
   }
 

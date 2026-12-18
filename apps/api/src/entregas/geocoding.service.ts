@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { configuredGeocoder, geocodeAddress } from './address-geocoding';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 @Injectable()
 export class GeocodingService implements OnModuleInit, OnModuleDestroy {
@@ -13,7 +14,7 @@ export class GeocodingService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
-    if (!configuredGeocoder()) return;
+    if (!configuredGeocoder() || !backgroundJobsEnabled()) return;
     this.timer = setInterval(() => void this.processPending().catch(() => {
       this.log.warn('Falha ao atualizar os destinos de entrega. A fila será verificada novamente.');
     }), 15_000);

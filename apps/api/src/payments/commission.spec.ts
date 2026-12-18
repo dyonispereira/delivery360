@@ -52,6 +52,13 @@ describe('comissão da Restora360', () => {
       expect(a.bodies[1].split).toEqual(a.bodies[0].split);
     });
 
+    it('split aceito avisa para limpar o alerta de split recusado', async () => {
+      let oks = 0;
+      const gw = new AsaasGateway(asaas().client, WALLET, () => undefined, () => oks++);
+      await gw.createCharge({ amountCents: 5000, method: 'PIX', description: 'P', platformFeeCents: 150, customer });
+      expect(oks).toBe(1);
+    });
+
     it('sem carteira ou sem comissão: cobrança sem split', async () => {
       const a = asaas();
       const noWallet = new AsaasGateway(a.client);
@@ -64,10 +71,12 @@ describe('comissão da Restora360', () => {
     it('Asaas recusou o split: a venda sai sem comissão e avisa', async () => {
       const a = asaas('O walletId informado não existe.');
       const errors: string[] = [];
-      const gw = new AsaasGateway(a.client, WALLET, (m) => errors.push(m));
+      let oks = 0;
+      const gw = new AsaasGateway(a.client, WALLET, (m) => errors.push(m), () => oks++);
       const r = await gw.createCharge({ amountCents: 5000, method: 'PIX', description: 'P', platformFeeCents: 150, customer });
       expect(r).toMatchObject({ externalId: 'pay_1', platformFeeCents: 0 });
       expect(errors).toEqual(['O walletId informado não existe.']);
+      expect(oks).toBe(0);
       expect(a.bodies.map((b) => 'split' in b)).toEqual([true, false]);
     });
 

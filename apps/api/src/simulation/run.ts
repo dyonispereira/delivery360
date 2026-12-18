@@ -10,6 +10,10 @@ import { PessoasService } from '../gestao/pessoas.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { seedPassword } from '../config/env';
 import { SIM_EMAIL, simulatePizzaria } from './pizzaria';
+import { disableBackgroundJobs } from '../config/background-jobs';
+
+// Script avulso: sobe os serviços só para criar a loja; filas e sincronizações ficam com a API.
+disableBackgroundJobs();
 
 async function main() {
   if (process.env.SEED_SIMULATION === 'false') return;

@@ -25,6 +25,7 @@ import {
   type Audience,
   type AutomationKind,
 } from './marketing-rules';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 const DAY = 86_400_000;
 /** Mensagem que ficou na fila mais de 3 dias (WhatsApp fora do ar) não sai mais. */
@@ -65,7 +66,7 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test' || !this.whatsapp.provider) return;
+    if (!backgroundJobsEnabled() || !this.whatsapp.provider) return;
     this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), 15_000);
   }
 

@@ -1299,6 +1299,9 @@ model PaymentAccount {
   /// Token que o Asaas manda no header asaas-access-token de cada webhook.
   webhookToken    String   @map("webhook_token")
   webhookId       String?  @map("webhook_id")
+  /// Último "split desabilitado" do Asaas: a venda saiu sem a comissão automática. Limpa quando um split passa.
+  splitError      String?   @map("split_error")
+  splitErrorAt    DateTime? @map("split_error_at")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
   tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)

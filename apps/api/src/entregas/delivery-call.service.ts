@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EntregasService } from './entregas.service';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 type Tx = Prisma.TransactionClient;
 
@@ -67,7 +68,7 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     this.timer = setInterval(() => void this.tickAll().catch((e) => this.log.error(e)), 5_000);
   }
 
