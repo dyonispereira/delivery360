@@ -329,6 +329,12 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 - **Cancelamento com causa** (`Order.cancelCause`): ao cancelar no Painel de pedidos, o dono escolhe "Do cliente" ou "Da
   loja"; devolução do motoboy (ninguém atendeu, recusou, endereço não achado) conta como do cliente; Pix/cartão vencido =
   pagamento. Só o do cliente tira ponto.
+- **Resumão e recompra** (`shared/customer-insights.ts`, `GET /cardapio/carteira/resumo?dias=`): no topo, clientes
+  ativos x sem pedir há mais de X dias (7/15/30/60/90; quantos desses aceitam ofertas), os 10 itens mais pedidos e os
+  pedidos por hora (últimos 90 dias, concluídos, fuso da loja). Clicar nos sumidos ou num item filtra a lista
+  (`?sumidos=X`, `?produto=<id>`). Cada linha mostra o que o cliente mais pede. No cliente: "O que mais pede", hora em que
+  costuma pedir, dica de recompra (favorito parado há muito tempo) e botão "Oferecer no WhatsApp" (wa.me com texto
+  pronto) só com `marketingConsent = GRANTED`. Histórico de pedidos com os itens (até 100), abrindo o detalhe do pedido.
 
 ---
 

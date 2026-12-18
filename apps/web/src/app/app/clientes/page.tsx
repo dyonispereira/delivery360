@@ -5,10 +5,15 @@ import Link from 'next/link';
 import {
   CANCEL_CAUSE_LABELS,
   COURIER_FEEDBACK_LABELS,
+  dayPart,
+  DEFAULT_LAPSED_DAYS,
   formatBRL,
+  hourLabel,
+  LAPSED_DAY_OPTIONS,
   SCORE_BAND_LABELS,
   SCORE_WEIGHT_LABELS,
   type CourierFeedbackTag,
+  type CustomerInsightsSummary,
   type CustomerScoreWeights,
   type CustomerWalletDetail,
   type CustomerWalletRow,
@@ -18,6 +23,7 @@ import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
 import { useCurrentTenant } from '../tenant-context';
+import { OrderDetailModal } from '../pedidos/order-detail';
 
 const BAND_TONE: Record<ScoreBand, 'green' | 'zinc' | 'amber' | 'red'> = { OTIMO: 'green', BOM: 'zinc', ATENCAO: 'amber', RISCO: 'red' };
 const BAND_BG: Record<ScoreBand, string> = { OTIMO: 'bg-emerald-500', BOM: 'bg-sky-500', ATENCAO: 'bg-amber-500', RISCO: 'bg-red-500' };
@@ -31,6 +37,7 @@ const STATUS: Record<string, string> = {
   CANCELLED: 'Cancelado',
 };
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: storeTz() }) : '—');
+const daysAgo = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
 const phoneBR = (p: string) => (p.length === 11 ? `(${p.slice(0, 2)}) ${p.slice(2, 7)}-${p.slice(7)}` : p.length === 10 ? `(${p.slice(0, 2)}) ${p.slice(2, 6)}-${p.slice(6)}` : p);
 
 /**
@@ -45,18 +52,24 @@ export default function ClientesPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [showWeights, setShowWeights] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [days, setDays] = useState<number>(DEFAULT_LAPSED_DAYS);
+  /** Filtros vindos do resumão: só os sumidos e/ou quem pede um item. */
+  const [onlyLapsed, setOnlyLapsed] = useState(false);
+  const [product, setProduct] = useState<{ id: string; name: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
       const qs = new URLSearchParams();
       if (search.trim()) qs.set('busca', search.trim());
       if (band) qs.set('faixa', band);
+      if (onlyLapsed) qs.set('sumidos', String(days));
+      if (product) qs.set('produto', product.id);
       setRows(await api<CustomerWalletRow[]>(`/cardapio/carteira?${qs}`, { tenant: true }));
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [search, band]);
+  }, [search, band, onlyLapsed, days, product]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 250);
@@ -86,6 +99,29 @@ export default function ClientesPage() {
         </button>
       </div>
       {showWeights && <WeightsForm onSaved={() => void load()} />}
+
+      <Summary
+        days={days}
+        setDays={setDays}
+        onLapsed={() => setOnlyLapsed(true)}
+        onProduct={(p) => setProduct(p)}
+      />
+
+      {(onlyLapsed || product) && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-zinc-500">Mostrando:</span>
+          {onlyLapsed && (
+            <button type="button" className="rounded-full bg-amber-100 px-3 py-1 font-medium text-amber-900" onClick={() => setOnlyLapsed(false)}>
+              Sem pedir há mais de {days} dias ✕
+            </button>
+          )}
+          {product && (
+            <button type="button" className="rounded-full bg-orange-100 px-3 py-1 font-medium text-orange-900" onClick={() => setProduct(null)}>
+              Quem pede {product.name} ✕
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <input className="input max-w-xs" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -131,6 +167,7 @@ export default function ClientesPage() {
                       <td className="min-w-40 px-3 py-2">
                         <b>{r.name}</b>
                         <span className="block whitespace-nowrap text-xs text-zinc-500">{phoneBR(r.phone)}</span>
+                        {r.favoriteItem && <span className="block text-xs text-orange-800">Mais pede: {r.favoriteItem}</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2">
                         <ScoreBadge score={r.score} band={r.band} />
@@ -140,7 +177,10 @@ export default function ClientesPage() {
                         {formatBRL(r.spentCents)}
                         {r.completedOrders > 0 && <span className="block text-xs text-zinc-500">média {formatBRL(r.avgTicketCents)}</span>}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2">{date(r.lastOrderAt)}</td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {date(r.lastOrderAt)}
+                        {r.lastOrderAt && <span className="block text-xs text-zinc-500">há {daysAgo(r.lastOrderAt)} dia(s)</span>}
+                      </td>
                       <td className="space-x-1 px-3 py-2">
                         {r.customerCancels > 0 && <Badge tone="red">{r.customerCancels} cancel.</Badge>}
                         {r.complaints > 0 && <Badge tone="amber">{r.complaints} reclam.</Badge>}
@@ -174,6 +214,8 @@ function ScoreBadge({ score, band }: { score: number; band: ScoreBand }) {
 function CustomerDetail({ id }: { id: string }) {
   const [d, setD] = useState<CustomerWalletDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [allOrders, setAllOrders] = useState(false);
+  const [orderId, setOrderId] = useState<string | null>(null);
   useEffect(() => {
     api<CustomerWalletDetail>(`/cardapio/carteira/${id}`, { tenant: true })
       .then(setD)
@@ -210,6 +252,38 @@ function CustomerDetail({ id }: { id: string }) {
             {d.customerCancels} cliente · {d.storeCancels} loja
           </b>
         </div>
+      </div>
+
+      <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3">
+        <p className="mb-1 text-sm font-semibold">O que mais pede{d.peakHour !== null ? <span className="font-normal text-zinc-600"> · costuma pedir das {hourLabel(d.peakHour)}</span> : null}</p>
+        {d.topItems.length === 0 ? (
+          <p className="text-sm text-zinc-500">Ainda sem pedido concluído.</p>
+        ) : (
+          <ul className="space-y-0.5 text-sm">
+            {d.topItems.map((t) => (
+              <li key={t.key}>
+                {t.name}
+                <span className="block text-xs text-zinc-600">
+                  {t.quantity} un · {t.orders} pedido(s) · último em {date(t.lastAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {d.rebuy && <p className="mt-2 text-sm text-orange-900">💡 {d.rebuy.text}</p>}
+        {d.rebuy &&
+          (d.rebuyMessage ? (
+            <a
+              className="btn-primary mt-2 inline-block text-sm"
+              target="_blank"
+              rel="noreferrer"
+              href={`https://wa.me/55${d.phone}?text=${encodeURIComponent(d.rebuyMessage)}`}
+            >
+              Oferecer {d.rebuy.item} no WhatsApp
+            </a>
+          ) : (
+            <p className="mt-1 text-xs text-zinc-500">Este cliente não autorizou receber ofertas no WhatsApp, então a oferta não aparece aqui.</p>
+          ))}
       </div>
 
       <div>
@@ -249,26 +323,152 @@ function CustomerDetail({ id }: { id: string }) {
       )}
 
       <div>
-        <p className="mb-1 text-sm font-semibold">Últimos pedidos</p>
-        <ul className="divide-y divide-zinc-100 text-sm">
-          {d.orders.map((o) => (
-            <li key={o.id} className="flex items-center justify-between gap-2 py-1.5">
-              <span>
-                #{o.number} · {date(o.createdAt)} · {o.origin}
-                {o.status === 'CANCELLED' && (
-                  <span className="block text-xs text-red-700">
-                    Cancelado{o.cancelCause ? ` · ${CANCEL_CAUSE_LABELS[o.cancelCause]}` : ''}
-                    {o.cancelNote ? ` · ${o.cancelNote}` : ''}
+        <p className="mb-1 text-sm font-semibold">Histórico de pedidos ({d.ordersTotal})</p>
+        {d.orders.length === 0 ? (
+          <p className="text-sm text-zinc-500">Nenhum pedido ainda.</p>
+        ) : (
+          <ul className="divide-y divide-zinc-100 text-sm">
+            {(allOrders ? d.orders : d.orders.slice(0, 8)).map((o) => (
+              <li key={o.id}>
+                <button type="button" className="flex w-full items-start justify-between gap-2 py-1.5 text-left hover:bg-zinc-50" onClick={() => setOrderId(o.id)}>
+                  <span className="min-w-0">
+                    #{o.number} · {date(o.createdAt)} · {o.origin}
+                    {o.items.length > 0 && <span className="block truncate text-xs text-zinc-600">{o.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}</span>}
+                    {o.status === 'CANCELLED' && (
+                      <span className="block text-xs text-red-700">
+                        Cancelado{o.cancelCause ? ` · ${CANCEL_CAUSE_LABELS[o.cancelCause]}` : ''}
+                        {o.cancelNote ? ` · ${o.cancelNote}` : ''}
+                      </span>
+                    )}
                   </span>
-                )}
+                  <span className="shrink-0 text-right">
+                    {formatBRL(o.totalCents)}
+                    <span className="block text-xs text-zinc-500">{STATUS[o.status] ?? o.status}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!allOrders && d.orders.length > 8 && (
+          <button type="button" className="btn-ghost mt-1 w-full text-sm" onClick={() => setAllOrders(true)}>
+            Ver todos ({d.orders.length})
+          </button>
+        )}
+        {allOrders && d.ordersTotal > d.orders.length && <p className="mt-1 text-xs text-zinc-500">Mostrando os {d.orders.length} mais recentes.</p>}
+      </div>
+      {orderId && <OrderDetailModal orderId={orderId} canEdit={false} onClose={() => setOrderId(null)} />}
+    </div>
+  );
+}
+
+/** Resumão no topo: sumidos há mais de X dias, itens mais pedidos e horário de pico. */
+function Summary({ days, setDays, onLapsed, onProduct }: { days: number; setDays: (n: number) => void; onLapsed: () => void; onProduct: (p: { id: string; name: string }) => void }) {
+  const [s, setS] = useState<CustomerInsightsSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<CustomerInsightsSummary>(`/cardapio/carteira/resumo?dias=${days}`, { tenant: true })
+      .then((r) => {
+        setS(r);
+        setError(null);
+      })
+      .catch((e) => setError((e as Error).message));
+  }, [days]);
+  if (!s) return error ? <ErrorBox message={error} /> : <Spinner />;
+  const max = Math.max(1, ...s.hours);
+  // Mostra só das 6h às 5h do dia seguinte, sem as pontas vazias.
+  const order = [...Array.from({ length: 18 }, (_, i) => i + 6), ...Array.from({ length: 6 }, (_, i) => i)];
+  const used = order.filter((h) => s.hours[h] > 0);
+  const from = used.length ? order.indexOf(used[0]) : 0;
+  const to = used.length ? order.indexOf(used[used.length - 1]) : order.length - 1;
+  const shown = order.slice(from, to + 1);
+  return (
+    <div className="card space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Resumão</h2>
+        <label className="flex items-center gap-2 text-sm text-zinc-600">
+          Sem pedir há mais de
+          <select className="input w-auto py-1" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+            {LAPSED_DAY_OPTIONS.map((n) => (
+              <option key={n} value={n}>
+                {n} dias
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+        <div className="rounded-xl bg-zinc-50 p-3">
+          <p className="text-xs text-zinc-500">Clientes que já compraram</p>
+          <p className="text-2xl font-bold">{s.customers}</p>
+        </div>
+        <div className="rounded-xl bg-emerald-50 p-3">
+          <p className="text-xs text-emerald-800">Pediram nos últimos {s.lapsedDays} dias</p>
+          <p className="text-2xl font-bold text-emerald-800">{s.active}</p>
+        </div>
+        <button type="button" className="rounded-xl bg-amber-50 p-3 hover:ring-2 hover:ring-amber-300" onClick={onLapsed} title="Ver a lista">
+          <p className="text-xs text-amber-900">Sem pedir há mais de {s.lapsedDays} dias</p>
+          <p className="text-2xl font-bold text-amber-900">{s.lapsed}</p>
+          <p className="text-xs text-amber-800 underline">ver quem são</p>
+        </button>
+        <div className="rounded-xl bg-zinc-50 p-3">
+          <p className="text-xs text-zinc-500">Desses, aceitam ofertas</p>
+          <p className="text-2xl font-bold">{s.lapsedWithConsent}</p>
+          <p className="text-xs text-zinc-500">autorizaram no WhatsApp</p>
+        </div>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div>
+          <p className="mb-1 text-sm font-semibold">Itens mais pedidos <span className="font-normal text-zinc-500">· últimos {s.windowDays} dias</span></p>
+          {s.topItems.length === 0 ? (
+            <p className="text-sm text-zinc-500">Sem pedidos concluídos no período.</p>
+          ) : (
+            <ol className="space-y-1 text-sm">
+              {s.topItems.map((t, i) => (
+                <li key={t.key} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">
+                    {i + 1}. {t.productId ? (
+                      <button type="button" className="text-left text-[var(--brand)] underline" onClick={() => onProduct({ id: t.productId!, name: t.name })} title="Ver quem pede">
+                        {t.name}
+                      </button>
+                    ) : (
+                      t.name
+                    )}
+                  </span>
+                  <span className="shrink-0 text-xs text-zinc-600">
+                    <b className="text-sm text-zinc-900">{t.quantity}</b> un · {t.customers} cliente(s)
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {s.topItems.length > 0 && <p className="mt-1 text-xs text-zinc-500">Toque no item para ver quem pede: dá para mandar a promoção certa para cada um.</p>}
+        </div>
+        <div>
+          <p className="mb-1 text-sm font-semibold">
+            Horário que mais sai pedido
+            {s.peakHour !== null && (
+              <span className="font-normal text-zinc-600">
+                {' '}
+                · {hourLabel(s.peakHour)} ({dayPart(s.peakHour)})
               </span>
-              <span className="text-right">
-                {formatBRL(o.totalCents)}
-                <span className="block text-xs text-zinc-500">{STATUS[o.status] ?? o.status}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
+            )}
+          </p>
+          {s.orders === 0 ? (
+            <p className="text-sm text-zinc-500">Sem pedidos concluídos no período.</p>
+          ) : (
+            <div className="flex h-32 items-end gap-0.5" role="img" aria-label="Pedidos por hora">
+              {shown.map((h) => (
+                <div key={h} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
+                  <span className="text-[10px] text-zinc-500">{s.hours[h] || ''}</span>
+                  <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-[var(--brand)]' : 'bg-zinc-300'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
+                  <span className="text-[10px] text-zinc-500">{h}h</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="mt-1 text-xs text-zinc-500">{s.orders} pedidos concluídos nos últimos {s.windowDays} dias, no horário da loja.</p>
+        </div>
       </div>
     </div>
   );

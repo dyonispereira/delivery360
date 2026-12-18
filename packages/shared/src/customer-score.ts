@@ -1,3 +1,4 @@
+import type { CustomerOrderHistoryItem, RebuyHint, TopItem } from './customer-insights';
 /**
  * Carteira de clientes: score de 0 a 100 de cada cliente, com os fatores que somaram ou tiraram pontos.
  * Os pesos são da loja (Store.customerScoreWeights); vazio = o padrão abaixo.
@@ -125,11 +126,24 @@ export interface CustomerWalletRow {
   complaints: number;
   fiadoOpenCents: number;
   fiadoOverdueCents: number;
+  /** Item que o cliente mais pede (pedidos concluídos). */
+  favoriteItem: string | null;
 }
 
 export interface CustomerWalletDetail extends CustomerWalletRow {
   factors: ScoreFactor[];
   createdAt: string;
-  orders: { id: string; number: number; createdAt: string; status: string; totalCents: number; origin: string; cancelCause: CancelCause | null; cancelNote: string | null }[];
+  /** Total de pedidos do cliente (a lista traz os mais recentes). */
+  ordersTotal: number;
+  orders: { id: string; number: number; createdAt: string; status: string; totalCents: number; origin: string; cancelCause: CancelCause | null; cancelNote: string | null; items: CustomerOrderHistoryItem[] }[];
+  /** Itens mais pedidos por ele (pedidos concluídos). */
+  topItems: TopItem[];
+  rebuy: RebuyHint | null;
+  /** Hora em que ele mais pede, no fuso da loja. */
+  peakHour: number | null;
+  /** Autorizou receber ofertas no WhatsApp. */
+  marketingConsent: boolean;
+  /** Mensagem pronta da oferta do item favorito (só com autorização). */
+  rebuyMessage: string | null;
   feedbacks: { orderNumber: number; createdAt: string; courierName: string; tags: string[]; note: string | null }[];
 }
