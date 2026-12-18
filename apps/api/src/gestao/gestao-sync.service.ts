@@ -384,6 +384,44 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             data: { paymentMethod: String(p.method) as PaymentMethod },
           });
         }
+        // Parte fiada (entrega ou retirada): sai da venda paga e fica em aberto no nome do cliente, como o fiado do
+        // balcão (pdvpay:<pagamento>:sale). O fiado.pagamento baixa esse aberto quando o cliente pagar.
+        const fiadoPays = await tx.counterPayment.findMany({
+          where: { orderId: String(p.orderId), method: 'FIADO' },
+          include: { order: { select: { number: true, type: true, customerName: true } } },
+        });
+        if (!fiadoPays.length) return;
+        const sale = await tx.financialEntry.findUnique({
+          where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${String(p.orderId)}:sale` } },
+          include: { account: { select: { code: true } } },
+        });
+        if (!sale) return;
+        let moved = 0;
+        for (const pay of fiadoPays) {
+          const key = `pdvpay:${pay.id}:sale`;
+          if (await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: key } } })) continue;
+          const charge = await tx.fiadoCharge.findUnique({ where: { counterPaymentId: pay.id }, include: { customer: { select: { name: true } } } });
+          await this.upsert(tx, t, key, {
+            type: 'RECEIVABLE',
+            code: sale.account.code,
+            description: `Fiado · ${pay.order.type === 'DELIVERY' ? 'Entrega' : 'Retirada'} · pedido #${pay.order.number}`,
+            counterparty: charge?.customer.name ?? pay.order.customerName,
+            amountCents: pay.amountCents,
+            day: fromDbDate(sale.competenceDate),
+            dueDay: charge ? fromDbDate(charge.dueDate) : day,
+            status: 'OPEN',
+            source: 'cardapio',
+            paymentMethod: 'FIADO',
+            channel: 'LOJA',
+          });
+          moved += pay.amountCents;
+        }
+        if (!moved) return;
+        const left = sale.amountCents - moved;
+        await tx.financialEntry.update({
+          where: { id: sale.id },
+          data: left > 0 ? { amountCents: left } : { status: 'CANCELLED', notes: 'Virou fiado: o valor está no fiado do cliente' },
+        });
         return;
       }
       case 'pedido.reativado': {
@@ -424,6 +462,14 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
             data: { status: 'CANCELLED', notes: 'Venda do balcão cancelada' },
           });
           return;
+        }
+        // Pedido fiado (entrega/retirada): o aberto no nome do cliente sai junto (a dívida foi cancelada).
+        const fiadoPays = await tx.counterPayment.findMany({ where: { orderId: String(p.orderId), method: 'FIADO' }, select: { id: true } });
+        if (fiadoPays.length) {
+          await tx.financialEntry.updateMany({
+            where: { tenantId: t, externalKey: { in: fiadoPays.map((x) => `pdvpay:${x.id}:sale`) }, status: 'OPEN' },
+            data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
+          });
         }
         const key = `order:${String(p.orderId)}:sale`;
         const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: key } } });

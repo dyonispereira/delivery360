@@ -946,7 +946,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!staff) return store;
     // No telefone o caixa sempre recebe no local (dinheiro ou maquininha), mesmo que o cardápio online só aceite Pix.
     // Pix e cartão online seguem exigindo a conta Asaas (conferido ao criar a cobrança).
-    const methods = [...new Set<PaymentMethod>([...store.paymentMethods, 'PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'])];
+    // Fiado só pelo atendente (cliente conhecido, a dívida vai para a conta dele no PDV > Fiado).
+    const methods = [...new Set<PaymentMethod>([...store.paymentMethods, 'PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY', 'FIADO'])];
     return { ...store, isOpen: true, paymentMethods: methods };
   }
 
@@ -1005,6 +1006,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       phone,
     );
 
+    if (dto.paymentMethod === 'FIADO' && !staff) throw new BadRequestException('Forma de pagamento não aceita por esta loja.');
     const online = ONLINE_METHODS.includes(dto.paymentMethod);
     const gateway = online ? await this.payments.gatewayFor(tenantId) : null;
     const card = dto.paymentMethod === 'CREDIT_CARD';
@@ -1140,7 +1142,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               userId: staff?.userId ?? null,
               note: [
                 staff ? `Pedido por telefone${staff.name ? ` · ${staff.name}` : ''}` : null,
-                online ? 'Aguardando pagamento' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
+                online ? 'Aguardando pagamento' : dto.paymentMethod === 'FIADO' ? 'Fiado (na conta do cliente)' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
                 scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor, storeTimezone(store))}` : null,
                 checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
               ].filter(Boolean).join(' · '),
@@ -1692,6 +1694,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // Pedido com NFC-e autorizada: cancela a nota primeiro (como no PDV). Motivo curto ou recusa da SEFAZ:
     // o pedido continua de pé e o erro explica. Passado o prazo de cancelamento da nota, o pedido cancela
     // assim mesmo (ex.: entrega devolvida) e o histórico avisa que a nota continua valendo.
+    // Fiado já pago (mesmo em parte) não cancela: o dinheiro entrou no caixa. Corrija pelo PDV > Fiado.
+    if (to === 'CANCELLED' && (await this.prisma.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } }))) {
+      throw new ConflictException(`O fiado do pedido #${order.number} já recebeu pagamento. Não dá para cancelar o pedido.`);
+    }
     const nfce = to === 'CANCELLED' ? await this.fiscal.cancelForOrder(tenantId, userId, orderId, note ?? '') : 'NONE';
     const historyNote = [
       note?.trim() || null,
@@ -1703,6 +1709,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       const cancelCause = to === 'CANCELLED' ? (cause ?? causeFromDeliveryIssue(order.deliveryIssue)) : undefined;
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to, ...(to === 'CANCELLED' ? { cancelCause } : {}) } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
+      if (to === 'CANCELLED') {
+        // Pedido cancelado: a dívida do fiado some da conta do cliente (só a que não recebeu nada).
+        await tx.fiadoCharge.updateMany({ where: { orderId, paidCents: 0, status: 'OPEN' }, data: { status: 'CANCELLED' } });
+        if (await tx.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) throw new ConflictException('Este fiado acabou de receber um pagamento. Não dá para cancelar o pedido.');
+      }
       await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
       await this.audit.log(
         { tenantId, userId, action: 'order.status', entity: 'order', entityId: orderId, before: { status: order.status }, after: { status: to, note } },

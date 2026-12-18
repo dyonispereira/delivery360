@@ -268,7 +268,13 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   `FiadoPayment` idempotente). No caixa: a venda fiada aparece em "Fiado (a receber)" e não entra na gaveta; o
   recebimento entra na forma usada no caixa aberto. Financeiro: a venda fica em aberto em 1.8 (sem taxa); cada
   recebimento (`fiado.pagamento`) vira um lançamento pago (competência da venda, caixa no dia do pagamento) e o aberto
-  diminui. Venda com parte paga não cancela. Só no balcão (totem e telefone recusam). NFC-e: tPag 05 (crédito loja).
+  diminui. Venda com parte paga não cancela. Totem e site recusam. NFC-e: tPag 05 (crédito loja).
+- **Fiado na entrega/retirada por telefone:** no pedido por telefone, "Pagar na entrega" tem a opção "Fiado (anotar na
+  conta do cliente)" com vencimento opcional: a dívida já entra no PDV > Fiado no nome do cliente do pedido (limite
+  conferido antes de criar o pedido) e o motoboy vê "Fiado: não cobrar". Na prestação de contas ("Receber") também dá
+  para lançar no fiado (cliente não pagou na porta), sozinho ou junto com outra forma. Financeiro (`pedido.recebido_no_local`):
+  a parte fiada sai da venda paga (`order:<id>:sale`) e fica em aberto em `pdvpay:<pagamento>:sale`, com o vencimento;
+  o `fiado.pagamento` baixa como no balcão. Cancelar o pedido cancela a dívida (com parte paga, não cancela).
 - **Pedido por telefone (PR #147):** no Vender, o atendente escolhe Balcão (atalho de sempre), Telefone · Retirada ou
   Telefone · Entrega. Origem (`Order.viaPhone` → "Telefone") e modalidade (`type` PICKUP/DELIVERY) são separadas.
   Usa o mesmo caminho do pedido do cardápio (`createPublicOrder(..., staff)`): preço, taxa por bairro/distância, cupom,
