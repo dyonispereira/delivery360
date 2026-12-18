@@ -35,3 +35,4 @@ export * from './fiado';
 export * from './customer-score';
 export * from './courier-notice';
 export * from './delivery-call';
+export * from './delivery-chat';

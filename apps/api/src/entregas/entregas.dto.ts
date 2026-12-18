@@ -95,3 +95,8 @@ export class CourierNoticeDto {
   /** Mandar também no WhatsApp dos motoboys (pelo número da loja). */
   @IsOptional() @IsBoolean() whatsapp?: boolean;
 }
+
+/** Mensagem do chat da entrega (motoboy ou cliente). O texto é limpo e cortado na regra do shared. */
+export class ChatMessageDto {
+  @IsString() @MaxLength(1000) text: string;
+}

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { PaymentMethod } from '@prisma/client';
-import { paymentSituation, pdvPayLabel, PdvPaymentError, phoneOrderMissing, settlePayments, usesZones, zoneCity } from '@delivery360/shared';
+import { addDaysToDay, checkFiadoLimit, FIADO_DEFAULT_DAYS, FiadoError, fiadoOpenCents, localDay, paymentSituation, pdvPayLabel, PdvPaymentError, phoneOrderMissing, settlePayments, storeTimezone, usesZones, zoneCity } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
@@ -69,7 +69,7 @@ export class PdvPhoneService {
       zones: usesZones(store.deliveryFeeMode) ? zones.map((z) => ({ ...z, city: zoneCity(z, store.city) })) : [],
       // Pagar agora (Pix ou link do cartão) só com a conta Asaas ligada. Pagar no local sempre: o caixa recebe
       // dinheiro e maquininha, mesmo que o cardápio online da loja não ofereça essas formas.
-      methods: (['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY'] as PaymentMethod[]).filter((m) => (online(m) ? !!gateway : true)),
+      methods: (['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY', 'CARD_ON_DELIVERY', 'FIADO'] as PaymentMethod[]).filter((m) => (online(m) ? !!gateway : true)),
       requiresDocument: !!gateway?.requiresDocument,
     };
   }
@@ -77,7 +77,9 @@ export class PdvPhoneService {
   /** Prévia da conta (itens, desconto, taxa e total) antes de confirmar. Trocar a modalidade recalcula. */
   async quote(tenantId: string, userId: string, dto: PhoneQuoteDto) {
     const slug = await this.slug(tenantId);
-    return this.orders.quotePublicOrder(slug, { ...dto, zoneId: dto.address?.zoneId, items: dto.items }, undefined, await this.staff(userId));
+    // Fiado não muda a conta: a prévia sai como pagar no local.
+    const paymentMethod = dto.paymentMethod === 'FIADO' ? 'CASH_ON_DELIVERY' : dto.paymentMethod;
+    return this.orders.quotePublicOrder(slug, { ...dto, paymentMethod, zoneId: dto.address?.zoneId, items: dto.items }, undefined, await this.staff(userId));
   }
 
   /** Cliente que já pediu: nome, CPF e o último endereço de entrega (o atendente confirma antes de usar). */
@@ -129,6 +131,16 @@ export class PdvPhoneService {
     }
     const slug = await this.slug(tenantId);
     const staff = await this.staff(userId);
+    // Fiado: confere vencimento e limite antes de lançar (o pedido nem entra se passar do limite).
+    if (dto.paymentMethod === 'FIADO') {
+      await this.fiadoDueDate(tenantId, dto.fiadoDueDate);
+      const phone = normalizePhone(dto.customer.phone);
+      const customer = phone ? await this.prisma.customer.findUnique({ where: { tenantId_phone: { tenantId, phone } }, select: { id: true, creditLimitCents: true } }) : null;
+      if (customer?.creditLimitCents != null) {
+        const quote = await this.quote(tenantId, userId, { type: dto.type, items: dto.items, address: dto.address, paymentMethod: 'CASH_ON_DELIVERY', phone: dto.customer.phone, couponCode: dto.couponCode });
+        await this.checkLimit(this.prisma, tenantId, customer, (quote as { totalCents: number }).totalCents);
+      }
+    }
     const tracking = await this.orders.createPublicOrder(
       slug,
       {
@@ -146,6 +158,13 @@ export class PdvPhoneService {
     );
     const order = await this.prisma.order.findUniqueOrThrow({ where: { trackingCode: tracking.trackingCode }, select: { id: true } });
     await this.audit.log({ tenantId, userId, action: 'pdv.phone_order', entity: 'order', entityId: order.id, after: { number: tracking.number, type: dto.type, paymentMethod: dto.paymentMethod, totalCents: tracking.totalCents } });
+    // Fiado: a dívida já vai para a conta do cliente (PDV > Fiado). Repetição da mesma tela não lança de novo.
+    // Se falhar aqui, o pedido fica "a receber" e o caixa lança o fiado pelo "Receber".
+    if (dto.paymentMethod === 'FIADO') {
+      await this.receive(tenantId, userId, order.id, { payments: [{ key: 'FIADO', amountCents: tracking.totalCents }], fiadoDueDate: dto.fiadoDueDate }).catch((e) => {
+        if (!(e instanceof ConflictException && /já foi recebido/.test(e.message))) this.log.warn(`Fiado do pedido ${tracking.number} não lançado: ${(e as Error).message}`);
+      });
+    }
     return { orderId: order.id, ...tracking };
   }
 
@@ -210,8 +229,9 @@ export class PdvPhoneService {
       document = normalizeDocument(dto.document);
       if (!document) throw new BadRequestException('CPF/CNPJ inválido. Confira os números.');
     }
-    // Fiado só na venda do balcão (precisa do cliente e do vencimento).
-    if (dto.payments.some((p) => p.key === 'FIADO')) throw new BadRequestException('Fiado só na venda do balcão.');
+    // Fiado: a parte fiada fica na conta do cliente do pedido, com vencimento (padrão 30 dias).
+    const wantsFiado = dto.payments.some((p) => p.key === 'FIADO');
+    const fiadoDue = wantsFiado ? await this.fiadoDueDate(tenantId, dto.fiadoDueDate) : null;
     let settled;
     try {
       settled = settlePayments(order.totalCents, dto.payments);
@@ -220,8 +240,9 @@ export class PdvPhoneService {
       throw e;
     }
     const byMethod = new Map<string, number>();
-    for (const p of settled) byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + p.amountCents);
-    const main = [...byMethod.entries()].sort((a, b) => b[1] - a[1])[0][0] as PaymentMethod;
+    // A forma da venda paga é a do que entrou de fato; o fiado fica à parte (só tudo fiado = FIADO).
+    for (const p of settled) if (p.method !== 'FIADO') byMethod.set(p.method, (byMethod.get(p.method) ?? 0) + p.amountCents);
+    const main = ([...byMethod.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'FIADO') as PaymentMethod;
     const who = (await this.staff(userId)).name;
     const courier = order.type === 'DELIVERY' ? order.batch?.courier.name ?? null : null;
     const label = courier ? `Motoboy ${courier.split(' ')[0]}` : null;
@@ -230,9 +251,16 @@ export class PdvPhoneService {
       const session = await this.pdv.lockOpen(tx, tenantId);
       const { count } = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
       if (!count) throw new ConflictException('Este pedido acabou de ser recebido em outra tela.');
-      await tx.counterPayment.createMany({
-        data: settled.map((p) => ({ tenantId, orderId, sessionId: session.id, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label ?? label })),
-      });
+      for (const p of settled) {
+        const pay = await tx.counterPayment.create({
+          data: { tenantId, orderId, sessionId: session.id, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label ?? label },
+        });
+        if (p.method === 'FIADO') {
+          const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { id: true, creditLimitCents: true } });
+          await this.checkLimit(tx, tenantId, customer, p.amountCents);
+          await tx.fiadoCharge.create({ data: { tenantId, customerId: customer.id, orderId, counterPaymentId: pay.id, amountCents: p.amountCents, dueDate: new Date(`${fiadoDue}T00:00:00Z`) } });
+        }
+      }
       if (document !== order.customerDocument) await tx.order.update({ where: { id: orderId }, data: { customerDocument: document } });
       const what = settled.map((p) => `${pdvPayLabel(p.method, p.cardKind)} ${brl(p.amountCents)}${p.changeCents ? ` (troco ${brl(p.changeCents)})` : ''}`).join(' + ');
       await tx.orderStatusHistory.create({
@@ -260,6 +288,27 @@ export class PdvPhoneService {
       fiscalError,
       receipt: await this.fiscal.receipt(tenantId, orderId),
     };
+  }
+
+  /** Vencimento do fiado (AAAA-MM-DD, no fuso da loja): o informado ou daqui a 30 dias; nunca antes de hoje. */
+  private async fiadoDueDate(tenantId: string, raw?: string) {
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } });
+    const today = localDay(new Date(), storeTimezone(store));
+    const due = raw || addDaysToDay(today, FIADO_DEFAULT_DAYS);
+    if (due < today) throw new BadRequestException('O vencimento do fiado não pode ser antes de hoje.');
+    return due;
+  }
+
+  /** Limite do fiado do cliente (vazio = sem limite). */
+  private async checkLimit(db: Pick<PrismaService, 'fiadoCharge'>, tenantId: string, customer: { id: string; creditLimitCents: number | null }, newCents: number) {
+    if (customer.creditLimitCents == null) return;
+    const open = await db.fiadoCharge.findMany({ where: { tenantId, customerId: customer.id, status: 'OPEN' }, select: { amountCents: true, paidCents: true } });
+    try {
+      checkFiadoLimit(open.reduce((s, c) => s + fiadoOpenCents({ ...c, id: '', dueDate: '' }), 0), newCents, customer.creditLimitCents);
+    } catch (e) {
+      if (e instanceof FiadoError) throw new BadRequestException(e.message);
+      throw e;
+    }
   }
 
   /**

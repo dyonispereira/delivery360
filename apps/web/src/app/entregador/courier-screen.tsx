@@ -6,6 +6,7 @@ import { ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
 import { InstallCourier } from './install-courier';
+import { CourierChatButtons, type CourierChatInfo } from './courier-chat';
 import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gate';
 import { setStoreTz, storeTz } from '@/lib/timezone';
 import { COURIER_NOTICE_ICONS, COURIER_NOTICE_LABELS, OUT_OF_ORDER_REASONS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
@@ -57,6 +58,8 @@ interface CourierOrder {
   stageSince?: string;
   /** Itens e quantidades para conferir na retirada. */
   items?: { name: string; quantity: number; notes: string | null; options: { name: string }[] }[];
+  /** Chat da entrega com o cliente (abre na retirada). */
+  chat?: CourierChatInfo;
 }
 interface CourierView {
   serverTime?: string;
@@ -76,6 +79,7 @@ interface CourierView {
 function toCollect(o: CourierOrder): { text: string; tone: string } {
   if (o.payment) {
     const p = o.payment;
+    if (p.paid && o.paymentMethod === 'FIADO') return { text: 'Fiado: não cobrar (fica na conta do cliente).', tone: 'bg-sky-100 text-sky-900' };
     if (p.paid) return { text: 'Pago. Não cobrar.', tone: 'bg-emerald-100 text-emerald-900' };
     if (!p.toCollectCents) return { text: `${p.label}. Não cobrar: fale com a loja.`, tone: 'bg-zinc-100 text-zinc-800' };
     const how = o.paymentMethod === 'CASH_ON_DELIVERY' ? 'em dinheiro' : 'na maquininha (cartão ou Pix)';
@@ -431,6 +435,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
                   <span className="block truncate text-sm font-bold">#{o.number} · {o.customerName}</span>
                   <span className="block truncate text-xs text-zinc-600">{street || o.deliveryZoneName || 'Endereço não informado'}</span>
                 </span>
+                {!!o.chat?.unread && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">💬 {o.chat.unread}</span>}
                 <span className="text-xs font-semibold text-zinc-600">{expanded ? 'Fechar' : 'Detalhes'}</span>
               </button>
             )}
@@ -468,6 +473,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
                   <Icon name="map" className="h-4 w-4 text-orange-500" /> Waze
                 </a>
               </div>}
+              <CourierChatButtons client={client} orderId={o.id} chat={o.chat} customerName={o.customerName} onChanged={load} />
               <div className="grid grid-cols-1 gap-2">
                 <button className="btn-primary rounded-2xl py-4 text-base" disabled={o.locked} onClick={() => setConfirming(o)}>
                   {o.locked ? 'Código bloqueado' : <><Icon name="check" className="h-5 w-5" strokeWidth={2.6} /> Confirmar entrega</>}

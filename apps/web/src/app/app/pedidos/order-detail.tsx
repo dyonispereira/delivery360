@@ -21,6 +21,7 @@ import type { Receipt } from '@delivery360/shared';
 import type { BoardOrder } from './board';
 import { ChannelTag } from './channel-tag';
 import { storeTz } from '@/lib/timezone';
+import { StoreChatLog } from '@/components/delivery-chat';
 
 interface OrderDetail extends BoardOrder {
   deliveredAt: string | null;
@@ -147,6 +148,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
               ))}
             </div>
           )}
+          <StoreChatLog orderId={o.id} />
         </section>
       )}
 

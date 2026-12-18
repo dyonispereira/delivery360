@@ -8,6 +8,7 @@ import { ErrorBox, Spinner } from '@/components/ui';
 import { LiveMap } from '@/components/live-map';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
 import { LoyaltyOrderCard } from '@/components/loyalty';
+import { CustomerDeliveryChat } from '@/components/delivery-chat';
 import { setStoreTz, storeTz } from '@/lib/timezone';
 
 const DELIVERY_STEPS: OrderStatus[] = ['PAID', 'IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY', 'COMPLETED'];
@@ -184,6 +185,8 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           order.status !== 'AWAITING_PAYMENT' && <p className="mt-4 text-sm text-zinc-500">Tempo estimado: cerca de {order.store.estimatedMinutes} minutos.</p>
         )}
       </section>
+
+      {order.type === 'DELIVERY' && order.status === 'OUT_FOR_DELIVERY' && <CustomerDeliveryChat code={code} />}
 
       {order.map && (
         <section className="card space-y-2">

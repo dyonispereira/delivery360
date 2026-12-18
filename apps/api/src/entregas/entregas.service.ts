@@ -12,7 +12,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, gpsDeliveryOrder } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
@@ -447,7 +447,7 @@ export class EntregasService {
           orders: {
             where: { status: { not: 'CANCELLED' } },
             select: {
-              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true,
+              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true,
               payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
               items: pickupItems,
               statusHistory: { where: { status: { in: ['IN_PREPARATION', 'READY'] } }, orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
@@ -457,6 +457,9 @@ export class EntregasService {
         },
       }),
     ]);
+    // Chat da entrega: mensagens do cliente ainda não vistas, por pedido.
+    const unread = await unreadChat(this.prisma, batches.flatMap((b) => b.orders.map((o) => o.id)));
+    const fix = { lat: courier.lastLat, lng: courier.lastLng, at: courier.lastLocationAt };
     return {
       serverTime: new Date(),
       courier: { name: courier.name },
@@ -471,8 +474,14 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, ...o }) => ({
           ...o,
+          // Chat com o cliente: abre na retirada; "near" destaca o "Cheguei" quando o GPS está na porta.
+          chat: {
+            open: chatOpen(o.status),
+            unread: unread[o.id] ?? 0,
+            near: chatOpen(o.status) ? (nearAddress(fix, { lat: destinationLat, lng: destinationLng })?.near ?? false) : false,
+          },
           stageSince: stageSince({ ...o, statusHistory }),
           phoneHint: maskPhone(customerPhone),
           // Pedido por telefone: o motoboy vê o número inteiro para ligar, só depois de retirar.
@@ -808,3 +817,14 @@ export function assertCallBatchChange(batch: { callId: string | null } | null, s
 
 /** Sinal interno: a retirada mudou no meio da transação; confere de novo. */
 class RetryPickup extends Error {}
+
+/** Mensagens do cliente no chat da entrega que o motoboy ainda não viu, por pedido. */
+async function unreadChat(prisma: PrismaService, orderIds: string[]): Promise<Record<string, number>> {
+  if (!orderIds.length) return {};
+  const rows = await prisma.deliveryChatMessage.groupBy({
+    by: ['orderId'],
+    where: { orderId: { in: orderIds }, sender: 'CUSTOMER', readAt: null },
+    _count: { _all: true },
+  });
+  return Object.fromEntries(rows.map((r) => [r.orderId, r._count._all]));
+}

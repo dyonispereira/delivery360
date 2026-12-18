@@ -268,7 +268,13 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   `FiadoPayment` idempotente). No caixa: a venda fiada aparece em "Fiado (a receber)" e não entra na gaveta; o
   recebimento entra na forma usada no caixa aberto. Financeiro: a venda fica em aberto em 1.8 (sem taxa); cada
   recebimento (`fiado.pagamento`) vira um lançamento pago (competência da venda, caixa no dia do pagamento) e o aberto
-  diminui. Venda com parte paga não cancela. Só no balcão (totem e telefone recusam). NFC-e: tPag 05 (crédito loja).
+  diminui. Venda com parte paga não cancela. Totem e site recusam. NFC-e: tPag 05 (crédito loja).
+- **Fiado na entrega/retirada por telefone:** no pedido por telefone, "Pagar na entrega" tem a opção "Fiado (anotar na
+  conta do cliente)" com vencimento opcional: a dívida já entra no PDV > Fiado no nome do cliente do pedido (limite
+  conferido antes de criar o pedido) e o motoboy vê "Fiado: não cobrar". Na prestação de contas ("Receber") também dá
+  para lançar no fiado (cliente não pagou na porta), sozinho ou junto com outra forma. Financeiro (`pedido.recebido_no_local`):
+  a parte fiada sai da venda paga (`order:<id>:sale`) e fica em aberto em `pdvpay:<pagamento>:sale`, com o vencimento;
+  o `fiado.pagamento` baixa como no balcão. Cancelar o pedido cancela a dívida (com parte paga, não cancela).
 - **Pedido por telefone (PR #147):** no Vender, o atendente escolhe Balcão (atalho de sempre), Telefone · Retirada ou
   Telefone · Entrega. Origem (`Order.viaPhone` → "Telefone") e modalidade (`type` PICKUP/DELIVERY) são separadas.
   Usa o mesmo caminho do pedido do cardápio (`createPublicOrder(..., staff)`): preço, taxa por bairro/distância, cupom,
@@ -300,6 +306,19 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 - **Cadastro:** "Editar cadastro" no card do motoboy (dono e gerente): nome, celular, placa, moto, chave Pix do repasse,
   valor por entrega e observação interna (o funcionário não vê Pix nem observação). CPF e senha do app seguem em
   "App Restora360 Motoboy".
+
+### Chat da entrega (motoboy ↔ cliente)
+- Abre quando o motoboy confirma a retirada e fecha na entrega ou no cancelamento (regra `shared/delivery-chat.ts`,
+  `entregas/delivery-chat.service.ts`, tabela `DeliveryChatMessage`).
+- App do motoboy: "Chat com o cliente" no cartão (com o número de mensagens novas). Com o GPS a até 200 m do endereço
+  (sinal de até 3 min), aparece "Cheguei · avisar o cliente", que manda a mensagem pronta e abre a conversa. Respostas
+  rápidas dos dois lados; até 300 caracteres e 40 mensagens por lado por pedido.
+- Cliente: card "Fale com o entregador" na página do pedido (`/pedido/<código>`), com aviso "chegou na frente do seu
+  endereço". Mensagem do motoboy também vai ao WhatsApp do cliente pelo número da loja, com o link para responder (só
+  pedidos do próprio cardápio/telefone; no máximo um aviso a cada 3 min; nunca trava o chat).
+- Loja: a conversa aparece no detalhe do pedido (só leitura), com o resultado do aviso no WhatsApp.
+- Rotas: `GET/POST /public/courier/:token/orders/:id/chat`, `/public/courier-app/couriers/:id/orders/:id/chat`,
+  `GET/POST /public/orders/:code/chat`, `GET /entregas/orders/:id/chat`.
 
 ### Carteira de clientes (`/app/clientes`, dono e gerente)
 - Lista quem já comprou (ou tem fiado): pedidos concluídos, quanto gastou, ticket médio, último pedido e alertas

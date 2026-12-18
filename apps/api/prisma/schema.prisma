@@ -964,6 +964,7 @@ model Order {
   payments                Payment[]
   channelLink             ChannelOrderLink?
   deliveryAttempts        DeliveryAttempt[]
+  chatMessages            DeliveryChatMessage[]
   tip                     Tip?
   /// PDV: CPF ou CNPJ na nota (só números).
   customerDocument        String?              @map("customer_document")
@@ -1617,6 +1618,29 @@ model DeliveryAttempt {
   @@index([courierId, createdAt])
   @@index([tenantId, createdAt])
   @@map("delivery_attempts")
+}
+
+/// Chat da entrega: motoboy e cliente trocam mensagens com o pedido a caminho (regra em shared/delivery-chat.ts).
+model DeliveryChatMessage {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  orderId    String    @map("order_id") @db.Uuid
+  /// COURIER ou CUSTOMER.
+  sender     String
+  courierId  String?   @map("courier_id") @db.Uuid
+  /// Primeiro nome de quem escreveu (motoboy ou cliente), para a loja ler depois.
+  senderName String    @map("sender_name")
+  body       String
+  /// Quando o outro lado viu (abriu o chat).
+  readAt     DateTime? @map("read_at")
+  /// Mensagem do motoboy que saiu também no WhatsApp do cliente (SENT, NO_WHATSAPP, FAILED; vazio = não tentou).
+  whatsapp   String?
+  createdAt  DateTime  @default(now()) @map("created_at")
+  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([tenantId, createdAt])
+  @@map("delivery_chat_messages")
 }
 
 /// Gorjeta do cliente para o motoboy. Entra no caixa do restaurante, que repassa ao motoboy como prêmio.

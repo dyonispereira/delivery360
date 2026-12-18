@@ -19,12 +19,14 @@ export const PHONE_PAY_OPTIONS: Record<PhonePayMoment, { method: PaymentMethod; 
   ON_SITE: [
     { method: 'CASH_ON_DELIVERY', label: 'Dinheiro' },
     { method: 'CARD_ON_DELIVERY', label: 'Cartão ou Pix na maquininha' },
+    { method: 'FIADO', label: 'Fiado (anotar na conta do cliente)' },
   ],
 };
 
 /** Texto do botão que fecha o atendimento. */
-export function phoneOrderAction(type: PhoneOrderType, moment: PhonePayMoment): string {
+export function phoneOrderAction(type: PhoneOrderType, moment: PhonePayMoment, method?: PaymentMethod): string {
   if (moment === 'NOW') return 'Gerar cobrança';
+  if (method === 'FIADO') return 'Registrar pedido no fiado';
   return type === 'DELIVERY' ? 'Registrar pedido e cobrar na entrega' : 'Registrar pedido e cobrar na retirada';
 }
 
@@ -101,6 +103,10 @@ export function paymentSituation(o: PaymentSituationInput): PaymentSituation {
     FIADO: 'Fiado',
     APP_ONLINE: 'Pago no app',
   }[o.paymentMethod];
+  // Fiado: a dívida fica na conta do cliente; ninguém cobra na porta nem no balcão.
+  if (o.paymentMethod === 'FIADO') {
+    return { paid: true, label: 'Fiado: não cobrar (fica na conta do cliente)', toCollectCents: 0, changeCents: 0, methodLabel };
+  }
   const onlineConfirmed = ONLINE.includes(o.paymentMethod) && !!o.orderStatus && o.orderStatus !== 'AWAITING_PAYMENT' && o.orderStatus !== 'CANCELLED';
   if (o.paymentMethod === 'APP_ONLINE' || o.paymentStatus === 'PAID' || onlineConfirmed) {
     return { paid: true, label: 'Pago', toCollectCents: 0, changeCents: 0, methodLabel };

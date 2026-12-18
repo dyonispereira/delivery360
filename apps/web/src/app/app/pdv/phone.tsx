@@ -132,6 +132,7 @@ export function PhoneCheckout({
   const [moment, setMoment] = useState<PhonePayMoment>('ON_SITE');
   const [method, setMethod] = useState<PaymentMethod>('CASH_ON_DELIVERY');
   const [changeFor, setChangeFor] = useState('');
+  const [fiadoDue, setFiadoDue] = useState('');
   const [geo, setGeo] = useState<SharedPoint | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -278,6 +279,7 @@ export function PhoneCheckout({
           items,
           paymentMethod: method,
           changeForCents: method === 'CASH_ON_DELIVERY' && changeFor.trim() ? changeCents ?? undefined : undefined,
+          fiadoDueDate: method === 'FIADO' && fiadoDue ? fiadoDue : undefined,
           couponCode: coupon.trim() || undefined,
           notes: notes.trim() || undefined,
         },
@@ -468,6 +470,15 @@ export function PhoneCheckout({
             <input className="input" inputMode="decimal" placeholder="50,00" value={changeFor} onChange={(e) => setChangeFor(e.target.value)} />
           </label>
         )}
+        {method === 'FIADO' && (
+          <div className="space-y-1">
+            <label className="block max-w-xs">
+              <span className="label">Vencimento do fiado (opcional)</span>
+              <input className="input" type="date" value={fiadoDue} onChange={(e) => setFiadoDue(e.target.value)} />
+            </label>
+            <p className="text-xs text-zinc-500">Sem data, vence em 30 dias. A dívida vai para PDV &gt; Fiado no nome do cliente e o motoboy não cobra na entrega.</p>
+          </div>
+        )}
         {moment === 'NOW' && <p className="text-xs text-zinc-500">O pedido só vai para a cozinha quando o pagamento for confirmado. O link mandado não conta como pago.</p>}
       </fieldset>
 
@@ -503,7 +514,7 @@ export function PhoneCheckout({
       {missing.length > 0 && <p className="text-sm text-amber-700">Falta: {missing.join(', ')}.</p>}
       <ErrorBox message={error} />
       <button className="btn-primary w-full py-3 text-base" disabled={saving || missing.length > 0 || !quote || quote.zonePending} onClick={submit}>
-        {saving ? 'Registrando...' : `${phoneOrderAction(type, moment)}${quote ? ` · ${formatBRL(quote.totalCents)}` : ''}`}
+        {saving ? 'Registrando...' : `${phoneOrderAction(type, moment, method)}${quote ? ` · ${formatBRL(quote.totalCents)}` : ''}`}
       </button>
     </div>
   );
@@ -642,7 +653,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
               <div className="text-right">
                 <p className="font-semibold">{formatBRL(o.totalCents)}</p>
                 <p className={`text-xs font-semibold ${o.payment.paid ? 'text-emerald-700' : 'text-amber-700'}`}>
-                  {o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
+                  {o.paymentMethod === 'FIADO' && o.payment.paid ? 'Fiado · na conta do cliente' : o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
                 </p>
               </div>
             </div>
@@ -683,6 +694,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
   const [key, setKey] = useState<PdvPayKey>(row.paymentMethod === 'CASH_ON_DELIVERY' ? 'CASH' : 'DEBIT');
   const [received, setReceived] = useState(row.changeForCents ? (row.changeForCents / 100).toFixed(2).replace('.', ',') : '');
   const [receipt, setReceipt] = useState<'NAO_FISCAL' | 'NFCE'>('NAO_FISCAL');
+  const [fiadoDue, setFiadoDue] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const receivedCents = parseBRL(received);
@@ -696,7 +708,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
       const r = await api<{ receipt: Receipt; fiscalError: string | null }>(`/cardapio/pdv/telefone/pedidos/${row.id}/receber`, {
         method: 'POST',
         tenant: true,
-        body: { payments: [{ key, amountCents: row.totalCents, ...(key === 'CASH' && receivedCents ? { receivedCents } : {}) }], receipt },
+        body: { payments: [{ key, amountCents: row.totalCents, ...(key === 'CASH' && receivedCents ? { receivedCents } : {}) }], receipt, fiadoDueDate: key === 'FIADO' && fiadoDue ? fiadoDue : undefined },
       });
       if (r.fiscalError) setError(`Recebido. A nota não saiu: ${r.fiscalError}`);
       void printReceipt(r.receipt).catch(() => undefined);
@@ -714,7 +726,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
         {row.type === 'DELIVERY' ? `Prestação de contas${row.courierName ? ` de ${row.courierName}` : ' do motoboy'}` : 'Recebimento na retirada'}: forma que o cliente pagou de fato.
       </p>
       <div className="flex flex-wrap gap-2">
-        {PDV_PAYMENT_METHODS.filter((m) => m.key !== 'FIADO').map((m) => (
+        {PDV_PAYMENT_METHODS.map((m) => (
           <label key={m.key} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${key === m.key ? 'border-[var(--brand)] bg-orange-50' : 'border-zinc-200'}`}>
             <input type="radio" name={`rcv-${row.id}`} checked={key === m.key} onChange={() => setKey(m.key)} />
             {m.label}
@@ -728,6 +740,13 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
           {change > 0 && <span className="text-sm text-emerald-700">Troco: {formatBRL(change)}</span>}
         </label>
       )}
+      {key === 'FIADO' && (
+        <label className="block max-w-xs">
+          <span className="label">Vencimento do fiado (opcional, padrão 30 dias)</span>
+          <input className="input" type="date" value={fiadoDue} onChange={(e) => setFiadoDue(e.target.value)} />
+          <span className="text-xs text-zinc-500">O cliente não pagou: a dívida vai para PDV &gt; Fiado no nome dele.</span>
+        </label>
+      )}
       {nfceAvailable && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={receipt === 'NFCE'} onChange={(e) => setReceipt(e.target.checked ? 'NFCE' : 'NAO_FISCAL')} /> Emitir NFC-e
@@ -735,7 +754,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
       )}
       <ErrorBox message={error} />
       <button className="btn-primary" disabled={saving} onClick={submit}>
-        {saving ? 'Registrando...' : `Confirmar recebimento de ${formatBRL(row.totalCents)}`}
+        {saving ? 'Registrando...' : key === 'FIADO' ? `Lançar ${formatBRL(row.totalCents)} no fiado` : `Confirmar recebimento de ${formatBRL(row.totalCents)}`}
       </button>
       <button className="btn-ghost ml-2" onClick={() => void openReceiptPdf(row.id)}>
         Ver cupom
