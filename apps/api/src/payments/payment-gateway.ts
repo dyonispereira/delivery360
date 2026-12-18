@@ -129,6 +129,8 @@ export class AsaasGateway implements PaymentGateway {
     private readonly client: AsaasClient,
     private readonly walletId: string | null = null,
     private readonly onSplitError: (message: string) => void = () => {},
+    /** Split aceito: apaga o aviso de split recusado da loja. */
+    private readonly onSplitOk: () => void = () => {},
   ) {}
 
   get canSplit() {
@@ -143,7 +145,9 @@ export class AsaasGateway implements PaymentGateway {
     if (!this.walletId || feeCents <= 0) return { payment: await this.client.createPayment(base), feeCents: 0 };
     try {
       const split = [{ walletId: this.walletId, fixedValue: feeCents / 100, description: 'Comissão Restora360' }];
-      return { payment: await this.client.createPayment({ ...base, split }), feeCents };
+      const payment = await this.client.createPayment({ ...base, split });
+      this.onSplitOk();
+      return { payment, feeCents };
     } catch (e) {
       if (!(e instanceof AsaasError) || e.status >= 500 || !/split|wallet|carteira/i.test(e.message)) throw e;
       this.onSplitError(e.message);

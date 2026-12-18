@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDes
 import { PrismaService } from '../prisma/prisma.service';
 import { ChannelHubService } from './channel-hub.service';
 import { IfoodApiClient, IfoodApiError, ifoodCredentialsFromEnv, polledToHubEvent, type IfoodOrderAction } from './ifood-api';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 /**
  * Ligação real com o iFood (aplicativo centralizado): busca os eventos a cada 30 s, grava pelo Hub
@@ -25,7 +26,7 @@ export class IfoodPollingService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     if (process.env.IFOOD_POLLING_ENABLED !== 'true' || !this.api()) return;
     this.log.log('Polling do iFood ligado (a cada 30 s).');
     this.timer = setInterval(

@@ -4,6 +4,7 @@ import { ChannelHubService } from './channel-hub.service';
 import { IfoodApiError } from './ifood-api';
 import { keetaEventCode } from './keeta';
 import { KeetaApiClient, keetaCredentialsFromEnv, type KeetaOrderAction, type KeetaPolledEvent } from './keeta-api';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 /**
  * Ligação real com a Keeta (Open Delivery). O nosso código da loja na Keeta é o id do restaurante no Restora360;
@@ -25,7 +26,7 @@ export class KeetaPollingService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     if (process.env.KEETA_POLLING_ENABLED !== 'true' || !this.api()) return;
     this.log.log('Polling da Keeta ligado (a cada 30 s).');
     this.timer = setInterval(

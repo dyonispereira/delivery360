@@ -7,6 +7,7 @@ import { AsaasGateway, FakePaymentGateway, type PaymentGateway } from './payment
 import { open, seal } from './secret-box';
 import { CommissionService, platformWalletId } from './commission.service';
 import { commissionLabel } from '@delivery360/shared';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 /** Sem chave Pix ativa o Asaas não gera o QR Code: o cliente só veria o link da fatura. */
 export const PIX_KEY_MISSING =
@@ -55,8 +56,21 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
   async gatewayFor(tenantId: string): Promise<PaymentGateway | null> {
     const account = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
     if (account) {
-      return new AsaasGateway(this.client(open(account.apiKeyEncrypted), account.sandbox), platformWalletId(account.sandbox), (msg) =>
-        this.logger.error(`Asaas recusou o split da comissão (loja ${tenantId}); cobrança criada sem comissão: ${msg}`),
+      return new AsaasGateway(
+        this.client(open(account.apiKeyEncrypted), account.sandbox),
+        platformWalletId(account.sandbox),
+        (msg) => {
+          this.logger.error(`Asaas recusou o split da comissão (loja ${tenantId}); cobrança criada sem comissão: ${msg}`);
+          // Guarda para a equipe e o dono verem na conta Asaas (a venda segue; a comissão vai para a fatura mensal).
+          void this.prisma.paymentAccount
+            .update({ where: { tenantId }, data: { splitError: msg.slice(0, 500), splitErrorAt: new Date() } })
+            .catch(() => undefined);
+        },
+        () => {
+          if (account.splitErrorAt) {
+            void this.prisma.paymentAccount.update({ where: { tenantId }, data: { splitError: null, splitErrorAt: null } }).catch(() => undefined);
+          }
+        },
       );
     }
     return this.fakeEnabled() ? new FakePaymentGateway() : null;
@@ -72,6 +86,8 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
       accountName: a?.accountName ?? null,
       webhookActive: !!a?.webhookId,
       connectedAt: a?.updatedAt ?? null,
+      /** Asaas recusou o split na última tentativa: a comissão não sai sozinha até habilitar o split na conta. */
+      splitBlocked: a?.splitErrorAt ? { at: a.splitErrorAt, message: a.splitError } : null,
       /** Sem conta, a loja usa o Pix de teste (só em ambiente de teste). */
       testPixAvailable: this.fakeEnabled(),
       webhookUrlConfigured: !!asaasWebhookUrl(tenantId),
@@ -110,6 +126,8 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
         accountName: info.tradingName || info.companyName || info.name || null,
         webhookToken,
         webhookId,
+        splitError: null,
+        splitErrorAt: null,
       };
       await this.prisma.paymentAccount.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
       // Outra conta (ou sandbox x produção): os códigos de cliente da conta antiga não valem na nova.
@@ -125,7 +143,7 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
   }
 
   onApplicationBootstrap() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     // Sem segurar a subida da API.
     setTimeout(() => void this.upgradeWebhooks().catch((e) => this.logger.error(e)), 30_000).unref();
   }

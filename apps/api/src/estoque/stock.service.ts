@@ -36,6 +36,7 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { brtRange, daysBetween } from '../gestao/indicators';
 import { AdjustDto, ManualStockMoveDto, ProductionDto, PurchaseDto, StockItemDto, UpdateStockItemDto, WriteOffDto } from './estoque.dto';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 /** Maior quantidade guardada em milésimos (coluna Int do Postgres). */
 const MAX_MILLI = 2_000_000_000;
@@ -95,7 +96,7 @@ export class StockService implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     // Sem segurar a subida da API.
     setTimeout(() => void this.refreshSmallUnitCosts().catch((e) => this.logger.error(e)), 20_000).unref();
   }

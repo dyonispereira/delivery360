@@ -41,6 +41,7 @@ import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
 import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 /** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
 const ADDRESS_TOLERANCE_METERS = 1000;
@@ -136,7 +137,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     // Expira PIX não pagos a cada minuto.
     this.timer = setInterval(() => void this.expireStale().catch((e) => this.log.error(e)), 60_000);
   }

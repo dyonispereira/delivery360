@@ -17,6 +17,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { seedPassword } from '../config/env';
 import { FRANQUIA_EMAIL, FRANQUIA_UNITS, franquiaUnit } from './franquia';
 import { simulatePizzaria } from './pizzaria';
+import { disableBackgroundJobs } from '../config/background-jobs';
+
+// Script avulso: sobe os serviços só para criar a loja; filas e sincronizações ficam com a API.
+disableBackgroundJobs();
 
 async function main() {
   const arg = process.argv[2];

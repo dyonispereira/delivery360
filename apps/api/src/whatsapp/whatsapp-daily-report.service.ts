@@ -10,6 +10,7 @@ import { dailyChartsPng } from './daily-report-charts';
 import { dailyReportPng } from './daily-report-image';
 import { whatsappNumber } from './order-messages';
 import { WhatsappService } from './whatsapp.service';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -49,7 +50,7 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
   }
 
   onModuleInit() {
-    if (!this.recipients.size || process.env.NODE_ENV === 'test' || !this.whatsapp.provider?.sendImage) return;
+    if (!this.recipients.size || !backgroundJobsEnabled() || !this.whatsapp.provider?.sendImage) return;
     void this.allowResend().catch(() => this.log.error('Falha ao liberar o reenvio de teste do informe.'));
     if (!Number.isInteger(this.hour) || this.hour < 0 || this.hour > 23) {
       this.log.error('Horário inválido para o informe diário de WhatsApp.');

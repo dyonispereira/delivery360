@@ -8,6 +8,7 @@ import { courierAssignedMessage, publicWebUrl, statusMessage, whatsappNumber } f
 import { EvolutionProvider, FakeWhatsapp, WhatsappError, type WhatsappProvider } from './whatsapp.provider';
 import { scheduleLabel } from '../cardapio/schedule';
 import { storeTimezone } from '@delivery360/shared';
+import { backgroundJobsEnabled } from '../config/background-jobs';
 
 /** Avisos mais velhos que isso não saem mais (ex.: WhatsApp ficou desconectado por horas). */
 /** Resultado do envio do link ao motoboy: enviado, sem telefone válido, loja sem WhatsApp conectado, ou falhou. */
@@ -45,7 +46,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test' || !this.provider) return;
+    if (!backgroundJobsEnabled() || !this.provider) return;
     void this.applySharedConnections().catch((e) => this.log.error(e));
     this.timer = setInterval(() => void this.processPending().catch((e) => this.log.error(e)), 8_000);
   }

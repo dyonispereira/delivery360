@@ -16,6 +16,8 @@ interface AccountStatus {
   webhookUrlConfigured: boolean;
   /** Comissão da Restora360 por venda online (o Asaas separa na hora). */
   commission?: { active: boolean; label: string };
+  /** O Asaas recusou o split na última venda: a comissão vai para a fatura mensal até habilitar. */
+  splitBlocked?: { at: string; message: string | null } | null;
 }
 
 /**
@@ -102,6 +104,15 @@ export function PaymentAccount({ canConnect, tenantId, team = false }: { canConn
           Comissão da Restora360: <strong>{status.commission.label}</strong> por venda paga pelo site. O Asaas separa esse valor na hora e o resto cai na sua conta. No
           financeiro, a venda entra pelo valor que o cliente pagou e a comissão aparece em 2.6 Taxa da plataforma.
         </p>
+      )}
+
+      {status.connected && status.splitBlocked && (
+        <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>O split está desabilitado nesta conta Asaas.</strong> As vendas pelo site continuam normais, mas a comissão da Restora360 não
+          sai sozinha e vai para a fatura mensal. Para corrigir: no Asaas, abra Integrações &gt; Segurança, clique em &quot;Habilitar Split&quot; e
+          confirme com o código do SMS. Este aviso some na próxima venda com o split aceito. Último aviso:{' '}
+          {new Date(status.splitBlocked.at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}.
+        </div>
       )}
 
       {!status.webhookUrlConfigured && (
