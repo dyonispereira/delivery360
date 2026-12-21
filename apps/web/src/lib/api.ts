@@ -96,21 +96,24 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
 }
 
 /** Baixa um arquivo da API com o login (ex.: cupom em PDF) e devolve um endereço local para abrir. */
-export async function apiBlobUrl(path: string): Promise<string> {
+/** Baixa um arquivo da API (PDF, imagem). Com `body`, faz POST com JSON. */
+export async function apiBlobUrl(path: string, body?: unknown): Promise<string> {
   const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = session.getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   const tenantId = session.getTenantId();
   if (tenantId) headers['x-tenant-id'] = tenantId;
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, { headers });
+    res = await fetch(`${API_URL}${path}`, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
   } catch {
     throw new ApiError(0, 'Não foi possível conectar ao servidor.');
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new ApiError(res.status, data?.message || 'Não foi possível abrir o arquivo.');
+    const msg = Array.isArray(data?.message) ? data.message.join(' ') : data?.message;
+    throw new ApiError(res.status, msg || 'Não foi possível abrir o arquivo.');
   }
   return URL.createObjectURL(await res.blob());
 }
