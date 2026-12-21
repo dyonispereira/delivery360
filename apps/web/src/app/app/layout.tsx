@@ -106,12 +106,16 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/motoboy': 'bike',
     '/app/trafego': 'megaphone',
     '/app/faturas': 'shield',
+    '/app/lojas': 'store',
   };
   const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
   // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
   const waiter = tenant.role === 'WAITER';
+  // Dono ou gerente de mais de uma loja: painel com todas juntas.
+  const manyStores = user.tenants.filter((t) => t.role === 'OWNER' || t.role === 'MANAGER').length > 1;
   const nav = waiter ? [{ href: '/app/salao', label: 'Salão' }] : [
     { href: '/app', label: 'Início' },
+    ...(manyStores ? [{ href: '/app/lojas', label: 'Minhas lojas' }] : []),
     // Operação do dia a dia primeiro: painel e cozinha fazem parte do módulo Cardápio.
     ...(tenant.activeModules.includes('cardapio')
       ? [
