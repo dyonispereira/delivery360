@@ -1,7 +1,8 @@
 import { Body, Controller, Headers, HttpCode, NotFoundException, Post, UnauthorizedException } from '@nestjs/common';
-import { parseWhatsappAdCode } from '@delivery360/shared';
+import { parseWhatsappAdCode, whatsappPhoneKey } from '@delivery360/shared';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Public } from '../access/access.decorators';
+import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { publicWebUrl, whatsappNumber } from './order-messages';
 import { WhatsappService } from './whatsapp.service';
@@ -18,7 +19,11 @@ type IncomingMessage = {
 @Public()
 @Controller('webhooks/whatsapp')
 export class WhatsappPilotController {
-  constructor(private readonly prisma: PrismaService, private readonly whatsapp: WhatsappService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly whatsapp: WhatsappService,
+    private readonly assistant: ProfitAssistantService,
+  ) {}
 
   @Post('evolution')
   @HttpCode(200)
@@ -29,7 +34,7 @@ export class WhatsappPilotController {
     const web = publicWebUrl();
     const provider = this.whatsapp.provider;
     const adsEnabled = process.env.WHATSAPP_ADS_ENABLED === 'true';
-    if (!secret || (!adsEnabled && (!storeSlug || !tester)) || !web || !provider) throw new NotFoundException();
+    if (!secret || !provider) throw new NotFoundException();
 
     const hash = (value: string) => createHash('sha256').update(value).digest();
     if (!token || !timingSafeEqual(hash(token), hash(secret))) throw new UnauthorizedException();
@@ -49,20 +54,32 @@ export class WhatsappPilotController {
     if (typeof from !== 'string' || !/@(?:s\.whatsapp\.net|lid)$/.test(from)) return { accepted: false };
     const phoneJid = from.endsWith('@lid') ? key.remoteJidAlt : from;
     const recipient = typeof phoneJid === 'string' ? /^(55\d{10,11})@s\.whatsapp\.net$/.exec(phoneJid)?.[1] : undefined;
-    const pilot = !!tester && recipient === tester && !!storeSlug;
-    const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
-    if (!recipient || (!pilot && !code)) return { accepted: false };
+    if (!recipient) return { accepted: false };
 
     // Conexão emprestada (WHATSAPP_SHARED_CONNECTIONS): a mensagem recebida é da loja dona do número (a primeira).
     const account = await this.prisma.whatsappAccount.findFirst({
       where: { instanceName },
       orderBy: { createdAt: 'asc' },
       select: {
-        id: true, status: true,
-        tenant: { select: { store: { select: { slug: true, displayName: true } } } },
+        id: true, status: true, tenantId: true,
+        tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true } } } },
       },
     });
     const store = account?.tenant.store;
+
+    // Gerente de lucro: o dono (celular autorizado na loja) pergunta e recebe o lucro no mesmo WhatsApp.
+    const owner = store?.profitAssistantPhones?.some((p) => whatsappPhoneKey(p) === whatsappPhoneKey(recipient));
+    if (account?.status === 'CONNECTED' && owner) {
+      const claimed = await this.prisma.whatsappPilotReceipt.createMany({ data: { accountId: account.id, messageId: id }, skipDuplicates: true });
+      if (!claimed.count) return { accepted: false };
+      const reply = await this.assistant.ask(account.tenantId, text, 'WHATSAPP');
+      await provider.sendText(instanceName, recipient, reply.answer);
+      return { accepted: true };
+    }
+
+    const pilot = !!tester && recipient === tester && !!storeSlug;
+    const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
+    if (!web || (!pilot && !code)) return { accepted: false };
     if (!account || account.status !== 'CONNECTED' || !store || (!code && store.slug !== storeSlug)) return { accepted: false };
 
     const now = new Date();

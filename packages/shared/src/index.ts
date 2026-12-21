@@ -40,3 +40,4 @@ export * from './delivery-chat';
 export * from './seller-performance';
 export * from './ifood-savings';
 export * from './price-alert';
+export * from './profit-assistant';

@@ -32,6 +32,8 @@ export interface WhatsappProvider {
   ownerPhone(instance: string): Promise<string | null>;
   sendText(instance: string, number: string, text: string): Promise<void>;
   sendImage?(instance: string, number: string, png: Buffer, caption: string): Promise<void>;
+  /** Liga o aviso de mensagens recebidas (gerente de lucro) para o endereço da API, com o token no cabeçalho. */
+  setIncomingWebhook?(instance: string, url: string, token: string): Promise<void>;
   remove(instance: string): Promise<void>;
 }
 
@@ -142,6 +144,13 @@ export class EvolutionProvider implements WhatsappProvider {
     if (result.status >= 300) throw new WhatsappError('O servidor de WhatsApp não aceitou o informe diário.', result.status);
   }
 
+  async setIncomingWebhook(instance: string, url: string, token: string) {
+    const r = await this.call('POST', `/webhook/set/${this.enc(instance)}`, {
+      webhook: { enabled: true, url, headers: { 'x-delivery360-webhook-token': token }, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] },
+    });
+    if (r.status === 404) throw new WhatsappError('WhatsApp da loja não encontrado no servidor.', 404);
+  }
+
   async remove(instance: string) {
     await this.call('DELETE', `/instance/logout/${this.enc(instance)}`).catch(() => undefined);
     await this.call('DELETE', `/instance/delete/${this.enc(instance)}`).catch(() => undefined);
@@ -178,6 +187,12 @@ export class FakeWhatsapp implements WhatsappProvider {
 
   async ownerPhone() {
     return '5511999990000';
+  }
+
+  static readonly webhooks = new Map<string, string>();
+
+  async setIncomingWebhook(instance: string, url: string) {
+    FakeWhatsapp.webhooks.set(instance, url);
   }
 
   async sendText(instance: string, number: string, text: string) {

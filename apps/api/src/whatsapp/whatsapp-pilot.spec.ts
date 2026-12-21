@@ -1,4 +1,5 @@
 import { UnauthorizedException } from '@nestjs/common';
+import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { WhatsappPilotController } from './whatsapp-pilot.controller';
 import { WhatsappService } from './whatsapp.service';
@@ -10,9 +11,11 @@ describe('Piloto do WhatsApp', () => {
   const createMany = jest.fn();
   const findFirst = jest.fn();
   const update = jest.fn();
+  const ask = jest.fn();
   const controller = new WhatsappPilotController(
     { whatsappAccount: { findFirst: findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
+    { ask } as unknown as ProfitAssistantService,
   );
   const event = {
     event: 'messages.upsert',
@@ -101,7 +104,32 @@ describe('Piloto do WhatsApp', () => {
     process.env.WHATSAPP_ADS_ENABLED = 'true';
     const plain = { ...event, data: { ...event.data, key: { ...event.data.key, remoteJid: '5565988887777@s.whatsapp.net' } } };
     await expect(controller.receive('segredo-piloto', plain)).resolves.toEqual({ accepted: false });
-    expect(findUnique).not.toHaveBeenCalled();
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it('gerente de lucro: responde o dono autorizado (mesmo sem o 9 no número) uma vez por mensagem', async () => {
+    process.env.WHATSAPP_PILOT_TESTER_PHONE = '';
+    findUnique.mockResolvedValue({
+      id: 'account-id', status: 'CONNECTED', tenantId: 'tenant-1',
+      tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha', profitAssistantPhones: ['5565988887777'] } },
+    });
+    ask.mockResolvedValue({ answer: '*Lucro ontem*', usedAi: false, aiLeft: 20 });
+    const ownerEvent = { ...event, data: { key: { ...event.data.key, remoteJid: '556588887777@s.whatsapp.net' }, message: { conversation: 'lucro de ontem' } } };
+    await expect(controller.receive('segredo-piloto', ownerEvent)).resolves.toEqual({ accepted: true });
+    await expect(controller.receive('segredo-piloto', ownerEvent)).resolves.toEqual({ accepted: false });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith('tenant-1', 'lucro de ontem', 'WHATSAPP');
+    expect(sendText).toHaveBeenCalledWith('loja-teste', '556588887777', '*Lucro ontem*');
+  });
+
+  it('gerente de lucro: número que não está na lista não recebe o lucro', async () => {
+    process.env.WHATSAPP_PILOT_TESTER_PHONE = '';
+    findUnique.mockResolvedValue({
+      id: 'account-id', status: 'CONNECTED', tenantId: 'tenant-1',
+      tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha', profitAssistantPhones: ['5565988887777'] } },
+    });
+    await expect(controller.receive('segredo-piloto', { ...event, data: { ...event.data, message: { conversation: 'lucro de ontem' } } })).resolves.toEqual({ accepted: false });
+    expect(ask).not.toHaveBeenCalled();
     expect(sendText).not.toHaveBeenCalled();
   });
 });

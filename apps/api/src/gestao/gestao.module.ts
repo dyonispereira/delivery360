@@ -7,13 +7,14 @@ import { IndicadoresService } from './indicadores.service';
 import { PessoasController } from './pessoas.controller';
 import { PessoasService } from './pessoas.service';
 import { PromocoesService } from './promocoes.service';
+import { ProfitAssistantService } from './profit-assistant.service';
 import { EstoqueModule } from '../estoque/estoque.module';
 
 /** Módulo Gestão: plano de contas, contas a pagar e receber, lançamentos automáticos, DRE, indicadores e pessoas (folha). */
 @Module({
   imports: [EstoqueModule],
   controllers: [GestaoController, PessoasController, FinanceiroTravadoController],
-  providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService],
-  exports: [GestaoSyncService, IndicadoresService],
+  providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService, ProfitAssistantService],
+  exports: [GestaoSyncService, IndicadoresService, ProfitAssistantService],
 })
 export class GestaoModule {}

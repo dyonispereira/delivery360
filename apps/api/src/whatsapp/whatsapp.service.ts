@@ -178,6 +178,25 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Mensagem avulsa pelo WhatsApp da loja (ex.: código de confirmação do cadastro). Erro claro se a loja não está conectada. */
+  /**
+   * Gerente de lucro: pede ao servidor de WhatsApp para avisar a API das mensagens recebidas no número da loja
+   * (PUBLIC_API_URL + WHATSAPP_PILOT_WEBHOOK_TOKEN). Nunca trava quem chama.
+   */
+  async enableIncoming(tenantId: string): Promise<'ON' | 'NO_WHATSAPP' | 'NOT_CONFIGURED' | 'FAILED'> {
+    const api = (process.env.PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+    const token = process.env.WHATSAPP_PILOT_WEBHOOK_TOKEN;
+    const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId }, select: { instanceName: true, status: true } });
+    if (!a || a.status !== 'CONNECTED') return 'NO_WHATSAPP';
+    if (!this.provider?.setIncomingWebhook || !api || !token) return 'NOT_CONFIGURED';
+    try {
+      await this.provider.setIncomingWebhook(a.instanceName, `${api}/webhooks/whatsapp/evolution`, token);
+      return 'ON';
+    } catch (e) {
+      this.log.warn(`Gerente de lucro: não ligou o recebimento (${e instanceof Error ? e.message : String(e)})`);
+      return 'FAILED';
+    }
+  }
+
   async sendFromStore(tenantId: string, number: string, text: string) {
     const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
     if (!this.provider || a?.status !== 'CONNECTED') {
