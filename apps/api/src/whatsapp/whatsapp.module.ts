@@ -1,3 +1,5 @@
+import { OrderBotController } from './order-bot.controller';
+import { OrderBotService } from './order-bot.service';
 import { ProfitAssistantController } from './profit-assistant.controller';
 import { Module } from '@nestjs/common';
 import { EstoqueModule } from '../estoque/estoque.module';
@@ -14,8 +16,8 @@ import { CustomerAccountService } from './customer-account.service';
 
 @Module({
   imports: [GestaoModule, EstoqueModule],
-  controllers: [WhatsappController, ProfitAssistantController, DailyReportController, WhatsappPilotController, MarketingController, OptOutController, CustomerAccountController],
-  providers: [WhatsappService, MarketingService, WhatsappDailyReportService, CustomerAccountService],
+  controllers: [WhatsappController, OrderBotController, ProfitAssistantController, DailyReportController, WhatsappPilotController, MarketingController, OptOutController, CustomerAccountController],
+  providers: [OrderBotService, WhatsappService, MarketingService, WhatsappDailyReportService, CustomerAccountService],
   exports: [WhatsappService, MarketingService],
 })
 export class WhatsappModule {}

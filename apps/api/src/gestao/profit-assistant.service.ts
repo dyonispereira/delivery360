@@ -145,12 +145,12 @@ export class ProfitAssistantService {
 }
 
 /** Chamada à API da Anthropic com o mínimo: sem raciocínio extra e resposta curta. */
-function anthropicAi(): ProfitAi {
+export function anthropicAi(maxTokens = 400): ProfitAi {
   const client = new Anthropic({ timeout: 20_000, maxRetries: 1 });
   return async (system, user) => {
     const msg = await client.messages.create({
       model: PROFIT_AI_MODEL,
-      max_tokens: 400,
+      max_tokens: maxTokens,
       thinking: { type: 'disabled' },
       system,
       messages: [{ role: 'user', content: user }],

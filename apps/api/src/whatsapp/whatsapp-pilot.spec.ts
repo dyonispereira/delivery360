@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { OrderBotService } from './order-bot.service';
 import { WhatsappPilotController } from './whatsapp-pilot.controller';
 import { WhatsappService } from './whatsapp.service';
 
@@ -12,10 +13,14 @@ describe('Piloto do WhatsApp', () => {
   const findFirst = jest.fn();
   const update = jest.fn();
   const ask = jest.fn();
+  const answer = jest.fn();
+  const humanReplied = jest.fn();
+  const chatFind = jest.fn();
   const controller = new WhatsappPilotController(
-    { whatsappAccount: { findFirst: findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update } } as unknown as PrismaService,
+    { whatsappAccount: { findFirst: findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
     { ask } as unknown as ProfitAssistantService,
+    { answer, humanReplied } as unknown as OrderBotService,
   );
   const event = {
     event: 'messages.upsert',
@@ -131,5 +136,45 @@ describe('Piloto do WhatsApp', () => {
     await expect(controller.receive('segredo-piloto', { ...event, data: { ...event.data, message: { conversation: 'lucro de ontem' } } })).resolves.toEqual({ accepted: false });
     expect(ask).not.toHaveBeenCalled();
     expect(sendText).not.toHaveBeenCalled();
+  });
+
+  describe('robô de pedidos', () => {
+    const botStore = (enabled: boolean) => ({
+      id: 'account-id', status: 'CONNECTED', tenantId: 'tenant-1',
+      tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha', profitAssistantPhones: [], orderBotEnabled: enabled } },
+    });
+    const customer = { ...event, data: { key: { ...event.data.key, remoteJid: '5565977776666@s.whatsapp.net' }, message: { conversation: 'tem pizza?' } } };
+
+    it('responde o cliente quando a loja ligou o robô, uma vez por mensagem', async () => {
+      findUnique.mockResolvedValue(botStore(true));
+      answer.mockResolvedValue({ reply: 'Temos sim!', usedAi: true, paused: false });
+      await expect(controller.receive('segredo-piloto', customer)).resolves.toEqual({ accepted: true });
+      await expect(controller.receive('segredo-piloto', customer)).resolves.toEqual({ accepted: false });
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(answer).toHaveBeenCalledWith('tenant-1', '5565977776666', 'tem pizza?', 'https://site.example/loja/fornalha-teste?utm_source=whatsapp&utm_campaign=robo');
+      expect(sendText).toHaveBeenCalledWith('loja-teste', '5565977776666', 'Temos sim!');
+    });
+
+    it('robô desligado ou conversa pausada: não responde', async () => {
+      findUnique.mockResolvedValue(botStore(false));
+      await expect(controller.receive('segredo-piloto', customer)).resolves.toEqual({ accepted: false });
+      expect(answer).not.toHaveBeenCalled();
+      findUnique.mockResolvedValue(botStore(true));
+      answer.mockResolvedValue(null);
+      await expect(controller.receive('segredo-piloto', { ...customer, data: { ...customer.data, key: { ...customer.data.key, id: 'm2' } } })).resolves.toEqual({ accepted: false });
+      expect(sendText).not.toHaveBeenCalled();
+    });
+
+    it('alguém da loja respondeu na conversa: pausa o robô (mas não por causa da própria resposta dele)', async () => {
+      findUnique.mockResolvedValue(botStore(true));
+      const mine = { ...customer, data: { ...customer.data, key: { ...customer.data.key, fromMe: true } } };
+      chatFind.mockResolvedValueOnce({ lastBotAt: new Date() });
+      await controller.receive('segredo-piloto', mine);
+      expect(humanReplied).not.toHaveBeenCalled();
+      chatFind.mockResolvedValueOnce({ lastBotAt: new Date(Date.now() - 5 * 60_000) });
+      await controller.receive('segredo-piloto', mine);
+      expect(humanReplied).toHaveBeenCalledWith('tenant-1', '5565977776666');
+      expect(sendText).not.toHaveBeenCalled();
+    });
   });
 });

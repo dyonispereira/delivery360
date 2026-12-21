@@ -3,6 +3,7 @@ import { parseWhatsappAdCode, whatsappPhoneKey } from '@delivery360/shared';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Public } from '../access/access.decorators';
 import { ProfitAssistantService } from '../gestao/profit-assistant.service';
+import { OrderBotService } from './order-bot.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { publicWebUrl, whatsappNumber } from './order-messages';
 import { WhatsappService } from './whatsapp.service';
@@ -23,6 +24,7 @@ export class WhatsappPilotController {
     private readonly prisma: PrismaService,
     private readonly whatsapp: WhatsappService,
     private readonly assistant: ProfitAssistantService,
+    private readonly bot: OrderBotService,
   ) {}
 
   @Post('evolution')
@@ -46,7 +48,7 @@ export class WhatsappPilotController {
     const id = key?.id;
     if (
       !['messages.upsert', 'MESSAGES_UPSERT'].includes(payload?.event ?? '') ||
-      key?.fromMe !== false || typeof instanceName !== 'string' ||
+      typeof key?.fromMe !== 'boolean' || typeof instanceName !== 'string' ||
       typeof id !== 'string' || !id || id.length > 256 || typeof text !== 'string' || !text.trim()
     ) return { accepted: false };
 
@@ -62,10 +64,20 @@ export class WhatsappPilotController {
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, status: true, tenantId: true,
-        tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true } } } },
+        tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true, orderBotEnabled: true } } } },
       },
     });
     const store = account?.tenant.store;
+
+    // Mensagem enviada pelo número da loja: se foi alguém da equipe (não o próprio robô, que acabou de responder),
+    // o robô de pedidos fica quieto nesta conversa por um tempo.
+    if (key.fromMe) {
+      if (account && store?.orderBotEnabled) {
+        const chat = await this.prisma.whatsappBotChat.findUnique({ where: { tenantId_phone: { tenantId: account.tenantId, phone: recipient } } });
+        if (!chat?.lastBotAt || Date.now() - chat.lastBotAt.getTime() > 60_000) await this.bot.humanReplied(account.tenantId, recipient);
+      }
+      return { accepted: false };
+    }
 
     // Gerente de lucro: o dono (celular autorizado na loja) pergunta e recebe o lucro no mesmo WhatsApp.
     const owner = store?.profitAssistantPhones?.some((p) => whatsappPhoneKey(p) === whatsappPhoneKey(recipient));
@@ -79,7 +91,20 @@ export class WhatsappPilotController {
 
     const pilot = !!tester && recipient === tester && !!storeSlug;
     const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
-    if (!web || (!pilot && !code)) return { accepted: false };
+    if (!pilot && !code) {
+      // Robô de pedidos (ligado pela loja): responde o cliente com cardápio, horário, entrega, pagamento e sugestão.
+      if (!web || !account || account.status !== 'CONNECTED' || !store?.orderBotEnabled) return { accepted: false };
+      const claimed = await this.prisma.whatsappPilotReceipt.createMany({ data: { accountId: account.id, messageId: id }, skipDuplicates: true });
+      if (!claimed.count) return { accepted: false };
+      const menu = new URL(`${web}/loja/${encodeURIComponent(store.slug)}`);
+      menu.searchParams.set('utm_source', 'whatsapp');
+      menu.searchParams.set('utm_campaign', 'robo');
+      const out = await this.bot.answer(account.tenantId, recipient, text, menu.href);
+      if (!out) return { accepted: false };
+      await provider.sendText(instanceName, recipient, out.reply);
+      return { accepted: true };
+    }
+    if (!web) return { accepted: false };
     if (!account || account.status !== 'CONNECTED' || !store || (!code && store.slug !== storeSlug)) return { accepted: false };
 
     const now = new Date();
