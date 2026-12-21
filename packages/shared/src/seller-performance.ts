@@ -30,12 +30,13 @@ export function rateLabel(bps: number | null | undefined): string {
   return `${(bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 }
 
-export type CommissionRateSource = 'SELLER_PLAN' | 'COMMERCIAL_PLAN' | 'COMMERCIAL_DEFAULT' | 'NONE';
+export type CommissionRateSource = 'SELLER_PLAN' | 'COMMERCIAL_PLAN' | 'COMMERCIAL_DEFAULT' | 'ADMIN_REVIEW' | 'NONE';
 
 export const RATE_SOURCE_LABELS: Record<CommissionRateSource, string> = {
   SELLER_PLAN: 'Personalizado do vendedor',
   COMMERCIAL_PLAN: 'Padrão comercial do plano',
   COMMERCIAL_DEFAULT: 'Padrão comercial geral',
+  ADMIN_REVIEW: 'Definida na revisão do admin',
   NONE: 'Sem regra · revisar',
 };
 

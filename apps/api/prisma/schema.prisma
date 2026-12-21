@@ -2645,52 +2645,53 @@ model Lead {
 
 /// Pacote oferecido. Os preços ficam congelados aqui no momento da proposta (o cadastro de planos pode mudar depois).
 model Proposal {
-  id                   String         @id @default(uuid()) @db.Uuid
-  leadId               String         @map("lead_id") @db.Uuid
-  sellerId             String         @map("seller_id") @db.Uuid
+  id                   String            @id @default(uuid()) @db.Uuid
+  leadId               String            @map("lead_id") @db.Uuid
+  sellerId             String            @map("seller_id") @db.Uuid
   /// Plano escolhido (vazio = só módulos avulsos). Sem relação para não amarrar a proposta ao cadastro.
-  planId               String?        @map("plan_id") @db.Uuid
-  planName             String?        @map("plan_name")
+  planId               String?           @map("plan_id") @db.Uuid
+  planName             String?           @map("plan_name")
   /// Itens congelados: [{ kind: 'plan' | 'module', ref, name, monthlyCents, setupCents }].
   items                Json
-  moduleCodes          String[]       @map("module_codes")
-  monthlyCents         Int            @map("monthly_cents")
-  setupCents           Int            @map("setup_cents")
-  discountMonthlyCents Int            @default(0) @map("discount_monthly_cents")
+  moduleCodes          String[]          @map("module_codes")
+  monthlyCents         Int               @map("monthly_cents")
+  setupCents           Int               @map("setup_cents")
+  discountMonthlyCents Int               @default(0) @map("discount_monthly_cents")
   /// Modalidade escolhida na proposta. Propostas antigas ficam MONTHLY (condição original).
-  billingMode          BillingMode    @default(MONTHLY) @map("billing_mode")
+  billingMode          BillingMode       @default(MONTHLY) @map("billing_mode")
   /// Anual à vista: desconto aplicado (pontos-base), 12 × mensalidade e total à vista, congelados na emissão.
-  annualDiscountBps    Int            @default(0) @map("annual_discount_bps")
-  annualListCents      Int            @default(0) @map("annual_list_cents")
-  annualTotalCents     Int            @default(0) @map("annual_total_cents")
-  discountSetupCents   Int            @default(0) @map("discount_setup_cents")
-  status               ProposalStatus @default(DRAFT)
+  annualDiscountBps    Int               @default(0) @map("annual_discount_bps")
+  annualListCents      Int               @default(0) @map("annual_list_cents")
+  annualTotalCents     Int               @default(0) @map("annual_total_cents")
+  discountSetupCents   Int               @default(0) @map("discount_setup_cents")
+  status               ProposalStatus    @default(DRAFT)
   /// De onde veio a venda: LEAD (painel do lead, propostas antigas), DIRECT (montador direto) ou VISIT (conversão de visita).
-  origin               ProposalOrigin @default(LEAD)
+  origin               ProposalOrigin    @default(LEAD)
   /// Visita que originou a proposta (vazio no fluxo direto e nas propostas antigas).
-  visitId              String?        @map("visit_id") @db.Uuid
+  visitId              String?           @map("visit_id") @db.Uuid
   /// Chave do pedido de criação (duplo clique e nova tentativa devolvem a mesma proposta).
-  requestKey           String?        @unique @map("request_key")
+  requestKey           String?           @unique @map("request_key")
   /// Link público da proposta (cliente vê, assina e paga).
-  publicToken          String         @unique @map("public_token")
-  validUntil           DateTime?      @map("valid_until") @db.Date
+  publicToken          String            @unique @map("public_token")
+  validUntil           DateTime?         @map("valid_until") @db.Date
   // Dados do contratante (preenchidos antes do contrato).
-  legalName            String?        @map("legal_name")
+  legalName            String?           @map("legal_name")
   cnpj                 String?
-  responsibleName      String?        @map("responsible_name")
-  responsibleCpf       String?        @map("responsible_cpf")
-  responsibleEmail     String?        @map("responsible_email")
-  responsiblePhone     String?        @map("responsible_phone")
+  responsibleName      String?           @map("responsible_name")
+  responsibleCpf       String?           @map("responsible_cpf")
+  responsibleEmail     String?           @map("responsible_email")
+  responsiblePhone     String?           @map("responsible_phone")
   address              String?
   /// Senha que o cliente escolheu para o acesso (hash). Apagada depois que o acesso é criado.
-  ownerPasswordHash    String?        @map("owner_password_hash")
-  createdAt            DateTime       @default(now()) @map("created_at")
-  updatedAt            DateTime       @updatedAt @map("updated_at")
-  lead                 Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  seller               User           @relation(fields: [sellerId], references: [id])
+  ownerPasswordHash    String?           @map("owner_password_hash")
+  createdAt            DateTime          @default(now()) @map("created_at")
+  updatedAt            DateTime          @updatedAt @map("updated_at")
+  lead                 Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  seller               User              @relation(fields: [sellerId], references: [id])
   contract             SalesContract?
   charges              SalesCharge[]
-  visit                SalesVisit?    @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  visit                SalesVisit?       @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  sellerCommission     SellerCommission?
 
   @@index([sellerId, status])
   @@index([visitId])
@@ -2846,6 +2847,8 @@ enum CommissionRateSource {
   SELLER_PLAN
   COMMERCIAL_PLAN
   COMMERCIAL_DEFAULT
+  /// Contrato fechado sem regra: taxa definida depois pelo admin (auditada).
+  ADMIN_REVIEW
   NONE
 }
 
@@ -2885,6 +2888,7 @@ model SellerCommission {
   createdAt             DateTime                @default(now()) @map("created_at")
   updatedAt             DateTime                @updatedAt @map("updated_at")
   seller                User                    @relation(fields: [sellerId], references: [id])
+  proposal              Proposal                @relation(fields: [proposalId], references: [id], onDelete: Cascade)
   entries               SellerCommissionEntry[]
 
   @@index([sellerId, closedAt])

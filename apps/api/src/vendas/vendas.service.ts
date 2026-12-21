@@ -15,9 +15,12 @@ import {
 } from './sales-rules';
 import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
+import { SellerCommissionService } from './seller-commission.service';
 import type { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
+/** Pagamento devolvido ao cliente (estorno ou chargeback): ajusta a comissão do vendedor. */
+const REVERSED = ['REFUNDED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL'];
 /** Trava curta (criar a cobrança no Asaas ou pagar com cartão). */
 const LOCK_MS = 45_000;
 
@@ -58,6 +61,7 @@ export class VendasService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly billing: CommissionBillingService,
+    private readonly commissions: SellerCommissionService,
   ) {}
 
   /** O Asaas da GestorPec manda um webhook só: o que não for fatura mensal pode ser cobrança de venda. */
@@ -93,7 +97,7 @@ export class VendasService implements OnModuleInit {
     const template = dto.contractTemplate?.trim();
     const data = {
       maxDiscountBps: dto.maxDiscountBps,
-      sellerCommissionBps: dto.sellerCommissionBps,
+      sellerCommissionBps: dto.sellerCommissionBps ?? before.sellerCommissionBps,
       proposalValidDays: dto.proposalValidDays,
       contractTemplate: template && template !== DEFAULT_CONTRACT_TEMPLATE ? template : null,
       annualDefaultBps: dto.annualDefaultBps ?? before.annualDefaultBps,
@@ -538,6 +542,8 @@ export class VendasService implements OnModuleInit {
         update: { ...contract, externalId: null, signerRef: null, signUrl: null },
       });
       await this.audit.log({ userId: actor.id, action: 'sales.contract_signed_in_person', entity: 'proposal', entityId: id }, tx);
+      // Fechamento: congela vendedor, plano, taxa e base da comissão comercial (previsão).
+      await this.commissions.onContractSigned(tx, id, signedAt);
     });
     return this.emailContract(actor, id);
   }
@@ -754,10 +760,17 @@ export class VendasService implements OnModuleInit {
   /** Chamado pelo webhook do Asaas da GestorPec e pelas conferências. Sempre consulta o Asaas. */
   async onAsaasPayment(paymentId: string) {
     const charge = await this.prisma.salesCharge.findUnique({ where: { asaasPaymentId: paymentId } });
-    if (!charge || charge.status === 'PAID' || charge.status === 'CANCELLED') return;
+    if (!charge || charge.status === 'CANCELLED') return;
     const client = this.asaas();
     if (!client) return;
     const pay = await client.getPayment(paymentId);
+    if (charge.status === 'PAID') {
+      // Estorno ou chargeback do fechamento: tira a comissão do vendedor (uma vez por cobrança).
+      if (REVERSED.includes(pay.status)) {
+        await this.prisma.$transaction((tx) => this.commissions.onChargeReversed(tx, charge.proposalId, charge.valueCents, `charge:${charge.id}:refund`, new Date(), pay.status === 'REFUNDED' ? 'Estorno do pagamento' : 'Chargeback'));
+      }
+      return;
+    }
     if (PAID.includes(pay.status)) await this.chargePaid(charge.id);
     else if (pay.status === 'OVERDUE') await this.prisma.salesCharge.updateMany({ where: { id: charge.id, status: 'PENDING' }, data: { status: 'OVERDUE' } });
   }
@@ -796,6 +809,8 @@ export class VendasService implements OnModuleInit {
       await tx.membership.create({ data: { userId: user.id, tenantId: tenant.id, role: 'OWNER' } });
       await tx.proposal.update({ where: { id: p.id }, data: { status: 'PAID', ownerPasswordHash: null } });
       await tx.lead.update({ where: { id: p.leadId }, data: { status: 'WON', tenantId: tenant.id } });
+      // Recebimento confirmado: comissão do vendedor vai para "a liberar" (só se o contrato tem previsão).
+      await this.commissions.onChargeReceived(tx, p.id, charge.valueCents, `charge:${charge.id}:paid`, paidAt);
       await this.audit.log({
         tenantId: tenant.id, action: 'sales.closed', entity: 'proposal', entityId: p.id,
         after: { tenantId: tenant.id, modules: p.moduleCodes, valueCents: charge.valueCents, billingMode: p.billingMode, paidMonths: paidMonths(p.billingMode), billingStartsAt: nextFee },
@@ -821,7 +836,7 @@ export class VendasService implements OnModuleInit {
 
   /** Resumo para o admin: funil, vendas fechadas, comissão de cada vendedor e fila de implantação. */
   async overview(from: Date, to: Date) {
-    const [settings, sellers, leads, paid, onboarding, proposals] = await Promise.all([
+    const [settings, sellers, leads, paid, onboarding, proposals, ledger] = await Promise.all([
       this.settings(),
       this.prisma.user.findMany({ where: { staffRole: { in: ['SELLER', 'SUPER_ADMIN'] } }, select: { id: true, name: true, email: true, active: true, staffRole: true }, orderBy: { name: 'asc' } }),
       this.prisma.lead.groupBy({ by: ['sellerId', 'status'], _count: true }),
@@ -837,13 +852,15 @@ export class VendasService implements OnModuleInit {
         orderBy: { updatedAt: 'desc' },
         take: 100,
       }),
+      // Comissão comercial lançada no período (recebimentos menos estornos).
+      this.prisma.sellerCommissionEntry.groupBy({ by: ['sellerId'], where: { occurredAt: { gte: from, lt: to } }, _sum: { amountCents: true } }),
     ]);
     const bySeller = sellers
       .map((s) => {
         const mine = paid.filter((c) => c.proposal.sellerId === s.id);
         const salesCents = mine.reduce((sum, c) => sum + c.valueCents, 0);
         const funnel = Object.fromEntries(leads.filter((l) => l.sellerId === s.id).map((l) => [l.status, l._count]));
-        return { ...s, funnel, closed: mine.length, salesCents, commissionCents: Math.floor((salesCents * settings.sellerCommissionBps) / 10_000) };
+        return { ...s, funnel, closed: mine.length, salesCents, commissionCents: ledger.find((l) => l.sellerId === s.id)?._sum.amountCents ?? 0 };
       })
       .filter((s) => s.staffRole === 'SELLER' || s.closed > 0 || Object.keys(s.funnel).length > 0);
     return {

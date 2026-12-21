@@ -257,7 +257,14 @@ export class CommissionBillingService {
     const a = Buffer.from(token ?? '');
     const b = Buffer.from(expected);
     if (!expected || a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Token do webhook inválido.');
-    if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '') || !body.payment?.id) return { received: true };
+    if (!body.payment?.id) return { received: true };
+    // Estorno/chargeback de uma cobrança que não é fatura mensal (fechamento do portal de vendas): ajusta a comissão do vendedor.
+    if (['PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE'].includes(body.event ?? '')) {
+      const inv = await this.prisma.commissionInvoice.findUnique({ where: { externalId: body.payment.id } });
+      if (!inv) await this.onOtherPayment?.(body.payment.id);
+      return { received: true };
+    }
+    if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
     const inv = await this.prisma.commissionInvoice.findUnique({ where: { externalId: body.payment.id } });
     if (inv) await this.markPaid(inv.id);
     else await this.onOtherPayment?.(body.payment.id);

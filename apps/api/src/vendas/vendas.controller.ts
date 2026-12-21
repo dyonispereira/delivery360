@@ -5,6 +5,11 @@ import { ClientIp } from '../core/client-ip';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
 import { VisitasService } from './visitas.service';
+import { SellerCommissionService } from './seller-commission.service';
+import { monthOf } from '@delivery360/shared';
+import {
+  ApproveEntriesDto, CommissionConfigDto, GoalDto, PayoutDto, RetroactiveDto, ReversalDto, ReviewRateDto, SellerRatesDto, SuggestGoalDto,
+} from './vendas.dto';
 import { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
@@ -16,7 +21,18 @@ export class SalesController {
   constructor(
     private readonly svc: VendasService,
     private readonly visits: VisitasService,
+    private readonly commissions: SellerCommissionService,
   ) {}
+
+  // ---------- Meu desempenho ----------
+
+  /** Vendedor: só os próprios dados (o id vem do login, nunca da tela). Super admin pode escolher o vendedor. */
+  @Get('performance')
+  async performance(@CurrentUser() actor: AuthUser, @Query('month') month?: string, @Query('sellerId') sellerId?: string) {
+    const { timezone } = await this.commissions.commercial();
+    const id = actor.staffRole === 'SUPER_ADMIN' && sellerId ? sellerId : actor.id;
+    return this.commissions.performance(id, month || monthOf(new Date(), timezone));
+  }
 
   @Get('catalog')
   catalog() {
@@ -156,7 +172,92 @@ export class SalesController {
 @StaffOnly('SUPER_ADMIN')
 @Controller('admin/sales')
 export class SalesAdminController {
-  constructor(private readonly svc: VendasService) {}
+  constructor(
+    private readonly svc: VendasService,
+    private readonly commissions: SellerCommissionService,
+  ) {}
+
+  // ---------- Vendedores: comissão comercial, metas, aprovação e baixa ----------
+
+  @Get('commission-config')
+  commissionConfig() {
+    return this.commissions.config();
+  }
+
+  @Put('commission-config')
+  setCommissionConfig(@CurrentUser() actor: AuthUser, @Body() dto: CommissionConfigDto) {
+    return this.commissions.setConfig(actor, { ...dto, defaultBps: dto.defaultBps ?? null });
+  }
+
+  @Get('sellers')
+  async sellersSummary(@Query('month') month?: string) {
+    const { timezone } = await this.commissions.commercial();
+    return this.commissions.sellersSummary(month || monthOf(new Date(), timezone));
+  }
+
+  @Get('sellers/:id/rates')
+  sellerRates(@Param('id', ParseUUIDPipe) id: string) {
+    return this.commissions.sellerRates(id);
+  }
+
+  @Put('sellers/:id/rates')
+  setSellerRates(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SellerRatesDto) {
+    return this.commissions.setSellerRates(actor, id, dto.rates.map((r) => ({ planId: r.planId, bps: r.bps ?? null })));
+  }
+
+  @Get('sellers/:id/goals/:month')
+  goals(@Param('id', ParseUUIDPipe) id: string, @Param('month') month: string) {
+    return this.commissions.goals(id, month);
+  }
+
+  @Put('sellers/:id/goals/:month')
+  setGoal(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('month') month: string, @Body() dto: GoalDto) {
+    return this.commissions.setGoal(actor, id, month, { qualifiedVisits: dto.qualifiedVisits ?? null, contracts: dto.contracts ?? null, revenueCents: dto.revenueCents ?? null });
+  }
+
+  @Post('sellers/:id/goals/:month/suggest')
+  @HttpCode(200)
+  suggest(@Param('id', ParseUUIDPipe) id: string, @Param('month') month: string, @Body() dto: SuggestGoalDto) {
+    return this.commissions.suggest(id, month, dto);
+  }
+
+  @Get('sellers/:id/performance')
+  async sellerPerformance(@Param('id', ParseUUIDPipe) id: string, @Query('month') month?: string) {
+    const { timezone } = await this.commissions.commercial();
+    return this.commissions.performance(id, month || monthOf(new Date(), timezone));
+  }
+
+  @Post('commission-entries/approve')
+  @HttpCode(200)
+  approve(@CurrentUser() actor: AuthUser, @Body() dto: ApproveEntriesDto) {
+    return this.commissions.approve(actor, dto.entryIds);
+  }
+
+  @Post('sellers/:id/payouts')
+  payout(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PayoutDto) {
+    return this.commissions.payout(actor, id, dto);
+  }
+
+  @Post('commissions/:id/rate')
+  @HttpCode(200)
+  reviewRate(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReviewRateDto) {
+    return this.commissions.reviewRate(actor, id, dto.bps);
+  }
+
+  @Post('commissions/:id/reversal')
+  @HttpCode(200)
+  reversal(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReversalDto) {
+    return this.commissions.registerReversal(actor, id, dto);
+  }
+
+  /** Retroativo (contratos antes da ativação): sem proposalIds = só prévia; com = aplica (auditado). */
+  @Post('commissions/retroactive')
+  @HttpCode(200)
+  retroactive(@CurrentUser() actor: AuthUser, @Body() dto: RetroactiveDto) {
+    const from = new Date(`${dto.from}T03:00:00Z`);
+    const to = new Date(new Date(`${dto.to}T03:00:00Z`).getTime() + 86_400_000);
+    return this.commissions.retroactive(actor, from, to, dto.proposalIds?.length ? dto.proposalIds : null);
+  }
 
   @Get('overview')
   overview(@Query('from') from?: string, @Query('to') to?: string) {

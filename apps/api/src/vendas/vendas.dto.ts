@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -79,7 +79,8 @@ export class CustomerDataDto {
 
 export class SalesSettingsDto {
   @IsInt() @Min(0) @Max(10_000) maxDiscountBps: number;
-  @IsInt() @Min(0) @Max(10_000) sellerCommissionBps: number;
+  /** Antigo (% sobre o fechamento). A comissão do vendedor agora fica em Vendedores. */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) sellerCommissionBps?: number;
   @IsInt() @Min(1) @Max(90) proposalValidDays: number;
   @IsOptional() @IsString() @MaxLength(50_000) contractTemplate?: string;
   @IsOptional() @IsInt() @Min(0) @Max(9_000) annualDefaultBps?: number;
@@ -156,4 +157,62 @@ export class DirectProposalDto extends ProposalDto {
   @ValidateNested()
   @Type(() => LeadDto)
   lead?: LeadDto;
+}
+
+// ---------- Comissões e metas do vendedor ----------
+
+export class PlanRateDto {
+  @IsUUID() planId: string;
+  /** null = usar padrão (herdar). 0 = regra explícita de 0%. */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) bps: number | null;
+}
+
+export class CommissionConfigDto {
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) defaultBps: number | null;
+  @IsBoolean() ruleApproved: boolean;
+  @IsOptional() @IsString() timezone?: string;
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PlanRateDto) plans: PlanRateDto[];
+}
+
+export class SellerRatesDto {
+  @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => PlanRateDto) rates: PlanRateDto[];
+}
+
+export class GoalDto {
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) qualifiedVisits: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100_000) contracts: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000_00) revenueCents: number | null;
+}
+
+export class SuggestGoalDto {
+  @IsOptional() @IsInt() @Min(0) @Max(10_000) fullContracts?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(10_000) conversionBps?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000_00) avgTicketCents?: number | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsInt({ each: true }) @Min(0, { each: true }) @Max(100, { each: true }) ramp?: number[];
+}
+
+export class ApproveEntriesDto {
+  @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) entryIds: string[];
+}
+
+export class PayoutDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Informe a data do repasse.' }) paidOn: string;
+  @IsString() @Length(2, 200, { message: 'Informe a referência do repasse.' }) reference: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) entryIds?: string[];
+}
+
+export class ReviewRateDto {
+  @IsInt() @Min(0) @Max(10_000) bps: number;
+}
+
+export class ReversalDto {
+  @IsInt() @Min(1) refundedCents: number;
+  @IsString() @Length(3, 300, { message: 'Explique o motivo do estorno.' }) reason: string;
+  @IsOptional() @IsString() @MaxLength(80) requestKey?: string;
+}
+
+export class RetroactiveDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) from: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/) to: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) proposalIds?: string[];
 }

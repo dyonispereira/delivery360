@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "CommissionRateSource" AS ENUM ('SELLER_PLAN', 'COMMERCIAL_PLAN', 'COMMERCIAL_DEFAULT', 'NONE');
+CREATE TYPE "CommissionRateSource" AS ENUM ('SELLER_PLAN', 'COMMERCIAL_PLAN', 'COMMERCIAL_DEFAULT', 'ADMIN_REVIEW', 'NONE');
 
 -- CreateEnum
 CREATE TYPE "CommissionEntryKind" AS ENUM ('ACCRUAL', 'REVERSAL');
@@ -134,6 +134,9 @@ ALTER TABLE "seller_goals" ADD CONSTRAINT "seller_goals_seller_id_fkey" FOREIGN 
 
 -- AddForeignKey
 ALTER TABLE "seller_commissions" ADD CONSTRAINT "seller_commissions_seller_id_fkey" FOREIGN KEY ("seller_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "seller_commissions" ADD CONSTRAINT "seller_commissions_proposal_id_fkey" FOREIGN KEY ("proposal_id") REFERENCES "proposals"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "seller_commission_entries" ADD CONSTRAINT "seller_commission_entries_commission_id_fkey" FOREIGN KEY ("commission_id") REFERENCES "seller_commissions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
