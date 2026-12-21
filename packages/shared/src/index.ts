@@ -37,3 +37,4 @@ export * from './customer-insights';
 export * from './courier-notice';
 export * from './delivery-call';
 export * from './delivery-chat';
+export * from './seller-performance';

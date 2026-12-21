@@ -212,12 +212,16 @@ model User {
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
 
-  memberships    Membership[]
-  managedTenants AccountManagerTenant[]
-  auditLogs      AuditLog[]
-  leads          Lead[]
-  proposals      Proposal[]
-  salesVisits    SalesVisit[]
+  memberships       Membership[]
+  managedTenants    AccountManagerTenant[]
+  auditLogs         AuditLog[]
+  leads             Lead[]
+  proposals         Proposal[]
+  salesVisits       SalesVisit[]
+  sellerPlanRates   SellerPlanRate[]
+  sellerGoals       SellerGoal[]
+  sellerCommissions SellerCommission[]
+  sellerPayouts     SellerCommissionPayout[]
 
   @@map("users")
 }
@@ -839,125 +843,125 @@ model CustomerPhoneCode {
 }
 
 model Order {
-  id                      String               @id @default(uuid()) @db.Uuid
-  tenantId                String               @map("tenant_id") @db.Uuid
+  id                      String                @id @default(uuid()) @db.Uuid
+  tenantId                String                @map("tenant_id") @db.Uuid
   /// Número curto por restaurante, para falar com o cliente e imprimir.
   number                  Int
   /// Código secreto da página de acompanhamento (/pedido/<trackingCode>).
-  trackingCode            String               @unique @map("tracking_code")
-  customerId              String               @map("customer_id") @db.Uuid
+  trackingCode            String                @unique @map("tracking_code")
+  customerId              String                @map("customer_id") @db.Uuid
   type                    OrderType
   status                  OrderStatus
-  customerName            String               @map("customer_name")
-  customerPhone           String               @map("customer_phone")
+  customerName            String                @map("customer_name")
+  customerPhone           String                @map("customer_phone")
   /// Pedido do cardápio feito com o WhatsApp confirmado pelo código: só então o acompanhamento mostra saldo e código de indicação.
-  customerVerified        Boolean              @default(false) @map("customer_verified")
-  addressStreet           String?              @map("address_street")
-  addressNumber           String?              @map("address_number")
-  addressComplement       String?              @map("address_complement")
-  addressReference        String?              @map("address_reference")
-  addressPostalCode       String?              @map("address_postal_code")
+  customerVerified        Boolean               @default(false) @map("customer_verified")
+  addressStreet           String?               @map("address_street")
+  addressNumber           String?               @map("address_number")
+  addressComplement       String?               @map("address_complement")
+  addressReference        String?               @map("address_reference")
+  addressPostalCode       String?               @map("address_postal_code")
   /// Cidade/UF da entrega (pedido por telefone; vazio = a cidade da loja).
-  addressCity             String?              @map("address_city")
-  destinationLookupAt     DateTime?            @map("destination_lookup_at")
-  destinationLookupResult String?              @map("destination_lookup_result")
-  destinationLat          Float?               @map("destination_lat")
-  destinationLng          Float?               @map("destination_lng")
-  deliveryZoneId          String?              @map("delivery_zone_id") @db.Uuid
-  deliveryZoneName        String?              @map("delivery_zone_name")
+  addressCity             String?               @map("address_city")
+  destinationLookupAt     DateTime?             @map("destination_lookup_at")
+  destinationLookupResult String?               @map("destination_lookup_result")
+  destinationLat          Float?                @map("destination_lat")
+  destinationLng          Float?                @map("destination_lng")
+  deliveryZoneId          String?               @map("delivery_zone_id") @db.Uuid
+  deliveryZoneName        String?               @map("delivery_zone_name")
   /// Taxa por distância: quantos metros (linha reta) da loja até o cliente. Vazio = taxa por bairro.
-  deliveryDistanceMeters  Int?                 @map("delivery_distance_meters")
+  deliveryDistanceMeters  Int?                  @map("delivery_distance_meters")
   notes                   String?
-  subtotalCents           Int                  @map("subtotal_cents")
-  deliveryFeeCents        Int                  @map("delivery_fee_cents")
-  discountCents           Int                  @default(0) @map("discount_cents")
+  subtotalCents           Int                   @map("subtotal_cents")
+  deliveryFeeCents        Int                   @map("delivery_fee_cents")
+  discountCents           Int                   @default(0) @map("discount_cents")
   /// Cupom usado (loja própria). O desconto do cupom fica em discountCents.
-  couponId                String?              @map("coupon_id") @db.Uuid
-  couponCode              String?              @map("coupon_code")
+  couponId                String?               @map("coupon_id") @db.Uuid
+  couponCode              String?               @map("coupon_code")
   /// Quem pagou o desconto do cupom (congelado no pedido). RESTAURANT no cupom da loja; na campanha da rede, conforme a divisão.
-  couponFundedBy          CouponFunding?       @map("coupon_funded_by")
-  coupon                  Coupon?              @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponFundedBy          CouponFunding?        @map("coupon_funded_by")
+  coupon                  Coupon?               @relation(fields: [couponId], references: [id], onDelete: SetNull)
   /// Cupom de campanha da rede (o código fica em couponCode e o desconto inteiro em discountCents).
-  campaignId              String?              @map("campaign_id") @db.Uuid
-  campaign                Campaign?            @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  campaignId              String?               @map("campaign_id") @db.Uuid
+  campaign                Campaign?             @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   /// Parte de discountCents bancada pela Restora360 (campanha mista ou 100% nossa).
-  couponPlatformCents     Int                  @default(0) @map("coupon_platform_cents")
+  couponPlatformCents     Int                   @default(0) @map("coupon_platform_cents")
   /// Impulso Restora360: desconto automático bancado pela Restora360 (soma com o cupom do restaurante).
-  platformDiscountCents   Int                  @default(0) @map("platform_discount_cents")
-  platformCouponId        String?              @map("platform_coupon_id") @db.Uuid
-  platformCoupon          Coupon?              @relation("PlatformBoost", fields: [platformCouponId], references: [id], onDelete: SetNull)
+  platformDiscountCents   Int                   @default(0) @map("platform_discount_cents")
+  platformCouponId        String?               @map("platform_coupon_id") @db.Uuid
+  platformCoupon          Coupon?               @relation("PlatformBoost", fields: [platformCouponId], references: [id], onDelete: SetNull)
   /// Quanto o cliente economizou com preço de/por (já fora do subtotal). Vai para "Descontos e cupons" no DRE.
-  promoDiscountCents      Int                  @default(0) @map("promo_discount_cents")
+  promoDiscountCents      Int                   @default(0) @map("promo_discount_cents")
   /// Fidelidade (bancado pelo restaurante): soma do prêmio trocado por pontos, do desconto do clube e da indicação.
-  loyaltyDiscountCents    Int                  @default(0) @map("loyalty_discount_cents")
+  loyaltyDiscountCents    Int                   @default(0) @map("loyalty_discount_cents")
   /// Prêmio trocado por pontos neste pedido (nome congelado) e quantos pontos saíram.
-  rewardId                String?              @map("reward_id") @db.Uuid
-  rewardName              String?              @map("reward_name")
-  rewardDiscountCents     Int                  @default(0) @map("reward_discount_cents")
-  pointsSpent             Int                  @default(0) @map("points_spent")
+  rewardId                String?               @map("reward_id") @db.Uuid
+  rewardName              String?               @map("reward_name")
+  rewardDiscountCents     Int                   @default(0) @map("reward_discount_cents")
+  pointsSpent             Int                   @default(0) @map("points_spent")
   /// Clube de benefícios: nível do cliente no pedido e o desconto que ele deu.
-  clubLevelName           String?              @map("club_level_name")
-  clubDiscountCents       Int                  @default(0) @map("club_discount_cents")
+  clubLevelName           String?               @map("club_level_name")
+  clubDiscountCents       Int                   @default(0) @map("club_discount_cents")
   /// Indique e Ganhe: desconto do primeiro pedido de quem chegou por indicação.
-  referralDiscountCents   Int                  @default(0) @map("referral_discount_cents")
+  referralDiscountCents   Int                   @default(0) @map("referral_discount_cents")
   /// Saldo de cashback usado neste pedido (também soma em loyaltyDiscountCents).
-  cashbackUsedCents       Int                  @default(0) @map("cashback_used_cents")
-  totalCents              Int                  @map("total_cents")
+  cashbackUsedCents       Int                   @default(0) @map("cashback_used_cents")
+  totalCents              Int                   @map("total_cents")
   /// Comissão da Restora360 nesta venda online (o Asaas separa na hora pelo split). Despesa 2.6 no DRE do restaurante.
-  platformFeeCents        Int                  @default(0) @map("platform_fee_cents")
+  platformFeeCents        Int                   @default(0) @map("platform_fee_cents")
   /// Venda que não passou pelo Asaas (maquininha, dinheiro, balcão, salão): comissão cobrada na fatura mensal.
-  commissionInvoiceId     String?              @map("commission_invoice_id") @db.Uuid
-  commissionInvoice       CommissionInvoice?   @relation(fields: [commissionInvoiceId], references: [id], onDelete: SetNull)
-  offlineCommissionCents  Int                  @default(0) @map("offline_commission_cents")
-  paymentMethod           PaymentMethod        @map("payment_method")
+  commissionInvoiceId     String?               @map("commission_invoice_id") @db.Uuid
+  commissionInvoice       CommissionInvoice?    @relation(fields: [commissionInvoiceId], references: [id], onDelete: SetNull)
+  offlineCommissionCents  Int                   @default(0) @map("offline_commission_cents")
+  paymentMethod           PaymentMethod         @map("payment_method")
   /// De onde veio o pedido (loja própria ou app de delivery).
-  channel                 SalesChannel         @default(LOJA)
+  channel                 SalesChannel          @default(LOJA)
   /// Id do pedido no app de delivery (evita importar duas vezes).
-  externalId              String?              @map("external_id")
+  externalId              String?               @map("external_id")
   /// Número do pedido mostrado pelo app (ex.: "#4821" no iFood).
-  externalCode            String?              @map("external_code")
+  externalCode            String?               @map("external_code")
   /// Código de entrega informado pelo app (no lugar dos 4 últimos dígitos do telefone).
-  deliveryCode            String?              @map("delivery_code")
+  deliveryCode            String?               @map("delivery_code")
   /// Pedido agendado: dia e hora em que o cliente quer receber (ou retirar). Vazio = o quanto antes.
   /// Fica em "Agendados" no painel e só entra na cozinha perto da hora (horário − tempo de preparo).
-  scheduledFor            DateTime?            @map("scheduled_for")
+  scheduledFor            DateTime?             @map("scheduled_for")
   /// Troco para quanto (dinheiro na entrega).
-  changeForCents          Int?                 @map("change_for_cents")
-  utmSource               String?              @map("utm_source")
-  utmCampaign             String?              @map("utm_campaign")
+  changeForCents          Int?                  @map("change_for_cents")
+  utmSource               String?               @map("utm_source")
+  utmCampaign             String?               @map("utm_campaign")
   /// Primeira impressão do pedido (evita imprimir de novo em outra tela).
-  printedAt               DateTime?            @map("printed_at")
+  printedAt               DateTime?             @map("printed_at")
   /// Lote de entrega (motoboy) a que o pedido foi atribuído. Atribuir não tira o pedido do restaurante:
   /// ele só fica "a caminho" quando o motoboy confirma a retirada (pickedUpAt).
-  batchId                 String?              @map("batch_id") @db.Uuid
-  batch                   DeliveryBatch?       @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchId                 String?               @map("batch_id") @db.Uuid
+  batch                   DeliveryBatch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
   /// Retirada confirmada pelo motoboy (horário e quem retirou).
-  pickedUpAt              DateTime?            @map("picked_up_at")
-  pickedUpCourierId       String?              @map("picked_up_courier_id") @db.Uuid
-  deliveredAt             DateTime?            @map("delivered_at")
+  pickedUpAt              DateTime?             @map("picked_up_at")
+  pickedUpCourierId       String?               @map("picked_up_courier_id") @db.Uuid
+  deliveredAt             DateTime?             @map("delivered_at")
   /// Tentativas erradas do código de 4 dígitos (trava em 5).
-  deliveryCodeFails       Int                  @default(0) @map("delivery_code_fails")
+  deliveryCodeFails       Int                   @default(0) @map("delivery_code_fails")
   /// Última ocorrência ainda não resolvida (o motoboy não conseguiu entregar). Some quando o pedido sai de novo.
-  deliveryIssue           DeliveryFailReason?  @map("delivery_issue")
-  deliveryIssueAt         DateTime?            @map("delivery_issue_at")
+  deliveryIssue           DeliveryFailReason?   @map("delivery_issue")
+  deliveryIssueAt         DateTime?             @map("delivery_issue_at")
   /// Acréscimo oferecido ao motoboy nesta entrega (chamada reenviada com valor maior). Soma no custo 6.1.
-  courierBonusCents       Int                  @default(0) @map("courier_bonus_cents")
+  courierBonusCents       Int                   @default(0) @map("courier_bonus_cents")
   /// Quem causou o cancelamento: CUSTOMER, STORE ou PAYMENT (carteira de clientes: só o do cliente tira ponto).
-  cancelCause             String?              @map("cancel_cause")
+  cancelCause             String?               @map("cancel_cause")
   /// Salão: a conta da mesa em que o pedido foi lançado, o nome da mesa e quem lançou.
-  tabId                   String?              @map("tab_id") @db.Uuid
-  tab                     TableTab?            @relation(fields: [tabId], references: [id], onDelete: SetNull)
-  tableName               String?              @map("table_name")
-  waiterName              String?              @map("waiter_name")
+  tabId                   String?               @map("tab_id") @db.Uuid
+  tab                     TableTab?             @relation(fields: [tabId], references: [id], onDelete: SetNull)
+  tableName               String?               @map("table_name")
+  waiterName              String?               @map("waiter_name")
   /// Avaliação do cliente depois de receber (1 a 5 estrelas; 5 = excelente). Uma vez só.
-  ratingStore             Int?                 @map("rating_store")
-  ratingDelivery          Int?                 @map("rating_delivery")
-  ratingComment           String?              @map("rating_comment")
-  ratedAt                 DateTime?            @map("rated_at")
-  createdAt               DateTime             @default(now()) @map("created_at")
-  updatedAt               DateTime             @updatedAt @map("updated_at")
-  tenant                  Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer                Customer             @relation(fields: [customerId], references: [id])
+  ratingStore             Int?                  @map("rating_store")
+  ratingDelivery          Int?                  @map("rating_delivery")
+  ratingComment           String?               @map("rating_comment")
+  ratedAt                 DateTime?             @map("rated_at")
+  createdAt               DateTime              @default(now()) @map("created_at")
+  updatedAt               DateTime              @updatedAt @map("updated_at")
+  tenant                  Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer                Customer              @relation(fields: [customerId], references: [id])
   items                   OrderItem[]
   statusHistory           OrderStatusHistory[]
   stations                OrderStation[]
@@ -967,21 +971,21 @@ model Order {
   chatMessages            DeliveryChatMessage[]
   tip                     Tip?
   /// PDV: CPF ou CNPJ na nota (só números).
-  customerDocument        String?              @map("customer_document")
+  customerDocument        String?               @map("customer_document")
   counterPayments         CounterPayment[]
   fiadoCharges            FiadoCharge[]
   fiscalDocuments         FiscalDocument[]
   /// Totem de autoatendimento: de qual totem veio (vazio = não veio do totem), comer aqui ou levar,
   /// a senha de chamada e como o cliente disse que ia pagar no caixa (só aviso).
-  totemId                 String?              @map("totem_id") @db.Uuid
-  totem                   Totem?               @relation(fields: [totemId], references: [id], onDelete: SetNull)
+  totemId                 String?               @map("totem_id") @db.Uuid
+  totem                   Totem?                @relation(fields: [totemId], references: [id], onDelete: SetNull)
   consumption             TotemConsumption?
   ticket                  String?
-  payHint                 String?              @map("pay_hint")
+  payHint                 String?               @map("pay_hint")
   /// Chave que a tela manda ao criar o pedido: se a internet piscar e ela mandar de novo, não duplica.
-  requestKey              String?              @map("request_key")
+  requestKey              String?               @map("request_key")
   /// Pedido por telefone: o atendente lançou no PDV (origem "Telefone"; a modalidade fica em `type`).
-  viaPhone                Boolean              @default(false) @map("via_phone")
+  viaPhone                Boolean               @default(false) @map("via_phone")
 
   @@unique([tenantId, number])
   @@unique([tenantId, requestKey])
@@ -1289,22 +1293,22 @@ model CommissionInvoice {
 /// Conta do gateway de pagamento do restaurante (Asaas): o Pix cai direto nela.
 /// A chave da API fica cifrada e nunca volta para o navegador.
 model PaymentAccount {
-  id              String   @id @default(uuid()) @db.Uuid
-  tenantId        String   @unique @map("tenant_id") @db.Uuid
-  provider        String   @default("asaas")
-  sandbox         Boolean  @default(false)
-  apiKeyEncrypted String   @map("api_key_encrypted")
-  apiKeyLast4     String   @map("api_key_last4")
-  accountName     String?  @map("account_name")
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @unique @map("tenant_id") @db.Uuid
+  provider        String    @default("asaas")
+  sandbox         Boolean   @default(false)
+  apiKeyEncrypted String    @map("api_key_encrypted")
+  apiKeyLast4     String    @map("api_key_last4")
+  accountName     String?   @map("account_name")
   /// Token que o Asaas manda no header asaas-access-token de cada webhook.
-  webhookToken    String   @map("webhook_token")
-  webhookId       String?  @map("webhook_id")
+  webhookToken    String    @map("webhook_token")
+  webhookId       String?   @map("webhook_id")
   /// Último "split desabilitado" do Asaas: a venda saiu sem a comissão automática. Limpa quando um split passa.
   splitError      String?   @map("split_error")
   splitErrorAt    DateTime? @map("split_error_at")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
-  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@map("payment_accounts")
 }
@@ -1445,35 +1449,35 @@ enum BatchStatus {
 
 /// Motoboy cadastrado pelo restaurante. Entra na tela do entregador por um link secreto.
 model Courier {
-  id             String            @id @default(uuid()) @db.Uuid
-  tenantId       String            @map("tenant_id") @db.Uuid
+  id             String              @id @default(uuid()) @db.Uuid
+  tenantId       String              @map("tenant_id") @db.Uuid
   name           String
   phone          String
   /// Quanto o restaurante paga por entrega (vai para a Gestão como custo).
-  feeCents       Int               @default(0) @map("fee_cents")
-  active         Boolean           @default(true)
+  feeCents       Int                 @default(0) @map("fee_cents")
+  active         Boolean             @default(true)
   /// Token do link /entregador/<token>; trocar o token derruba o link antigo.
-  accessToken    String            @unique @map("access_token")
+  accessToken    String              @unique @map("access_token")
   /// Última posição enviada pelo celular do motoboy (só durante entregas).
-  lastLat        Float?            @map("last_lat")
-  lastLng        Float?            @map("last_lng")
-  lastAccuracy   Float?            @map("last_accuracy")
-  lastLocationAt DateTime?         @map("last_location_at")
+  lastLat        Float?              @map("last_lat")
+  lastLng        Float?              @map("last_lng")
+  lastAccuracy   Float?              @map("last_accuracy")
+  lastLocationAt DateTime?           @map("last_location_at")
   /// Placa da moto (aparece no registro de cada entrega).
   plate          String?
   /// Moto (modelo e cor), chave Pix para o repasse e observações da loja.
   vehicle        String?
-  pixKey         String?           @map("pix_key")
+  pixKey         String?             @map("pix_key")
   notes          String?
   /// "Disponível para chamadas" ligado no app (recebe oferta de corrida se estiver livre e no mapa).
-  available      Boolean           @default(false)
-  availableAt    DateTime?         @map("available_at")
+  available      Boolean             @default(false)
+  availableAt    DateTime?           @map("available_at")
   /// Acesso ao app Restora360 Motoboy (CPF + senha). O mesmo CPF pode trabalhar em várias lojas.
-  accountId      String?           @map("account_id") @db.Uuid
-  createdAt      DateTime          @default(now()) @map("created_at")
-  updatedAt      DateTime          @updatedAt @map("updated_at")
-  tenant         Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  account        CourierAccount?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  accountId      String?             @map("account_id") @db.Uuid
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  account        CourierAccount?     @relation(fields: [accountId], references: [id], onDelete: SetNull)
   batches        DeliveryBatch[]
   attempts       DeliveryAttempt[]
   tips           Tip[]
@@ -1588,34 +1592,34 @@ enum DeliveryFailReason {
 /// Registro de cada tentativa de entrega (entregue ou ocorrência). O motoboy não altera depois;
 /// só o restaurante corrige (com auditoria). Guarda cópia do nome e da placa do motoboy no momento.
 model DeliveryAttempt {
-  id           String              @id @default(uuid()) @db.Uuid
-  tenantId     String              @map("tenant_id") @db.Uuid
-  orderId      String              @map("order_id") @db.Uuid
-  courierId    String              @map("courier_id") @db.Uuid
-  batchId      String?             @map("batch_id") @db.Uuid
-  batchNumber  Int?                @map("batch_number")
-  outcome      DeliveryOutcome
-  failReason   DeliveryFailReason? @map("fail_reason")
-  note         String?
-  receiverName String?             @map("receiver_name")
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  orderId          String              @map("order_id") @db.Uuid
+  courierId        String              @map("courier_id") @db.Uuid
+  batchId          String?             @map("batch_id") @db.Uuid
+  batchNumber      Int?                @map("batch_number")
+  outcome          DeliveryOutcome
+  failReason       DeliveryFailReason? @map("fail_reason")
+  note             String?
+  receiverName     String?             @map("receiver_name")
   /// Código de 4 dígitos conferido na entrega.
-  code         String?
-  courierName  String              @map("courier_name")
-  courierPlate String?             @map("courier_plate")
+  code             String?
+  courierName      String              @map("courier_name")
+  courierPlate     String?             @map("courier_plate")
   /// Como foi com o cliente, na visão do motoboy (COURIER_FEEDBACK_TAGS no shared).
-  customerTags String[]            @default([]) @map("customer_tags")
-  customerNote String?             @map("customer_note")
+  customerTags     String[]            @default([]) @map("customer_tags")
+  customerNote     String?             @map("customer_note")
   /// Onde o celular do motoboy estava (se tinha sinal recente).
-  lat          Float?
-  lng          Float?
+  lat              Float?
+  lng              Float?
   /// Finalizou fora da ordem sugerida pelo GPS: motivo escolhido pelo motoboy e o pedido que era o próximo.
-  outOfOrderReason String?          @map("out_of_order_reason")
-  outOfOrderNote   String?          @map("out_of_order_note")
-  expectedOrderId  String?          @map("expected_order_id") @db.Uuid
-  createdAt    DateTime            @default(now()) @map("created_at")
-  updatedAt    DateTime            @updatedAt @map("updated_at")
-  order        Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  courier      Courier             @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  outOfOrderReason String?             @map("out_of_order_reason")
+  outOfOrderNote   String?             @map("out_of_order_note")
+  expectedOrderId  String?             @map("expected_order_id") @db.Uuid
+  createdAt        DateTime            @default(now()) @map("created_at")
+  updatedAt        DateTime            @updatedAt @map("updated_at")
+  order            Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier          Courier             @relation(fields: [courierId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
   @@index([courierId, createdAt])
@@ -2773,22 +2777,161 @@ model SalesVisit {
 
 /// Regras do portal de vendas (uma linha só, id "default"). O admin edita.
 model SalesSettings {
-  id                  String   @id @default("default")
+  id                     String   @id @default("default")
   /// Desconto máximo do vendedor sem aprovação, em pontos-base (1000 = 10%). 0 = só o admin dá desconto.
-  maxDiscountBps      Int      @default(0) @map("max_discount_bps")
+  maxDiscountBps         Int      @default(0) @map("max_discount_bps")
   /// Comissão do vendedor sobre o fechamento (implantação + 1ª mensalidade), em pontos-base. A definir pelo Dyonis.
-  sellerCommissionBps Int      @default(0) @map("seller_commission_bps")
+  sellerCommissionBps    Int      @default(0) @map("seller_commission_bps")
   /// Dias de validade da proposta.
-  proposalValidDays   Int      @default(7) @map("proposal_valid_days")
+  proposalValidDays      Int      @default(7) @map("proposal_valid_days")
   /// Modelo do contrato com {{campos}}. Vazio = modelo padrão (rascunho para o jurídico).
-  contractTemplate    String?  @map("contract_template")
+  contractTemplate       String?  @map("contract_template")
   /// Anual à vista (pontos-base): oferta padrão, limite do vendedor e limite da condição excepcional do super admin.
-  annualDefaultBps    Int      @default(3500) @map("annual_default_bps")
-  annualSellerMaxBps  Int      @default(4000) @map("annual_seller_max_bps")
-  annualAdminMaxBps   Int      @default(4500) @map("annual_admin_max_bps")
-  updatedAt           DateTime @updatedAt @map("updated_at")
+  annualDefaultBps       Int      @default(3500) @map("annual_default_bps")
+  annualSellerMaxBps     Int      @default(4000) @map("annual_seller_max_bps")
+  annualAdminMaxBps      Int      @default(4500) @map("annual_admin_max_bps")
+  /// Comissão comercial padrão do vendedor (pontos-base). Vazio = sem regra (contrato fica para revisão); 0 = regra explícita de 0%.
+  commercialDefaultBps   Int?     @map("commercial_default_bps")
+  /// Regra de comissão aprovada pelo comercial. Desligada: a apuração roda, mas aprovação e baixa ficam travadas.
+  commissionRuleApproved Boolean  @default(false) @map("commission_rule_approved")
+  /// Fuso comercial (metas, virada do mês, dias úteis). Padrão Cuiabá.
+  commercialTimezone     String   @default("America/Cuiaba") @map("commercial_timezone")
+  updatedAt              DateTime @updatedAt @map("updated_at")
 
   @@map("sales_settings")
+}
+
+/// Comissão comercial padrão por plano (vence o padrão geral). Sem linha = herda o geral.
+model CommercialPlanRate {
+  planId      String   @id @map("plan_id") @db.Uuid
+  bps         Int
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("commercial_plan_rates")
+}
+
+/// Percentual personalizado do vendedor para um plano (vence o padrão comercial). Sem linha = usar padrão.
+model SellerPlanRate {
+  sellerId    String   @map("seller_id") @db.Uuid
+  planId      String   @map("plan_id") @db.Uuid
+  bps         Int
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  seller      User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@id([sellerId, planId])
+  @@map("seller_plan_rates")
+}
+
+/// Meta mensal do vendedor por competência (AAAA-MM, fuso comercial). Versões anteriores ficam na auditoria.
+model SellerGoal {
+  id              String   @id @default(uuid()) @db.Uuid
+  sellerId        String   @map("seller_id") @db.Uuid
+  month           String
+  qualifiedVisits Int?     @map("qualified_visits")
+  contracts       Int?
+  revenueCents    Int?     @map("revenue_cents")
+  version         Int      @default(1)
+  updatedById     String?  @map("updated_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  seller          User     @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@unique([sellerId, month])
+  @@map("seller_goals")
+}
+
+enum CommissionRateSource {
+  SELLER_PLAN
+  COMMERCIAL_PLAN
+  COMMERCIAL_DEFAULT
+  NONE
+}
+
+enum CommissionEntryKind {
+  ACCRUAL
+  REVERSAL
+}
+
+enum CommissionEntryStatus {
+  PENDING_RELEASE
+  AVAILABLE
+  PAID
+}
+
+/// Comissão do vendedor por contrato: gravada no fechamento (assinatura) com a taxa congelada. É a previsão.
+model SellerCommission {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  proposalId            String                  @unique @map("proposal_id") @db.Uuid
+  /// Vendedor responsável no fechamento (transferir o lead depois não muda).
+  sellerId              String                  @map("seller_id") @db.Uuid
+  planId                String?                 @map("plan_id") @db.Uuid
+  planName              String?                 @map("plan_name")
+  billingMode           BillingMode             @map("billing_mode")
+  /// Percentual efetivo em pontos-base. Vazio = sem regra (aguarda revisão do admin).
+  rateBps               Int?                    @map("rate_bps")
+  rateSource            CommissionRateSource    @map("rate_source")
+  /// Base elegível: 1ª mensalidade após desconto (mensal) ou total anual após desconto. Sem implantação.
+  baseCents             Int                     @map("base_cents")
+  /// Valor total da cobrança do fechamento (implantação + base), para ratear o que entrou.
+  chargeTotalCents      Int                     @map("charge_total_cents")
+  closedAt              DateTime                @map("closed_at")
+  /// Recebido elegível acumulado e devolvido elegível acumulado (centavos).
+  receivedEligibleCents Int                     @default(0) @map("received_eligible_cents")
+  reversedEligibleCents Int                     @default(0) @map("reversed_eligible_cents")
+  /// Contrato anterior à ativação, incluído por operação administrativa.
+  retroactive           Boolean                 @default(false)
+  createdAt             DateTime                @default(now()) @map("created_at")
+  updatedAt             DateTime                @updatedAt @map("updated_at")
+  seller                User                    @relation(fields: [sellerId], references: [id])
+  entries               SellerCommissionEntry[]
+
+  @@index([sellerId, closedAt])
+  @@map("seller_commissions")
+}
+
+/// Lançamento da comissão (positivo = recebimento confirmado; negativo = estorno/devolução). Um por evento (externalKey).
+model SellerCommissionEntry {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  commissionId       String                  @map("commission_id") @db.Uuid
+  sellerId           String                  @map("seller_id") @db.Uuid
+  kind               CommissionEntryKind
+  status             CommissionEntryStatus   @default(PENDING_RELEASE)
+  amountCents        Int                     @map("amount_cents")
+  /// Quanto do valor elegível entrou (+) ou voltou (−) neste evento.
+  eligibleDeltaCents Int                     @map("eligible_delta_cents")
+  externalKey        String                  @unique @map("external_key")
+  occurredAt         DateTime                @map("occurred_at")
+  note               String?
+  /// Lançamento de origem (estorno depois do repasse aponta para o lançamento pago).
+  refEntryId         String?                 @map("ref_entry_id") @db.Uuid
+  approvedById       String?                 @map("approved_by_id") @db.Uuid
+  approvedAt         DateTime?               @map("approved_at")
+  payoutId           String?                 @map("payout_id") @db.Uuid
+  createdAt          DateTime                @default(now()) @map("created_at")
+  commission         SellerCommission        @relation(fields: [commissionId], references: [id], onDelete: Cascade)
+  payout             SellerCommissionPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
+
+  @@index([sellerId, status])
+  @@index([commissionId])
+  @@map("seller_commission_entries")
+}
+
+/// Baixa (repasse ao vendedor) com data e referência.
+model SellerCommissionPayout {
+  id          String                  @id @default(uuid()) @db.Uuid
+  sellerId    String                  @map("seller_id") @db.Uuid
+  paidOn      DateTime                @map("paid_on") @db.Date
+  reference   String
+  totalCents  Int                     @map("total_cents")
+  createdById String                  @map("created_by_id") @db.Uuid
+  createdAt   DateTime                @default(now()) @map("created_at")
+  seller      User                    @relation(fields: [sellerId], references: [id])
+  entries     SellerCommissionEntry[]
+
+  @@index([sellerId, paidOn])
+  @@map("seller_commission_payouts")
 }
 
 /// Pix gerado no PDV (QR Code na tela do caixa) pela conta Asaas da loja. Sem split: entra na fatura mensal da comissão.
@@ -2819,24 +2962,24 @@ model PdvPixCharge {
 
 /// Avisos da loja para os motoboys (aviso, orientação ou incentivo/bônus). Aparecem no app e no link do motoboy.
 model CourierNotice {
-  id         String              @id @default(uuid()) @db.Uuid
-  tenantId   String              @map("tenant_id") @db.Uuid
+  id           String              @id @default(uuid()) @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
   /// AVISO, ORIENTACAO ou INCENTIVO.
-  kind       String
-  title      String
-  body       String
+  kind         String
+  title        String
+  body         String
   /// Só para um motoboy (vazio = todos os motoboys da loja).
-  courierId  String?             @map("courier_id") @db.Uuid
+  courierId    String?             @map("courier_id") @db.Uuid
   /// Some do app depois desta data (vazio = até a loja tirar).
-  expiresAt  DateTime?           @map("expires_at")
-  active     Boolean             @default(true)
-  userId     String?             @map("user_id") @db.Uuid
-  userName   String?             @map("user_name")
+  expiresAt    DateTime?           @map("expires_at")
+  active       Boolean             @default(true)
+  userId       String?             @map("user_id") @db.Uuid
+  userName     String?             @map("user_name")
   /// Resultado do envio pelo WhatsApp (quantos saíram), quando a loja pediu.
-  whatsappSent Int?              @map("whatsapp_sent")
-  createdAt  DateTime            @default(now()) @map("created_at")
-  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  reads      CourierNoticeRead[]
+  whatsappSent Int?                @map("whatsapp_sent")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  reads        CourierNoticeRead[]
 
   @@index([tenantId, active, createdAt])
   @@map("courier_notices")
