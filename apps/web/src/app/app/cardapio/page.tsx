@@ -16,6 +16,7 @@ import { ChannelsEditor } from './channels';
 import { CampaignsPanel } from './campaigns-panel';
 import { PaymentAccount } from './payment-account';
 import { WhatsappAccount } from './whatsapp-account';
+import { OrderBotCard } from './order-bot-card';
 import { CouponsEditor } from './coupons-editor';
 import { SchedulingSettings } from './scheduling-settings';
 import { ProductionSettings } from './production-settings';
@@ -80,6 +81,7 @@ export default function CardapioPage() {
           <TrackingSettings canEdit={canEdit} />
           {canEdit && <PaymentAccount canConnect={tenant.role === null || tenant.role === 'OWNER'} />}
           {canEdit && <WhatsappAccount canDisconnect={tenant.role === null || tenant.role === 'OWNER'} />}
+          {canEdit && <OrderBotCard />}
         </div>
       )}
       {tab === 'cupons' && (
