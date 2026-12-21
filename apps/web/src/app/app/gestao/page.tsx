@@ -9,6 +9,7 @@ import { useCurrentTenant } from '../tenant-context';
 import { Accounts } from './accounts';
 import { Dre } from './dre';
 import { Entries } from './entries';
+import { Gerente } from './gerente';
 import { Margin } from './margin';
 import { Indicadores } from './indicadores';
 import { Channels } from './channels';
@@ -17,7 +18,7 @@ import { Promocoes, type LossResult } from './promocoes';
 import { Settings } from './settings';
 import { monthEnd, monthLabel, monthStart } from './shared';
 
-type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'promocoes' | 'pessoas' | 'contas' | 'impostos';
+type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'promocoes' | 'gerente' | 'pessoas' | 'contas' | 'impostos';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'resumo', label: 'Resumo' },
   { key: 'indicadores', label: 'Indicadores' },
@@ -27,6 +28,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'canais', label: 'Canais de venda' },
   { key: 'margem', label: 'Margem dos produtos' },
   { key: 'promocoes', label: 'Promoções e prejuízo' },
+  { key: 'gerente', label: 'Gerente de lucro' },
   { key: 'pessoas', label: 'Pessoas e folha' },
   { key: 'contas', label: 'Plano de contas' },
   { key: 'impostos', label: 'Impostos e taxas' },
@@ -86,6 +88,7 @@ export default function GestaoPage() {
       {tab === 'canais' && <Channels />}
       {tab === 'margem' && <Margin />}
       {tab === 'promocoes' && <Promocoes />}
+      {tab === 'gerente' && <Gerente />}
       {tab === 'pessoas' && <Pessoas />}
       {tab === 'contas' && <Accounts />}
       {tab === 'impostos' && <Settings />}

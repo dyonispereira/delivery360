@@ -363,6 +363,8 @@ model Store {
   /// Pausa manual só do cardápio digital (botão na Home): bloqueia pedidos novos do site, inclusive agendados.
   /// PDV, telefone, totem, salão e apps seguem normais. Desligada por padrão; o horário continua valendo por baixo.
   digitalMenuPaused     Boolean         @default(false) @map("digital_menu_paused")
+  /// Gerente de lucro: celulares (55DDD...) que podem perguntar o lucro pelo WhatsApp da loja.
+  profitAssistantPhones String[]        @default([]) @map("profit_assistant_phones")
   /// Horário automático (CFG-02): abre e fecha sozinha pelos intervalos abaixo (no fuso da loja); isOpen fica sem efeito.
   hoursEnabled          Boolean         @default(false) @map("hours_enabled")
   /// [{ weekday 0-6, opens "HH:MM", closes "HH:MM" }]; fechar antes de abrir = passa da meia-noite.
@@ -1435,6 +1437,25 @@ model WhatsappPilotReceipt {
   @@id([accountId, messageId])
   @@index([adCampaignId, repliedAt])
   @@map("whatsapp_pilot_receipts")
+}
+
+/// Pergunta ao gerente de lucro (WhatsApp ou painel): guarda o gasto de IA por loja e o limite do dia.
+model ProfitAssistantQuestion {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// WHATSAPP ou PAINEL.
+  source       String
+  question     String   @db.VarChar(500)
+  answer       String
+  usedAi       Boolean  @default(false) @map("used_ai")
+  inputTokens  Int      @default(0) @map("input_tokens")
+  outputTokens Int      @default(0) @map("output_tokens")
+  /// Custo estimado da IA em milionésimos de dólar.
+  costMicros   Int      @default(0) @map("cost_micros")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([tenantId, createdAt])
+  @@map("profit_assistant_questions")
 }
 
 // ---------- Entregas ----------
