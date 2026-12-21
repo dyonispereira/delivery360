@@ -196,6 +196,15 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   };
 
   const products = useMemo(() => new Map((data?.categories ?? []).flatMap((c) => c.products.map((p) => [p.id, p] as const))), [data]);
+  // Link com ?produto=<id> (robô do WhatsApp sugere um prato): abre o prato direto, uma vez.
+  const [deepLinked, setDeepLinked] = useState(false);
+  useEffect(() => {
+    if (deepLinked || !data) return;
+    setDeepLinked(true);
+    const id = new URLSearchParams(window.location.search).get('produto');
+    const p = id ? products.get(id) : undefined;
+    if (p?.available) setSelected(p);
+  }, [data, products, deepLinked]);
 
   /** Produto sem escolha obrigatória entra direto no carrinho pelo botão +. */
   const quickAdd = (p: PublicProduct) => {
