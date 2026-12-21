@@ -1,11 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { commissionLabel, type CommissionRate } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { daysLate } from './billing-rules';
+import { daysLate, ONLINE_PROVIDERS } from './billing-rules';
 import { addOrder, bucketMode, bucketOf, buckets, emptyFinance, monthsIn, sumFinance, type TenantFinance } from './platform-report';
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const ONLINE_PROVIDERS = ['asaas', 'fake'];
 /** Início do dia em Brasília (UTC−3 fixo). */
 const startOfDay = (day: string) => new Date(`${day}T03:00:00.000Z`);
 

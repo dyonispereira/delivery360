@@ -192,7 +192,7 @@ export default function PlanosPage() {
           <h1 className="text-2xl font-bold">Planos</h1>
           <p className="max-w-2xl text-sm text-zinc-500">
             Mensalidade, comissão por venda e módulos de cada plano. A mensalidade entra na fatura mensal da Restora360 (Asaas da GestorPec),
-            junto com a comissão das vendas fora do Asaas, depois do teste grátis. Mudar os módulos aqui não mexe em quem já está no plano: para aplicar,
+            junto com a comissão das vendas online em que o split não saiu, depois do teste grátis. Mudar os módulos aqui não mexe em quem já está no plano: para aplicar,
             troque o plano na ficha do restaurante.
           </p>
         </div>

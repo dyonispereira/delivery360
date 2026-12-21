@@ -27,7 +27,7 @@ function lastMonth() {
   return d.toISOString().slice(0, 7);
 }
 
-/** Admin: fatura mensal (comissão das vendas fora do Asaas + mensalidade do plano), cobrada pelo Asaas da GestorPec. */
+/** Admin: fatura mensal (mensalidade do plano + comissão das vendas online sem split; balcão, salão e maquininha não pagam comissão), cobrada pelo Asaas da GestorPec. */
 export function MonthlyBilling() {
   const [settings, setSettings] = useState<BillingSettings | null>(null);
   const [month, setMonth] = useState(lastMonth());

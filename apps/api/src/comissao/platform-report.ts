@@ -8,7 +8,8 @@ import { commissionCents, type CommissionRate } from '@delivery360/shared';
  * - apps: iFood, 99Food, Keeta. A venda é do app, não tem comissão nossa.
  * - online: pago pelo Asaas do restaurante (Pix/cartão no site). A comissão sai no split;
  *   se o split não saiu (carteira não configurada, taxa 0 na hora, Asaas recusou), ela vai para a fatura mensal.
- * - fora: balcão, dinheiro, maquininha, salão, totem no caixa. A comissão vai para a fatura mensal.
+ * - fora: balcão, dinheiro, maquininha, salão, totem no caixa. Sem comissão desde 21/12/2026 (decisão do Dyonis);
+ *   o que já tinha entrado numa fatura antes continua contando como faturado.
  */
 export interface ReportOrder {
   tenantId: string;
@@ -78,7 +79,7 @@ export function addOrder(acc: TenantFinance, o: ReportOrder, rate: CommissionRat
   }
   if (o.platformFeeCents > 0) acc.splitCents += o.platformFeeCents;
   else if (o.invoiced) acc.invoicedCents += o.offlineCommissionCents;
-  else acc.toInvoiceCents += commissionCents(o.totalCents, rate);
+  else if (o.paidOnline) acc.toInvoiceCents += commissionCents(o.totalCents, rate);
   acc.commissionCents = acc.splitCents + acc.invoicedCents + acc.toInvoiceCents;
   return acc;
 }
