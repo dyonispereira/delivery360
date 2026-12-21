@@ -446,6 +446,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #174 | Estoque: alerta de preço do insumo na compra (pratos que perderam margem e preço sugerido que devolve a margem, aplicado com um clique) |
 | #175 | Gerente de lucro: o dono pergunta o lucro no painel ou pelo WhatsApp da loja (celulares autorizados); respostas prontas sem IA e pergunta livre com IA barata (Haiku) e limite por loja/dia |
 | #177 | Robô de pedidos no WhatsApp da loja (liga no Cardápio > Loja): cardápio, horário, entrega, pagamento, sugestão do prato de maior margem com link que abre o prato, IA barata com limite e pausa quando a equipe responde |
+| #179 | Fornecedor patrocinando os banners da rede: "Oferecimento" na loja, vistas e toques por loja e relatório pronto para o WhatsApp do fornecedor |
 
 ---
 

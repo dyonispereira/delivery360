@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatBRL, parseBRL } from '@delivery360/shared';
+import { formatBRL, parseBRL, type SponsorResult } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { BannerPreview, splitLabel } from '@/components/campaign-banner';
@@ -36,6 +36,9 @@ interface Campaign {
   discountGivenCents: number;
   platformCostCents: number;
   salesCents: number;
+  sponsorName: string | null;
+  sponsorFeeCents: number;
+  sponsor: SponsorResult;
 }
 
 interface Tenant {
@@ -69,6 +72,8 @@ interface Form {
   funding: Funding;
   /** % bancado pela Restora360 quando misto. */
   share: string;
+  sponsorName: string;
+  sponsorFee: string;
 }
 
 const EMPTY: Form = {
@@ -94,6 +99,8 @@ const EMPTY: Form = {
   combinesWithPromo: false,
   funding: 'PLATFORM',
   share: '50',
+  sponsorName: '',
+  sponsorFee: '',
 };
 
 const toMoney = (cents: number | null | undefined) => (cents ? (cents / 100).toFixed(2).replace('.', ',') : '');
@@ -134,6 +141,8 @@ const fromCampaign = (c: Campaign): Form => ({
   combinesWithPromo: c.combinesWithPromo,
   funding: fundingOf(c.platformShareBps),
   share: c.platformShareBps > 0 && c.platformShareBps < 10_000 ? String(c.platformShareBps / 100) : '50',
+  sponsorName: c.sponsorName ?? '',
+  sponsorFee: toMoney(c.sponsorFeeCents),
 });
 
 function toBody(f: Form): Record<string, unknown> | string {
@@ -141,7 +150,11 @@ function toBody(f: Form): Record<string, unknown> | string {
   if (!/^(https?:\/\/|\/)\S+$/.test(f.imageUrl.trim())) return 'Informe o link da imagem do banner (https://...).';
   if (!f.allStores && f.tenantIds.length === 0) return 'Escolha pelo menos uma loja.';
   const int = (v: string) => (v.trim() ? Number.parseInt(v, 10) : null);
+  const sponsorFeeCents = f.sponsorName.trim() && f.sponsorFee.trim() ? parseBRL(f.sponsorFee) : 0;
+  if (sponsorFeeCents === null) return 'Valor do patrocínio inválido.';
   const base = {
+    sponsorName: f.sponsorName.trim() || null,
+    sponsorFeeCents,
     title: f.title.trim(),
     subtitle: f.subtitle.trim() || null,
     imageUrl: f.imageUrl.trim(),
@@ -416,6 +429,26 @@ export default function CampaignsPage() {
               )}
             </div>
 
+            <fieldset className="space-y-2 rounded-xl border border-zinc-200 p-3">
+              <legend className="px-1 text-sm font-medium">Patrocínio de fornecedor (opcional)</legend>
+              <p className="text-xs text-zinc-500">
+                O fornecedor (bebida, insumo, embalagem...) paga para aparecer. A loja mostra &quot;Oferecimento: nome&quot; no banner e o relatório conta vistas, toques e pedidos.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-sm">
+                  Fornecedor
+                  <input className="input mt-1" value={form.sponsorName} maxLength={60} onChange={(e) => set({ sponsorName: e.target.value })} placeholder="Ex.: Distribuidora Boa Bebida" />
+                </label>
+                <label className="block text-sm">
+                  Valor pago pelo período (R$)
+                  <input className="input mt-1" inputMode="decimal" value={form.sponsorFee} disabled={!form.sponsorName.trim()} onChange={(e) => set({ sponsorFee: e.target.value })} placeholder="Ex.: 500,00" />
+                </label>
+              </div>
+              {form.hasCoupon && form.sponsorName.trim() && form.funding !== 'PLATFORM' && (
+                <p className="text-xs text-amber-700">Dica: com patrocínio, deixe o desconto 100% Restora360. O valor do fornecedor cobre o desconto e o restaurante não paga nada.</p>
+              )}
+            </fieldset>
+
             <label className="flex items-center gap-3 text-sm">
               <Toggle checked={form.active} onChange={(v) => set({ active: v })} /> Campanha ativa
             </label>
@@ -460,6 +493,7 @@ export default function CampaignsPage() {
                 <Stat label="Custo Restora360" value={formatBRL(c.platformCostCents)} />
               </div>
             )}
+            {c.sponsorName && <SponsorBox c={c} />}
             {c.optedOut.length > 0 && <p className="text-xs text-amber-700">Recusaram: {c.optedOut.map((t) => t.name).join(', ')}</p>}
             <div className="flex gap-3 text-sm">
               <button
@@ -479,6 +513,44 @@ export default function CampaignsPage() {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Patrocínio: alcance, resultado e o relatório para mandar ao fornecedor no WhatsApp. */
+function SponsorBox({ c }: { c: Campaign }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const r = c.sponsor;
+  async function copy() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { text } = await api<{ text: string }>(`/admin/campaigns/${c.id}/patrocinio`);
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+      setMsg(text);
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Erro ao montar o relatório.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-2 rounded-xl bg-violet-50 p-3" data-testid="sponsor-box">
+      <p className="text-sm">
+        <span className="font-semibold text-violet-900">Oferecimento: {c.sponsorName}</span>
+        {c.sponsorFeeCents > 0 && <span className="text-violet-800"> · paga {formatBRL(c.sponsorFeeCents)}</span>}
+      </p>
+      <div className="grid grid-cols-4 gap-2 text-center text-xs">
+        <Stat label="Vistas" value={r.views.toLocaleString('pt-BR')} />
+        <Stat label="Toques" value={`${r.clicks.toLocaleString('pt-BR')} (${(r.ctrBps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)`} />
+        <Stat label="Lojas" value={String(r.stores)} />
+        <Stat label="Sobra p/ Restora360" value={formatBRL(r.netCents)} />
+      </div>
+      <button type="button" className="btn-ghost w-full py-1.5 text-sm" disabled={busy} onClick={() => void copy()}>
+        {busy ? 'Montando...' : 'Copiar relatório do patrocinador (WhatsApp)'}
+      </button>
+      {msg && <pre className="whitespace-pre-wrap rounded-lg bg-white p-2 text-xs text-zinc-700">{msg}</pre>}
     </div>
   );
 }

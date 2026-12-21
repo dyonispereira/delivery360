@@ -20,6 +20,12 @@ export class CampaignsController {
     return this.campaigns.create(u, dto);
   }
 
+  /** Relatório do patrocinador, pronto para o WhatsApp. */
+  @Get(':id/patrocinio')
+  sponsorReport(@Param('id', ParseUUIDPipe) id: string) {
+    return this.campaigns.sponsorReport(id);
+  }
+
   @Put(':id')
   update(@CurrentUser() u: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CampaignDto) {
     return this.campaigns.update(u, id, dto);

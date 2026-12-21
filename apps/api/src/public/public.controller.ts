@@ -2,8 +2,9 @@ import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, P
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ClientIp } from '../core/client-ip';
 import { Public } from '../access/access.decorators';
-import { CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TableCallDto, TableOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
+import { BannerTrackDto, CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TableCallDto, TableOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
 import { SalaoService } from '../cardapio/salao.service';
+import { CampaignsService } from '../cardapio/campaigns.service';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
@@ -21,7 +22,17 @@ export class PublicController {
     private readonly totem: TotemService,
     private readonly billing: CommissionBillingService,
     private readonly salao: SalaoService,
+    private readonly campaigns: CampaignsService,
   ) {}
+
+  /** Banners que apareceram e o toque no banner: viram o relatório do patrocinador. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 30, ttl: 60_000 } })
+  @Post('stores/:slug/banners/eventos')
+  @HttpCode(200)
+  async bannerEvents(@Param('slug') slug: string, @Body() dto: BannerTrackDto) {
+    const store = await this.orders.findPublicStore(slug);
+    return this.campaigns.track(store.tenantId, dto.views ?? [], dto.click ?? null);
+  }
 
   /** QR Code da mesa: a loja, a mesa e a conta até agora. */
   @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 60, ttl: 60_000 } })

@@ -42,3 +42,4 @@ export * from './ifood-savings';
 export * from './price-alert';
 export * from './profit-assistant';
 export * from './order-bot';
+export * from './sponsor-report';
