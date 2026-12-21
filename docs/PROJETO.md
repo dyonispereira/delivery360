@@ -442,6 +442,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #149 | Home: botão Abrir/Fechar cardápio digital (pausa só o site, inclusive agendado; validada no servidor; PDV, telefone, totem, mesa e apps seguem) |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
 | (A) | Home: "Você deixou de pagar R$ X ao iFood" no mês (pedidos próprios de entrega e retirada × taxa do iFood da loja ou 12% + 3,2%, menos a comissão da Restora360 do pago online) |
+| (B) | Estoque: alerta de preço do insumo na compra (pratos que perderam margem e preço sugerido que devolve a margem, aplicado com um clique) |
 
 ---
 
