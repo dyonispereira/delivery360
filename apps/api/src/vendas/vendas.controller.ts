@@ -8,7 +8,7 @@ import { VisitasService } from './visitas.service';
 import { SellerCommissionService } from './seller-commission.service';
 import { monthOf } from '@delivery360/shared';
 import {
-  ApproveEntriesDto, CommissionConfigDto, GoalDto, PayoutDto, RetroactiveDto, ReversalDto, ReviewRateDto, SellerRatesDto, SuggestGoalDto,
+  ApproveEntriesDto, CommissionConfigDto, SellerDto, GoalDto, PayoutDto, RetroactiveDto, ReversalDto, ReviewRateDto, SellerRatesDto, SuggestGoalDto,
 } from './vendas.dto';
 import { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
 
@@ -193,6 +193,11 @@ export class SalesAdminController {
   async sellersSummary(@Query('month') month?: string) {
     const { timezone } = await this.commissions.commercial();
     return this.commissions.sellersSummary(month || monthOf(new Date(), timezone));
+  }
+
+  @Put('sellers/:id')
+  updateSeller(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SellerDto) {
+    return this.commissions.updateSeller(actor, id, dto);
   }
 
   @Get('sellers/:id/rates')

@@ -216,3 +216,8 @@ export class RetroactiveDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/) to: string;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsUUID('all', { each: true }) proposalIds?: string[];
 }
+
+export class SellerDto {
+  @IsString() @Length(2, 120, { message: 'Informe o nome do vendedor.' }) name: string;
+  @IsBoolean() active: boolean;
+}

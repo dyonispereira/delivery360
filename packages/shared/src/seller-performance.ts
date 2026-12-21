@@ -116,7 +116,8 @@ export function commissionRowStatus(c: {
   if (c.rateSource === 'NONE') return { code: 'REVIEW', label: 'Sem regra · em revisão' };
   if (c.reversedEligibleCents > 0 && c.reversedEligibleCents >= c.receivedEligibleCents) return { code: 'REVERSED', label: 'Estornada' };
   if (c.receivedEligibleCents <= 0 || !c.entries.length) return { code: 'FORECAST', label: 'Prevista' };
-  if (c.entries.some((e) => e.status === 'PENDING_RELEASE')) return { code: 'PENDING_RELEASE', label: 'A liberar' };
+  const pending = c.entries.filter((e) => e.status === 'PENDING_RELEASE');
+  if (pending.length) return { code: 'PENDING_RELEASE', label: pending.reduce((s, e) => s + e.amountCents, 0) < 0 ? 'Estorno a aprovar' : 'A liberar' };
   if (c.entries.some((e) => e.status === 'AVAILABLE')) return { code: 'AVAILABLE', label: 'Disponível' };
   return { code: 'PAID', label: 'Paga' };
 }
@@ -147,7 +148,8 @@ export function monthRange(month: string, tz: string = COMMERCIAL_TIMEZONE): { f
 /** "dezembro de 2026". */
 export function monthLabel(month: string): string {
   const [y, m] = month.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const t = new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 /**

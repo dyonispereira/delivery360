@@ -92,6 +92,17 @@ export class SellerCommissionService {
     return u;
   }
 
+  /** Dados do vendedor (nome e ativo). E-mail e senha seguem na Equipe. */
+  async updateSeller(actor: AuthUser, id: string, dto: { name: string; active: boolean }) {
+    const before = await this.seller(id);
+    if (before.staffRole !== 'SELLER') throw new BadRequestException('Só vendedores são editados aqui.');
+    const name = dto.name.trim();
+    if (name.length < 2) throw new BadRequestException('Informe o nome do vendedor.');
+    const after = await this.prisma.user.update({ where: { id }, data: { name, active: dto.active }, select: { id: true, name: true, email: true, active: true } });
+    await this.audit.log({ userId: actor.id, action: 'sales.seller_update', entity: 'seller', entityId: id, before: { name: before.name, active: before.active }, after: { name, active: dto.active } });
+    return after;
+  }
+
   /** Comissão por plano do vendedor: padrão do plano, modo (padrão/personalizado) e taxa efetiva. */
   async sellerRates(sellerId: string) {
     await this.seller(sellerId);

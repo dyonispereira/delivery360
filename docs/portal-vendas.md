@@ -85,3 +85,16 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
   (Aguardando pagamento, Cobrança vencida, Pago · Ganho) vem da proposta/cobrança, independente do resultado da visita.
 - A proposta guarda `origin` (LEAD antigas, DIRECT, VISIT) e `visitId`; o painel do admin mostra a origem nas vendas fechadas.
 - Links antigos `/vendas?lead=<id>` abrem o lead na aba Leads.
+
+## Comissões e metas do vendedor (PR #171)
+- **Admin → Vendedores** (`/admin/vendedores`): novo vendedor, lista com meta e saldo do mês, **Comissão comercial padrão** (taxa geral, taxa por plano, fuso comercial e chave "Regra aprovada pelo comercial") e **Retroativo** (prévia e inclusão de contratos assinados antes da ativação, auditado).
+- **Editar vendedor** (`/admin/vendedores/:id`): dados, **Comissões por plano** (Usar padrão / Personalizar, taxa efetiva; planos novos e inativos aparecem sozinhos), **Metas mensais** por competência (visitas qualificadas, contratos, faturamento contratado; copiar do mês anterior; sugestão pelo histórico de 90 dias com rampa 50/75/100%; histórico de alterações) e a conferência: extrato, aprovar lançamentos, registrar estorno, definir taxa de contrato sem regra e dar baixa com data e referência.
+- Taxa: personalizado do vendedor → padrão do plano → geral. Vazio herda; 0% é regra. Sem regra: o contrato fica "em revisão" e não libera. Percentual de 0 a 100 com 2 casas, guardado em pontos-base.
+- Fechamento = contrato assinado: grava vendedor, plano, modalidade, taxa, origem da regra, base e data (`SellerCommission`). Mudar a taxa depois só vale para novos fechamentos. Transferir o lead não muda a autoria.
+- Base: mensal = 1ª mensalidade após desconto; anual à vista = total anual após desconto. Implantação fora. O recebido é rateado entre implantação e base (limite = base); o acumulado é arredondado uma vez e só a diferença é lançada (`SellerCommissionEntry`, uma por evento pela `externalKey`, com trava da linha).
+- Situações: Prevista (fechamento) → A liberar (pagamento confirmado) → Disponível (admin aprova) → Paga (baixa com data e referência, `SellerCommissionPayout`). Estorno/chargeback do Asaas (`PAYMENT_REFUNDED`, `PAYMENT_CHARGEBACK_*` no webhook da GestorPec) ou registrado pelo admin lança a diferença negativa proporcional; depois do repasse vira "ajuste após repasse" apontando o lançamento pago, e precisa de aprovação.
+- Aprovação e baixa só com "Regra aprovada pelo comercial" ligada (padrão desligado).
+- Metas: visitas qualificadas = realizadas, com lead, sem agendada/fechado/ausente, uma por lead por dia (retornos aparecem à parte); contratos pela data da assinatura; faturamento contratado = base; recebido pela data do lançamento. Ritmo pelos dias úteis no fuso comercial (padrão Cuiabá).
+- **Meu desempenho** no portal (`/vendas?aba=desempenho&mes=AAAA-MM`): metas x realizado, funil, faturamento, conversão (ganhas ÷ ganhas+perdidas dos leads criados no mês), saldo e extrato. A API usa sempre o vendedor do login.
+- O antigo "Comissão do vendedor (% do fechamento)" saiu da tela de Regras; o painel de vendas mostra a comissão lançada.
+- Pendente de aprovação comercial antes de ligar a regra: base do anual (total anual), taxas, se 0% vale para algum plano e a rampa.
