@@ -98,3 +98,7 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 - **Meu desempenho** no portal (`/vendas?aba=desempenho&mes=AAAA-MM`): metas x realizado, funil, faturamento, conversão (ganhas ÷ ganhas+perdidas dos leads criados no mês), saldo e extrato. A API usa sempre o vendedor do login.
 - O antigo "Comissão do vendedor (% do fechamento)" saiu da tela de Regras; o painel de vendas mostra a comissão lançada.
 - Pendente de aprovação comercial antes de ligar a regra: base do anual (total anual), taxas, se 0% vale para algum plano e a rampa.
+
+## Diagnóstico de lucro grátis
+
+Aba **Diagnóstico grátis**: peça ao dono a planilha de pedidos do Portal do Parceiro iFood (último mês, .xlsx ou .csv) e suba. O sistema acha as colunas (valor dos itens, comissão, taxa de pagamento, promoção da loja, data e status), pula os cancelados e preenche os totais. Confira, ajuste a mensalidade do iFood e a parte dos pedidos que pode vir pelo canal próprio, e baixe o PDF para deixar com o dono. Sem planilha, digite os totais. Nada fica gravado. É uma estimativa: não inclui custo dos produtos nem despesas fixas.
