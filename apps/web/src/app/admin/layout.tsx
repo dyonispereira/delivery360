@@ -29,6 +29,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { href: '/admin/trafego', label: 'Tráfego pago', icon: 'chart' as IconName, show: true },
     { href: '/admin/planos', label: 'Planos', icon: 'ticket' as IconName, show: isSuper },
     { href: '/admin/vendas', label: 'Vendas', icon: 'chart' as IconName, show: isSuper },
+    { href: '/admin/vendedores', label: 'Vendedores', icon: 'users' as IconName, show: isSuper },
     { href: '/admin/financeiro', label: 'Financeiro', icon: 'money' as IconName, show: isSuper },
     { href: '/admin/comissao', label: 'Comissão', icon: 'wallet' as IconName, show: isSuper },
     { href: '/admin/equipe', label: 'Equipe', icon: 'users' as IconName, show: isSuper },

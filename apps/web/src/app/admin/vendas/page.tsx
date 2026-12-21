@@ -171,7 +171,7 @@ export default function AdminVendasPage() {
               {FUNNEL.map(([k, l]) => <th key={k} className="py-1 text-right">{l}</th>)}
               <th className="py-1 text-right">Fechou no período</th>
               <th className="py-1 text-right">Valor</th>
-              <th className="py-1 text-right">Comissão ({pct(data.settings.sellerCommissionBps)}%)</th>
+              <th className="py-1 text-right">Comissão lançada</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-zinc-100">
@@ -181,7 +181,7 @@ export default function AdminVendasPage() {
                 {FUNNEL.map(([k]) => <td key={k} className="text-right">{s.funnel[k] ?? 0}</td>)}
                 <td className="text-right">{s.closed}</td>
                 <td className="text-right">{formatBRL(s.salesCents)}</td>
-                <td className="text-right font-medium">{formatBRL(s.commissionCents)}</td>
+                <td className="text-right font-medium"><a className="hover:underline" href={`/admin/vendedores/${s.id}`}>{formatBRL(s.commissionCents)}</a></td>
               </tr>
             ))}
             {data.sellers.length === 0 && <tr><td colSpan={9} className="py-2 text-zinc-500">Nenhum vendedor cadastrado ainda.</td></tr>}
@@ -237,7 +237,7 @@ export default function AdminVendasPage() {
           <h2 className="font-semibold">Regras das vendas</h2>
           <div className="grid gap-3 sm:grid-cols-3">
             <label><span className="label">Desconto máximo do vendedor (%)</span><input className="input" inputMode="decimal" value={form.maxDiscount} onChange={(e) => setForm({ ...form, maxDiscount: e.target.value })} /></label>
-            <label><span className="label">Comissão do vendedor (% do fechamento)</span><input className="input" inputMode="decimal" value={form.sellerCommission} onChange={(e) => setForm({ ...form, sellerCommission: e.target.value })} /></label>
+            <div className="text-xs text-zinc-500"><span className="label">Comissão do vendedor</span>Por plano e por vendedor em <a className="underline" href="/admin/vendedores">Vendedores</a>.</div>
             <label><span className="label">Validade da proposta (dias)</span><input className="input" type="number" min={1} max={90} value={form.validDays} onChange={(e) => setForm({ ...form, validDays: e.target.value })} /></label>
           </div>
           <fieldset className="space-y-2 rounded-xl border border-orange-200 bg-orange-50/40 p-3">

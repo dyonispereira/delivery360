@@ -131,7 +131,8 @@ describe('Portal de vendas (e2e)', () => {
     // Admin vê a venda, a comissão do vendedor e a fila de implantação; depois libera.
     const ov = (await as(adminToken).get('/admin/sales/overview')).body;
     const bia = ov.sellers.find((s: { email: string }) => s.email === 'bia@vendas.test');
-    expect(bia).toMatchObject({ closed: 1, salesCents: p.closingCents, commissionCents: Math.floor(p.closingCents * 0.05) });
+    // Comissão do vendedor agora vem dos lançamentos (sem regra configurada = 0 até a revisão).
+    expect(bia).toMatchObject({ closed: 1, salesCents: p.closingCents, commissionCents: 0 });
     expect(ov.onboarding.map((t: { id: string }) => t.id)).toContain(tenants[0].id);
     expect((await as(adminToken).patch(`/admin/tenants/${tenants[0].id}`).send({ status: 'ACTIVE' })).status).toBe(200);
     expect((await as(login.body.accessToken).get('/cardapio/store').set('x-tenant-id', tenants[0].id)).status).toBe(200);

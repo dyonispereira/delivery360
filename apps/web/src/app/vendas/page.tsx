@@ -9,6 +9,7 @@ import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
 import { PropostaFlow } from './proposta';
 import { VisitasTab } from './visitas';
+import { DesempenhoTab } from './desempenho';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { brDateTime, ORIGIN_LABEL, PROPOSAL_STATUS, readRoute, routeUrl, STATUS, type Lead, type LeadDetail, type LeadStatus, type Proposal, type Route, type Tab } from './tipos';
@@ -18,6 +19,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'proposta', label: 'Proposta' },
   { id: 'leads', label: 'Leads' },
   { id: 'visitas', label: 'Visitas' },
+  { id: 'desempenho', label: 'Meu desempenho' },
 ];
 
 /** Portal do vendedor: abre na Proposta (montador central); Leads e Visitas nas abas. */
@@ -83,6 +85,7 @@ export default function VendasPage() {
         {route.aba === 'proposta' && <PropostaFlow key={`${route.proposta ?? ''}|${route.visita ?? ''}|${route.lead ?? ''}`} route={route} go={go} />}
         {route.aba === 'leads' && <LeadsTab route={route} go={go} isAdmin={isAdmin} />}
         {route.aba === 'visitas' && <VisitasTab route={route} go={go} isAdmin={isAdmin} />}
+        {route.aba === 'desempenho' && <DesempenhoTab route={route} go={go} />}
       </main>
     </div>
   );
