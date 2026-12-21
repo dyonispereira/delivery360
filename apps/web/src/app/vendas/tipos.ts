@@ -112,7 +112,7 @@ export const toLocalInput = (iso: string | Date | null | undefined) =>
 export const fromLocalInput = (v: string) => (v ? `${v}:00-03:00` : null);
 
 /** Endereço da tela do vendedor: aba e registro abertos ficam na URL (links diretos continuam valendo). */
-export type Tab = 'proposta' | 'leads' | 'visitas' | 'desempenho';
+export type Tab = 'proposta' | 'leads' | 'visitas' | 'diagnostico' | 'desempenho';
 export interface Route {
   aba: Tab;
   lead?: string;
@@ -131,7 +131,7 @@ export function readRoute(): Route {
   const proposta = q.get('proposta') ?? undefined;
   // Link antigo /vendas?lead=... abre o lead na aba Leads.
   const mes = q.get('mes') ?? undefined;
-  const tab: Tab = aba === 'leads' || aba === 'visitas' || aba === 'proposta' || aba === 'desempenho' ? aba : lead && !proposta ? 'leads' : 'proposta';
+  const tab: Tab = aba === 'leads' || aba === 'visitas' || aba === 'proposta' || aba === 'desempenho' || aba === 'diagnostico' ? aba : lead && !proposta ? 'leads' : 'proposta';
   return { aba: tab, lead, visita, proposta, mes };
 }
 
