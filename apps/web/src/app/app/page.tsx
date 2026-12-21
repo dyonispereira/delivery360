@@ -9,6 +9,7 @@ import { Icon, type IconName } from '@/components/icons';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from './tenant-context';
 import { DigitalMenuCard } from './digital-menu-card';
+import { IfoodSavingsCard } from './ifood-savings-card';
 import { storeTz } from '@/lib/timezone';
 
 interface OrderRow {
@@ -202,6 +203,8 @@ export default function RestaurantHome() {
       </div>
 
       {hasMenu && <DigitalMenuCard key={tenant.id} />}
+
+      {hasMenu && (tenant.role === 'OWNER' || tenant.role === 'MANAGER') && <IfoodSavingsCard />}
 
       <HeroSlides slides={slides} />
 

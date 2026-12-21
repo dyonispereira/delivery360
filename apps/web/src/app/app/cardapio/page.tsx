@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ErrorBox } from '@/components/ui';
 import { useCurrentTenant } from '../tenant-context';
@@ -34,7 +34,13 @@ const TABS = [
 
 export default function CardapioPage() {
   const tenant = useCurrentTenant();
+  // ?aba=canais abre direto numa aba (ex.: o link "Usar a minha taxa" da Home).
   const [tab, setTab] = useState<(typeof TABS)[number]['id']>('menu');
+  useEffect(() => {
+    const aba = new URLSearchParams(window.location.search).get('aba');
+    const found = TABS.find((t) => t.id === aba);
+    if (found) setTab(found.id);
+  }, []);
 
   if (!tenant.activeModules.includes('cardapio')) {
     return (

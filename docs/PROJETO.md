@@ -441,7 +441,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #153 | App Restora360 Motoboy instalável: CPF + senha de 6 números, senha provisória da loja, Esqueci minha senha pelo WhatsApp, várias lojas, limite de tentativas, link antigo mantido |
 | #149 | Home: botão Abrir/Fechar cardápio digital (pausa só o site, inclusive agendado; validada no servidor; PDV, telefone, totem, mesa e apps seguem) |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
-| (I) | Comissão só nas vendas pagas online: a fatura mensal deixa de cobrar balcão, salão, totem, dinheiro e maquininha (decisão de 21/12) |
+| #172 | Home: "Você deixou de pagar R$ X ao iFood" no mês (pedidos próprios de entrega e retirada × taxa do iFood da loja ou 12% + 3,2%, menos a comissão da Restora360 do pago online) |
+| #173 | Comissão só nas vendas pagas online: a fatura mensal deixa de cobrar balcão, salão, totem, dinheiro e maquininha (decisão de 21/12) |
 
 ---
 
