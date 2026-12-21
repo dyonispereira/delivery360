@@ -32,7 +32,7 @@ Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou de
   Redes sociais 1.490 · Consultoria 1.490.
 - Regra do preço (`packagePrice` em `@delivery360/shared`): plano + módulos ligados fora do plano.
 - Comissão: taxa própria do restaurante → taxa do plano → padrão da rede.
-- Cobrança: a fatura mensal da GestorPec soma comissão das vendas fora do Asaas + mensalidade (a partir de
+- Cobrança: a fatura mensal da GestorPec soma mensalidade + comissão das vendas online em que o split não saiu (a partir de
   `Tenant.billingStartsAt`, ou cadastro + 7 dias grátis; proporcional no 1º mês). No financeiro do restaurante:
   comissão em 2.6 e mensalidade em 8.2 Sistemas e softwares. Implantação (`setupCents`) é cobrada pelo portal de vendas.
 - Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 149"; os demais são sob consulta.
@@ -251,7 +251,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - **vários cartões** na mesma venda;
   - **rateio entre clientes** (divide o total por N pessoas, cada uma com a sua forma e o seu nome);
   - padrão é **pagamento único** na forma escolhida; dividir/ratear só abre no link "Dividir pagamento";
-  - **Pix com QR Code** (loja com Asaas conectado): o caixa gera o QR na tela (`PdvPixCharge`, conta Asaas da loja, **sem split**: a comissão vai na fatura mensal), confere pelo webhook e por consulta a cada 5 s, e a venda fecha sozinha quando o Pix cai. "Já recebi por fora" registra sem QR. Sem Asaas, o Pix só é registrado.
+  - **Pix com QR Code** (loja com Asaas conectado): o caixa gera o QR na tela (`PdvPixCharge`, conta Asaas da loja, **sem split** e sem comissão: só venda online paga comissão), confere pelo webhook e por consulta a cada 5 s, e a venda fecha sozinha quando o Pix cai. "Já recebi por fora" registra sem QR. Sem Asaas, o Pix só é registrado.
 - **Depois de finalizar:** volta direto para nova venda; aviso no topo com troco, Imprimir cupom e Ver PDF. Impressão automática é opcional (Configurações > Impressoras, desligada por padrão).
 - **Cupom:** em cada venda, **não fiscal ou NFC-e**. Sai na térmica (58 ou 80 mm, com vias e rodapé) e em **PDF**.
 - **Origem em todo cupom:** PDV (balcão), Telefone, Cardápio Digital, Salão, Totem, iFood, 99Food ou Keeta.
@@ -349,13 +349,13 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
      Restora360 (`ASAAS_PLATFORM_WALLET_ID` / `_SANDBOX`). Fica em `Order.platformFeeCents` e no DRE do restaurante em
      **2.6 Taxa da plataforma**, já paga; a venda continua pelo valor pago. Se o Asaas recusar o split, a venda sai sem
      comissão (nunca trava a loja). A conta que recebe é a da **GestorPec** (empresa dona da Restora360).
-   - **Vendas fora do Asaas** (maquininha, dinheiro, balcão, totem no caixa, salão; apps de delivery ficam fora): mesma
-     taxa, cobrada numa **fatura mensal** pelo Asaas da GestorPec (`ASAAS_PLATFORM_API_KEY`, boleto/Pix/cartão). Admin
+   - **Desde 21/12/2026 (decisão do Dyonis) só venda paga online paga comissão.** Maquininha, dinheiro, balcão, totem,
+     salão e Pix do PDV não pagam (faturas antigas continuam valendo). A **fatura mensal** pelo Asaas da GestorPec (`ASAAS_PLATFORM_API_KEY`, boleto/Pix/cartão). Admin
      fecha o mês em `/admin/comissao` (prévia, relatório por venda com a origem, reenviar, marcar paga, cancelar). Dono vê
      em `/app/faturas` e aviso de atraso no painel; na Gestão vira conta a pagar 2.6. Bloqueio da loja online por atraso:
      só se ligado no admin (desligado por padrão). Baixa pelo webhook `/public/webhooks/asaas-platform`
      (`ASAAS_PLATFORM_WEBHOOK_TOKEN`) ou pelo botão "Atualizar pagamentos". Venda no site **sem split** (carteira
-     não configurada, taxa 0 na hora ou Asaas recusou) também entra na fatura mensal: nenhuma venda fica sem comissão.
+     não configurada, taxa 0 na hora ou Asaas recusou) entra na fatura mensal com a mesma taxa.
    - **Financeiro da plataforma** (`/admin/financeiro`, só super admin; PR #63): faturamento por restaurante (site,
      fora do Asaas, apps), comissão = split já recebido + fatura (faturada e "a faturar", prevista com a taxa de hoje),
      faturas pagas/em aberto/atrasadas, gráfico por dia ou mês e planilha CSV. API `GET /admin/commission/report`;
@@ -441,7 +441,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #153 | App Restora360 Motoboy instalável: CPF + senha de 6 números, senha provisória da loja, Esqueci minha senha pelo WhatsApp, várias lojas, limite de tentativas, link antigo mantido |
 | #149 | Home: botão Abrir/Fechar cardápio digital (pausa só o site, inclusive agendado; validada no servidor; PDV, telefone, totem, mesa e apps seguem) |
 | #119 | Cozinha e bar: produção por estação (categoria/produto), KDS Cozinha/Bar/Todas, comanda por estação, reimpressão, falha e aviso de cancelamento |
-| (A) | Home: "Você deixou de pagar R$ X ao iFood" no mês (pedidos próprios de entrega e retirada × taxa do iFood da loja ou 12% + 3,2%, menos a comissão da Restora360 do pago online) |
+| #172 | Home: "Você deixou de pagar R$ X ao iFood" no mês (pedidos próprios de entrega e retirada × taxa do iFood da loja ou 12% + 3,2%, menos a comissão da Restora360 do pago online) |
+| #173 | Comissão só nas vendas pagas online: a fatura mensal deixa de cobrar balcão, salão, totem, dinheiro e maquininha (decisão de 21/12) |
 
 ---
 

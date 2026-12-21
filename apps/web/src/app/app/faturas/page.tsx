@@ -31,8 +31,8 @@ export default function InvoicesPage() {
       <div>
         <h1 className="text-xl font-semibold">Faturas Restora360</h1>
         <p className="text-sm text-zinc-500">
-          Comissão sobre as vendas que não passaram pelo Pix ou cartão do site: maquininha, dinheiro, balcão, totem pago no caixa e salão. Nas vendas pelo site, a comissão já sai
-          na hora pelo Asaas. Pague pelo link da fatura (boleto, Pix ou cartão). No financeiro, ela aparece em contas a pagar (2.6 Taxa da plataforma).
+          Mensalidade do plano e, quando houver, a comissão das vendas pagas pelo site em que o Asaas não separou a comissão na hora. Balcão, salão,
+          totem, dinheiro e maquininha não pagam comissão. Pague pelo link da fatura (boleto, Pix ou cartão). No financeiro, ela aparece em contas a pagar.
         </p>
       </div>
       {data.blockAfterDays != null && (
@@ -50,7 +50,7 @@ export default function InvoicesPage() {
                   <div className="font-semibold">Restora360 · {monthLabel(i.month)}</div>
                   <div className="text-xs text-zinc-500">
                     {i.planFeeCents > 0 && `Mensalidade ${i.planName ?? ''} ${formatBRL(i.planFeeCents)} · `}
-                    Comissão {formatBRL(i.amountCents - i.planFeeCents)} ({i.salesCount} vendas fora do Asaas, {formatBRL(i.salesCents)}) · vence {dayLabel(i.dueDate)}
+                    Comissão {formatBRL(i.amountCents - i.planFeeCents)} ({i.salesCount} vendas online sem split, {formatBRL(i.salesCents)}) · vence {dayLabel(i.dueDate)}
                     {i.daysLate > 0 && ` · ${i.daysLate} dias de atraso`}
                   </div>
                 </div>
