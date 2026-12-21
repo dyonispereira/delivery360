@@ -444,7 +444,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #172 | Home: "Você deixou de pagar R$ X ao iFood" no mês (pedidos próprios de entrega e retirada × taxa do iFood da loja ou 12% + 3,2%, menos a comissão da Restora360 do pago online) |
 | #173 | Comissão só nas vendas pagas online: a fatura mensal deixa de cobrar balcão, salão, totem, dinheiro e maquininha (decisão de 21/12) |
 | #174 | Estoque: alerta de preço do insumo na compra (pratos que perderam margem e preço sugerido que devolve a margem, aplicado com um clique) |
-| (C) | Gerente de lucro: o dono pergunta o lucro no painel ou pelo WhatsApp da loja (celulares autorizados); respostas prontas sem IA e pergunta livre com IA barata (Haiku) e limite por loja/dia |
+| #175 | Gerente de lucro: o dono pergunta o lucro no painel ou pelo WhatsApp da loja (celulares autorizados); respostas prontas sem IA e pergunta livre com IA barata (Haiku) e limite por loja/dia |
+| (E) | Robô de pedidos no WhatsApp da loja (liga no Cardápio > Loja): cardápio, horário, entrega, pagamento, sugestão do prato de maior margem com link que abre o prato, IA barata com limite e pausa quando a equipe responde |
 
 ---
 
