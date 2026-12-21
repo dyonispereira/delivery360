@@ -140,6 +140,8 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
       .then((d) => {
         setStoreTz(d.store.timezone);
         setData(d);
+        // Banners que apareceram: relatório do patrocinador (nunca atrapalha a loja).
+        if (d.banners.length) trackBanners(slug, { views: d.banners.map((b) => b.id) });
       })
       .catch((e: ApiError) => setError(e.status === 404 ? 'Loja não encontrada.' : e.message));
     const mesaToken = new URLSearchParams(window.location.search).get('mesa');
@@ -193,6 +195,11 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
     chooseCoupon(code);
     if (cart.length) setCheckout(true);
     else setToast(`Cupom ${code} guardado. Ele entra no carrinho.`);
+  };
+  /** Toque no banner: conta para o patrocinador e, se tiver cupom, aplica. */
+  const tapBanner = (b: PublicBanner) => {
+    trackBanners(slug, { click: b.id });
+    if (b.couponCode) pickCoupon(b.couponCode);
   };
 
   const products = useMemo(() => new Map((data?.categories ?? []).flatMap((c) => c.products.map((p) => [p.id, p] as const))), [data]);
@@ -312,7 +319,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
             <input id="busca" className="input py-3" type="search" placeholder="Buscar no cardápio" value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
 
-          {!q && data.banners.some((b) => !b.fullArt) && <BannerCarousel banners={data.banners.filter((b) => !b.fullArt)} onPick={pickCoupon} />}
+          {!q && data.banners.some((b) => !b.fullArt) && <BannerCarousel banners={data.banners.filter((b) => !b.fullArt)} onTap={tapBanner} />}
           {!q &&
             data.banners
               .filter((b) => b.fullArt)
@@ -320,12 +327,13 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
                 <section key={b.id} className="px-4 pt-4" aria-label={b.title}>
                   <button
                     type="button"
-                    className="block w-full overflow-hidden rounded-2xl"
-                    onClick={() => b.couponCode && pickCoupon(b.couponCode)}
+                    className="relative block w-full overflow-hidden rounded-2xl"
+                    onClick={() => tapBanner(b)}
                     aria-label={b.couponCode ? `${b.title}: usar cupom ${b.couponCode}` : b.title}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={b.imageUrl} alt={b.title} className="block h-auto w-full" />
+                    {b.sponsorName && <SponsorTag name={b.sponsorName} />}
                   </button>
                 </section>
               ))}
@@ -1709,7 +1717,17 @@ function couponFinePrint(c: PublicCoupon) {
 
 /** Faixa de cupons no topo da loja, com cara de ticket. */
 /** Banners das campanhas (criados pela Restora360). Passa sozinho; o que tem cupom aplica ao tocar. */
-function BannerCarousel({ banners, onPick }: { banners: PublicBanner[]; onPick: (code: string) => void }) {
+/** Conta vistas e toques dos banners. Falha fica em silêncio. */
+function trackBanners(slug: string, body: { views?: string[]; click?: string }) {
+  void api(`/public/stores/${encodeURIComponent(slug)}/banners/eventos`, { method: 'POST', body, anonymous: true }).catch(() => undefined);
+}
+
+/** "Oferecimento: patrocinador" no canto do banner patrocinado. */
+function SponsorTag({ name }: { name: string }) {
+  return <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">Oferecimento: {name}</span>;
+}
+
+function BannerCarousel({ banners, onTap }: { banners: PublicBanner[]; onTap: (b: PublicBanner) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
 
@@ -1736,12 +1754,13 @@ function BannerCarousel({ banners, onPick }: { banners: PublicBanner[]; onPick: 
             key={b.id}
             type="button"
             className="relative aspect-[16/7] w-full shrink-0 snap-start overflow-hidden text-left"
-            onClick={() => b.couponCode && onPick(b.couponCode)}
+            onClick={() => onTap(b)}
             aria-label={b.couponCode ? `${b.title}: usar cupom ${b.couponCode}` : b.title}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={b.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
             <span className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/30 to-transparent" />
+            {b.sponsorName && <SponsorTag name={b.sponsorName} />}
             <span className="relative flex h-full max-w-[70%] flex-col justify-end gap-1 p-4 text-white">
               <span className="text-lg font-bold leading-tight">{b.title}</span>
               {b.subtitle && <span className="text-sm text-white/90">{b.subtitle}</span>}

@@ -44,3 +44,4 @@ export * from './profit-assistant';
 export * from './profit-diagnosis';
 export * from './order-bot';
 export * from './multi-store';
+export * from './sponsor-report';

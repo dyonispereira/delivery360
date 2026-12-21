@@ -576,6 +576,18 @@ export class CampaignDto {
   @IsOptional() @IsBoolean() combinesWithPromo?: boolean;
   /** Parte do desconto bancada pela Restora360 (10000 = 100%; 0 = tudo do restaurante). */
   @IsOptional() @IsInt() @Min(0) @Max(10_000) platformShareBps?: number;
+  /** Empresa de outro ramo (nunca alimentício) que patrocina o banner ("Oferecimento" na loja). */
+  @IsOptional() @IsString() @MaxLength(60) sponsorName?: string | null;
+  /** Ramo do patrocinador (ex.: academia). */
+  @IsOptional() @IsString() @MaxLength(60) sponsorSegment?: string | null;
+  /** Valor que o patrocinador paga pelo período (centavos). */
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) sponsorFeeCents?: number;
+}
+
+/** Vistas e toque nos banners da loja (relatório do patrocinador). */
+export class BannerTrackDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(12) @IsUUID('all', { each: true }) views?: string[];
+  @IsOptional() @IsUUID() click?: string | null;
 }
 
 export class CampaignParticipationDto {

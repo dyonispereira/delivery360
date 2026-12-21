@@ -5,6 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { CampaignDto } from './cardapio.dto';
 import { CouponRule, couponLabel } from './coupon-rules';
+import { sponsorProblem, sponsorReportText, sponsorResult } from '@delivery360/shared';
+import { localDate } from '../gestao/chart';
 
 const date = (v: string | null | undefined) => (v ? new Date(v) : null);
 
@@ -51,6 +53,7 @@ export class CampaignsService {
       }),
       this.prisma.tenant.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
     ]);
+    const reach = await this.reach();
     const byId = new Map(stats.map((s) => [s.campaignId, s]));
     const names = new Map(tenants.map((t) => [t.id, t.name]));
     return {
@@ -65,9 +68,94 @@ export class CampaignsService {
           discountGivenCents: s?._sum.discountCents ?? 0,
           platformCostCents: s?._sum.couponPlatformCents ?? 0,
           salesCents: s?._sum.totalCents ?? 0,
+          sponsor: sponsorResult({
+            views: reach.get(c.id)?.views ?? 0,
+            clicks: reach.get(c.id)?.clicks ?? 0,
+            stores: reach.get(c.id)?.stores ?? 0,
+            orders: s?._count._all ?? 0,
+            salesCents: s?._sum.totalCents ?? 0,
+            discountGivenCents: s?._sum.discountCents ?? 0,
+            platformCostCents: s?._sum.couponPlatformCents ?? 0,
+            feeCents: c.sponsorFeeCents,
+          }),
         };
       }),
     };
+  }
+
+  /** Vistas, toques e lojas que mostraram o banner (somando os dias). */
+  private async reach(campaignId?: string) {
+    const rows = await this.prisma.campaignStat.groupBy({
+      by: ['campaignId', 'tenantId'],
+      where: campaignId ? { campaignId } : {},
+      _sum: { views: true, clicks: true },
+    });
+    const out = new Map<string, { views: number; clicks: number; stores: number }>();
+    for (const r of rows) {
+      const t = out.get(r.campaignId) ?? { views: 0, clicks: 0, stores: 0 };
+      t.views += r._sum.views ?? 0;
+      t.clicks += r._sum.clicks ?? 0;
+      if ((r._sum.views ?? 0) > 0) t.stores += 1;
+      out.set(r.campaignId, t);
+    }
+    return out;
+  }
+
+  /** Relatório para mandar ao patrocinador (texto do WhatsApp + números). */
+  async sponsorReport(id: string) {
+    const c = await this.prisma.campaign.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Campanha não encontrada.');
+    if (!c.sponsorName) throw new BadRequestException('Esta campanha não tem patrocinador. Informe o patrocinador na campanha.');
+    const [sales, reach, days] = await Promise.all([
+      this.prisma.order.aggregate({
+        where: { campaignId: id, status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] } },
+        _count: { _all: true },
+        _sum: { discountCents: true, couponPlatformCents: true, totalCents: true },
+      }),
+      this.reach(id),
+      this.prisma.campaignStat.aggregate({ where: { campaignId: id }, _min: { day: true }, _max: { day: true } }),
+    ]);
+    const r = reach.get(id);
+    const result = sponsorResult({
+      views: r?.views ?? 0,
+      clicks: r?.clicks ?? 0,
+      stores: r?.stores ?? 0,
+      orders: sales._count._all,
+      salesCents: sales._sum.totalCents ?? 0,
+      discountGivenCents: sales._sum.discountCents ?? 0,
+      platformCostCents: sales._sum.couponPlatformCents ?? 0,
+      feeCents: c.sponsorFeeCents,
+    });
+    const br = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('/');
+    const from = c.startsAt ?? days._min.day;
+    const to = c.endsAt && c.endsAt < new Date() ? c.endsAt : new Date();
+    const period = from ? `${br(from)} a ${br(to)}` : 'ainda sem exibição';
+    return { result, text: sponsorReportText({ title: c.title, sponsorName: c.sponsorName, couponCode: c.couponCode, period }, result) };
+  }
+
+  /**
+   * A loja conta as vistas (banners que apareceram) e o toque no banner. Só conta campanha ativa
+   * que vale nesta loja; ids desconhecidos são ignorados em silêncio.
+   */
+  async track(tenantId: string, views: string[], click: string | null, now = new Date()) {
+    const ids = [...new Set([...views, ...(click ? [click] : [])])];
+    if (!ids.length) return { ok: true };
+    const valid = await this.prisma.campaign.findMany({
+      where: { id: { in: ids }, active: true, AND: [campaignForTenant(tenantId)] },
+      select: { id: true },
+    });
+    const day = localDate(now);
+    for (const { id } of valid) {
+      const v = views.includes(id) ? 1 : 0;
+      const k = click === id ? 1 : 0;
+      if (!v && !k) continue;
+      await this.prisma.$executeRaw`
+        INSERT INTO campaign_stats (campaign_id, tenant_id, day, views, clicks)
+        VALUES (${id}::uuid, ${tenantId}::uuid, ${day}::date, ${v}, ${k})
+        ON CONFLICT (campaign_id, tenant_id, day)
+        DO UPDATE SET views = campaign_stats.views + EXCLUDED.views, clicks = campaign_stats.clicks + EXCLUDED.clicks`;
+    }
+    return { ok: true };
   }
 
   async create(user: AuthUser, dto: CampaignDto) {
@@ -185,6 +273,7 @@ export class CampaignsService {
       label: c.couponCode ? couponLabel(c) : null,
       network: c.tenantIds.length === 0,
       fullArt: c.fullArt,
+      sponsorName: c.sponsorName,
     }));
   }
 
@@ -214,6 +303,13 @@ export class CampaignsService {
     }
     if (dto.startsAt && dto.endsAt && new Date(dto.endsAt) <= new Date(dto.startsAt)) {
       throw new BadRequestException('O fim precisa ser depois do início.');
+    }
+    // Patrocínio só de outro ramo (nunca alimentício): não concorre com os restaurantes.
+    const sponsorName = dto.sponsorName?.trim() || null;
+    const sponsorSegment = sponsorName ? dto.sponsorSegment?.trim() || null : null;
+    if (sponsorName) {
+      const problem = sponsorProblem(sponsorName, sponsorSegment);
+      if (problem) throw new BadRequestException(problem);
     }
     const tenantIds = [...new Set(dto.tenantIds ?? [])];
     if (tenantIds.length && (await this.prisma.tenant.count({ where: { id: { in: tenantIds } } })) !== tenantIds.length) {
@@ -249,6 +345,9 @@ export class CampaignsService {
       combinesWithPromo: dto.combinesWithPromo ?? false,
       // Só banner: nada a dividir.
       platformShareBps: code ? (dto.platformShareBps ?? 10_000) : 10_000,
+      sponsorName,
+      sponsorSegment,
+      sponsorFeeCents: sponsorName ? (dto.sponsorFeeCents ?? 0) : 0,
     };
   }
 

@@ -155,6 +155,8 @@ export interface PublicBanner {
   network: boolean;
   /** A arte já tem o texto: mostrar a imagem inteira, sem título por cima. */
   fullArt?: boolean;
+  /** Empresa (de outro ramo) que patrocina o banner ("Oferecimento"). */
+  sponsorName?: string | null;
 }
 
 export interface PublicOffer {
