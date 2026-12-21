@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { formatBRL, parseBRL, type SponsorResult } from '@delivery360/shared';
+import { formatBRL, parseBRL, sponsorProblem, type SponsorResult } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { BannerPreview, splitLabel } from '@/components/campaign-banner';
@@ -37,6 +37,7 @@ interface Campaign {
   platformCostCents: number;
   salesCents: number;
   sponsorName: string | null;
+  sponsorSegment: string | null;
   sponsorFeeCents: number;
   sponsor: SponsorResult;
 }
@@ -73,6 +74,7 @@ interface Form {
   /** % bancado pela Restora360 quando misto. */
   share: string;
   sponsorName: string;
+  sponsorSegment: string;
   sponsorFee: string;
 }
 
@@ -100,6 +102,7 @@ const EMPTY: Form = {
   funding: 'PLATFORM',
   share: '50',
   sponsorName: '',
+  sponsorSegment: '',
   sponsorFee: '',
 };
 
@@ -142,6 +145,7 @@ const fromCampaign = (c: Campaign): Form => ({
   funding: fundingOf(c.platformShareBps),
   share: c.platformShareBps > 0 && c.platformShareBps < 10_000 ? String(c.platformShareBps / 100) : '50',
   sponsorName: c.sponsorName ?? '',
+  sponsorSegment: c.sponsorSegment ?? '',
   sponsorFee: toMoney(c.sponsorFeeCents),
 });
 
@@ -152,8 +156,11 @@ function toBody(f: Form): Record<string, unknown> | string {
   const int = (v: string) => (v.trim() ? Number.parseInt(v, 10) : null);
   const sponsorFeeCents = f.sponsorName.trim() && f.sponsorFee.trim() ? parseBRL(f.sponsorFee) : 0;
   if (sponsorFeeCents === null) return 'Valor do patrocínio inválido.';
+  const sponsorIssue = f.sponsorName.trim() ? sponsorProblem(f.sponsorName, f.sponsorSegment) : null;
+  if (sponsorIssue) return sponsorIssue;
   const base = {
     sponsorName: f.sponsorName.trim() || null,
+    sponsorSegment: f.sponsorName.trim() ? f.sponsorSegment.trim() : null,
     sponsorFeeCents,
     title: f.title.trim(),
     subtitle: f.subtitle.trim() || null,
@@ -430,14 +437,19 @@ export default function CampaignsPage() {
             </div>
 
             <fieldset className="space-y-2 rounded-xl border border-zinc-200 p-3">
-              <legend className="px-1 text-sm font-medium">Patrocínio de fornecedor (opcional)</legend>
+              <legend className="px-1 text-sm font-medium">Patrocinador de outro ramo (opcional)</legend>
               <p className="text-xs text-zinc-500">
-                O fornecedor (bebida, insumo, embalagem...) paga para aparecer. A loja mostra &quot;Oferecimento: nome&quot; no banner e o relatório conta vistas, toques e pedidos.
+                Só a Restora360 vende este espaço. O patrocinador é uma empresa de <strong>outro ramo</strong> (academia, loja de celular, oficina, farmácia...),
+                <strong> nunca do ramo alimentício</strong>, para não concorrer com os restaurantes. A loja mostra &quot;Oferecimento: nome&quot; e o relatório conta vistas, toques e pedidos.
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block text-sm">
-                  Fornecedor
-                  <input className="input mt-1" value={form.sponsorName} maxLength={60} onChange={(e) => set({ sponsorName: e.target.value })} placeholder="Ex.: Distribuidora Boa Bebida" />
+                  Patrocinador
+                  <input className="input mt-1" value={form.sponsorName} maxLength={60} onChange={(e) => set({ sponsorName: e.target.value })} placeholder="Ex.: Academia Força Total" />
+                </label>
+                <label className="block text-sm">
+                  Ramo do patrocinador
+                  <input className="input mt-1" value={form.sponsorSegment} maxLength={60} disabled={!form.sponsorName.trim()} onChange={(e) => set({ sponsorSegment: e.target.value })} placeholder="Ex.: academia" />
                 </label>
                 <label className="block text-sm">
                   Valor pago pelo período (R$)
@@ -445,7 +457,7 @@ export default function CampaignsPage() {
                 </label>
               </div>
               {form.hasCoupon && form.sponsorName.trim() && form.funding !== 'PLATFORM' && (
-                <p className="text-xs text-amber-700">Dica: com patrocínio, deixe o desconto 100% Restora360. O valor do fornecedor cobre o desconto e o restaurante não paga nada.</p>
+                <p className="text-xs text-amber-700">Dica: com patrocínio, deixe o desconto 100% Restora360. O valor do patrocinador cobre o desconto e o restaurante não paga nada.</p>
               )}
             </fieldset>
 
@@ -517,7 +529,7 @@ export default function CampaignsPage() {
   );
 }
 
-/** Patrocínio: alcance, resultado e o relatório para mandar ao fornecedor no WhatsApp. */
+/** Patrocínio: alcance, resultado e o relatório para mandar ao patrocinador no WhatsApp. */
 function SponsorBox({ c }: { c: Campaign }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -539,6 +551,7 @@ function SponsorBox({ c }: { c: Campaign }) {
     <div className="space-y-2 rounded-xl bg-violet-50 p-3" data-testid="sponsor-box">
       <p className="text-sm">
         <span className="font-semibold text-violet-900">Oferecimento: {c.sponsorName}</span>
+        {c.sponsorSegment && <span className="text-violet-800"> ({c.sponsorSegment})</span>}
         {c.sponsorFeeCents > 0 && <span className="text-violet-800"> · paga {formatBRL(c.sponsorFeeCents)}</span>}
       </p>
       <div className="grid grid-cols-4 gap-2 text-center text-xs">

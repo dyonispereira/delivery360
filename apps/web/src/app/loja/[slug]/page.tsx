@@ -1722,7 +1722,7 @@ function trackBanners(slug: string, body: { views?: string[]; click?: string }) 
   void api(`/public/stores/${encodeURIComponent(slug)}/banners/eventos`, { method: 'POST', body, anonymous: true }).catch(() => undefined);
 }
 
-/** "Oferecimento: fornecedor" no canto do banner patrocinado. */
+/** "Oferecimento: patrocinador" no canto do banner patrocinado. */
 function SponsorTag({ name }: { name: string }) {
   return <span className="absolute right-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">Oferecimento: {name}</span>;
 }

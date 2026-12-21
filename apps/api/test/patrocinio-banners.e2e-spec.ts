@@ -12,7 +12,7 @@ const { AppModule } = require('../src/app.module');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { setupApp } = require('../src/setup-app');
 
-/** Fornecedor patrocinando o banner da rede: "Oferecimento" na loja, vistas, toques, pedidos e relatório. */
+/** Empresa de outro ramo patrocinando o banner da rede: "Oferecimento" na loja, vistas, toques, pedidos e relatório. */
 describe('Patrocínio nos banners (e2e)', () => {
   let app: INestApplication;
   const http = () => request(app.getHttpServer());
@@ -53,14 +53,15 @@ describe('Patrocínio nos banners (e2e)', () => {
       couponCode: 'GELADA10',
       type: 'PERCENT',
       value: 1000,
-      sponsorName: '  Distribuidora Boa Bebida ',
+      sponsorName: '  Academia Força Total ',
+      sponsorSegment: 'Academia',
       sponsorFeeCents: 50_000,
     });
     expect(c.status).toBe(201);
-    expect(c.body).toMatchObject({ sponsorName: 'Distribuidora Boa Bebida', sponsorFeeCents: 50_000, platformShareBps: 10000 });
+    expect(c.body).toMatchObject({ sponsorName: 'Academia Força Total', sponsorFeeCents: 50_000, platformShareBps: 10000 });
     campaignId = c.body.id;
     const menu = (await http().get(`/public/stores/${slug}`).expect(200)).body;
-    expect(menu.banners).toEqual([expect.objectContaining({ id: campaignId, sponsorName: 'Distribuidora Boa Bebida' })]);
+    expect(menu.banners).toEqual([expect.objectContaining({ id: campaignId, sponsorName: 'Academia Força Total' })]);
   });
 
   it('conta vistas e toques só de campanha da loja e monta o relatório', async () => {
@@ -81,9 +82,18 @@ describe('Patrocínio nos banners (e2e)', () => {
     expect(list.find((x: { id: string }) => x.id === campaignId).sponsor).toMatchObject({ views: 2, clicks: 1, stores: 1, orders: 1, ctrBps: 5000, discountGivenCents: 400, netCents: 49_600 });
 
     const r = (await admin(http().get(`/admin/campaigns/${campaignId}/patrocinio`)).expect(200)).body;
-    expect(r.text).toContain('*Distribuidora Boa Bebida*');
+    expect(r.text).toContain('*Academia Força Total*');
     expect(r.text).toContain('2 vezes que o banner apareceu, em 1 loja');
     expect(r.text).toContain('*Vendas com o cupom GELADA10*');
+  });
+
+  it('recusa patrocinador do ramo alimentício ou sem ramo; só o super admin vende', async () => {
+    const base = { title: 'Concorrente', imageUrl: 'https://cdn.delivery360.test/c.png', tenantIds: [tenantId], sponsorFeeCents: 10_000 };
+    const food = await admin(http().post('/admin/campaigns')).send({ ...base, sponsorName: 'Distribuidora Boa Bebida', sponsorSegment: 'Bebidas' });
+    expect(food.status).toBe(400);
+    expect(food.body.message).toMatch(/alimentício/);
+    expect((await admin(http().post('/admin/campaigns')).send({ ...base, sponsorName: 'Academia X' })).status).toBe(400);
+    expect((await owner(http().post('/admin/campaigns')).send({ ...base, sponsorName: 'Academia X', sponsorSegment: 'Academia' })).status).toBe(403);
   });
 
   it('só o super admin vê o relatório; campanha sem patrocinador avisa', async () => {

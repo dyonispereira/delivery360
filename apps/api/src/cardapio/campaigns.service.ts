@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { CampaignDto } from './cardapio.dto';
 import { CouponRule, couponLabel } from './coupon-rules';
-import { sponsorReportText, sponsorResult } from '@delivery360/shared';
+import { sponsorProblem, sponsorReportText, sponsorResult } from '@delivery360/shared';
 import { localDate } from '../gestao/chart';
 
 const date = (v: string | null | undefined) => (v ? new Date(v) : null);
@@ -101,11 +101,11 @@ export class CampaignsService {
     return out;
   }
 
-  /** Relatório para mandar ao fornecedor (texto do WhatsApp + números). */
+  /** Relatório para mandar ao patrocinador (texto do WhatsApp + números). */
   async sponsorReport(id: string) {
     const c = await this.prisma.campaign.findUnique({ where: { id } });
     if (!c) throw new NotFoundException('Campanha não encontrada.');
-    if (!c.sponsorName) throw new BadRequestException('Esta campanha não tem patrocinador. Informe o fornecedor na campanha.');
+    if (!c.sponsorName) throw new BadRequestException('Esta campanha não tem patrocinador. Informe o patrocinador na campanha.');
     const [sales, reach, days] = await Promise.all([
       this.prisma.order.aggregate({
         where: { campaignId: id, status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] } },
@@ -304,6 +304,13 @@ export class CampaignsService {
     if (dto.startsAt && dto.endsAt && new Date(dto.endsAt) <= new Date(dto.startsAt)) {
       throw new BadRequestException('O fim precisa ser depois do início.');
     }
+    // Patrocínio só de outro ramo (nunca alimentício): não concorre com os restaurantes.
+    const sponsorName = dto.sponsorName?.trim() || null;
+    const sponsorSegment = sponsorName ? dto.sponsorSegment?.trim() || null : null;
+    if (sponsorName) {
+      const problem = sponsorProblem(sponsorName, sponsorSegment);
+      if (problem) throw new BadRequestException(problem);
+    }
     const tenantIds = [...new Set(dto.tenantIds ?? [])];
     if (tenantIds.length && (await this.prisma.tenant.count({ where: { id: { in: tenantIds } } })) !== tenantIds.length) {
       throw new BadRequestException('Uma das lojas escolhidas não existe.');
@@ -338,8 +345,9 @@ export class CampaignsService {
       combinesWithPromo: dto.combinesWithPromo ?? false,
       // Só banner: nada a dividir.
       platformShareBps: code ? (dto.platformShareBps ?? 10_000) : 10_000,
-      sponsorName: dto.sponsorName?.trim() || null,
-      sponsorFeeCents: dto.sponsorName?.trim() ? (dto.sponsorFeeCents ?? 0) : 0,
+      sponsorName,
+      sponsorSegment,
+      sponsorFeeCents: sponsorName ? (dto.sponsorFeeCents ?? 0) : 0,
     };
   }
 

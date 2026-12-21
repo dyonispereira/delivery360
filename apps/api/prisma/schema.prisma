@@ -2090,9 +2090,11 @@ model Campaign {
   combinesWithPromo  Boolean    @default(false) @map("combines_with_promo")
   /// Parte do desconto bancada pela Restora360, em pontos-base (10000 = 100% nossa; 0 = 100% do restaurante).
   platformShareBps   Int        @default(10000) @map("platform_share_bps")
-  /// Fornecedor que patrocina o banner (aparece como "Oferecimento" na loja). Vazio = sem patrocínio.
+  /// Empresa de outro ramo (nunca alimentício) que patrocina o banner ("Oferecimento" na loja). Vazio = sem patrocínio.
   sponsorName        String?    @map("sponsor_name")
-  /// Valor que o fornecedor paga à Restora360 pelo período da campanha (centavos).
+  /// Ramo do patrocinador (ex.: academia). Conferido contra o ramo alimentício.
+  sponsorSegment     String?    @map("sponsor_segment")
+  /// Valor que o patrocinador paga à Restora360 pelo período da campanha (centavos).
   sponsorFeeCents    Int        @default(0) @map("sponsor_fee_cents")
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")
