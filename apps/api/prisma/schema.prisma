@@ -365,6 +365,8 @@ model Store {
   digitalMenuPaused     Boolean         @default(false) @map("digital_menu_paused")
   /// Gerente de lucro: celulares (55DDD...) que podem perguntar o lucro pelo WhatsApp da loja.
   profitAssistantPhones String[]        @default([]) @map("profit_assistant_phones")
+  /// Robô de pedidos: responde os clientes no WhatsApp da loja (cardápio, horário, entrega, pagamento, sugestão). Desligado por padrão.
+  orderBotEnabled       Boolean         @default(false) @map("order_bot_enabled")
   /// Horário automático (CFG-02): abre e fecha sozinha pelos intervalos abaixo (no fuso da loja); isOpen fica sem efeito.
   hoursEnabled          Boolean         @default(false) @map("hours_enabled")
   /// [{ weekday 0-6, opens "HH:MM", closes "HH:MM" }]; fechar antes de abrir = passa da meia-noite.
@@ -1456,6 +1458,18 @@ model ProfitAssistantQuestion {
 
   @@index([tenantId, createdAt])
   @@map("profit_assistant_questions")
+}
+
+/// Robô de pedidos: estado de cada conversa (silêncio depois que a loja respondeu ou o cliente pediu atendente).
+model WhatsappBotChat {
+  tenantId    String    @map("tenant_id") @db.Uuid
+  phone       String
+  lastBotAt   DateTime? @map("last_bot_at")
+  pausedUntil DateTime? @map("paused_until")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@id([tenantId, phone])
+  @@map("whatsapp_bot_chats")
 }
 
 // ---------- Entregas ----------
