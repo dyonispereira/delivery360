@@ -3,6 +3,8 @@
  * Fuso: Brasília, UTC−3 fixo (igual a cardapio/schedule.ts e gestao/chart.ts).
  */
 const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
+/** Gateways de pagamento online (o "offline" é pagar na entrega/no caixa). Só essas vendas pagam comissão. */
+export const ONLINE_PROVIDERS = ['asaas', 'fake'];
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** Dia de hoje em Brasília (AAAA-MM-DD). */

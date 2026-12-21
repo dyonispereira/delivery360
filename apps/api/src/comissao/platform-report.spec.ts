@@ -14,10 +14,10 @@ describe('relatório financeiro da plataforma', () => {
     expect(r).toMatchObject({ splitCents: 0, toInvoiceCents: 289, commissionCents: 289 });
   });
 
-  it('venda fora do Asaas: prevista até fechar; depois usa o valor da fatura', () => {
+  it('venda fora do Asaas não tem comissão; a que já entrou numa fatura antiga continua contando', () => {
     const acc = addOrder(emptyFinance(), base, rate);
     addOrder(acc, { ...base, invoiced: true, offlineCommissionCents: 200 }, rate);
-    expect(acc).toMatchObject({ offlineCount: 2, offlineCents: 20000, toInvoiceCents: 289, invoicedCents: 200, commissionCents: 489 });
+    expect(acc).toMatchObject({ offlineCount: 2, offlineCents: 20000, toInvoiceCents: 0, invoicedCents: 200, commissionCents: 200 });
   });
 
   it('iFood/99/Keeta entram no faturamento, sem comissão', () => {
@@ -26,7 +26,7 @@ describe('relatório financeiro da plataforma', () => {
   });
 
   it('soma restaurantes', () => {
-    const a = addOrder(emptyFinance(), base, rate);
+    const a = addOrder(emptyFinance(), { ...base, paidOnline: true }, rate);
     const b = addOrder(emptyFinance(), { ...base, channel: 'KEETA' }, rate);
     expect(sumFinance([a, b])).toMatchObject({ orders: 2, revenueCents: 20000, commissionCents: 289 });
   });

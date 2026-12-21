@@ -7,7 +7,7 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { CommissionService } from '../payments/commission.service';
 import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
-import { billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents, prepaidAwareFeeCents } from './billing-rules';
+import { ONLINE_PROVIDERS, billingStartDay, blockedByOverdue, brazilDay, canClose, daysLate, dueDay, monthLabel, monthRange, planFeeCents, prepaidAwareFeeCents } from './billing-rules';
 
 type TenantBilling = Prisma.TenantGetPayload<{ select: CommissionBillingService['tenantBillingSelect'] }>;
 
@@ -82,9 +82,11 @@ export class CommissionBillingService {
       channel: 'LOJA',
       status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] },
       commissionInvoiceId: null,
-      // Sem comissão no split: vendas fora do Asaas e vendas online em que o split não saiu
+      // Comissão só nas vendas online (decisão do Dyonis, 21/12/2026): balcão, salão, totem, dinheiro e maquininha
+      // não pagam comissão. Aqui entram só as vendas pagas online pelo gateway em que o split não saiu
       // (carteira da GestorPec não configurada, taxa 0 na hora ou Asaas recusou).
       platformFeeCents: 0,
+      payments: { some: { status: 'PAID', provider: { in: ONLINE_PROVIDERS } } },
     };
   }
 

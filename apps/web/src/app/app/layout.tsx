@@ -129,7 +129,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       .filter((m) => !MODULES[m].service && m !== 'pdv' && m !== 'salao')
       .filter((m) => m !== 'gestao' || tenant.role !== 'STAFF')
       .map((m) => ({ href: MODULES[m].path, label: MODULES[m].name })),
-    // Faturas da comissão da Restora360 (vendas fora do Asaas): só dono e gerente.
+    // Faturas da comissão da Restora360 (mensalidade e vendas online sem split): só dono e gerente.
     ...(ownerOrManager ? [{ href: '/app/faturas', label: 'Faturas Restora360' }] : []),
   ];
   const initials = user.name

@@ -113,9 +113,9 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
     await order('PIX'); // não pago: fica fora
     const r = (await admin().get(`/admin/commission/report?from=${today}&to=${today}`)).body;
     const row = r.rows.find((x: { tenantId: string }) => x.tenantId === tenantId);
-    // 2 Pix pagos (split 150 + 99) e 1 em dinheiro (prevista: 2% de R$ 50 + R$ 0,50 = 150, vai para a fatura).
-    expect(row).toMatchObject({ orders: 3, onlineCount: 2, onlineCents: 10000, offlineCount: 1, splitCents: 249, toInvoiceCents: 150, commissionCents: 399, label: '2% + R$ 0,50' });
-    expect(r.totals.commissionCents).toBeGreaterThanOrEqual(399);
+    // 2 Pix pagos (split 150 + 99) e 1 em dinheiro: sem comissão (só venda online paga comissão desde 21/12/2026).
+    expect(row).toMatchObject({ orders: 3, onlineCount: 2, onlineCents: 10000, offlineCount: 1, splitCents: 249, toInvoiceCents: 0, commissionCents: 249, label: '2% + R$ 0,50' });
+    expect(r.totals.commissionCents).toBeGreaterThanOrEqual(249);
     expect(r.series.length).toBe(1);
     expect(r.series[0]).toMatchObject({ key: today });
     expect((await http().get(`/admin/commission/report?from=${today}&to=${today}`).set('Authorization', `Bearer ${ownerToken}`)).status).toBe(403);
@@ -127,7 +127,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
     expect(st.commission).toMatchObject({ label: '2% + R$ 0,50' });
   });
 
-  describe('fatura mensal das vendas fora do Asaas', () => {
+  describe('fatura mensal das vendas online sem split', () => {
     const month = previousMonth();
     const asaasCalls: { method: string; url: string; body?: Record<string, unknown> }[] = [];
     const lastMonth = new Date(`${month}-15T15:00:00Z`);
@@ -141,20 +141,26 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
         const json = url.includes('/customers?') ? { data: [] } : url.endsWith('/customers') ? { id: 'cus_rest' } : init.method === 'DELETE' ? { deleted: true } : { id: `pay_${asaasCalls.length}`, status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/fatura' };
         return { ok: true, status: 200, text: async () => JSON.stringify(json) };
       };
-      // Vendas do mês passado: duas em dinheiro (entram), uma Pix paga (já teve split, fica fora), uma cancelada (fora).
-      const cash1 = await order('CASH_ON_DELIVERY');
-      const cash2 = await order('CASH_ON_DELIVERY');
-      const canc = await order('CASH_ON_DELIVERY');
-      await prisma.order.updateMany({ where: { trackingCode: canc.body.trackingCode }, data: { status: 'CANCELLED' } });
+      // Vendas do mês passado: dois Pix pagos com a taxa 0 na hora (split não saiu: entram), os Pix com split (fora),
+      // dinheiro na entrega (fora: só venda online paga comissão) e uma cancelada (fora).
+      await admin().put(`/admin/commission/tenants/${tenantId}`).send({ bps: 0, fixedCents: 0 }).expect(200);
+      for (const k of ['semSplit1', 'semSplit2']) {
+        const o = await order('PIX');
+        await http().post(`/public/orders/${o.body.trackingCode}/simulate-payment`).expect(200);
+        ids[k] = o.body.trackingCode;
+      }
+      await admin().put(`/admin/commission/tenants/${tenantId}`).send({ useDefault: true }).expect(200);
+      await order('CASH_ON_DELIVERY');
+      const canc = await order('PIX');
+      await http().post(`/public/orders/${canc.body.trackingCode}/simulate-payment`).expect(200);
+      await prisma.order.updateMany({ where: { trackingCode: canc.body.trackingCode }, data: { status: 'CANCELLED', platformFeeCents: 0 } });
       await prisma.order.updateMany({ where: { tenantId }, data: { createdAt: lastMonth } });
-      ids.cash1 = cash1.body.trackingCode;
-      ids.cash2 = cash2.body.trackingCode;
     });
 
-    it('prévia: só as vendas fora do Asaas, com a mesma taxa', async () => {
+    it('prévia: só as vendas online sem split, com a taxa de hoje', async () => {
       const r = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body;
       const row = r.rows.find((x: { tenantId: string }) => x.tenantId === tenantId);
-      expect(row).toMatchObject({ sales: 3, salesCents: 15000, commissionCents: 450, invoiced: false, hasCnpj: false });
+      expect(row).toMatchObject({ sales: 2, salesCents: 10000, commissionCents: 300, invoiced: false, hasCnpj: false });
       expect(r.canClose).toBe(true);
     });
 
@@ -166,7 +172,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
     it('sem CNPJ a fatura fica sem cobrança; com CNPJ reenvia ao Asaas da GestorPec', async () => {
       const list = (await admin().post('/admin/commission/billing/close').send({ month })).body;
       const inv = list.find((i: { tenantId: string }) => i.tenantId === tenantId);
-      expect(inv).toMatchObject({ salesCount: 3, salesCents: 15000, amountCents: 450, sent: false, status: 'OPEN' });
+      expect(inv).toMatchObject({ salesCount: 2, salesCents: 10000, amountCents: 300, sent: false, status: 'OPEN' });
       expect(inv.billingError).toContain('CNPJ');
       ids.inv = inv.id;
       // Fechar de novo não duplica.
@@ -178,24 +184,24 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
       expect(sent).toMatchObject({ sent: true, billingError: null, invoiceUrl: 'https://sandbox.asaas.com/i/fatura' });
       const pay = asaasCalls.find((c) => c.method === 'POST' && c.url.endsWith('/payments'));
       expect(pay?.url).toContain('api.asaas.com/v3'); // ASAAS_PLATFORM_SANDBOX não ligado = produção
-      expect(pay?.body).toMatchObject({ customer: 'cus_rest', billingType: 'UNDEFINED', value: 4.5, externalReference: inv.id });
+      expect(pay?.body).toMatchObject({ customer: 'cus_rest', billingType: 'UNDEFINED', value: 3, externalReference: inv.id });
     });
 
     it('relatório da fatura: cada venda com a origem; o dono vê só as dele', async () => {
       const d = (await admin().get(`/admin/commission/invoices/${ids.inv}`)).body;
-      expect(d.orders).toHaveLength(3);
+      expect(d.orders).toHaveLength(2);
       expect(d.orders[0]).toMatchObject({ origin: 'Cardápio Digital', totalCents: 5000, commissionCents: 150 });
       const mine = (await owner().get('/commission-invoices')).body;
       expect(mine.invoices.map((i: { id: string }) => i.id)).toEqual([ids.inv]);
       expect(mine.blocked).toBe(false);
-      expect((await owner().get(`/commission-invoices/${ids.inv}`)).body.orders).toHaveLength(3);
+      expect((await owner().get(`/commission-invoices/${ids.inv}`)).body.orders).toHaveLength(2);
     });
 
     it('financeiro do restaurante: conta a pagar 2.6 em aberto; o webhook da GestorPec dá baixa', async () => {
       const sync = app.get(GestaoSyncService);
       await sync.processPending(tenantId);
       const key = `cominv:${ids.inv}:platform`;
-      expect(await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: key } })).toMatchObject({ status: 'OPEN', amountCents: 450 });
+      expect(await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: key } })).toMatchObject({ status: 'OPEN', amountCents: 300 });
       const ext = (await prisma.commissionInvoice.findUniqueOrThrow({ where: { id: ids.inv } })).externalId;
       expect((await http().post('/public/webhooks/asaas-platform').set('asaas-access-token', 'errado').send({ event: 'PAYMENT_RECEIVED', payment: { id: ext } })).status).toBe(401);
       await http().post('/public/webhooks/asaas-platform').set('asaas-access-token', 'w'.repeat(40)).send({ event: 'PAYMENT_RECEIVED', payment: { id: ext } }).expect(200);
@@ -224,7 +230,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
       expect(c.status).toBe('CANCELLED');
       expect(await prisma.order.count({ where: { commissionInvoiceId: ids.inv } })).toBe(0);
       const list = (await admin().post('/admin/commission/billing/close').send({ month })).body;
-      expect(list.find((i: { tenantId: string }) => i.tenantId === tenantId)).toMatchObject({ amountCents: 450, status: 'OPEN', sent: true });
+      expect(list.find((i: { tenantId: string }) => i.tenantId === tenantId)).toMatchObject({ amountCents: 300, status: 'OPEN', sent: true });
     });
     it('mensalidade do plano entra na fatura (depois do teste grátis) e vai para o financeiro em 8.2', async () => {
       const plans = (await admin().get('/admin/plans')).body;
