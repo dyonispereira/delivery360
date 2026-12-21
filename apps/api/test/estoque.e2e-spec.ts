@@ -81,6 +81,7 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
       });
     expect(res.status).toBe(201);
     expect(res.body.totalCents).toBe(55990);
+    expect(res.body.priceAlert).toEqual({ items: [], products: [] }); // 1ª compra: nada para comparar
     ids.purchase = res.body.id;
     expect(await item('Coxão duro')).toMatchObject({ unit: 'KG', qtyMilli: 6000, avgCostCents: 4299 });
     expect(await item('Pão brioche')).toMatchObject({ qtyMilli: 100000, avgCostCents: 150 });
@@ -100,8 +101,13 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
       .send({ categoryId: ids.cat, name: 'Pão na chapa', priceCents: 800, costItems: [{ name: 'Pão', kind: 'INGREDIENT', costCents: 1, stockItemId: ids.pao, stockQty: 1 }] });
     expect(lanche.body.costItems[0]).toMatchObject({ costCents: 150, stockItemId: ids.pao, stockQty: 1 });
     ids.chapa = lanche.body.id;
-    await owner().post('/estoque/compras').send({ date: '2026-12-04', accountCode: '3.1', paid: true, items: [{ itemId: ids.pao, qty: 100, totalCents: 17000 }] });
+    const mais = await owner().post('/estoque/compras').send({ date: '2026-12-04', accountCode: '3.1', paid: true, items: [{ itemId: ids.pao, qty: 100, totalCents: 17000 }] });
     expect(await item('Pão brioche')).toMatchObject({ qtyMilli: 200000, avgCostCents: 160 });
+    // Alerta de preço: o pão subiu 13,33% (R$ 1,50 → R$ 1,70) e o lanche perdeu margem.
+    expect(mais.body.priceAlert.items).toEqual([expect.objectContaining({ name: 'Pão brioche', beforeCents: 150, paidCents: 170, upBps: 1333 })]);
+    expect(mais.body.priceAlert.products).toEqual([
+      expect.objectContaining({ name: 'Pão na chapa', priceCents: 800, costBeforeCents: 150, costAfterCents: 160, marginBeforeBps: 8125, marginAfterBps: 8000, suggestedPriceCents: 890 }),
+    ]);
     const p = await prisma.product.findUnique({ where: { id: ids.chapa } });
     expect((p!.costItems as { costCents: number }[])[0].costCents).toBe(160);
   });

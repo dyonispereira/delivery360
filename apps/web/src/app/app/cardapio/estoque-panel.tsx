@@ -29,6 +29,7 @@ import { api } from '@/lib/api';
 import { ProportionReport } from './proportion-report';
 import { storeTz } from '@/lib/timezone';
 import { WriteOffForm, WriteOffReport } from './write-off';
+import { PriceAlertCard, type PriceAlert } from './price-alert';
 
 const plain = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
 /** Aceita 1,5 ou 1.5. */
@@ -88,6 +89,7 @@ export function EstoquePanel() {
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [priceAlert, setPriceAlert] = useState<PriceAlert | null>(null);
 
   const load = async () => {
     try {
@@ -121,6 +123,7 @@ export function EstoquePanel() {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
       <div className="space-y-4">
+        {priceAlert && <PriceAlertCard alert={priceAlert} onClose={() => setPriceAlert(null)} />}
         <div className="card space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="mr-auto">
@@ -219,7 +222,14 @@ export function EstoquePanel() {
         <PurchasesList purchases={purchases} onChanged={load} />
       </div>
 
-      {panel?.kind === 'compra' && <PurchaseForm items={items} onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'compra' && <PurchaseForm
+          items={items}
+          onClose={() => setPanel(null)}
+          onDone={async (alert) => {
+            setPriceAlert(alert && alert.items.length ? alert : null);
+            await done();
+          }}
+        />}
       {panel?.kind === 'producao' && <ProductionForm preps={preps} items={items} onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'baixa' && <WriteOffForm items={items} Aside={Aside} onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'novo' && <ItemForm onClose={() => setPanel(null)} onDone={done} />}
@@ -261,7 +271,7 @@ function lineStockQty(l: Line, itemUnit: StockUnit): number {
   return qty > 0 ? convertStockQty(qty, l.unit, itemUnit) : NaN;
 }
 
-function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose: () => void; onDone: () => void }) {
+function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose: () => void; onDone: (alert: PriceAlert | null) => void }) {
   const [f, setF] = useState({ supplier: '', date: today(), accountCode: '3.1', paid: true, dueDate: today() });
   const [lines, setLines] = useState<Line[]>([blankLine()]);
   const [error, setError] = useState<string | null>(null);
@@ -307,8 +317,8 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
     setSaving(true);
     setError(null);
     try {
-      await api('/estoque/compras', { method: 'POST', body, tenant: true });
-      onDone();
+      const r = await api<{ priceAlert?: PriceAlert }>('/estoque/compras', { method: 'POST', body, tenant: true });
+      onDone(r.priceAlert ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
     } finally {

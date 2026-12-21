@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, type OnApplicationBootstrap } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  itemIncreases,
+  productImpacts,
+  unitCost,
+  type ItemIncrease,
+  type ProductImpact,
   buildableUnits,
   costOfMilli,
   prepItemCost,
@@ -358,8 +363,10 @@ export class StockService implements OnApplicationBootstrap {
    */
   async purchase(tenantId: string, userId: string, dto: PurchaseDto) {
     const date = dto.date.slice(0, 10);
+    let priceAlert: { items: ItemIncrease[]; products: ProductImpact[] } = { items: [], products: [] };
     const purchase = await this.prisma.$transaction(async (tx) => {
       const lines: PurchaseLine[] = [];
+      const costBefore = new Map<string, number>();
       for (const l of dto.items) {
         let item = l.itemId ? await tx.stockItem.findFirst({ where: { id: l.itemId, tenantId } }) : null;
         if (l.itemId && !item) throw new BadRequestException('Um dos itens da compra não existe no estoque.');
@@ -369,6 +376,8 @@ export class StockService implements OnApplicationBootstrap {
           item = (await tx.stockItem.findFirst({ where: { tenantId, name } })) ?? (await tx.stockItem.create({ data: { tenantId, name, unit: l.unit } }));
         }
         lines.push({ itemId: item.id, name: item.name, unit: item.unit, totalCents: l.totalCents, ...lineQty(l, item.unit as StockUnit, item.name) });
+        // Alerta de preço: guarda o custo de antes (o 1º da compra, se o item vier repetido).
+        if (!costBefore.has(item.id)) costBefore.set(item.id, stockUnitCost(item));
       }
       const totalCents = lines.reduce((s, l) => s + l.totalCents, 0);
       if (totalCents <= 0) throw new BadRequestException('Informe o valor pago na compra.');
@@ -390,11 +399,22 @@ export class StockService implements OnApplicationBootstrap {
         await this.move(tx, tenantId, l.itemId, 'COMPRA', l.qtyMilli, { unitCents, refKey: `compra:${created.id}:${n}`, userId, note: dto.supplier?.trim() || undefined });
       }
       await this.events.publish(tenantId, 'estoque.compra', { purchaseId: created.id }, tx);
+      const increases = itemIncreases(
+        lines.map((l) => ({ itemId: l.itemId, name: l.name, unit: l.unit, beforeCents: costBefore.get(l.itemId) ?? 0, paidCents: purchaseUnitCost(l.totalCents, l.qtyMilli) })),
+      );
+      const productsBefore = increases.length ? await this.productCosts(tx, tenantId) : null;
       await this.refreshCosts(tx, tenantId, lines.map((l) => l.itemId));
+      if (productsBefore) {
+        const after = new Map((await this.productCosts(tx, tenantId)).map((p) => [p.id, p.cost]));
+        priceAlert = {
+          items: increases,
+          products: productImpacts(productsBefore.map((p) => ({ id: p.id, name: p.name, priceCents: p.priceCents, costBeforeCents: p.cost, costAfterCents: after.get(p.id) ?? p.cost }))),
+        };
+      }
       return created;
     });
     await this.audit.log({ tenantId, userId, action: 'stock.purchase', entity: 'stock_purchase', entityId: purchase.id, after: dto });
-    return purchase;
+    return { ...purchase, priceAlert };
   }
 
   /** Cancela uma compra lançada errado: tira do estoque e cancela a conta a pagar. */
@@ -819,6 +839,12 @@ export class StockService implements OnApplicationBootstrap {
   }
 
   // ---------- Auxiliares ----------
+
+  /** Custo da ficha de cada produto ativo (para o alerta de preço do insumo). */
+  private async productCosts(db: Db, tenantId: string) {
+    const list = await db.product.findMany({ where: { tenantId, active: true }, select: { id: true, name: true, priceCents: true, costItems: true } });
+    return list.map((p) => ({ id: p.id, name: p.name, priceCents: p.priceCents, cost: unitCost(items(p.costItems)) }));
+  }
 
   private async prepStockMap(db: Db, tenantId: string) {
     const linked = await db.stockItem.findMany({ where: { tenantId, prepId: { not: null } }, select: { id: true, prepId: true } });
