@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { IfoodSavingsController } from './ifood-savings.controller';
+import { IfoodSavingsService } from './ifood-savings.service';
 import { OrderReturnService } from './order-return.service';
 import { SharedLocationService } from './shared-location.service';
 import { PublicController } from '../public/public.controller';
@@ -36,8 +38,8 @@ import { ProductionService } from './production.service';
 
 @Module({
   imports: [EstoqueModule],
-  controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController, CustomerWalletController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiadoService, CustomerWalletService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService],
+  controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController, CustomerWalletController, IfoodSavingsController],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiadoService, CustomerWalletService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService, IfoodSavingsService],
   exports: [OrdersService],
 })
 export class CardapioModule {}
