@@ -4,11 +4,12 @@ import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../acces
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { receiptPdf } from '../fiscal/receipt-pdf';
-import { CancelSaleDto, CashMovementDto, FiadoLimitDto, FiadoPaymentDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
+import { CancelSaleDto, CashMovementDto, FiadoLimitDto, FiadoPaymentDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PointChargeDto, PointLinkDto, PointRegisterDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
 import { PdvPhoneService } from './pdv-phone.service';
 import { FiadoService } from './fiado.service';
 import { PdvService } from './pdv.service';
 import { PdvPixService } from './pdv-pix.service';
+import { PdvPointService } from './pdv-point.service';
 import { TotemService } from './totem.service';
 
 const UUID = new ParseUUIDPipe();
@@ -27,6 +28,7 @@ export class PdvController {
     private readonly pix: PdvPixService,
     private readonly phone: PdvPhoneService,
     private readonly fiado: FiadoService,
+    private readonly point: PdvPointService,
   ) {}
 
   // ---------- Fiado: quem deve, extrato, recebimento e limite ----------
@@ -111,6 +113,66 @@ export class PdvController {
     return this.pix.simulate(t.tenantId, id);
   }
 
+  // ---------- Maquininha Point (Mercado Pago): cadastro pela loja e cobrança do caixa ----------
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Get('maquininhas')
+  machines(@CurrentTenant() t: TenantContext) {
+    return this.point.settings(t.tenantId);
+  }
+
+  /** Cria o caixa no Mercado Pago (e a loja, na primeira vez) para o dono escolher ao ler o QR da máquina. */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('maquininhas/caixa')
+  createRegister(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PointRegisterDto) {
+    return this.point.createRegister(t.tenantId, u.id, dto);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('maquininhas/procurar')
+  findMachines(@CurrentTenant() t: TenantContext) {
+    return this.point.findTerminals(t.tenantId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('maquininhas/ligar')
+  linkMachine(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PointLinkDto) {
+    return this.point.link(t.tenantId, u.id, dto.terminalId);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('maquininhas/:id/desligar')
+  unlinkMachine(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.point.unlink(t.tenantId, u.id, id);
+  }
+
+  /** Cobranças sem venda: esperando na máquina ou já pagas (a tela foi fechada antes de finalizar). */
+  @Get('maquininha/cobrancas')
+  openCharges(@CurrentTenant() t: TenantContext) {
+    return this.point.open(t.tenantId);
+  }
+
+  @Post('maquininha/cobrancas')
+  createCharge(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PointChargeDto) {
+    return this.point.create(t.tenantId, u.id, dto);
+  }
+
+  @Get('maquininha/cobrancas/:id')
+  chargeStatus(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
+    return this.point.status(t.tenantId, id);
+  }
+
+  @Post('maquininha/cobrancas/:id/cancelar')
+  cancelCharge(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.point.cancel(t.tenantId, u.id, id);
+  }
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Post('maquininha/cobrancas/:id/devolver')
+  refundCharge(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    return this.point.refundLoose(t.tenantId, u.id, id);
+  }
+
   // ---------- Totem: cadastro e pedidos esperando pagamento no caixa ----------
 
   @Get('totens')
@@ -147,9 +209,10 @@ export class PdvController {
 
   @Get('caixa')
   async current(@CurrentTenant() t: TenantContext) {
-    const [session, fiscal, pixQr] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId), this.pix.available(t.tenantId)]);
+    const [session, fiscal, pixQr, machines] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId), this.pix.available(t.tenantId), this.point.ready(t.tenantId)]);
     // pixQr: a loja tem conta Asaas, então o Pix do balcão sai com QR Code na tela.
-    return { session, pixQr, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
+    // machines: maquininhas Point ligadas ao caixa (débito e crédito vão direto para a tela da máquina).
+    return { session, pixQr, machines, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
   }
 
   @Post('caixa/abrir')
@@ -190,7 +253,7 @@ export class PdvController {
   @TenantRoles('OWNER', 'MANAGER')
   @Post('vendas/:id/cancelar')
   cancel(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: CancelSaleDto) {
-    return this.pdv.cancelSale(t.tenantId, u.id, id, dto.reason);
+    return this.pdv.cancelSale(t.tenantId, u.id, id, dto.reason, dto.refundCard);
   }
 
   // ---------- Cupom e NFC-e (vale para qualquer pedido da loja) ----------

@@ -28,3 +28,17 @@ Decisão do Dyonis em 22/12/2026: além do Asaas, a loja pode receber as vendas 
 - Cartão: o navegador gera o token com a biblioteca oficial; o número não passa pelo nosso servidor. No banco a cobrança fica com a nossa referência (`mpcard_...`), porque cada tentativa é um pagamento novo no Mercado Pago.
 - Pix: o mínimo do Mercado Pago é de 30 minutos; o prazo da loja (15) é cumprido cancelando a cobrança.
 - O acesso vale 180 dias e é renovado sozinho quando faltam menos de 60.
+
+## Maquininha Point no PDV
+Débito e crédito vão do PDV direto para a tela da máquina e a venda fecha sozinha. Indicada: Point Smart 2, comprada pela loja, na mesma conta Mercado Pago que está conectada no sistema. Venda presencial não paga comissão da Restora360.
+
+**Ligar (dono ou gerente), em PDV > Nota fiscal, impressoras e maquininha:**
+1. Criar o caixa: informe o endereço (só na primeira vez). O sistema cria a loja e o caixa no Mercado Pago.
+2. Ligue a máquina, leia o QR dela no aplicativo do Mercado Pago e escolha a loja e o caixa criados. Só o dono da conta consegue fazer este passo.
+3. "Já li o QR, procurar a maquininha" e "Ligar no PDV". Depois, desligue e ligue a máquina uma vez.
+
+**No dia a dia:** PDV > Débito ou Crédito > "Cobrar na maquininha". Aprovou, a venda fecha. "Passei em outra maquininha" registra sem cobrar. Se a tela fechar no meio, a cobrança paga aparece no topo do PDV para usar na venda ou devolver (dono e gerente). Cancelar a venda oferece devolver no cartão.
+
+**Aviso automático (uma vez, conta da GestorPec):** em Suas integrações > aplicação > Webhooks > Modo produção, URL `<PUBLIC_API_URL>/public/webhooks/mercadopago` e evento **Order (Mercado Pago)**. A chave secreta é a mesma `MERCADOPAGO_WEBHOOK_SECRET`; se o painel gerar outra, atualizar no Render. Sem isso também funciona: a tela do caixa consulta a cada poucos segundos.
+
+**Falta provar com a conta real:** criação da loja e do caixa, máquina física, devolução e forma exata dos campos do pagamento. Os testes usam um Mercado Pago simulado (`test/fake-point.ts`) feito pela documentação. A nota (NFC-e) ainda sai com cartão "não integrado". Totem, salão e recebimento do pedido por telefone ainda não mandam para a máquina (o pedido do totem recebido no caixa manda).

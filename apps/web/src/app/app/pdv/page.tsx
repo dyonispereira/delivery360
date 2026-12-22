@@ -20,6 +20,8 @@ export interface PdvState {
   nfce: { available: boolean; defaultReceipt: ReceiptKind; environment: string };
   /** A loja tem conta Asaas: o Pix do balcão sai com QR Code na tela. */
   pixQr: boolean;
+  /** Maquininhas Point (Mercado Pago) ligadas a este caixa. */
+  machines: { id: string; name: string }[];
 }
 
 type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
@@ -64,7 +66,7 @@ export default function PdvPage() {
     { id: 'caixa', label: 'Caixa' },
     { id: 'vendas', label: 'Vendas' },
     { id: 'fiado', label: 'Fiado' },
-    ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal e impressoras' }] : []),
+    ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal, impressoras e maquininha' }] : []),
   ];
 
   return (
@@ -78,7 +80,7 @@ export default function PdvPage() {
               : 'Caixa fechado. Abra o caixa para começar a vender.'}
           </p>
         </div>
-        <nav className="flex gap-1 rounded-xl bg-zinc-100 p-1 text-sm" aria-label="Seções do PDV">
+        <nav className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-zinc-100 p-1 text-sm" aria-label="Seções do PDV">
           {tabs.map((t) => (
             <button
               key={t.id}

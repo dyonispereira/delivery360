@@ -11,6 +11,7 @@ import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
 import { normalizePhone } from './order-pricing';
 import { refundOrderPoints } from './loyalty.service';
 import { attachPdvPix } from './pdv-pix.service';
+import { attachPointCharges, PdvPointService } from './pdv-point.service';
 
 /**
  * Caixa aberto num dia anterior ao de hoje, no fuso da loja. Só serve de aviso: não trava nada, porque
@@ -42,6 +43,7 @@ export class PdvService {
     private readonly events: EventsService,
     private readonly audit: AuditService,
     private readonly fiscal: FiscalService,
+    private readonly point: PdvPointService,
   ) {}
 
   private async userName(userId: string) {
@@ -351,6 +353,7 @@ export class PdvService {
         }
       }
       await attachPdvPix(tx, tenantId, created.id, dto.pixChargeIds ?? [], settled.filter((p) => p.key === 'PIX').reduce((s, p) => s + p.amountCents, 0));
+      await attachPointCharges(tx, tenantId, created.id, dto.pointChargeIds ?? [], settled);
       await this.orders.publishReceived(tx, created.id, tenantId, totalCents, main);
       await this.events.publish(tenantId, 'pdv.venda_paga', { orderId: created.id }, tx);
       if (!dto.kitchen) await this.events.publish(tenantId, 'pedido.status', { orderId: created.id, from: 'PAID', to: 'COMPLETED', totalCents }, tx);
@@ -399,6 +402,8 @@ export class PdvService {
       take: 200,
       include: { counterPayments: true, fiscalDocuments: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
+    const machine = await this.prisma.pointCharge.groupBy({ by: ['orderId'], where: { tenantId, status: 'PAID', orderId: { in: orders.map((o) => o.id) } }, _sum: { amountCents: true } });
+    const machineCents = new Map(machine.map((m) => [m.orderId, m._sum.amountCents ?? 0]));
     return orders.map((o) => ({
       id: o.id,
       number: o.number,
@@ -409,6 +414,7 @@ export class PdvService {
       payments: o.counterPayments.map((p) => `${pdvPayLabel(p.method, p.cardKind)}${p.label ? ` (${p.label})` : ''}`).join(' + '),
       receipt: o.fiscalDocuments[0] && o.fiscalDocuments[0].status !== 'REJECTED' ? 'NFCE' : 'NAO_FISCAL',
       fiscalStatus: o.fiscalDocuments[0]?.status ?? null,
+      machineCents: machineCents.get(o.id) ?? 0,
     }));
   }
 
@@ -416,7 +422,7 @@ export class PdvService {
    * Cancela a venda de balcão (o dinheiro volta ao cliente na hora): cancela a NFC-e se tiver
    * (até 30 min), tira a venda do caixa e do financeiro.
    */
-  async cancelSale(tenantId: string, userId: string, orderId: string, reason: string) {
+  async cancelSale(tenantId: string, userId: string, orderId: string, reason: string, refundCard = false) {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId, type: 'COUNTER' } });
     if (!order) throw new NotFoundException('Venda não encontrada.');
     if (order.status === 'CANCELLED') throw new ConflictException('Esta venda já foi cancelada.');
@@ -426,6 +432,8 @@ export class PdvService {
     }
     // A nota primeiro: se a SEFAZ não deixar (passou de 30 min), a venda continua de pé.
     await this.fiscal.cancel(tenantId, userId, orderId, reason);
+    // Depois o cartão: se o Mercado Pago não devolver, a venda continua e o gerente tenta de novo.
+    if (refundCard) await this.point.refundOrder(tenantId, userId, orderId);
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: 'CANCELLED' } });
       if (!count) throw new ConflictException('A venda acabou de mudar em outra tela. Confira e tente de novo.');

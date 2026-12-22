@@ -269,6 +269,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - chave de acesso, QR Code, cancelamento em até 30 min;
   - emissor **Focus NFe** (PR #86): emitir, consultar (nota que ficou "processando") e cancelar; token da empresa por loja (cifrado) ou token geral `FOCUS_NFE_TOKEN_HOMOLOG/PROD`; CNPJ, certificado A1 e CSC ficam no cadastro da empresa na Focus. Guia: `docs/nfce-focus.md`;
   - **emissor simulado** continua para teste sem certificado.
+- **Maquininha Point (Mercado Pago):** com a conta Mercado Pago conectada e a máquina ligada em PDV > Nota fiscal, impressoras e maquininha, débito e
+  crédito vão para a tela da máquina e a venda fecha na aprovação. Sem ela, o cartão continua só registrado. Guia: `docs/mercado-pago.md`.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
 - **Fiado (venda a prazo):** forma "Fiado" no pagamento da venda do balcão (sozinha ou junto com outras). Pede telefone,
   nome e vencimento (padrão 30 dias); a dívida (`FiadoCharge`) fica no nome do cliente. Limite por cliente (dono/gerente).
@@ -479,6 +481,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #198 | Cardápio Digital Grátis até 30 pedidos por mês, só com a comissão do online: contagem, aviso antes, cobrança automática (Pix ou cartão, 12 meses à vista em destaque), pausa do cardápio digital até pagar, venda sem cobrança no portal, contrato e site |
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
+| #218 | Maquininha Mercado Pago Point no PDV: loja, caixa e modo PDV criados pelo painel, débito/crédito na tela da máquina, venda fecha sozinha, devolução ao cancelar (`docs/mercado-pago.md`) |
 
 ---
 

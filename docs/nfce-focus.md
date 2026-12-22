@@ -7,7 +7,7 @@ A Focus assina a nota com o certificado digital da loja e manda para a SEFAZ. N�
 
 - Cada restaurante (CNPJ) é uma **empresa** dentro da conta da Focus, com certificado A1, CSC e série de NFC-e.
 - A Focus dá um **token por ambiente** para cada empresa (homologação e produção).
-- No sistema: **PDV > Nota fiscal e impressoras**:
+- No sistema: **PDV > Nota fiscal, impressoras e maquininha**:
   - Emissor: **Focus NFe**;
   - Ambiente: **Homologação** (teste, sem valor fiscal) ou **Produção**;
   - Token de homologação e de produção da empresa (ficam cifrados; ninguém vê depois de salvo).
@@ -38,7 +38,7 @@ A Focus assina a nota com o certificado digital da loja e manda para a SEFAZ. N�
 
 1. No painel da Focus (conta gestorpec): cadastrar a empresa com CNPJ, endereço, certificado A1 (arquivo .pfx e senha) e habilitar NFC-e com o CSC da SEFAZ (homologação e produção). A Focus exige CNPJ e certificado reais mesmo em homologação.
 2. Copiar os tokens da empresa (Painel API > Tokens).
-3. No Restora360, entrar como dono da loja: PDV > Nota fiscal e impressoras > Emissor **Focus NFe**, ambiente **Homologação**, colar o token de homologação, conferir CNPJ, IE, UF, regime, série e próximo número. Salvar.
+3. No Restora360, entrar como dono da loja: PDV > Nota fiscal, impressoras e maquininha > Emissor **Focus NFe**, ambiente **Homologação**, colar o token de homologação, conferir CNPJ, IE, UF, regime, série e próximo número. Salvar.
 4. Fazer uma venda no PDV com **NFC-e** e conferir o cupom (chave, QR Code, "sem valor fiscal").
 5. Tudo certo: colar o token de produção, mudar o ambiente para **Produção**, ajustar série/número com o contador.
 

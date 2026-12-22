@@ -114,13 +114,14 @@ export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: b
 
 function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState('');
+  const [refundCard, setRefundCard] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function go() {
     setBusy(true);
     setError(null);
     try {
-      await api(`/cardapio/pdv/vendas/${sale.id}/cancelar`, { method: 'POST', tenant: true, body: { reason } });
+      await api(`/cardapio/pdv/vendas/${sale.id}/cancelar`, { method: 'POST', tenant: true, body: { reason, refundCard: sale.machineCents > 0 && refundCard } });
       onDone();
     } catch (e) {
       setError((e as Error).message);
@@ -135,9 +136,18 @@ function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () =
           Cancelar venda #{sale.number} ({formatBRL(sale.totalCents)})
         </h3>
         <p className="text-sm text-zinc-600">
-          Devolva o dinheiro ao cliente. A venda sai do caixa e do financeiro.
+          {sale.machineCents > 0 && refundCard ? (sale.machineCents < sale.totalCents ? 'Devolva ao cliente a parte que não foi na maquininha. ' : '') : 'Devolva o dinheiro ao cliente. '}A venda sai do caixa e do financeiro.
           {sale.fiscalStatus === 'AUTHORIZED' ? ' A NFC-e também é cancelada (a SEFAZ aceita até 30 minutos depois da emissão).' : ''}
         </p>
+        {sale.machineCents > 0 && (
+          <label className="flex items-start gap-2 rounded-xl bg-zinc-50 p-3 text-sm">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--brand)]" checked={refundCard} onChange={(e) => setRefundCard(e.target.checked)} />
+            <span>
+              <b>Devolver {formatBRL(sale.machineCents)} pela maquininha</b>
+              <span className="block text-xs text-zinc-500">O Mercado Pago devolve ao cliente na forma em que ele pagou. Não dá para desfazer.</span>
+            </span>
+          </label>
+        )}
         <textarea className="input min-h-20" placeholder="Motivo (pelo menos 15 letras), ex.: cliente desistiu da compra" value={reason} maxLength={255} onChange={(e) => setReason(e.target.value)} />
         <ErrorBox message={error} />
         <div className="grid grid-cols-2 gap-2">
