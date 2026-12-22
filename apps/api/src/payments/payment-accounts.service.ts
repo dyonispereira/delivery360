@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
@@ -42,6 +42,8 @@ const sameKey = (sealed: string, apiKey: string) => {
 /** O acesso do Mercado Pago vale 180 dias; renova quando faltam menos de 60. */
 const RENEW_BEFORE_MS = 60 * 86_400_000;
 const RENEW_EVERY_MS = 12 * 3_600_000;
+/** A cobrança que acabou de vencer ainda segura a troca de conta até a rotina de 1 minuto conferir se foi paga. */
+const OPEN_CHARGE_GRACE_MS = 2 * 60_000;
 /** Campos só do Mercado Pago, limpos quando a loja troca para o Asaas. */
 const NO_MERCADOPAGO = { refreshTokenEncrypted: null, tokenExpiresAt: null, gatewayUserId: null, publicKey: null, pixBlockedAt: null };
 
@@ -63,6 +65,26 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
 
   private fakeEnabled() {
     return process.env.PAYMENTS_FAKE_ENABLED === 'true';
+  }
+
+  /**
+   * Trocar ou desconectar a conta com cobrança que o cliente ainda pode pagar: o aviso da conta antiga se perde e o
+   * pedido pago seria cancelado. Espera vencer (minutos); vencida há pouco também conta, até a rotina conferir.
+   */
+  private async assertNoOpenCharges(tenantId: string, provider: string | undefined) {
+    if (!provider) return;
+    const where = { tenantId, provider, status: 'PENDING' as const, expiresAt: { gt: new Date(Date.now() - OPEN_CHARGE_GRACE_MS) } };
+    const [orders, pdv, tips] = await Promise.all([
+      this.prisma.payment.count({ where: { ...where, order: { status: 'AWAITING_PAYMENT' } } }),
+      this.prisma.pdvPixCharge.count({ where }),
+      this.prisma.tip.count({ where }),
+    ]);
+    const open = orders + pdv + tips;
+    if (!open) return;
+    throw new ConflictException(
+      `Há ${open} pagamento${open > 1 ? 's' : ''} em aberto na conta atual. Se trocar agora, o cliente paga e o pedido não confirma. ` +
+        'Feche o cardápio digital por alguns minutos, espere os pagamentos em aberto terminarem e tente de novo.',
+    );
   }
 
   /** Gateway que recebe o Pix desta loja, ou null se a loja ainda não pode receber online. */
@@ -144,6 +166,8 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
     const client = this.client(apiKey, dto.sandbox);
     const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
+    // Colar a mesma chave de novo não muda de conta: pode a qualquer hora.
+    if (before && (before.provider !== 'asaas' || !sameKey(before.apiKeyEncrypted, apiKey))) await this.assertNoOpenCharges(tenantId, before.provider);
     try {
       const info = await client.accountInfo();
       // Confere antes de mexer no webhook: conta sem chave Pix não é conectada (nem troca a que já estava).
@@ -209,6 +233,10 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
       const token = await MercadoPagoClient.oauthToken(app, { code, redirectUri, test: app.test }, this.fetchImpl);
       const client = new MercadoPagoClient(token.access_token, this.fetchImpl);
       const me = await client.me();
+      // Autorizar de novo a mesma conta não perde aviso nenhum; conta diferente espera as cobranças em aberto.
+      if (before && (before.provider !== 'mercadopago' || !token.user_id || String(token.user_id) !== before.gatewayUserId)) {
+        await this.assertNoOpenCharges(tenantId, before.provider);
+      }
       const splitError = await this.checkMercadoPago(tenantId, app, String(token.user_id ?? me.id), client);
       const data = {
         provider: 'mercadopago',
@@ -352,6 +380,7 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
   async disconnect(tenantId: string, userId: string) {
     const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
     if (!a) throw new NotFoundException('Nenhuma conta de pagamento conectada.');
+    await this.assertNoOpenCharges(tenantId, a.provider);
     if (a.webhookId) await this.dropWebhook(a.apiKeyEncrypted, a.sandbox, a.webhookId);
     await this.prisma.paymentAccount.delete({ where: { tenantId } });
     await this.audit.log({ tenantId, userId, action: 'payments.disconnect', entity: 'payment_account', before: { provider: a.provider, sandbox: a.sandbox } });
