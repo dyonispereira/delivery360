@@ -148,4 +148,24 @@ describe('Reativar pedido cancelado por engano e mandar de novo ao motoboy (e2e)
     expect(r.status).toBe(409);
     expect(r.body.message).toMatch(/não está cancelado/);
   });
+  it('pedido por telefone pago em dinheiro no caixa também reativa (não é pago online)', async () => {
+    const res = await staff().post('/cardapio/pdv/telefone/pedidos').send(delivery({ type: 'PICKUP', address: undefined, changeForCents: undefined, requestKey: 'reativa-dinheiro' }));
+    expect(res.status).toBe(201);
+    const id = res.body.orderId;
+    await staff().post(`/cardapio/pdv/telefone/pedidos/${id}/receber`).send({ payments: [{ key: 'CASH', amountCents: 5000 }] }).expect(201);
+    await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+    const r = await owner().post(`/cardapio/orders/${id}/reactivate`);
+    expect(r.status).toBe(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id } })).status).not.toBe('CANCELLED');
+  });
+
+  it('pedido pago online (Pix/cartão) continua sem reativar', async () => {
+    const res = await staff().post('/cardapio/pdv/telefone/pedidos').send(delivery({ requestKey: 'reativa-online' }));
+    const id = res.body.orderId;
+    await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+    await prisma.payment.create({ data: { tenantId, orderId: id, provider: 'asaas', method: 'PIX', amountCents: 5700, status: 'PAID' } });
+    const r = await owner().post(`/cardapio/orders/${id}/reactivate`);
+    expect(r.status).toBe(409);
+    expect(r.body.message).toMatch(/online/);
+  });
 });

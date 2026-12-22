@@ -1763,7 +1763,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true, number: true, status: true, type: true, channel: true, totalCents: true, batchId: true,
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true } },
-        payments: { where: { status: { in: ['PAID', 'REFUNDED'] } }, select: { id: true }, take: 1 },
+        payments: { where: { status: { in: ['PAID', 'REFUNDED'] }, provider: { not: 'offline' } }, select: { id: true }, take: 1 },
       },
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
@@ -1843,7 +1843,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         order.status === 'CANCELLED' &&
         reactivationPlan({
           status: order.status, type: order.type, channel: order.channel, history: statusHistory,
-          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] } } })) > 0, now: new Date(),
+          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] }, provider: { not: 'offline' } } })) > 0, now: new Date(),
         }).ok,
       attempts: deliveryAttempts,
       tip: tip && tip.status === 'PAID' ? tip : null,
