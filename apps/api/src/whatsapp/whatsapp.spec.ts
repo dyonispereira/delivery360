@@ -21,6 +21,9 @@ describe('WhatsApp', () => {
     expect(scheduled).not.toContain('Tempo estimado');
     expect(statusMessage({ ...base, status: 'OUT_FOR_DELIVERY', courierName: 'Carlos Lima' })).toContain('Seu pedido está a caminho com Carlos');
     expect(statusMessage({ ...base, status: 'OUT_FOR_DELIVERY' })).toContain('4 últimos números do seu telefone');
+    const phoneOrder = statusMessage({ ...base, status: 'OUT_FOR_DELIVERY', deliveryCode: '0482' });
+    expect(phoneOrder).toContain('código de entrega: *0482*');
+    expect(phoneOrder).not.toContain('últimos números');
     expect(statusMessage({ ...base, status: 'COMPLETED', type: 'PICKUP' })).toContain('retirado');
     expect(statusMessage({ ...base, status: 'COMPLETED', trackingUrl: null })).not.toContain('Conta pra gente');
   });

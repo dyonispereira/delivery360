@@ -137,7 +137,7 @@ describe('Chat da entrega entre motoboy e cliente (e2e)', () => {
 
     await http()
       .post(`/public/courier/${ids.courierToken}/orders/${ids.order}/deliver`)
-      .send({ code: '5432', receiverName: 'Marina' })
+      .send({ code: (await prisma.order.findUniqueOrThrow({ where: { id: ids.order } })).deliveryCode, receiverName: 'Marina' })
       .expect(200);
     expect((await http().post(customerChat()).send({ text: 'Obrigada!' })).status).toBe(409);
     const after = await http().get(customerChat());

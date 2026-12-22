@@ -46,6 +46,8 @@ interface CourierOrder {
   channel?: SalesChannel;
   externalCode?: string | null;
   appCode?: boolean;
+  /** Pedido por telefone com código próprio, que a loja passou ao cliente. */
+  orderCode?: boolean;
   /** Pedido por telefone: número inteiro para contato, cidade e CEP. */
   viaPhone?: boolean;
   contactPhone?: string | null;
@@ -684,6 +686,10 @@ function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client:
               {order.appCode ? (
                 <p className="text-sm text-zinc-600">
                   Peça ao cliente o <b>código de entrega do {CHANNEL_LABELS[order.channel ?? 'LOJA']}</b> (4 números que aparecem no app dele).
+                </p>
+              ) : order.orderCode ? (
+                <p className="text-sm text-zinc-600">
+                  Peça ao cliente o <b>código de entrega</b> (4 números). Está no WhatsApp e na página do pedido dele. Se ele não souber, ligue para o restaurante.
                 </p>
               ) : (
                 <p className="text-sm text-zinc-600">Peça ao cliente os <b>4 últimos números do telefone</b> dele.</p>

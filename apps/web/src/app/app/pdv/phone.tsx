@@ -74,6 +74,8 @@ export interface PhoneOrderResult {
   customerName: string;
   /** Telefone digitado pelo atendente (para mandar o link no WhatsApp). */
   customerPhone?: string;
+  /** Entrega: código que o cliente diz ao motoboy. */
+  deliveryCode?: string | null;
   payment: { status: string; pixCopyPaste: string | null; pixQrImage: string | null; pixCheckoutUrl: string | null; cardForm: boolean } | null;
 }
 
@@ -538,6 +540,7 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
   const text = remote
     ? `Olá, ${result.customerName.split(' ')[0]}! Seu pedido #${result.number} ficou em ${formatBRL(result.totalCents)}. Pague por este link seguro: ${link}`
     : `Olá, ${result.customerName.split(' ')[0]}! Seu pedido #${result.number} foi registrado. Acompanhe aqui: ${link}`;
+  const codeText = result.deliveryCode ? ` Código para dizer ao motoboy na entrega: ${result.deliveryCode}.` : '';
   return (
     <div className="card space-y-3 border-emerald-200 bg-emerald-50/60" role="status">
       <div className="flex items-start justify-between gap-3">
@@ -553,6 +556,11 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
           Fechar
         </button>
       </div>
+      {result.deliveryCode && (
+        <p className="rounded-lg bg-white p-3 text-sm">
+          🔑 Diga ao cliente o código de entrega: <b className="text-lg tracking-widest">{result.deliveryCode}</b>. O motoboy vai pedir na porta.
+        </p>
+      )}
       {remote && pay?.pixQrImage && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={pay.pixQrImage.startsWith('data:') ? pay.pixQrImage : `data:image/png;base64,${pay.pixQrImage}`} alt="QR Code do Pix" className="h-40 w-40 rounded-lg bg-white p-2" />
@@ -575,7 +583,7 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <a className="btn-primary" target="_blank" rel="noreferrer" href={`https://wa.me/${result.customerPhone ? (result.customerPhone.length <= 11 ? `55${result.customerPhone}` : result.customerPhone) : ''}?text=${encodeURIComponent(text)}`}>
+        <a className="btn-primary" target="_blank" rel="noreferrer" href={`https://wa.me/${result.customerPhone ? (result.customerPhone.length <= 11 ? `55${result.customerPhone}` : result.customerPhone) : ''}?text=${encodeURIComponent(text + codeText)}`}>
           Mandar {remote ? 'link de pagamento' : 'acompanhamento'} no WhatsApp
         </a>
         <a className="btn-ghost" target="_blank" rel="noreferrer" href={link}>
@@ -595,6 +603,7 @@ interface PhoneRow {
   createdAt: string;
   customerName: string;
   customerPhone: string;
+  deliveryCode: string | null;
   totalCents: number;
   paymentMethod: PaymentMethod;
   changeForCents: number | null;
@@ -649,6 +658,9 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
                   {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })} · {statusLabel(o)}
                   {o.courierName ? ` · ${o.courierName}` : ''}
                 </p>
+                {o.type === 'DELIVERY' && o.deliveryCode && o.status !== 'COMPLETED' && o.status !== 'CANCELLED' && (
+                  <p className="text-sm text-zinc-600">🔑 Código de entrega do cliente: <b>{o.deliveryCode}</b></p>
+                )}
               </div>
               <div className="text-right">
                 <p className="font-semibold">{formatBRL(o.totalCents)}</p>
