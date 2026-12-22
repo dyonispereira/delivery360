@@ -261,6 +261,28 @@ describe('Robô de pedidos (e2e)', () => {
       await prisma.store.update({ where: { tenantId }, data: { deliveryFeeMode: 'ZONE' } });
     });
 
+    it('respostas que começam com número não viram item', async () => {
+      const from = '5565981110001';
+      await say('quero 1 x-burger', from);
+      await say('fechar', from);
+      const all: string[] = [];
+      const tell = async (text: string) => {
+        const r = (await say(text, from)).join('\n');
+        all.push(r);
+        return r;
+      };
+      await tell('1 - Entrega');
+      await tell('Rua das Flores, Centro');
+      await tell('45 B');
+      expect(((await draftOf(from)) as { address: { number: string } }).address.number.replace(/\s/g, '')).toBe('45B');
+      const review = await tell('Ana Souza');
+      expect(review).toContain('Confira seu pedido');
+      const pix = await tell('1 sim');
+      expect(all.join('\n')).not.toContain('Não achei');
+      expect(pix).not.toContain('Não entendi');
+      expect(await prisma.order.count({ where: { tenantId, customerPhone: { endsWith: '81110001' } } })).toBe(1);
+    });
+
     it('teste do painel faz a conversa inteira sem criar pedido', async () => {
       const before = await prisma.order.count({ where: { tenantId } });
       const t = async (text: string, restart = false) => (await owner(http().post('/cardapio/whatsapp/robo/teste')).send({ text, restart }).expect(200)).body.replies as string[];
