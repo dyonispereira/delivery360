@@ -40,7 +40,7 @@ export class DonoService {
     const hasGestao = modules.includes('gestao');
     const weekAgo = new Date(start.getTime() - 7 * DAY_MS);
 
-    const [tenant, sales, open, cancelled, lowRatings, pendingCalls, whatsapp, cash, stock, payables, invoice, margin, marginYesterday, completed, freePlan] = await Promise.all([
+    const [tenant, sales, open, cancelled, lowRatings, pendingCalls, whatsapp, cash, stock, payables, invoice, margin, marginYesterday, completed, freePlan, paymentDown] = await Promise.all([
       this.prisma.tenant.findUniqueOrThrow({
         where: { id: tenantId },
         select: { name: true, store: { select: { estimatedMinutes: true, timezone: true, city: true } } },
@@ -81,6 +81,7 @@ export class DonoService {
       hasGestao ? this.gestao.productsMargin(tenantId, yesterday, yesterday) : null,
       this.prisma.order.count({ where: { tenantId, status: 'COMPLETED', createdAt: { gte: start } } }),
       this.freePlan.status(tenantId),
+      this.prisma.paymentAccount.count({ where: { tenantId, accessErrorAt: { not: null } } }),
     ]);
 
     const sum = (list: { totalCents: number }[]) => list.reduce((t, o) => t + o.totalCents, 0);
@@ -154,6 +155,7 @@ export class DonoService {
         pendingCalls,
         // Nunca conectou = ainda não usa; só avisa quem já usava e caiu.
         whatsappDown: !!whatsapp && whatsapp.status !== 'CONNECTED' && !!whatsapp.connectedAt,
+        paymentDown: paymentDown > 0,
         staleCash: !!cash && isStaleCash(cash.openedAt, storeTimezone(tenant.store), now),
         cancelled: { orders: cancelled._count._all, cents: cancelled._sum.totalCents ?? 0 },
         lowRatings: lowRatings.map((o) => o.number),

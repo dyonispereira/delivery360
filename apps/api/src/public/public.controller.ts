@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpException, Param, ParseUUIDPipe, Post, Query, Res, UnauthorizedException } from '@nestjs/common';
 import type { Response } from 'express';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { validSignature } from '../payments/mercadopago-connect';
@@ -224,7 +224,7 @@ export class PublicController {
     try {
       q = { ok: '1', loja: await this.accounts.mercadoPagoReturn(state, code) };
     } catch (e) {
-      if (!(e instanceof BadRequestException)) throw e;
+      if (!(e instanceof HttpException) || e.getStatus() >= 500) throw e;
       q = { erro: code ? e.message : 'A autorização não foi concluída no Mercado Pago.' };
     }
     res.redirect(`${web}/mercado-pago?${new URLSearchParams(q)}`);

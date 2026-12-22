@@ -1334,6 +1334,8 @@ model PaymentAccount {
   /// Último "split desabilitado" do Asaas: a venda saiu sem a comissão automática. Limpa quando um split passa.
   splitError      String?   @map("split_error")
   splitErrorAt    DateTime? @map("split_error_at")
+  /// Desde quando o gateway recusa o acesso (autorização retirada, vencida ou chave trocada). Limpa no primeiro acesso aceito.
+  accessErrorAt   DateTime? @map("access_error_at")
   /// Mercado Pago (conectado por autorização do dono): renovação do acesso, conta e chave pública do cartão.
   refreshTokenEncrypted String?   @map("refresh_token_encrypted")
   tokenExpiresAt        DateTime? @map("token_expires_at")

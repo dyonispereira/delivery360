@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { PdvPixCharge, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
-import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { AccountChangedError, PaymentAccountsService } from '../payments/payment-accounts.service';
 import { GatewayError } from '../payments/gateway-error';
 import { normalizeDocument } from './document';
 
@@ -71,18 +71,30 @@ export class PdvPixService {
       throw e;
     }
     if (!charge.pixCopyPaste) throw new BadRequestException('O banco não devolveu o código Pix. Tente de novo.');
-    const row = await this.prisma.pdvPixCharge.create({
-      data: {
-        tenantId,
-        amountCents,
-        provider: gateway.name,
-        externalId: charge.externalId,
-        pixCopyPaste: charge.pixCopyPaste,
-        pixQrImage: charge.pixQrImage ?? null,
-        expiresAt: charge.expiresAt ?? null,
-        createdById: userId,
-      },
-    });
+    let row;
+    try {
+      row = await this.prisma.$transaction(async (tx) => {
+        await this.payments.assertSameAccount(tx, tenantId, gateway);
+        return tx.pdvPixCharge.create({
+          data: {
+            tenantId,
+            amountCents,
+            provider: gateway.name,
+            externalId: charge.externalId,
+            pixCopyPaste: charge.pixCopyPaste,
+            pixQrImage: charge.pixQrImage ?? null,
+            expiresAt: charge.expiresAt ?? null,
+            createdById: userId,
+          },
+        });
+      });
+    } catch (e) {
+      // A cobrança nasceu na conta que acabou de sair: cancela para ninguém pagar.
+      if (e instanceof AccountChangedError) {
+        await gateway.cancelCharge(charge.externalId).catch((err) => this.log.warn(`Pix ${charge.externalId} não cancelado: ${(err as Error).message}`));
+      }
+      throw e;
+    }
     await this.audit.log({ tenantId, userId, action: 'pdv.pix', entity: 'pdv_pix_charge', entityId: row.id, after: { amountCents } });
     return this.view(row);
   }

@@ -971,7 +971,8 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     // Desconectar: tira o webhook do Asaas e a loja volta ao Pix de teste.
     // Com cobrança em aberto não desconecta: o cliente pagaria e o pedido não confirmaria.
     expect((await owner().delete('/cardapio/payments/account')).status).toBe(409);
-    await prisma.payment.updateMany({ where: { tenantId, provider: 'asaas', status: 'PENDING' }, data: { expiresAt: new Date(Date.now() - 3_600_000) } });
+    // Passar do prazo não basta (cartão em análise ainda pode ser aprovado): só libera quando a rotina encerra a cobrança.
+    await prisma.payment.updateMany({ where: { tenantId, provider: 'asaas', status: 'PENDING' }, data: { status: 'EXPIRED' } });
     const off = await owner().delete('/cardapio/payments/account');
     expect(off.body).toMatchObject({ connected: false });
     expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: '/webhooks/wh_1' }));

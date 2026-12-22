@@ -19,7 +19,7 @@ import type { PayCardInput, PaymentGateway } from '../payments/payment-gateway';
 import { CommissionService } from '../payments/commission.service';
 import { FreePlanService } from '../comissao/free-plan.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
-import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { AccountChangedError, PaymentAccountsService } from '../payments/payment-accounts.service';
 import { PdvPixService } from './pdv-pix.service';
 import { GatewayError } from '../payments/gateway-error';
 import { mpFees } from '../payments/mercadopago-gateway';
@@ -64,8 +64,10 @@ export interface PhoneStaff {
 
 /** Cobrança vencida que não deu para conferir no gateway: depois deste tempo, o pedido é cancelado mesmo assim. */
 const EXPIRE_GRACE_MS = 24 * 3_600_000;
-/** O pedido não vence antes disto depois que o cliente manda pagar com cartão (o gateway pode tentar duas vezes, 20 s cada). */
+/** O pedido não vence antes disto depois que o cliente manda pagar com cartão (a resposta do gateway pode levar mais de um minuto). */
 const CARD_HOLD_MS = 3 * 60_000;
+/** O cliente não resolve a conta da loja: vê só o que pode fazer (o dono é avisado no painel e no app). */
+const PAYMENT_ACCESS_DENIED = 'O pagamento pelo site está fora do ar nesta loja agora. Escolha outra forma de pagamento ou fale com o restaurante.';
 
 /** Até quantos dias depois de receber o cliente ainda pode avaliar e dar gorjeta. */
 const FEEDBACK_DAYS = 7;
@@ -1050,6 +1052,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     let preferencesPending = false;
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      if (gateway) await this.payments.assertSameAccount(tx, tenantId, gateway);
       // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
       await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
       // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda
@@ -1195,7 +1198,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       }
       if (!online) await this.publishReceived(tx, created.id, tenantId, totalCents, dto.paymentMethod);
       return created;
-    }).catch(nullIfRepeated);
+    })
+      .catch(nullIfRepeated)
+      .catch(async (e) => {
+        if (e instanceof AccountChangedError) await this.dropCharge(gateway, charge?.externalId);
+        throw e;
+      });
 
     if (!order) {
       // A mesma chave chegou duas vezes ao mesmo tempo: fica o pedido que gravou primeiro; o Pix desta tentativa é cancelado.
@@ -1465,11 +1473,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       expiresAt: charge.expiresAt ?? null,
     };
     // Um registro por pedido: trocar o valor ou gerar de novo depois de vencer reaproveita o mesmo.
-    await this.prisma.tip.upsert({
-      where: { orderId: order.id },
-      create: { tenantId: order.tenantId, orderId: order.id, ...data },
-      update: data,
-    });
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await this.payments.assertSameAccount(tx, order.tenantId, gateway);
+        await tx.tip.upsert({
+          where: { orderId: order.id },
+          create: { tenantId: order.tenantId, orderId: order.id, ...data },
+          update: data,
+        });
+      });
+    } catch (e) {
+      if (e instanceof AccountChangedError) await this.dropCharge(gateway, charge.externalId);
+      throw e;
+    }
     return this.getTracking(code);
   }
 
@@ -1578,6 +1594,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       if (e instanceof GatewayError) {
         // Só a mensagem do gateway, nunca os dados enviados.
         this.log.warn(`Cartão não aprovado no pedido ${order.id}: ${e.message}`);
+        if (e.status === 401) throw new BadRequestException(PAYMENT_ACCESS_DENIED);
         throw new BadRequestException(e.status === 503 ? e.message : `Pagamento não aprovado: ${e.message}`);
       }
       throw e;
@@ -2054,6 +2071,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** A cobrança nasceu, mas não pôde ser gravada: cancela no gateway para ninguém pagar. */
+  private async dropCharge(gateway: PaymentGateway | null, externalId?: string) {
+    if (gateway && externalId) await gateway.cancelCharge(externalId).catch((e) => this.log.warn(`Cobrança ${externalId} não cancelada: ${(e as Error).message}`));
+  }
+
   /** Cria a cobrança no gateway, traduzindo os erros dele para o cliente. */
   private async charge(gateway: PaymentGateway, input: Parameters<PaymentGateway['createCharge']>[0]) {
     try {
@@ -2061,6 +2083,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     } catch (e) {
       if (e instanceof GatewayError) {
         this.log.warn(`O gateway recusou a cobrança: ${e.detail ?? e.message}`);
+        if (e.status === 401) throw new BadRequestException(PAYMENT_ACCESS_DENIED);
         throw new BadRequestException(`Não foi possível gerar ${input.method === 'CREDIT_CARD' ? 'o pagamento com cartão' : 'o Pix'}: ${e.message}`);
       }
       throw e;
