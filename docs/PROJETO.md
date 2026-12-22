@@ -450,7 +450,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #178 | Várias lojas num painel: o dono ou gerente de 2+ lojas vê hoje, mês, ticket, parte de cada loja e comparação com o mesmo período do mês passado, e troca de loja com um clique (Minhas lojas) |
 | #179 | Patrocínio dos banners da rede por empresas de outros ramos (nunca alimentício; só o admin vende): "Oferecimento" na loja, vistas e toques por loja e relatório pronto para o WhatsApp do patrocinador |
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
-| #PRNUM | Preço de entrada: Cardápio Digital de R$ 149 para R$ 99,90 (plano e avulso). "Comissão só no que é pago online" com a taxa no site, no portal de vendas, na proposta do cliente e no contrato |
+| #184 | Preço de entrada: Cardápio Digital de R$ 149 para R$ 99,90 (plano e avulso). "Comissão só no que é pago online" com a taxa no site, no portal de vendas, na proposta do cliente e no contrato |
 
 ---
 
