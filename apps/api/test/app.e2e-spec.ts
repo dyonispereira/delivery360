@@ -255,4 +255,13 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
       expect.arrayContaining(['tenant.create', 'membership.create', 'tenant.set_module', 'tenant.set_plan', 'tenant.update']),
     );
   });
+
+  it('endereço com caractere inválido dá 400, não erro interno', async () => {
+    for (const url of ['/public/orders/%00', '/public/stores/abc%00d', '/public/stores/abc/fidelidade?telefone=%00']) {
+      const res = await request(app.getHttpServer()).get(url);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe('Endereço inválido.');
+    }
+    expect((await request(app.getHttpServer()).get('/public/orders/nao-existe')).status).toBe(404);
+  });
 });
