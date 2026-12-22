@@ -22,7 +22,8 @@ const { PrismaService } = require('../src/prisma/prisma.service');
 type Seen = { method: string; url: string; auth: string; body: Record<string, unknown> | null };
 const seen: Seen[] = [];
 const notes = new Map<string, Record<string, unknown>>();
-let mode: 'ok' | 'down' | 'reject' = 'ok';
+/** `lost`: a nota é autorizada, mas a resposta se perde. */
+let mode: 'ok' | 'down' | 'reject' | 'lost' = 'ok';
 
 function readBody(req: IncomingMessage) {
   return new Promise<string>((resolve) => {
@@ -63,6 +64,7 @@ describe('NFC-e pela Focus NFe (e2e, Focus falsa)', () => {
         if (mode === 'reject') return send(200, { status: 'erro_autorizacao', status_sefaz: '778', mensagem_sefaz: 'Informado NCM inexistente' });
         const note = { status: 'autorizado', status_sefaz: '100', mensagem_sefaz: 'Autorizado o uso da NF-e', chave_nfe: `NFe5126121122233300018165001${String(body!.numero).padStart(9, '0')}1000000010`, protocolo: '151260000000001', qrcode_url: 'https://www.sefaz.mt.gov.br/nfce/consultanfce?p=CHAVE|2|2|1|HASH', url_consulta_nf: 'https://www.sefaz.mt.gov.br/nfce/consultanfce', caminho_danfe: `/arquivos_development/danfe-${ref}.html` };
         notes.set(ref, note);
+        if (mode === 'lost') return send(503, { mensagem: 'sem resposta' });
         return send(201, note);
       }
       const m = u.pathname.match(/^\/v2\/nfce\/(.+)$/);
@@ -234,5 +236,28 @@ describe('NFC-e pela Focus NFe (e2e, Focus falsa)', () => {
       delete process.env.FOCUS_NFE_SHARED_TENANTS;
       await owner().put('/cardapio/pdv/fiscal').send({ environment: 'HOMOLOGACAO' });
     }
+  });
+
+  it('nota autorizada com a resposta perdida: cancelar a venda cancela a nota também', async () => {
+    const cancel = (id: string) => owner().post(`/cardapio/pdv/vendas/${id}/cancelar`).send({ reason: 'Cliente desistiu da compra agora' });
+    const docOf = (orderId: string) => prisma.fiscalDocument.findFirstOrThrow({ where: { orderId } });
+    mode = 'lost';
+    const v = (await sell()).body;
+    mode = 'ok';
+    expect((await docOf(v.orderId)).status).toBe('PROCESSING');
+    expect((await cancel(v.orderId)).status).toBeLessThan(300);
+    const doc = await docOf(v.orderId);
+    expect([doc.status, notes.get(doc.ref)!.status]).toEqual(['CANCELLED', 'cancelado']);
+
+    // A Focus fora do ar não diz se autorizou: a venda espera. Quando volta e não conhece a nota, cancela.
+    mode = 'down';
+    const w = (await sell()).body;
+    expect((await cancel(w.orderId)).status).toBe(409);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: w.orderId } })).status).not.toBe('CANCELLED');
+    mode = 'ok';
+    expect((await cancel(w.orderId)).status).toBe(409); // recém-emitida: ainda pode estar a caminho
+    await prisma.fiscalDocument.updateMany({ where: { orderId: w.orderId }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } });
+    expect((await cancel(w.orderId)).status).toBeLessThan(300);
+    expect((await docOf(w.orderId)).status).toBe('REJECTED');
   });
 });
