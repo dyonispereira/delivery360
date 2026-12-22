@@ -27,6 +27,7 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
  * - pedido.reativado  → pedido cancelado por engano voltou: o a receber, o imposto e as deduções voltam a valer
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
+ * - acerto.motoboy → baixa as entregas (6.1) acertadas com o motoboy
  * - pdv.venda_paga   → cada pagamento do balcão: 1.8 Balcão (já recebido) + taxa 2.3; do totem: 1.9 Totem
  * - fiado.pagamento → recebimento do fiado: pedaço pago (competência da venda, caixa no dia) e o aberto diminui
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
@@ -754,6 +755,16 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           description: `Repassar gorjeta do pedido #${order?.number ?? '?'}`,
           counterparty: courier?.name ?? null,
           status: 'OPEN',
+        });
+        return;
+      }
+      case 'acerto.motoboy': {
+        // Acerto do motoboy: baixa as entregas (6.1) que ele ganhou. Só o que ainda está em aberto: o que já foi
+        // pago à mão em Contas a pagar não muda. A venda em dinheiro e as gorjetas têm os eventos delas.
+        const ids = (p.orderIds as string[] | undefined) ?? [];
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: { in: ids.map((id) => `delivery:${id}:${String(p.courierId)}`) }, status: 'OPEN' },
+          data: { status: 'PAID', paidAt: toDbDate(day), settleMethod: String(p.method ?? 'DINHEIRO'), paidByName: p.userName ? String(p.userName) : null },
         });
         return;
       }

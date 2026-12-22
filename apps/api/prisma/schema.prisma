@@ -84,6 +84,7 @@ model Tenant {
   fiadoCharges        FiadoCharge[]
   fiadoPayments       FiadoPayment[]
   courierNotices      CourierNotice[]
+  courierSettlements  CourierSettlement[]
   deliveryCalls       DeliveryCall[]
   customers           Customer[]
   orders              Order[]
@@ -984,6 +985,7 @@ model Order {
   customerDocument        String?               @map("customer_document")
   counterPayments         CounterPayment[]
   fiadoCharges            FiadoCharge[]
+  courierSettlementItem   CourierSettlementItem?
   fiscalDocuments         FiscalDocument[]
   /// Totem de autoatendimento: de qual totem veio (vazio = não veio do totem), comer aqui ou levar,
   /// a senha de chamada e como o cliente disse que ia pagar no caixa (só aviso).
@@ -1528,6 +1530,8 @@ model Courier {
   /// "Disponível para chamadas" ligado no app (recebe oferta de corrida se estiver livre e no mapa).
   available      Boolean             @default(false)
   availableAt    DateTime?           @map("available_at")
+  /// O acerto do motoboy conta as entregas a partir daqui (as de antes seguem só em Contas a pagar).
+  settleFrom     DateTime            @default(now()) @map("settle_from")
   /// Acesso ao app Restora360 Motoboy (CPF + senha). O mesmo CPF pode trabalhar em várias lojas.
   accountId      String?             @map("account_id") @db.Uuid
   createdAt      DateTime            @default(now()) @map("created_at")
@@ -1539,6 +1543,7 @@ model Courier {
   tips           Tip[]
   noticeReads    CourierNoticeRead[]
   callOffers     DeliveryCallOffer[]
+  settlements    CourierSettlement[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -3123,4 +3128,45 @@ model DeliveryCallOffer {
   @@index([callId, round])
   @@index([courierId, response])
   @@map("delivery_call_offers")
+}
+
+/// Acerto do motoboy: dinheiro que ele devolveu, menos entregas e gorjetas, com baixa de uma vez.
+model CourierSettlement {
+  id        String                  @id @default(uuid()) @db.Uuid
+  tenantId  String                  @map("tenant_id") @db.Uuid
+  courierId String                  @map("courier_id") @db.Uuid
+  cashCents Int                     @map("cash_cents")
+  cardCents Int                     @default(0) @map("card_cents")
+  feesCents Int                     @map("fees_cents")
+  tipsCents Int                     @map("tips_cents")
+  /// cash − fees − tips. Positivo: o motoboy entregou à loja. Negativo: a loja pagou ao motoboy.
+  netCents  Int                     @map("net_cents")
+  /// Como a loja pagou a diferença (DINHEIRO ou PIX); vazio quando foi o motoboy que entregou.
+  payout    String?
+  /// Caixa em que o dinheiro entrou; vazio = não havia caixa aberto.
+  sessionId String?                 @map("session_id") @db.Uuid
+  userId    String?                 @map("user_id") @db.Uuid
+  userName  String?                 @map("user_name")
+  createdAt DateTime                @default(now()) @map("created_at")
+  tenant    Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courier   Courier                 @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  items     CourierSettlementItem[]
+
+  @@index([tenantId, createdAt])
+  @@index([courierId])
+  @@map("courier_settlements")
+}
+
+/// Entrega já acertada: cada pedido entra em um acerto só.
+model CourierSettlementItem {
+  id           String            @id @default(uuid()) @db.Uuid
+  settlementId String            @map("settlement_id") @db.Uuid
+  orderId      String            @unique @map("order_id") @db.Uuid
+  cashCents    Int               @map("cash_cents")
+  feeCents     Int               @map("fee_cents")
+  settlement   CourierSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  order        Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([settlementId])
+  @@map("courier_settlement_items")
 }

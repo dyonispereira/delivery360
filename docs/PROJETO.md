@@ -318,6 +318,18 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   valor por entrega e observação interna (o funcionário não vê Pix nem observação). CPF e senha do app seguem em
   "App Restora360 Motoboy".
 
+### Acerto do motoboy (Entregas > Acerto, dono e gerente)
+- Mostra quanto cada motoboy recebeu em dinheiro, menos o que ganhou em entregas e gorjetas, e dá baixa em um clique
+  (`entregas/courier-settlement.service.ts`, regra `shared/courier-settlement.ts`, `GET/POST /entregas/acertos`).
+- Saldo positivo: ele devolve em dinheiro. Negativo: a loja paga, por Pix ou em dinheiro da gaveta.
+- **Sem contar duas vezes:** a venda em dinheiro do site e dos apps já está no financeiro desde a entrega, então entra na
+  gaveta como suprimento; a do telefone só vira recebida no acerto (mesmo caminho do "Receber"). O que ele ganhou sai como
+  sangria. A gaveta muda exatamente o que trocou de mão. O 6.1 já pago à mão em Contas a pagar não é pago de novo.
+- Cada pedido entra em um acerto só (`CourierSettlementItem.orderId` único). A tela manda os valores que mostrou: se mudaram,
+  a API recusa. Sem caixa aberto dá baixa fora da gaveta, menos quando há telefone em dinheiro (precisa abrir o caixa).
+- Conta a partir de `Courier.settleFrom` (a publicação desta versão ou o cadastro do motoboy) e até 60 dias. Cartão na
+  maquininha aparece só para conferir. O troco que a loja adiantou não entra. Não há desfazer pela tela.
+
 ### Chat da entrega (motoboy ↔ cliente)
 - Abre quando o motoboy confirma a retirada e fecha na entrega ou no cancelamento (regra `shared/delivery-chat.ts`,
   `entregas/delivery-chat.service.ts`, tabela `DeliveryChatMessage`).

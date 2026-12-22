@@ -75,9 +75,20 @@ export class PdvService {
    * vendendo até alguém fechar (a tela só avisa).
    */
   async lockOpen(tx: Prisma.TransactionClient, tenantId: string) {
+    const session = await this.lockOpenIfAny(tx, tenantId);
+    if (!session) throw new ConflictException('Abra o caixa antes.');
+    return session;
+  }
+
+  /** Como o `lockOpen`, mas devolve null quando não há caixa aberto. */
+  async lockOpenIfAny(tx: Prisma.TransactionClient, tenantId: string) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
-    if (!rows.length) throw new ConflictException('Abra o caixa antes.');
-    return tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
+    return rows.length ? tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } }) : null;
+  }
+
+  /** Quanto dinheiro deveria haver na gaveta agora. */
+  async expectedCash(tx: Prisma.TransactionClient, session: CashSession) {
+    return (await this.summary(tx, session)).expectedCashCents;
   }
 
   /** Sangria (tirar dinheiro da gaveta) ou suprimento (colocar troco). */

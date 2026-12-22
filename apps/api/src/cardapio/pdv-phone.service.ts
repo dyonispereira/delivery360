@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { PaymentMethod } from '@prisma/client';
+import type { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { addDaysToDay, checkFiadoLimit, FIADO_DEFAULT_DAYS, FiadoError, fiadoOpenCents, localDay, paymentSituation, pdvPayLabel, PdvPaymentError, phoneOrderMissing, settlePayments, storeTimezone, usesZones, zoneCity } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
@@ -247,29 +247,11 @@ export class PdvPhoneService {
     const main = ([...byMethod.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'FIADO') as PaymentMethod;
     const who = (await this.staff(userId)).name;
     const courier = order.type === 'DELIVERY' ? order.batch?.courier.name ?? null : null;
-    const label = courier ? `Motoboy ${courier.split(' ')[0]}` : null;
 
     await this.prisma.$transaction(async (tx) => {
       const session = await this.pdv.lockOpen(tx, tenantId);
-      const { count } = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
-      if (!count) throw new ConflictException('Este pedido acabou de ser recebido em outra tela.');
-      for (const p of settled) {
-        const pay = await tx.counterPayment.create({
-          data: { tenantId, orderId, sessionId: session.id, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label ?? label },
-        });
-        if (p.method === 'FIADO') {
-          const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { id: true, creditLimitCents: true } });
-          await this.checkLimit(tx, tenantId, customer, p.amountCents);
-          await tx.fiadoCharge.create({ data: { tenantId, customerId: customer.id, orderId, counterPaymentId: pay.id, amountCents: p.amountCents, dueDate: new Date(`${fiadoDue}T00:00:00Z`) } });
-        }
-      }
+      await this.registerReceipt(tx, { tenantId, userId, who, sessionId: session.id, order, paymentId: payment.id, courier, settled, main, fiadoDue });
       if (document !== order.customerDocument) await tx.order.update({ where: { id: orderId }, data: { customerDocument: document } });
-      const what = settled.map((p) => `${pdvPayLabel(p.method, p.cardKind)} ${brl(p.amountCents)}${p.changeCents ? ` (troco ${brl(p.changeCents)})` : ''}`).join(' + ');
-      await tx.orderStatusHistory.create({
-        data: { orderId, status: order.status, userId, note: `Recebido no caixa${courier ? ` (prestação de contas de ${courier})` : ''}: ${what}${who ? ` · ${who}` : ''}` },
-      });
-      await this.events.publish(tenantId, 'pedido.recebido_no_local', { orderId, method: main }, tx);
-      await this.audit.log({ tenantId, userId, action: 'pdv.phone_receive', entity: 'order', entityId: orderId, after: { number: order.number, courier, payments: settled.map((p) => [p.key, p.amountCents, p.changeCents]) } }, tx);
     });
 
     let fiscalError: string | null = null;
@@ -290,6 +272,50 @@ export class PdvPhoneService {
       fiscalError,
       receipt: await this.fiscal.receipt(tenantId, orderId),
     };
+  }
+
+  /**
+   * Grava o recebimento de um pedido por telefone no caixa, dentro da transação de quem chama (que já travou o
+   * caixa): baixa o pagamento, lança cada forma, o histórico e o evento do financeiro. Usado pelo "Receber" e
+   * pelo acerto do motoboy.
+   */
+  async registerReceipt(
+    tx: Prisma.TransactionClient,
+    r: {
+      tenantId: string;
+      userId: string;
+      who: string | null;
+      sessionId: string;
+      order: { id: string; number: number; status: OrderStatus; customerId: string };
+      paymentId: string;
+      courier: string | null;
+      settled: ReturnType<typeof settlePayments>;
+      main: PaymentMethod;
+      /** Só quando alguma parte é fiado. */
+      fiadoDue?: string | null;
+    },
+  ) {
+    const { tenantId, userId, who, order, courier, settled, main } = r;
+    const orderId = order.id;
+    const label = courier ? `Motoboy ${courier.split(' ')[0]}` : null;
+    const { count } = await tx.payment.updateMany({ where: { id: r.paymentId, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
+    if (!count) throw new ConflictException('Este pedido acabou de ser recebido em outra tela.');
+    for (const p of settled) {
+      const pay = await tx.counterPayment.create({
+        data: { tenantId, orderId, sessionId: r.sessionId, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label ?? label },
+      });
+      if (p.method === 'FIADO') {
+        const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { id: true, creditLimitCents: true } });
+        await this.checkLimit(tx, tenantId, customer, p.amountCents);
+        await tx.fiadoCharge.create({ data: { tenantId, customerId: customer.id, orderId, counterPaymentId: pay.id, amountCents: p.amountCents, dueDate: new Date(`${r.fiadoDue}T00:00:00Z`) } });
+      }
+    }
+    const what = settled.map((p) => `${pdvPayLabel(p.method, p.cardKind)} ${brl(p.amountCents)}${p.changeCents ? ` (troco ${brl(p.changeCents)})` : ''}`).join(' + ');
+    await tx.orderStatusHistory.create({
+      data: { orderId, status: order.status, userId, note: `Recebido no caixa${courier ? ` (prestação de contas de ${courier})` : ''}: ${what}${who ? ` · ${who}` : ''}` },
+    });
+    await this.events.publish(tenantId, 'pedido.recebido_no_local', { orderId, method: main }, tx);
+    await this.audit.log({ tenantId, userId, action: 'pdv.phone_receive', entity: 'order', entityId: orderId, after: { number: order.number, courier, payments: settled.map((p) => [p.key, p.amountCents, p.changeCents]) } }, tx);
   }
 
   /** Vencimento do fiado (AAAA-MM-DD, no fuso da loja): o informado ou daqui a 30 dias; nunca antes de hoje. */
