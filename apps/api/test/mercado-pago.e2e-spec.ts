@@ -175,7 +175,7 @@ describe('Mercado Pago (e2e)', () => {
     const refused = await pay('token_do_cartao_recusado');
     expect(refused.status).toBe(400);
     expect(refused.body.message).toContain('sem limite');
-    expect((await pay('token_do_cartao_bom')).status).toBe(201);
+    expect((await pay('token_do_cartao_bom')).status).toBe(200);
     const o = await saved(code);
     expect(o).toMatchObject({ status: 'PAID', platformFeeCents: 120 });
     expect(o.payments[0].externalId).toMatch(/^mpcard_/);

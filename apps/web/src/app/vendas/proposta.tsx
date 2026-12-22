@@ -313,8 +313,8 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
 }
 
 const RECEIVE_OPTIONS: { value: PaymentProviderChoice; title: string; text: string }[] = [
-  { value: 'asaas', title: 'Asaas', text: 'Pix e cartão no site e no Pix do caixa. A loja abre uma conta Asaas com o CNPJ dela.' },
-  { value: 'mercadopago', title: 'Mercado Pago', text: 'Pix e cartão no site e no Pix do caixa. Bom para quem já tem conta: é só autorizar a conexão.' },
+  { value: 'asaas', title: 'Asaas', text: 'Pix e cartão no site, e Pix no caixa. A loja abre uma conta Asaas com o CNPJ dela.' },
+  { value: 'mercadopago', title: 'Mercado Pago', text: 'Pix e cartão no site, e Pix no caixa. Bom para quem já tem conta: é só autorizar a conexão.' },
 ];
 
 /** Pergunta do fechamento: em qual conta o cliente quer receber as vendas online. */
