@@ -1,5 +1,5 @@
 import {
-  addBotItem, askedBotProducts, botCartLines, botItemFor, isBotDone, isBotYes, looksLikeBotOrder, maskBotNumbers, matchBotProducts, matchBotZones,
+  addBotItem, askedBotProducts, botCartLines, botItemFor, isBareQuantity, isBotDone, isBotNo, isBotYes, looksLikeBotOrder, maskBotNumbers, matchBotProducts, matchBotZones,
   missingBotGroup, parseBotAddress, parseBotName, parseBotOrder, pickBotOptions, readBotAi, removeBotItem, type BotMenuProduct,
 } from '@delivery360/shared';
 
@@ -91,6 +91,9 @@ describe('Robô monta o pedido (regras)', () => {
     expect(parseBotName('me chamo Ana Souza')).toBe('Ana Souza');
     expect(parseBotName('123')).toBeNull();
     expect(isBotYes('Sim!')).toBe(true);
+    for (const t of ['1', '1 sim', '1 - Confirmar', '1) gerar o pix']) expect(isBotYes(t)).toBe(true);
+    for (const t of ['1 x-burger', '2 sim', '1 mudar']) expect(isBotYes(t)).toBe(false);
+    expect([isBotNo('2 mudar'), isBotNo('1 mudar'), isBareQuantity('45 B'), isBareQuantity('quero 1 pizza')]).toEqual([true, false, true, false]);
     expect(isBotDone('só isso')).toBe(true);
     expect(maskBotNumbers('meu cpf 529.982.247-25 quero 2 pizzas')).toBe('meu cpf [número] quero 2 pizzas');
   });

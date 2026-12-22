@@ -298,8 +298,12 @@ export function pickBotOptions(text: string, names: string[], max = 1): number[]
   return many.length > 1 && many.length <= max && many.every((i) => i >= 0) && new Set(many).size === many.length ? many : null;
 }
 
-export const isBotYes = (text: string) => /^(?:1|s|sim|isso|isso mesmo|ok|okay|certo|confirmo|confirma|confirmar|confirmado|pode|pode ser|pode sim|pode fechar|fechar|fechado|ta certo|esta certo|gerar pix|sim por favor|positivo)$/.test(botPlain(text)) || /^\s*👍/u.test(text);
-export const isBotNo = (text: string) => /^(?:2|n|nao|negativo|nao quero|outro|outro endereco|mudar|trocar|alterar)$/.test(botPlain(text));
+/** "1 sim", "1 - confirmar", "2 mudar": o número da opção junto com a palavra dela. */
+const optionWord = (text: string, n: 1 | 2) => botPlain(text).replace(new RegExp(`^${n} (?=[a-z])`), '');
+/** Texto que só começa com um número, sem "quero"/"manda": pode ser item ("1 x-tudo"), mas também "45 B" ou "1 de Maio". */
+export const isBareQuantity = (text: string) => /^\d/.test(botPlain(text));
+export const isBotYes = (text: string) => /^(?:1|s|sim|isso|isso mesmo|ok|okay|certo|confirmo|confirma|confirmar|confirmado|pode|pode ser|pode sim|pode fechar|fechar|fechado|ta certo|esta certo|gerar pix|gerar o pix|sim por favor|positivo)$/.test(optionWord(text, 1)) || /^\s*👍/u.test(text);
+export const isBotNo = (text: string) => /^(?:2|n|nao|negativo|nao quero|outro|outro endereco|mudar|trocar|alterar)$/.test(optionWord(text, 2));
 /** "só isso", "fechar", "não": terminou de escolher. */
 export const isBotDone = (text: string) => /^(?:n|nao|nao obrigad[oa]|so|so isso|so isso mesmo|e so isso|e so|isso|e isso|isso mesmo|fechar|fecha|fechar pedido|finalizar|finaliza|pronto|ok|pode fechar|nada mais|mais nada|por enquanto so|sem mais)$/.test(botPlain(text));
 export const isBotCancel = (text: string) => /^(?:cancelar?|cancela o pedido|cancelar (?:o |meu )?pedido|desistir|desisti|desisto|deixa pra la|limpar|recomecar|nao quero mais)$/.test(botPlain(text));
