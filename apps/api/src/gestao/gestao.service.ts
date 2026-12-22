@@ -26,6 +26,9 @@ const view = (e: EntryRow) => ({
   paidAt: e.paidAt ? fromDbDate(e.paidAt) : null,
 });
 
+/** Lançamentos por página em Contas a pagar e a receber. */
+const ENTRIES_PAGE = 500;
+
 @Injectable()
 export class GestaoService {
   constructor(
@@ -72,7 +75,7 @@ export class GestaoService {
 
   // ---------- Contas a pagar e a receber ----------
 
-  async entries(tenantId: string, q: { type?: EntryType; status?: EntryStatus | 'OVERDUE'; from?: string; to?: string; accountId?: string; search?: string }) {
+  async entries(tenantId: string, q: { type?: EntryType; status?: EntryStatus | 'OVERDUE'; from?: string; to?: string; accountId?: string; search?: string; page?: number }) {
     await this.fresh(tenantId);
     const today = toDbDate(localDate(new Date()));
     const where: Prisma.FinancialEntryWhereInput = {
@@ -85,15 +88,25 @@ export class GestaoService {
       ...(q.from || q.to ? { dueDate: { ...(q.from ? { gte: toDbDate(q.from) } : {}), ...(q.to ? { lte: toDbDate(q.to) } : {}), ...(q.status === 'OVERDUE' ? { lt: today } : {}) } } : {}),
       ...(q.search ? { OR: [{ description: { contains: q.search, mode: 'insensitive' } }, { counterparty: { contains: q.search, mode: 'insensitive' } }] } : {}),
     };
-    const rows = await this.prisma.financialEntry.findMany({ where, include: entryInclude, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }], take: 500 });
-    const sum = (f: (e: EntryRow) => boolean) => rows.filter(f).reduce((s, e) => s + e.amountCents, 0);
+    // Totais somados no banco: valem para o filtro inteiro, não só para a página da lista.
+    const [byStatus, overdue] = await Promise.all([
+      this.prisma.financialEntry.groupBy({ by: ['status'], where, _sum: { amountCents: true }, _count: true }),
+      this.prisma.financialEntry.aggregate({ where: { AND: [where, { status: 'OPEN', dueDate: { lt: today } }] }, _sum: { amountCents: true } }),
+    ]);
+    const count = byStatus.reduce((s, g) => s + g._count, 0);
+    // Página que deixou de existir (ex.: pagou a última conta dela): mostra a última que tem lançamento.
+    const pages = Math.max(1, Math.ceil(count / ENTRIES_PAGE));
+    const page = Math.min(Math.max(1, q.page ?? 1), pages);
+    const rows = await this.prisma.financialEntry.findMany({
+      where, include: entryInclude, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], skip: (page - 1) * ENTRIES_PAGE, take: ENTRIES_PAGE,
+    });
+    const total = (st: EntryStatus) => byStatus.find((g) => g.status === st)?._sum.amountCents ?? 0;
     return {
       items: rows.map(view),
-      totals: {
-        openCents: sum((e) => e.status === 'OPEN'),
-        overdueCents: sum((e) => e.status === 'OPEN' && e.dueDate < today),
-        paidCents: sum((e) => e.status === 'PAID'),
-      },
+      totals: { openCents: total('OPEN'), overdueCents: overdue._sum.amountCents ?? 0, paidCents: total('PAID') },
+      count,
+      page,
+      pageSize: ENTRIES_PAGE,
     };
   }
 

@@ -124,9 +124,11 @@ export class GestaoController {
     @Query('to') to?: string,
     @Query('accountId') accountId?: string,
     @Query('search') search?: string,
+    @Query('page') page?: string,
   ) {
     const date = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : undefined);
     return this.gestao.entries(t.tenantId, {
+      page: /^\d{1,6}$/.test(page ?? '') ? Number(page) : undefined,
       type: TYPES.includes(type as EntryType) ? (type as EntryType) : undefined,
       status: (STATUSES as readonly string[]).includes(status ?? '') ? (status as EntryStatus | 'OVERDUE') : undefined,
       from: date(from),
