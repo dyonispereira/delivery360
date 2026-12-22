@@ -15,6 +15,6 @@ import { EstoqueModule } from '../estoque/estoque.module';
   imports: [EstoqueModule],
   controllers: [GestaoController, PessoasController, FinanceiroTravadoController],
   providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService, ProfitAssistantService],
-  exports: [GestaoSyncService, IndicadoresService, ProfitAssistantService],
+  exports: [GestaoService, GestaoSyncService, IndicadoresService, ProfitAssistantService],
 })
 export class GestaoModule {}
