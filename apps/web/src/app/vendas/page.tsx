@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { bpsLabel, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { SegmentField } from '@/components/segment-field';
 import { Wordmark } from '@/components/icons';
 import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
@@ -15,7 +16,7 @@ import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { brDateTime, ORIGIN_LABEL, PROPOSAL_STATUS, readRoute, routeUrl, STATUS, type Lead, type LeadDetail, type LeadStatus, type Proposal, type Route, type Tab } from './tipos';
 
-const emptyLead = { restaurantName: '', contactName: '', phone: '', email: '', city: '', source: '', notes: '' };
+const emptyLead = { restaurantName: '', segment: '', contactName: '', phone: '', email: '', city: '', source: '', notes: '' };
 const TABS: { id: Tab; label: string }[] = [
   { id: 'proposta', label: 'Proposta' },
   { id: 'leads', label: 'Leads' },
@@ -154,8 +155,9 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
       <ErrorBox message={error} />
 
       {showNew && (
-        <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <form onSubmit={createLead} className="card grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <input className="input" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
+          <SegmentField id="lead-ramo" value={form.segment} onChange={(segment) => setForm((f) => ({ ...f, segment }))} />
           <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
           <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
@@ -196,11 +198,18 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
 
 interface LeadVisit { id: string; visitedAt: string; result: string; notes: string | null; seller: { name: string } }
 
+/** Dados do lead como a API espera (o PUT grava o cadastro inteiro). */
+const leadBody = (l: Lead) => ({
+  restaurantName: l.restaurantName, contactName: l.contactName, phone: l.phone, email: l.email ?? undefined,
+  city: l.city ?? undefined, source: l.source ?? undefined, notes: l.notes ?? undefined,
+});
+
 function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; onChanged: () => void }) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [visits, setVisits] = useState<LeadVisit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [segment, setSegment] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -216,6 +225,22 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
     void load();
   }, [load]);
 
+  async function saveSegment() {
+    if (!lead || segment === null || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/sales/leads/${id}`, { method: 'PUT', body: { ...leadBody(lead), segment, status: lead.status, lostReason: lead.lostReason ?? undefined } });
+      setSegment(null);
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function setStatus(status: LeadStatus) {
     if (!lead || saving) return;
     const lostReason = status === 'LOST' ? window.prompt('Por que perdemos este lead?') ?? '' : undefined;
@@ -224,7 +249,7 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
     try {
       await api(`/sales/leads/${id}`, {
         method: 'PUT',
-        body: { restaurantName: lead.restaurantName, contactName: lead.contactName, phone: lead.phone, email: lead.email ?? undefined, city: lead.city ?? undefined, source: lead.source ?? undefined, notes: lead.notes ?? undefined, status, lostReason },
+        body: { ...leadBody(lead), status, lostReason },
       });
       await load();
       onChanged();
@@ -273,6 +298,18 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
           {lead.contactName} · <a className="underline" href={`https://wa.me/55${lead.phone.replace(/^55/, '')}`} target="_blank" rel="noreferrer">{lead.phone}</a>
           {lead.email ? ` · ${lead.email}` : ''} {lead.city ? ` · ${lead.city}` : ''} {lead.source ? ` · origem: ${lead.source}` : ''}
         </p>
+        {segment !== null ? (
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="min-w-56 flex-1"><SegmentField id="lead-ramo-editar" value={segment} onChange={setSegment} /></div>
+            <button className="btn-primary" disabled={saving} onClick={saveSegment}>{saving ? 'Salvando...' : 'Salvar ramo'}</button>
+            <button className="btn-ghost" disabled={saving} onClick={() => setSegment(null)}>Cancelar</button>
+          </div>
+        ) : (
+          <p className="text-sm text-zinc-600">
+            Ramo: {lead.segment ?? 'não informado'}
+            {!closed && <> · <button className="underline" onClick={() => setSegment(lead.segment ?? '')}>{lead.segment ? 'trocar' : 'informar'}</button></>}
+          </p>
+        )}
         {lead.notes && <p className="whitespace-pre-line text-sm text-zinc-500">{lead.notes}</p>}
         {lead.lostReason && <p className="text-sm text-red-600">Motivo da perda: {lead.lostReason}</p>}
         {closed ? (

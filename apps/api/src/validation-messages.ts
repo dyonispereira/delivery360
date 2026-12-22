@@ -21,6 +21,7 @@ const FIELD_LABELS: Record<string, string> = {
   coverUrl: 'Foto de capa',
   imageUrl: 'Foto',
   legalName: 'Razão social',
+  segment: 'Ramo',
   priceCents: 'Preço',
   feeCents: 'Valor',
   minOrderCents: 'Pedido mínimo',

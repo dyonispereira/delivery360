@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
+import { resolveSegment } from '../core/segments';
 import { activeModuleCodes } from '../access/access.rules';
 import type { AuthUser } from '../access/access.types';
 import {
@@ -187,6 +188,7 @@ export class AdminService {
       where.OR = [
         { name: { contains: q, mode: 'insensitive' } },
         { legalName: { contains: q, mode: 'insensitive' } },
+        { segment: { contains: q, mode: 'insensitive' } },
         { cnpj: { contains: q.replace(/\D/g, '') || q } },
       ];
     }
@@ -229,12 +231,14 @@ export class AdminService {
 
   async createTenant(actor: AuthUser, dto: CreateTenantDto) {
     const planModules = dto.planId ? await this.planModuleCodes(dto.planId) : [];
+    const segment = await resolveSegment(this.prisma, dto.segment);
     try {
       const tenant = await this.prisma.$transaction(async (tx) => {
         const created = await tx.tenant.create({
           data: {
             name: dto.name.trim(),
             legalName: dto.legalName?.trim() || null,
+            segment,
             cnpj: dto.cnpj || null,
             phone: dto.phone || null,
             email: dto.email || null,
@@ -262,12 +266,14 @@ export class AdminService {
       throw new ForbiddenException('Só o super admin muda o status do restaurante.');
     }
     const before = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    const segment = await resolveSegment(this.prisma, dto.segment);
     try {
       const after = await this.prisma.tenant.update({
         where: { id: tenantId },
         data: {
           name: dto.name?.trim(),
           legalName: dto.legalName?.trim(),
+          segment,
           cnpj: dto.cnpj,
           phone: dto.phone,
           email: dto.email,
@@ -544,6 +550,7 @@ export class AdminService {
     id: string;
     name: string;
     legalName: string | null;
+    segment: string | null;
     cnpj: string | null;
     status: TenantSummary['status'];
     createdAt: Date;
@@ -554,6 +561,7 @@ export class AdminService {
       id: t.id,
       name: t.name,
       legalName: t.legalName,
+      segment: t.segment,
       cnpj: t.cnpj,
       status: t.status,
       plan: t.plan,
