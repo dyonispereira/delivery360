@@ -11,6 +11,9 @@ interface Form {
   description: string;
   monthly: string;
   setup: string;
+  /** Plano grátis: pedidos por mês sem mensalidade (vazio = sem limite) e o preço depois disso. */
+  freeOrders: string;
+  overLimit: string;
   /** Vazio = comissão padrão da rede. */
   pct: string;
   fixed: string;
@@ -20,7 +23,7 @@ interface Form {
   modules: ModuleCode[];
 }
 
-const blank: Form = { name: '', description: '', monthly: '', setup: '', pct: '', fixed: '', sortOrder: '0', highlight: false, active: true, modules: ['cardapio'] };
+const blank: Form = { name: '', description: '', monthly: '', setup: '', freeOrders: '', overLimit: '', pct: '', fixed: '', sortOrder: '0', highlight: false, active: true, modules: ['cardapio'] };
 
 /** "289,90" → 28990; vazio → null. */
 const toHundredths = (v: string) => (v.trim() === '' ? null : Math.round(Number(v.replace(/\./g, '').replace(',', '.')) * 100));
@@ -31,6 +34,8 @@ const toForm = (p: PlanSummary): Form => ({
   description: p.description ?? '',
   monthly: show(p.monthlyCents),
   setup: show(p.setupCents),
+  freeOrders: p.freeOrdersPerMonth ? String(p.freeOrdersPerMonth) : '',
+  overLimit: p.freeOrdersPerMonth ? show(p.overLimitCents) : '',
   pct: show(p.commissionBps),
   fixed: show(p.commissionFixedCents),
   sortOrder: String(p.sortOrder),
@@ -55,9 +60,11 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
     if (saving) return;
     const monthlyCents = toHundredths(f.monthly) ?? 0;
     const setupCents = toHundredths(f.setup) ?? 0;
+    const freeOrdersPerMonth = f.freeOrders.trim() ? Number(f.freeOrders) : null;
+    const overLimitCents = toHundredths(f.overLimit) ?? 0;
     const commissionBps = toHundredths(f.pct);
     const commissionFixedCents = toHundredths(f.fixed);
-    if ([monthlyCents, setupCents, commissionBps ?? 0, commissionFixedCents ?? 0].some((n) => !Number.isFinite(n) || n < 0)) {
+    if ([monthlyCents, setupCents, commissionBps ?? 0, commissionFixedCents ?? 0, overLimitCents, freeOrdersPerMonth ?? 0].some((n) => !Number.isFinite(n) || n < 0)) {
       setError('Confira os valores: use números como 289,00 ou 2,89.');
       return;
     }
@@ -69,6 +76,8 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
         description: f.description || null,
         monthlyCents,
         setupCents,
+        freeOrdersPerMonth,
+        overLimitCents,
         // Percentual ou fixo preenchido = taxa própria do plano (o outro vira 0). Os dois vazios = padrão da rede.
         commissionBps: commissionBps == null && commissionFixedCents == null ? null : (commissionBps ?? 0),
         commissionFixedCents: commissionBps == null && commissionFixedCents == null ? null : (commissionFixedCents ?? 0),
@@ -98,6 +107,20 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
         <label className="label">Implantação (R$, cobrada no fechamento)</label>
         <input className="input" inputMode="decimal" placeholder="0,00" value={f.setup} onChange={set('setup')} />
       </div>
+      <div>
+        <label className="label">Pedidos grátis por mês</label>
+        <input className="input" inputMode="numeric" placeholder="vazio = sem limite" value={f.freeOrders} onChange={(e) => setF({ ...f, freeOrders: e.target.value.replace(/\D/g, '') })} />
+      </div>
+      <div>
+        <label className="label">Preço por mês depois do limite (R$)</label>
+        <input className="input" inputMode="decimal" placeholder="só para plano com pedidos grátis" value={f.overLimit} onChange={set('overLimit')} disabled={!f.freeOrders} />
+      </div>
+      {f.freeOrders && (
+        <p className="text-xs text-zinc-500 md:col-span-2">
+          Contam os pedidos do cardápio digital (entrega e retirada). No limite, a cobrança sai sozinha (só Pix ou cartão), com destaque para 12 meses à vista
+          com o desconto anual padrão do portal de vendas, e o cardápio digital não recebe pedido novo até o pagamento.
+        </p>
+      )}
       <div>
         <label className="label">Frase curta</label>
         <input className="input" value={f.description} onChange={set('description')} placeholder="Para quem quer enxergar o lucro." />
@@ -230,7 +253,7 @@ export default function PlanosPage() {
                 </div>
               </div>
               <p className="text-2xl font-bold">
-                {p.monthlyCents ? formatBRL(p.monthlyCents) : 'Sem mensalidade'}
+                {p.monthlyCents ? formatBRL(p.monthlyCents) : p.freeOrdersPerMonth ? 'Grátis' : 'Sem mensalidade'}
                 {p.monthlyCents > 0 && <span className="text-sm font-normal text-zinc-500">/mês</span>}
               </p>
               <dl className="space-y-1 text-sm">
@@ -238,6 +261,12 @@ export default function PlanosPage() {
                   <dt className="text-zinc-500">Comissão por venda</dt>
                   <dd className="text-right">{rateText(p, network)}</dd>
                 </div>
+                {p.freeOrdersPerMonth && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-zinc-500">Grátis até</dt>
+                    <dd className="text-right">{p.freeOrdersPerMonth} pedidos/mês, depois {formatBRL(p.overLimitCents)}</dd>
+                  </div>
+                )}
                 {p.setupCents > 0 && (
                   <div className="flex justify-between gap-2">
                     <dt className="text-zinc-500">Implantação</dt>

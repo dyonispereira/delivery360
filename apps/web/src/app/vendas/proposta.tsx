@@ -112,7 +112,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
   }, [catalog, route.proposta]);
 
   const preview = previewOf(catalog, sel);
-  const annualOver = !!preview && preview.bps > (rules?.annualMaxBps ?? 4000) && sel.mode === 'ANNUAL';
+  const annualOver = !!preview && preview.bps > (rules?.annualMaxBps ?? 4000) && preview.mode === 'ANNUAL';
   const canContinue = !!preview && !preview.empty && !annualOver;
 
   function changeSel(s: Selection) {
@@ -133,7 +133,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
       const p = await api<{ id: string }>('/sales/proposals', {
         method: 'POST',
         body: {
-          ...proposalBody(sel),
+          ...proposalBody(catalog, sel),
           requestKey: requestKey.current,
           expectedClosingCents: preview.closing,
           ...(visit ? { visitId: visit.id } : {}),
@@ -264,7 +264,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
                 <p><b>{lead?.restaurantName ?? newLead.restaurantName}</b> · {lead?.contactName ?? newLead.contactName} · {lead?.phone ?? newLead.phone}</p>
                 <p className="text-zinc-500">{lead ? 'Cliente já cadastrado.' : 'Cliente novo: será cadastrado ao confirmar.'}{visit ? ' Ligado à visita.' : ''}</p>
               </div>
-              <Resumo preview={preview} mode={sel.mode} />
+              <Resumo preview={preview} />
               <p className="text-xs text-zinc-500">Os valores são conferidos de novo no servidor. Se algum preço mudou, mostramos o novo total antes de gerar.</p>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-ghost" disabled={saving} onClick={() => setStep('cliente')}>Voltar</button>
@@ -284,7 +284,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
         <aside className="hidden lg:block">
           <div className="card sticky top-4 space-y-3">
             <h3 className="font-semibold">Resumo</h3>
-            {preview && <Resumo preview={preview} mode={sel.mode} />}
+            {preview && <Resumo preview={preview} />}
             {step === 'pacote' && (
               <button className="btn-primary w-full" disabled={!canContinue} onClick={() => setStep('cliente')}>Continuar para cadastro</button>
             )}
@@ -297,7 +297,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200 bg-white/95 p-3 backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
             <div className="text-sm">
-              <span className="block text-xs text-zinc-500">{preview.empty ? 'Escolha um plano' : sel.mode === 'ANNUAL' ? `Anual à vista · economia ${formatBRL(preview.annual.savingsCents)}` : 'Paga hoje'}</span>
+              <span className="block text-xs text-zinc-500">{preview.empty ? 'Escolha um plano' : preview.mode === 'ANNUAL' ? `Anual à vista · economia ${formatBRL(preview.annual.savingsCents)}` : 'Paga hoje'}</span>
               <b className="text-base">{preview.empty ? '—' : formatBRL(preview.closing)}</b>
             </div>
             <button className="btn-primary" disabled={!canContinue} onClick={() => setStep('cliente')}>Continuar para cadastro</button>
@@ -320,6 +320,8 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
   const status = commercialStatus(p);
   const charge = p.charges.find((c) => c.status !== 'CANCELLED') ?? null;
   const whats = `https://wa.me/55${p.lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${p.lead.contactName}! Segue a proposta da Restora360 para o ${p.lead.restaurantName}: ${p.link}`)}`;
+  /** Plano grátis: fecha na assinatura, sem cobrança. */
+  const free = p.closingCents === 0;
   const open = !['CANCELLED', 'PAID'].includes(p.status);
 
   return (
@@ -332,8 +334,8 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         </span>
       </div>
       <p className="text-zinc-600">
-        {p.items.map((i) => i.name).join(' + ')} · <b>{modeLabel(p.billingMode)}</b> ·{' '}
-        {p.billingMode === 'ANNUAL' && p.annual
+        {p.items.map((i) => i.name).join(' + ')} · <b>{free ? 'Grátis, sem mensalidade' : modeLabel(p.billingMode)}</b> ·{' '}
+        {free ? 'nada a pagar na assinatura' : p.billingMode === 'ANNUAL' && p.annual
           ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
           : `${formatBRL(p.monthlyNetCents)}/mês · hoje ${formatBRL(p.closingCents)}`}
       </p>
@@ -351,12 +353,12 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         <div className="rounded-xl border border-zinc-200 p-3">
           <b className="mb-1 block">Contrato</b>
           <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
-            emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={onReload}
+            free={free} emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={onReload}
             defaults={{ name: p.lead.contactName, email: p.lead.email ?? '', phone: p.lead.phone }} />
         </div>
       )}
 
-      {['SIGNED', 'PAID'].includes(p.status) && (
+      {!free && ['SIGNED', 'PAID'].includes(p.status) && (
         <div className="rounded-xl border border-zinc-200 p-3">
           <b className="mb-1 block">Cobrança</b>
           {charge ? (
@@ -380,7 +382,7 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         </div>
       )}
 
-      {p.status === 'PAID' && <p className="rounded bg-green-50 p-2 text-green-800">Pago! Negócio ganho. O restaurante foi criado aguardando implantação.</p>}
+      {p.status === 'PAID' && <p className="rounded bg-green-50 p-2 text-green-800">{free ? 'Contrato assinado!' : 'Pago!'} Negócio ganho. O restaurante foi criado aguardando implantação.</p>}
 
       <div className="flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
         {['SENT', 'DRAFT'].includes(p.status) && <button className="btn-ghost" onClick={onEdit}>Mudar plano ou valores</button>}

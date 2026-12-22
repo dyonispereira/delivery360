@@ -28,6 +28,14 @@ Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou de
   módulos, destaque e "à venda"; preço avulso de cada módulo na mesma tela. Seed só preenche plano/módulo novo.
 - Planos: Cardápio Digital R$ 99,90 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba ·
   Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (consultoria mensal).
+- **Cardápio Digital Grátis** (22/12/2026): sem mensalidade até 30 pedidos por mês; só a comissão do online.
+  - Contam: entrega e retirada do cardápio digital (site e robô), no mês de Brasília, menos cancelados e aguardando pagamento.
+    iFood e outros apps, balcão, telefone, salão e totem não contam nem param.
+  - Aviso a partir de 20 pedidos (faixa no painel, tela Faturas e app do dono), com opção de pagar antes. Não há prazo de carência.
+  - Em 30: a cobrança sai sozinha (1 mês, R$ 99,90, Pix) e o dono pode trocar por 12 meses à vista (desconto anual padrão: R$ 779,22) ou cartão.
+    Só Pix ou cartão. Até pagar, o cardápio digital não recebe pedido novo; os já feitos seguem. Pagou, libera na hora por 1 ou 12 meses corridos.
+  - Sem pagar, a contagem recomeça no mês seguinte e a cobrança é cancelada. Se a cobrança não puder ser emitida (loja sem CNPJ, Asaas fora), a loja não para e o erro aparece em `/admin/comissao`.
+  - Limite e preço por plano em `/admin/planos`. Código: `comissao/free-plan.service.ts`, regra `shared/free-plan.ts`, fatura `CommissionInvoice.kind = FREE_LIMIT`.
 - Avulsos: Cardápio 99,90 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
   Redes sociais 1.490 · Consultoria 1.490.
 - Regra do preço (`packagePrice` em `@delivery360/shared`): plano + módulos ligados fora do plano.
@@ -35,7 +43,7 @@ Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou de
 - Cobrança: a fatura mensal da GestorPec soma mensalidade + comissão das vendas online em que o split não saiu (a partir de
   `Tenant.billingStartsAt`, ou cadastro + 7 dias grátis; proporcional no 1º mês). No financeiro do restaurante:
   comissão em 2.6 e mensalidade em 8.2 Sistemas e softwares. Implantação (`setupCents`) é cobrada pelo portal de vendas.
-- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 99,90"; os demais são sob consulta.
+- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só o grátis e o Cardápio Digital (R$ 99,90); os demais são sob consulta.
 
 Referências de mercado:
 - Anota AI: R$ 250 a 390.
@@ -453,6 +461,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
 | case v2 | Case Lobão: linha do tempo do piloto, aviso "números reais em janeiro", quatro números prontos para preencher (período 13/12/2026 a 11/01/2027) e guia `docs/case-lobao.md`; PDF por `scripts/case-pdf.js` |
 | #184 | Preço de entrada: Cardápio Digital de R$ 149 para R$ 99,90 (plano e avulso). "Comissão só no que é pago online" com a taxa no site, no portal de vendas, na proposta do cliente e no contrato |
+| plano grátis | Cardápio Digital Grátis até 30 pedidos por mês, só com a comissão do online: contagem, aviso antes, cobrança automática (Pix ou cartão, 12 meses à vista em destaque), pausa do cardápio digital até pagar, venda sem cobrança no portal, contrato e site |
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 

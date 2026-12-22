@@ -63,8 +63,9 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     const res = await asAdmin(http().get('/admin/plans'));
     expect(res.status).toBe(200);
     plans = res.body;
-    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360', 'Resultado 360']);
-    expect(plans.map((p) => p.monthlyCents)).toEqual([9990, 28900, 48900, 149000, 299000, 429000]);
+    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital Grátis', 'Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360', 'Resultado 360']);
+    expect(plans.map((p) => p.monthlyCents)).toEqual([0, 9990, 28900, 48900, 149000, 299000, 429000]);
+    expect(plans[0]).toMatchObject({ freeOrdersPerMonth: 30, overLimitCents: 9990, modules: ['cardapio'] });
     expect(plans.find((p) => p.name === 'Gestão 360')).toMatchObject({ highlight: true, modules: ['cardapio', 'entregas', 'gestao', 'pdv', 'salao'] });
   });
 

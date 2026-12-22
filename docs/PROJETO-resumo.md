@@ -21,13 +21,14 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 ## 2. Planos e preços (aprovados em 30/11/2026)
 
 - Cadastro e edição em `/admin/planos`. Preço do pacote = plano + módulos ligados fora do plano (`packagePrice`).
+- **Cardápio Digital Grátis:** até 30 pedidos/mês do cardápio digital, só a comissão do online; no limite, cobrança automática (12 meses à vista R$ 779,22 ou 1 mês R$ 99,90, só Pix ou cartão) e pausa dos pedidos novos do site até pagar.
 - **Planos/mês:** Cardápio Digital R$ 99,90 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba
   · Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (com consultoria mensal). Cada um tem implantação.
 - **Avulsos/mês:** Cardápio 99,90 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
   Redes sociais 1.490 · Consultoria 1.490.
 - **Anual à vista:** 12 mensalidades com desconto (padrão 35%, vendedor até 40%, super admin até 45%), cobrança única.
 - **Comissão só nas vendas pagas online** (além da mensalidade; decisão de 21/12/2026): padrão 2,89%, configurável em % ou valor fixo, por plano ou por restaurante.
-- Site mostra só "a partir de R$ 99,90"; o resto é sob consulta. Argumento de venda por plano, sem prometer número.
+- Site mostra o grátis e o Cardápio Digital (R$ 99,90); o resto é sob consulta. Argumento de venda por plano, sem prometer número.
 
 ## 3. Stack e arquitetura
 

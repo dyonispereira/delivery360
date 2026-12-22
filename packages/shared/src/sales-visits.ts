@@ -57,8 +57,10 @@ export type CommercialStatus = { code: 'NONE' | 'PROPOSAL' | 'SIGNED' | 'AWAITIN
  * Situação comercial a partir da última proposta válida e da cobrança dela.
  * Independe do resultado da visita (a visita pode estar "fechou" e o pagamento ainda pendente).
  */
-export function commercialStatus(p: { status: string; charges?: { status: string }[] } | null | undefined): CommercialStatus {
+export function commercialStatus(p: { status: string; closingCents?: number; charges?: { status: string }[] } | null | undefined): CommercialStatus {
   if (!p || p.status === 'CANCELLED') return { code: 'NONE', label: 'Sem proposta', tone: 'zinc' };
+  // Plano grátis: fecha na assinatura, sem pagamento.
+  if (p.status === 'PAID' && p.closingCents === 0) return { code: 'PAID', label: 'Grátis · Ganho', tone: 'green' };
   if (p.status === 'PAID') return { code: 'PAID', label: 'Pago · Ganho', tone: 'green' };
   const charge = p.charges?.find((c) => c.status !== 'CANCELLED');
   if (charge?.status === 'PAID') return { code: 'PAID', label: 'Pago · Ganho', tone: 'green' };

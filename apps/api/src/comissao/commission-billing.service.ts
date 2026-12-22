@@ -11,7 +11,7 @@ import { ONLINE_PROVIDERS, billingStartDay, blockedByOverdue, brazilDay, canClos
 
 type TenantBilling = Prisma.TenantGetPayload<{ select: CommissionBillingService['tenantBillingSelect'] }>;
 
-const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
+export const PAID_STATUSES = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 
 /** Conta Asaas da GestorPec, dona da Restora360 (emite a fatura da comissão). Chave só no ambiente. */
 export const platformAsaas = (env: Record<string, string | undefined> = process.env) => {
@@ -34,6 +34,7 @@ export function invoiceDescription(inv: { month: string; salesCount: number; pla
  *   totem pago no caixa, salão). Nas vendas online o split já separou a comissão;
  * - mensalidade do plano (depois do teste grátis; proporcional no primeiro mês).
  * Apps de delivery (iFood, 99, Keeta) ficam fora: a venda é do app.
+ * A cobrança do limite do plano grátis usa a mesma tabela (kind FREE_LIMIT), mas quem cuida dela é o FreePlanService.
  */
 @Injectable()
 export class CommissionBillingService {
@@ -50,7 +51,8 @@ export class CommissionBillingService {
     private readonly commission: CommissionService,
   ) {}
 
-  private client() {
+  /** Asaas da GestorPec (null = chave não configurada). */
+  client() {
     const cfg = platformAsaas();
     return cfg ? new AsaasClient(cfg.apiKey, cfg.sandbox, this.fetchImpl) : null;
   }
@@ -133,7 +135,7 @@ export class CommissionBillingService {
     if (!/^\d{4}-\d{2}$/.test(month)) throw new BadRequestException('Informe o mês no formato AAAA-MM.');
     const [orders, invoices, tenants, s] = await Promise.all([
       this.prisma.order.findMany({ where: this.eligible(month), select: { tenantId: true, totalCents: true } }),
-      this.prisma.commissionInvoice.findMany({ where: { month, status: { not: 'CANCELLED' } }, select: { tenantId: true } }),
+      this.prisma.commissionInvoice.findMany({ where: { month, kind: 'MONTHLY', status: { not: 'CANCELLED' } }, select: { tenantId: true } }),
       this.prisma.tenant.findMany({ select: this.tenantBillingSelect, orderBy: { name: 'asc' } }),
       this.settings(),
     ]);
@@ -166,7 +168,7 @@ export class CommissionBillingService {
       const { planName, planFeeCents: planFee } = this.planFee(t, month, s.trialDays);
       const rate = await this.commission.rateFor(tenantId);
       const id = await this.prisma.$transaction(async (tx) => {
-        const existing = await tx.commissionInvoice.findUnique({ where: { tenantId_month: { tenantId, month } } });
+        const existing = await tx.commissionInvoice.findUnique({ where: { tenantId_month_kind: { tenantId, month, kind: 'MONTHLY' } } });
         if (existing && existing.status !== 'CANCELLED') return null;
         const orders = await tx.order.findMany({ where: this.eligible(month, tenantId), select: { id: true, totalCents: true } });
         const lines = orders.map((o) => ({ id: o.id, totalCents: o.totalCents, fee: commissionCents(o.totalCents, rate) })).filter((l) => l.fee > 0);
@@ -203,22 +205,13 @@ export class CommissionBillingService {
   async bill(invoiceId: string) {
     const inv = await this.prisma.commissionInvoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { tenant: true } });
     if (inv.externalId || inv.status !== 'OPEN') return inv;
+    if (inv.kind === 'FREE_LIMIT') throw new BadRequestException('A cobrança do limite do plano grátis é reenviada sozinha a cada minuto. Confira o erro e o CNPJ do restaurante.');
     const client = this.client();
     const fail = (billingError: string) => this.prisma.commissionInvoice.update({ where: { id: inv.id }, data: { billingError } });
     if (!client) return fail('Asaas da GestorPec não configurado (ASAAS_PLATFORM_API_KEY).');
     if (!inv.tenant.cnpj) return fail('Restaurante sem CNPJ cadastrado: preencha no admin e reenvie.');
     try {
-      let customer = inv.tenant.platformCustomerId ?? (await client.findCustomerByDocument(inv.tenant.cnpj));
-      if (!customer) {
-        customer = await client.createCustomer({
-          name: inv.tenant.legalName || inv.tenant.name,
-          cpfCnpj: inv.tenant.cnpj,
-          email: inv.tenant.email ?? undefined,
-          mobilePhone: inv.tenant.phone?.replace(/\D/g, '') || undefined,
-          externalReference: inv.tenant.id,
-        });
-      }
-      if (customer !== inv.tenant.platformCustomerId) await this.prisma.tenant.update({ where: { id: inv.tenant.id }, data: { platformCustomerId: customer } });
+      const customer = await this.asaasCustomer(client, inv.tenant.id);
       const payment = await client.createPayment({
         customer,
         billingType: 'UNDEFINED',
@@ -233,6 +226,23 @@ export class CommissionBillingService {
       this.log.warn(`Fatura ${inv.id}: Asaas recusou a cobrança: ${e.message}`);
       return fail(`Asaas: ${e.message}`);
     }
+  }
+
+  /** Cadastro do restaurante no Asaas da GestorPec (criado uma vez e guardado). Precisa do CNPJ. */
+  async asaasCustomer(client: AsaasClient, tenantId: string) {
+    const t = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    if (t.platformCustomerId) return t.platformCustomerId;
+    const customer =
+      (await client.findCustomerByDocument(t.cnpj!)) ??
+      (await client.createCustomer({
+        name: t.legalName || t.name,
+        cpfCnpj: t.cnpj!,
+        email: t.email ?? undefined,
+        mobilePhone: t.phone?.replace(/\D/g, '') || undefined,
+        externalReference: t.id,
+      }));
+    await this.prisma.tenant.update({ where: { id: t.id }, data: { platformCustomerId: customer } });
+    return customer;
   }
 
   async resend(invoiceId: string) {
@@ -264,6 +274,7 @@ export class CommissionBillingService {
     if (['PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED', 'PAYMENT_CHARGEBACK_DISPUTE'].includes(body.event ?? '')) {
       const inv = await this.prisma.commissionInvoice.findUnique({ where: { externalId: body.payment.id } });
       if (!inv) await this.onOtherPayment?.(body.payment.id);
+      else if (inv.kind === 'FREE_LIMIT' && inv.status === 'PAID') await this.reverseFreeLimit(inv.id, inv.tenantId);
       return { received: true };
     }
     if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
@@ -271,6 +282,14 @@ export class CommissionBillingService {
     if (inv) await this.markPaid(inv.id);
     else await this.onOtherPayment?.(body.payment.id);
     return { received: true };
+  }
+
+  /** Pagamento do limite do plano grátis devolvido (estorno ou chargeback): a loja volta ao grátis e a conta paga sai do financeiro. */
+  private reverseFreeLimit(invoiceId: string, tenantId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.commissionInvoice.updateMany({ where: { id: invoiceId, status: 'PAID' }, data: { status: 'CANCELLED', billingError: 'Pagamento devolvido (estorno ou contestação no cartão).' } });
+      if (count) await this.events.publish(tenantId, 'comissao.fatura_cancelada', { invoiceId }, tx);
+    });
   }
 
   /** Marca paga (idempotente). Também usado quando o restaurante pagou por fora. */
@@ -286,7 +305,7 @@ export class CommissionBillingService {
   }
 
   /** Cancela: tira a cobrança do Asaas e libera as vendas para entrar numa nova fatura. */
-  async cancel(invoiceId: string, actorId: string) {
+  async cancel(invoiceId: string, actorId: string | null) {
     const inv = await this.prisma.commissionInvoice.findUnique({ where: { id: invoiceId } });
     if (!inv) throw new NotFoundException('Fatura não encontrada.');
     if (inv.status !== 'OPEN') throw new ConflictException('Só dá para cancelar fatura em aberto.');
@@ -304,11 +323,14 @@ export class CommissionBillingService {
   }
 
   private view(inv: Prisma.CommissionInvoiceGetPayload<{ include: { tenant: { select: { name: true } } } }>) {
-    const late = daysLate(inv);
+    // A cobrança do limite do plano grátis não fica "em atraso": enquanto não paga, o cardápio digital só não recebe pedido novo.
+    const late = inv.kind === 'FREE_LIMIT' ? 0 : daysLate(inv);
     return {
       id: inv.id,
       tenantId: inv.tenantId,
       tenantName: inv.tenant.name,
+      kind: inv.kind,
+      coverMonths: inv.coverMonths,
       month: inv.month,
       salesCount: inv.salesCount,
       salesCents: inv.salesCents,
@@ -330,7 +352,8 @@ export class CommissionBillingService {
 
   async list(month?: string, tenantId?: string) {
     const rows = await this.prisma.commissionInvoice.findMany({
-      where: { ...(month ? { month } : {}), ...(tenantId ? { tenantId } : {}) },
+      // Cobrança do limite do plano grátis em aberto aparece em qualquer mês escolhido no admin (a equipe vê se ela não saiu).
+      where: { ...(month ? { OR: [{ month }, { kind: 'FREE_LIMIT' as const, status: 'OPEN' as const }] } : {}), ...(tenantId ? { tenantId } : {}) },
       include: { tenant: { select: { name: true } } },
       orderBy: [{ month: 'desc' }, { tenant: { name: 'asc' } }],
       take: 500,
@@ -373,7 +396,7 @@ export class CommissionBillingService {
     return {
       invoices,
       overdue: open.some((i) => i.daysLate > 0),
-      blocked: blockedByOverdue(open.map((i) => ({ status: 'OPEN', dueDate: i.dueDate })), s),
+      blocked: blockedByOverdue(open.filter((i) => i.kind === 'MONTHLY').map((i) => ({ status: 'OPEN', dueDate: i.dueDate })), s),
       blockAfterDays: s.blockOnOverdue ? s.blockAfterDays : null,
     };
   }
@@ -382,7 +405,7 @@ export class CommissionBillingService {
   async isBlocked(tenantId: string) {
     const s = await this.prisma.platformSettings.findUnique({ where: { id: 'default' } });
     if (!s?.blockOnOverdue) return false;
-    const open = await this.prisma.commissionInvoice.findMany({ where: { tenantId, status: 'OPEN' }, select: { status: true, dueDate: true } });
+    const open = await this.prisma.commissionInvoice.findMany({ where: { tenantId, status: 'OPEN', kind: 'MONTHLY' }, select: { status: true, dueDate: true } });
     return blockedByOverdue(open, s);
   }
 }

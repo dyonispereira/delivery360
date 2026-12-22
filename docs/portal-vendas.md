@@ -37,6 +37,12 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
   A fatura mensal não cobra o pacote pago até lá; módulo ligado depois e comissão sobre vendas seguem normais.
 - Recorrência automática no cartão/Pix do mensal: fica para depois (não prometer na tela).
 
+## Plano grátis (Cardápio Digital Grátis)
+- Sem anual na assinatura e sem cobrança: o restaurante nasce `ONBOARDING` quando o contrato é assinado (`openRestaurant` em `vendas.service.ts`).
+  Com módulo avulso, os avulsos são cobrados normalmente no fechamento.
+- A regra do limite (pedidos, preço de 1 mês e desconto anual) fica congelada no item da proposta (`free`) e entra no contrato e na página do cliente.
+- Cliente que já passa de 30 pedidos: venda o plano Cardápio Digital, com 12 meses à vista.
+
 ## Argumento de venda (PR #70)
 - Ao escolher o plano (ou módulos), aparece ao lado o painel **Como apresentar**: do que se trata, o que o restaurante ganha
   e uma pergunta para puxar a conversa. Avulsos fora do plano entram no fim do painel.

@@ -23,6 +23,19 @@ describe('portal de vendas: regras', () => {
     expect(b.items.map((i) => i.name)).toEqual(['Essencial', 'Gestão']);
   });
 
+  it('plano grátis: nada a pagar e o contrato diz limite, preço depois dele, Pix ou cartão e o que acontece sem pagar', () => {
+    const free = { id: 'g', name: 'Grátis', monthlyCents: 0, setupCents: 0, modules: ['cardapio'], active: true, freeOrdersPerMonth: 30, overLimitCents: 9_990 };
+    const base = { legalName: 'X', cnpj: '1', responsibleName: 'Y', responsibleCpf: '2', address: 'Z', discountMonthlyCents: 0, discountSetupCents: 0, seller: 'V', date: '22/12/2026' };
+    const b = buildProposal({ ...catalog, plans: [free] }, { planId: 'g' }, 3_500);
+    expect(b).toMatchObject({ monthlyCents: 0, setupCents: 0, moduleCodes: ['cardapio'], items: [{ free: { orders: 30, monthCents: 9_990, annualBps: 3_500 } }] });
+    const text = paymentCondition({ ...base, ...b }).replace(/\u00a0/g, ' ');
+    for (const part of ['Nada a pagar na assinatura', 'até 30 pedidos por mês', 'R$ 779,22', 'R$ 99,90', 'Só Pix ou cartão', 'não recebe pedidos novos', 'telefone, salão e totem não contam']) expect(text).toContain(part);
+    // Com módulo avulso: cobra o avulso normal e mantém a regra do grátis.
+    const extra = buildProposal({ ...catalog, plans: [free] }, { planId: 'g', moduleCodes: ['gestao'] });
+    expect(closingChargeCents({ ...extra, discountMonthlyCents: 0, discountSetupCents: 0 })).toBe(19_900 + 30_000);
+    expect(paymentCondition({ ...base, ...extra })).toContain('até 30 pedidos por mês');
+  });
+
   it('só módulos avulsos', () => {
     const b = buildProposal(catalog, { moduleCodes: ['cardapio'] });
     expect(b).toMatchObject({ monthlyCents: 14_900, setupCents: 20_000, moduleCodes: ['cardapio'] });

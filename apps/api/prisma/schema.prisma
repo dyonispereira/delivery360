@@ -154,6 +154,10 @@ model Plan {
   monthlyCents         Int      @default(0) @map("monthly_cents")
   /// Implantação, em centavos (cobrada no fechamento da venda, não na fatura mensal).
   setupCents           Int      @default(0) @map("setup_cents")
+  /// Plano grátis com limite: pedidos do cardápio digital por mês sem mensalidade. Vazio = plano sem limite.
+  freeOrdersPerMonth   Int?     @map("free_orders_per_month")
+  /// Preço de 1 mês sem limite depois que o grátis acaba, em centavos.
+  overLimitCents       Int      @default(0) @map("over_limit_cents")
   /// Comissão por venda do plano. Vazio = padrão da rede. Taxa própria do restaurante vence as duas.
   commissionBps        Int?     @map("commission_bps")
   commissionFixedCents Int?     @map("commission_fixed_cents")
@@ -1256,6 +1260,11 @@ model PlatformSettings {
   @@map("platform_settings")
 }
 
+enum CommissionInvoiceKind {
+  MONTHLY
+  FREE_LIMIT
+}
+
 enum CommissionInvoiceStatus {
   OPEN
   PAID
@@ -1287,12 +1296,19 @@ model CommissionInvoice {
   invoiceUrl   String?                 @map("invoice_url")
   billingError String?                 @map("billing_error")
   paidAt       DateTime?               @map("paid_at")
+  /// MONTHLY = fechamento do mês; FREE_LIMIT = limite do plano grátis atingido (libera pedidos sem limite).
+  kind         CommissionInvoiceKind   @default(MONTHLY)
+  /// FREE_LIMIT: meses liberados pelo pagamento (1 ou 12 à vista) e a forma da cobrança no Asaas (PIX ou CREDIT_CARD).
+  coverMonths  Int                     @default(0) @map("cover_months")
+  payMethod    String?                 @map("pay_method")
+  /// Trava curta enquanto a cobrança é criada, trocada ou paga no cartão (evita cobrar duas vezes).
+  lockUntil    DateTime?               @map("lock_until")
   createdAt    DateTime                @default(now()) @map("created_at")
   updatedAt    DateTime                @updatedAt @map("updated_at")
   tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   orders       Order[]
 
-  @@unique([tenantId, month])
+  @@unique([tenantId, month, kind])
   @@map("commission_invoices")
 }
 

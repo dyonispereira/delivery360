@@ -2,7 +2,7 @@
  * Regras puras do portal de vendas: montar o pacote, limite de desconto, valor do fechamento,
  * início da cobrança mensal e preenchimento do contrato.
  */
-import { annualQuote, bpsLabel, formatBRL, packagePrice, type BillingMode } from '@delivery360/shared';
+import { annualQuote, bpsLabel, formatBRL, freePlanRule, packagePrice, type BillingMode } from '@delivery360/shared';
 
 export interface CatalogModule {
   code: string;
@@ -18,6 +18,9 @@ export interface CatalogPlan {
   setupCents: number;
   modules: string[];
   active: boolean;
+  /** Plano grátis com limite de pedidos por mês e o preço de 1 mês sem limite depois dele. */
+  freeOrdersPerMonth?: number | null;
+  overLimitCents?: number;
 }
 
 export interface ProposalItem {
@@ -26,6 +29,8 @@ export interface ProposalItem {
   name: string;
   monthlyCents: number;
   setupCents: number;
+  /** Plano grátis: regra do limite congelada na proposta (vai no contrato). */
+  free?: { orders: number; monthCents: number; annualBps: number };
 }
 
 export interface BuiltProposal {
@@ -45,6 +50,7 @@ export class SalesRuleError extends Error {}
 export function buildProposal(
   catalog: { plans: CatalogPlan[]; modules: CatalogModule[] },
   pick: { planId?: string | null; moduleCodes?: string[] },
+  annualBps = 3500,
 ): BuiltProposal {
   const plan = pick.planId ? catalog.plans.find((p) => p.id === pick.planId) : null;
   if (pick.planId && (!plan || !plan.active)) throw new SalesRuleError('Plano não encontrado ou fora de venda.');
@@ -59,8 +65,9 @@ export function buildProposal(
   if (!plan && extras.length === 0) throw new SalesRuleError('Escolha um plano ou pelo menos um módulo.');
 
   const price = packagePrice(plan ? { name: plan.name, monthlyCents: plan.monthlyCents, modules: plan.modules } : null, extras);
+  const free = plan?.freeOrdersPerMonth && plan.overLimitCents ? { orders: plan.freeOrdersPerMonth, monthCents: plan.overLimitCents, annualBps } : undefined;
   const items: ProposalItem[] = [
-    ...(plan ? [{ kind: 'plan' as const, ref: plan.id, name: plan.name, monthlyCents: plan.monthlyCents, setupCents: plan.setupCents }] : []),
+    ...(plan ? [{ kind: 'plan' as const, ref: plan.id, name: plan.name, monthlyCents: plan.monthlyCents, setupCents: plan.setupCents, ...(free ? { free } : {}) }] : []),
     ...extras.map((m) => ({ kind: 'module' as const, ref: m.code, name: m.name, monthlyCents: m.monthlyCents, setupCents: m.setupCents })),
   ];
   return {
@@ -167,14 +174,32 @@ export interface ContractData {
   annualTotalCents?: number;
 }
 
+/** Regra do plano grátis dentro da proposta (vazio = o pacote não tem plano grátis). */
+export const freeRuleOf = (items: ProposalItem[]) => items.find((i) => i.free)?.free ?? null;
+
+/** Condição do plano grátis: o que é grátis, quando cobra, quanto, como paga e o que acontece sem pagar. */
+function freeCondition(free: NonNullable<ProposalItem['free']>) {
+  return [
+    freePlanRule(free.orders, free.monthCents, free.annualBps),
+    'Contam no limite os pedidos de entrega e retirada feitos no cardápio digital (site e WhatsApp), no mês, menos os cancelados. Pedidos de iFood e outros aplicativos, balcão, telefone, salão e totem não contam.',
+    'Ao chegar no limite, a cobrança é gerada automaticamente pelo valor de 1 mês, e a CONTRATANTE pode trocar pelos 12 meses à vista. Até a confirmação do pagamento, o cardápio digital não recebe pedidos novos; os pedidos já feitos seguem normais. O pagamento vale por 1 mês ou 12 meses corridos a partir da confirmação e depois volta a regra do grátis. No mês seguinte, a contagem recomeça do zero.',
+    'A comissão sobre as vendas pagas online pelo site vale desde o primeiro pedido.',
+  ];
+}
+
 /** Texto da condição de pagamento (vai no contrato e no PDF assinado). */
 export function paymentCondition(c: ContractData) {
+  const free = freeRuleOf(c.items);
+  if (free && closingChargeCents(c) === 0 && c.monthlyCents === 0) {
+    return ['Modalidade: plano grátis, sem mensalidade e sem implantação. Nada a pagar na assinatura.', ...freeCondition(free)].join('\n');
+  }
   const setup = formatBRL(Math.max(0, c.setupCents - c.discountSetupCents));
   if (c.billingMode !== 'ANNUAL') {
     return [
       'Modalidade: mensal.',
       `Mensalidade: ${formatBRL(Math.max(0, c.monthlyCents - c.discountMonthlyCents))}. Implantação: ${setup}.`,
       'A implantação e a 1ª mensalidade são pagas na assinatura deste contrato. As mensalidades seguintes vêm na fatura mensal da Restora360, junto com a comissão sobre as vendas pagas online pelo site, quando houver.',
+      ...(free ? ['Plano grátis (a mensalidade acima é só dos módulos avulsos):', ...freeCondition(free)] : []),
     ].join('\n');
   }
   const total = c.annualTotalCents ?? 0;
@@ -236,7 +261,7 @@ A CONTRATADA libera à CONTRATANTE o uso do sistema Restora360 com os itens abai
 {{condicao}}
 
 3. IMPLANTAÇÃO
-Depois do pagamento, a equipe da CONTRATADA configura o sistema. O acesso fica com o aviso "aguardando implantação" até a configuração terminar.
+Depois da assinatura e do pagamento, quando houver, a equipe da CONTRATADA configura o sistema. O acesso fica com o aviso "aguardando implantação" até a configuração terminar.
 
 4. PRAZO E CANCELAMENTO
 O contrato vale por prazo indeterminado e pode ser cancelado por qualquer parte com aviso de 30 dias. [A CONFIRMAR: fidelidade mínima e multa]

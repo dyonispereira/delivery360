@@ -17,7 +17,7 @@ dúvidas e formulário que abre o WhatsApp.
 
 ## Antes de publicar (A CONFIRMAR com o Dyonis)
 1. ~~`site/js/config.js`: WhatsApp de vendas~~ feito: (65) 99204-4035 (13/12/2026).
-2. Planos: o site mostra só o preço de entrada (Cardápio Digital, a partir de R$ 99,90) e os outros "sob consulta" (decisão do Dyonis, 30/11/2026). Preços completos em `/admin/planos`.
+2. Planos: o site mostra o plano grátis (até 30 pedidos) e o Cardápio Digital (R$ 99,90) e os outros "sob consulta" (decisão do Dyonis, 30/11/2026). Preços completos em `/admin/planos`.
 3. Dúvidas marcadas `<!-- A CONFIRMAR -->`: prazo de implantação e contrato.
 4. ~~Rodapé: CNPJ~~ feito (Grupo GestorPec, 64.269.893/0001-58). Endereço não vai no rodapé.
 5. Calculadora de lucro: números de exemplo (pizza de R$ 80, app 27%, loja própria 2%). Ajustar se quiser.
