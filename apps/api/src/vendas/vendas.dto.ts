@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 
+import { PAYMENT_PROVIDERS, type PaymentProviderChoice } from '@delivery360/shared';
+
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
 export class LeadDto {
@@ -55,6 +57,9 @@ export class ProposalDto {
 
   /** Chave gerada pela tela a cada confirmação: repetir o pedido devolve a mesma proposta. */
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) requestKey?: string;
+
+  /** Por onde o restaurante quer receber as vendas online (o vendedor pergunta no fechamento). */
+  @IsOptional() @IsIn(PAYMENT_PROVIDERS, { message: 'Escolha Asaas ou Mercado Pago.' }) paymentProvider?: PaymentProviderChoice;
 
   /** Total que o vendedor viu na tela. Se o servidor calcular outro, pede nova confirmação. */
   @IsOptional() @IsInt() @Min(0) expectedClosingCents?: number;

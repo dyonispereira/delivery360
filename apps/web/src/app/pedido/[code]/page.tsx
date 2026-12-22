@@ -6,7 +6,7 @@ import { formatBRL, ORDER_STATUS_LABELS, parseBRL, PAYMENT_METHOD_LABELS, RATING
 import { api, ApiError } from '@/lib/api';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { LiveMap } from '@/components/live-map';
-import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
+import { CardFields, cardError, emptyCard, payOrderCard, type CardState } from '@/components/card-form';
 import { LoyaltyOrderCard } from '@/components/loyalty';
 import { CustomerDeliveryChat } from '@/components/delivery-chat';
 import { setStoreTz, storeTz } from '@/lib/timezone';
@@ -44,7 +44,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
     setPaying(true);
     setCardMsg(null);
     try {
-      setOrder(await api<OrderTracking>(`/public/orders/${encodeURIComponent(code)}/pay-card`, { method: 'POST', body: cardPayload(cardData) }));
+      setOrder(await payOrderCard(code, cardData, order?.payment ?? null));
       setCardData(emptyCard());
     } catch (e) {
       setCardMsg((e as ApiError).message);

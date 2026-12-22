@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { bpsLabel, commercialStatus, formatBRL } from '@delivery360/shared';
+import { bpsLabel, commercialStatus, formatBRL, paymentProviderLabel, type PaymentProviderChoice } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
-import { emptySelection, Montador, previewOf, proposalBody, Resumo, selectionFromProposal, type Selection } from './montador';
+import { emptySelection, Montador, previewOf, proposalBody, Resumo, selectionFromProposal, sellsOnline, type Selection } from './montador';
 import { brDateTime, CHARGE_STATUS, newKey, ORIGIN_LABEL, PROPOSAL_STATUS, STATUS, type Catalog, type Lead, type ProposalDetail, type Route, type SalesRules } from './tipos';
 
 type Step = 'pacote' | 'cliente' | 'confirmar' | 'pagamento';
@@ -114,6 +114,9 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
   const preview = previewOf(catalog, sel);
   const annualOver = !!preview && preview.bps > (rules?.annualMaxBps ?? 4000) && preview.mode === 'ANNUAL';
   const canContinue = !!preview && !preview.empty && !annualOver;
+
+  /** Com cardápio digital, o vendedor pergunta por onde o cliente quer receber antes de fechar. */
+  const askProvider = sellsOnline(catalog, sel);
 
   function changeSel(s: Selection) {
     setSel(s);
@@ -264,11 +267,12 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
                 <p><b>{lead?.restaurantName ?? newLead.restaurantName}</b> · {lead?.contactName ?? newLead.contactName} · {lead?.phone ?? newLead.phone}</p>
                 <p className="text-zinc-500">{lead ? 'Cliente já cadastrado.' : 'Cliente novo: será cadastrado ao confirmar.'}{visit ? ' Ligado à visita.' : ''}</p>
               </div>
+              {askProvider && <ReceiveChoice value={sel.provider} onChange={(provider) => changeSel({ ...sel, provider })} />}
               <Resumo preview={preview} />
               <p className="text-xs text-zinc-500">Os valores são conferidos de novo no servidor. Se algum preço mudou, mostramos o novo total antes de gerar.</p>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-ghost" disabled={saving} onClick={() => setStep('cliente')}>Voltar</button>
-                <button className="btn-primary" disabled={saving || !canContinue || !clientOk} onClick={confirm}>
+                <button className="btn-primary" disabled={saving || !canContinue || !clientOk || (askProvider && !sel.provider)} onClick={confirm}>
                   {saving ? 'Gerando...' : notice ? `Confirmar novo total de ${formatBRL(preview.closing)}` : 'Confirmar proposta'}
                 </button>
               </div>
@@ -308,6 +312,35 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
   );
 }
 
+const RECEIVE_OPTIONS: { value: PaymentProviderChoice; title: string; text: string }[] = [
+  { value: 'asaas', title: 'Asaas', text: 'Pix e cartão no site, e Pix no caixa. A loja abre uma conta Asaas com o CNPJ dela.' },
+  { value: 'mercadopago', title: 'Mercado Pago', text: 'Pix e cartão no site, e Pix no caixa. Bom para quem já tem conta: é só autorizar a conexão.' },
+];
+
+/** Pergunta do fechamento: em qual conta o cliente quer receber as vendas online. */
+function ReceiveChoice({ value, onChange }: { value: string; onChange: (v: PaymentProviderChoice) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm font-semibold">Pergunte ao cliente: por onde você quer receber as vendas online?</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {RECEIVE_OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={`rounded-xl border p-3 text-left text-sm ${value === o.value ? 'border-zinc-900 ring-1 ring-zinc-900' : 'border-zinc-200 hover:border-zinc-400'}`}
+          >
+            <b className="block">{o.title}</b>
+            <span className="text-zinc-600">{o.text}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-zinc-500">O dinheiro cai direto na conta do restaurante. Dá para trocar depois.</p>
+    </fieldset>
+  );
+}
+
 function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
   proposal: ProposalDetail;
   saving: boolean;
@@ -339,6 +372,7 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
           ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
           : `${formatBRL(p.monthlyNetCents)}/mês · hoje ${formatBRL(p.closingCents)}`}
       </p>
+      {p.paymentProvider && <p className="text-zinc-600">Vai receber as vendas online pelo <b>{paymentProviderLabel(p.paymentProvider)}</b>.</p>}
       <p className="text-xs text-zinc-500">Proposta de {brDateTime(p.createdAt)}{p.validUntil && open ? `, vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}.</p>
 
       {open && (

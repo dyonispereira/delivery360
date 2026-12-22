@@ -87,6 +87,15 @@ services:
       # Cifra as chaves da API do Asaas guardadas no banco. Não trocar depois (as chaves salvas deixam de abrir).
       - key: PAYMENTS_SECRET
         generateValue: true
+      # Mercado Pago: aplicação da GestorPec (conexão das lojas e comissão). Ver docs/mercado-pago.md.
+      - key: MERCADOPAGO_CLIENT_ID
+        sync: false
+      - key: MERCADOPAGO_CLIENT_SECRET
+        sync: false
+      - key: MERCADOPAGO_PUBLIC_KEY
+        sync: false
+      - key: MERCADOPAGO_WEBHOOK_SECRET
+        sync: false
       # WhatsApp da loja (QR Code) para avisar o status do pedido: endereço e chave do servidor Evolution API.
       # Sem isso o painel mostra "WhatsApp ainda não disponível". Ver docs/deploy-teste.md.
       - key: WHATSAPP_API_URL

@@ -38,6 +38,7 @@ export interface Proposal {
   visitId?: string | null;
   planId: string | null;
   planName: string | null;
+  paymentProvider?: string | null;
   moduleCodes: string[];
   items: { kind: 'plan' | 'module'; name: string; monthlyCents: number; setupCents: number; free?: { orders: number; monthCents: number; annualBps: number } }[];
   monthlyCents: number;

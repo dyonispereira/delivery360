@@ -108,3 +108,6 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 ## Diagnóstico de lucro grátis
 
 Aba **Diagnóstico grátis**: peça ao dono a planilha de pedidos do Portal do Parceiro iFood (último mês, .xlsx ou .csv) e suba. O sistema acha as colunas (valor dos itens, comissão, taxa de pagamento, promoção da loja, data e status), pula os cancelados e preenche os totais. Confira, ajuste a mensalidade do iFood e a parte dos pedidos que pode vir pelo canal próprio, e baixe o PDF para deixar com o dono. Sem planilha, digite os totais. Nada fica gravado. É uma estimativa: não inclui custo dos produtos nem despesas fixas.
+
+## Por onde o cliente quer receber
+Na etapa Confirmar, quando o pacote tem cardápio digital, o vendedor pergunta por onde o cliente quer receber as vendas online: **Asaas** ou **Mercado Pago**. A resposta fica na proposta, aparece no detalhe dela e já vem marcada na conta de pagamento do restaurante quando a equipe vai conectar. Dá para trocar depois. Ver `docs/mercado-pago.md`.

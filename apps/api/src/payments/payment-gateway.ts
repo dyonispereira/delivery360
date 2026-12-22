@@ -55,16 +55,28 @@ export interface PaymentGateway {
 }
 
 /** paid: já caiu (feeCents = taxa do gateway, quando informada). pending: cartão ainda em análise antifraude. */
-export type ChargeStatus = { paid: boolean; feeCents?: number; pending?: boolean };
+export type ChargeStatus = {
+  paid: boolean;
+  feeCents?: number;
+  pending?: boolean;
+  /** Comissão que o gateway separou de fato, quando ele informa (0 = não saiu: vai para a fatura mensal). */
+  platformFeeCents?: number;
+};
 
 export interface PayCardInput {
-  card: CardData;
+  /** Asaas: dados do cartão. Mercado Pago: só o `token` gerado no navegador (o número nem passa pelo servidor). */
+  card?: CardData;
+  token?: string;
+  paymentMethodId?: string;
+  amountCents: number;
+  description: string;
+  platformFeeCents: number;
   holder: CardHolder;
   remoteIp: string;
 }
 
 /** paid: aprovado na hora. pending: em análise no gateway (a confirmação chega pelo webhook). */
-export type PayCardResult = { outcome: 'paid' | 'pending'; feeCents?: number };
+export type PayCardResult = { outcome: 'paid' | 'pending'; feeCents?: number; platformFeeCents?: number };
 
 /** Cartões de recusa do sandbox do Asaas; o gateway de teste recusa os mesmos. */
 export const TEST_DECLINED_CARDS = ['5184019740373151', '4916561358240741'];
@@ -108,7 +120,7 @@ export class FakePaymentGateway implements PaymentGateway {
   }
 
   async payCard(_externalId: string, input: PayCardInput): Promise<PayCardResult> {
-    if (TEST_DECLINED_CARDS.includes(input.card.number)) throw new AsaasError('Transação não autorizada. Verifique os dados do cartão ou use outro cartão.', 400);
+    if (input.card && TEST_DECLINED_CARDS.includes(input.card.number)) throw new AsaasError('Transação não autorizada. Verifique os dados do cartão ou use outro cartão.', 400);
     return { outcome: 'paid' };
   }
 }
@@ -218,6 +230,7 @@ export class AsaasGateway implements PaymentGateway {
   }
 
   async payCard(externalId: string, input: PayCardInput): Promise<PayCardResult> {
+    if (!input.card) throw new AsaasError('Informe os dados do cartão.', 400);
     let payment;
     try {
       payment = await this.client.payWithCreditCard(externalId, { creditCard: input.card, creditCardHolderInfo: input.holder, remoteIp: input.remoteIp });

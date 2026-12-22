@@ -18,8 +18,7 @@ import {
   MaxLength,
   Min,
   MinLength,
-  ValidateNested,
-} from 'class-validator';
+  ValidateNested, ValidateIf } from 'class-validator';
 
 /** Imagem: link completo (https://...) ou arquivo do próprio site (/vitrine/...), como as fotos da loja modelo. */
 const IsImageUrl = (opts?: ValidationOptions) =>
@@ -391,16 +390,22 @@ export class TipDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
+const withToken = (o: { cardToken?: string }) => !!o.cardToken;
+const withoutToken = (o: { cardToken?: string }) => !o.cardToken;
+
 /**
  * Cartão digitado no checkout da loja (checkout transparente). Vai direto para o gateway: nada disto é gravado.
  * As mensagens de erro não repetem o valor enviado.
  */
 export class PayCardDto {
   @IsString() @MinLength(3, { message: 'Informe o nome impresso no cartão.' }) @MaxLength(80) holderName: string;
-  @IsString() @Matches(/^[\d ]{13,23}$/, { message: 'Número do cartão inválido.' }) number: string;
-  @IsString() @Matches(/^(0?[1-9]|1[0-2])$/, { message: 'Mês de validade inválido.' }) expiryMonth: string;
-  @IsString() @Matches(/^(\d{2}|\d{4})$/, { message: 'Ano de validade inválido.' }) expiryYear: string;
-  @IsString() @Matches(/^\d{3,4}$/, { message: 'Código de segurança (CVV) inválido.' }) ccv: string;
+  /** Mercado Pago: o navegador troca o cartão por este token; número, validade e CVV não são enviados. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,100}$/, { message: 'Cartão inválido. Digite de novo.' }) cardToken?: string;
+  @ValidateIf(withToken) @IsString() @Matches(/^[a-z_]{2,30}$/, { message: 'Bandeira do cartão não reconhecida.' }) paymentMethodId?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^[\d ]{13,23}$/, { message: 'Número do cartão inválido.' }) number?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^(0?[1-9]|1[0-2])$/, { message: 'Mês de validade inválido.' }) expiryMonth?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^(\d{2}|\d{4})$/, { message: 'Ano de validade inválido.' }) expiryYear?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^\d{3,4}$/, { message: 'Código de segurança (CVV) inválido.' }) ccv?: string;
   /** CPF/CNPJ do titular do cartão (se vazio, usa o do pedido). */
   @IsOptional() @IsString() @MaxLength(20) document?: string;
   @IsString() @Matches(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: 'Informe um e-mail válido.' }) @MaxLength(120) email: string;

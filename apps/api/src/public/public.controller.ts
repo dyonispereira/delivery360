@@ -1,4 +1,7 @@
-import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Query, Res, UnauthorizedException } from '@nestjs/common';
+import type { Response } from 'express';
+import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { validSignature } from '../payments/mercadopago-connect';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ClientIp } from '../core/client-ip';
 import { Public } from '../access/access.decorators';
@@ -23,6 +26,7 @@ export class PublicController {
     private readonly billing: CommissionBillingService,
     private readonly salao: SalaoService,
     private readonly campaigns: CampaignsService,
+    private readonly accounts: PaymentAccountsService,
   ) {}
 
   /** Banners que apareceram e o toque no banner: viram o relatório do patrocinador. */
@@ -169,6 +173,38 @@ export class PublicController {
     @Body() body: { event?: string; payment?: { id?: string; value?: number; netValue?: number } },
   ) {
     return this.orders.asaasWebhook(tenantId, token, body);
+  }
+
+  /** Aviso de pagamento do Mercado Pago (conta do restaurante). A situação é sempre consultada na conta da loja. */
+  @SkipThrottle()
+  @Post('webhooks/mercadopago/:tenantId')
+  @HttpCode(200)
+  async mercadoPagoWebhook(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Headers('x-signature') signature: string | undefined,
+    @Headers('x-request-id') requestId: string | undefined,
+    @Query() query: Record<string, string>,
+    @Body() body: { type?: string; data?: { id?: string | number } },
+  ) {
+    const id = String(query['data.id'] ?? body?.data?.id ?? '');
+    if ((body?.type ?? query.type) !== 'payment' || !/^\d{1,30}$/.test(id)) return { received: true };
+    const key = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+    if (key && !validSignature(key, signature, requestId, id)) throw new UnauthorizedException('Assinatura do aviso inválida.');
+    return this.orders.mercadoPagoWebhook(tenantId, id);
+  }
+
+  /** Volta do dono depois de autorizar a conexão no Mercado Pago: mostra o resultado numa página do site. */
+  @Get('mercadopago/retorno')
+  async mercadoPagoReturn(@Query('state') state: string | undefined, @Query('code') code: string | undefined, @Res() res: Response) {
+    const web = (process.env.PUBLIC_WEB_URL || (process.env.PUBLIC_API_URL ?? '').replace(/\/api\/?$/, '')).replace(/\/$/, '');
+    let q: Record<string, string>;
+    try {
+      q = { ok: '1', loja: await this.accounts.mercadoPagoReturn(state, code) };
+    } catch (e) {
+      if (!(e instanceof BadRequestException)) throw e;
+      q = { erro: code ? e.message : 'A autorização não foi concluída no Mercado Pago.' };
+    }
+    res.redirect(`${web}/mercado-pago?${new URLSearchParams(q)}`);
   }
 
   /** Aviso de pagamento do Asaas da Restora360 (fatura da comissão). Header asaas-access-token = ASAAS_PLATFORM_WEBHOOK_TOKEN. */

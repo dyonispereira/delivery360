@@ -46,6 +46,8 @@ model Tenant {
   planId               String?             @map("plan_id") @db.Uuid
   /// Início da cobrança da mensalidade. Vazio = cadastro + dias de teste grátis (PlatformSettings.trialDays).
   billingStartsAt      DateTime?           @map("billing_starts_at")
+  /// Por onde o cliente disse, no fechamento da venda, que quer receber online: asaas | mercadopago (vazio = não perguntado).
+  preferredPaymentProvider String?         @map("preferred_payment_provider")
   /// Fim do período já pago à vista (anual). Até aqui a fatura mensal não cobra a mensalidade nem os módulos pagos.
   prepaidUntil         DateTime?           @map("prepaid_until")
   /// Módulos cobertos pelo pagamento à vista (os ligados depois entram na fatura mensal normalmente).
@@ -1330,6 +1332,11 @@ model PaymentAccount {
   /// Último "split desabilitado" do Asaas: a venda saiu sem a comissão automática. Limpa quando um split passa.
   splitError      String?   @map("split_error")
   splitErrorAt    DateTime? @map("split_error_at")
+  /// Mercado Pago (conectado por autorização do dono): renovação do acesso, conta e chave pública do cartão.
+  refreshTokenEncrypted String?   @map("refresh_token_encrypted")
+  tokenExpiresAt        DateTime? @map("token_expires_at")
+  gatewayUserId         String?   @map("gateway_user_id")
+  publicKey             String?   @map("public_key")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -2763,6 +2770,8 @@ model Proposal {
   responsibleEmail     String?           @map("responsible_email")
   responsiblePhone     String?           @map("responsible_phone")
   address              String?
+  /// Por onde o restaurante quer receber as vendas online: asaas | mercadopago. O vendedor pergunta no fechamento.
+  paymentProvider      String?           @map("payment_provider")
   /// Senha que o cliente escolheu para o acesso (hash). Apagada depois que o acesso é criado.
   ownerPasswordHash    String?           @map("owner_password_hash")
   createdAt            DateTime          @default(now()) @map("created_at")

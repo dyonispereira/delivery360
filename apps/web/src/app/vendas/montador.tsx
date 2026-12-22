@@ -1,6 +1,6 @@
 'use client';
 
-import { annualQuote, bpsLabel, commissionPitch, formatBRL, freePlanRule, parseBRL, type BillingMode } from '@delivery360/shared';
+import { annualQuote, bpsLabel, commissionPitch, formatBRL, freePlanRule, parseBRL, PAYMENT_PROVIDERS, type BillingMode, type PaymentProviderChoice } from '@delivery360/shared';
 import { Badge } from '@/components/ui';
 import { BillingChoice, modeLabel } from './modalidade';
 import { PitchPanel } from './argumento';
@@ -14,17 +14,19 @@ export interface Selection {
   annualPct: string;
   discMonthly: string;
   discSetup: string;
+  /** Por onde o cliente quer receber as vendas online ('' = ainda não perguntou). */
+  provider: '' | PaymentProviderChoice;
 }
 
 export const emptySelection = (rules?: SalesRules | null): Selection => ({
-  planId: '', mods: [], mode: 'ANNUAL', annualPct: String((rules?.annualDefaultBps ?? 3500) / 100).replace('.', ','), discMonthly: '', discSetup: '',
+  planId: '', mods: [], mode: 'ANNUAL', annualPct: String((rules?.annualDefaultBps ?? 3500) / 100).replace('.', ','), discMonthly: '', discSetup: '', provider: '',
 });
 
 const toCents = (v: string) => parseBRL(v) ?? 0;
 const centsInput = (c: number) => (c ? (c / 100).toFixed(2).replace('.', ',') : '');
 
 /** Seleção de uma proposta já feita (para retomar). */
-export function selectionFromProposal(p: { planId: string | null; moduleCodes: string[]; billingMode?: BillingMode; annual?: { discountBps: number } | null; discountMonthlyCents: number; discountSetupCents: number }, catalog: Catalog | null): Selection {
+export function selectionFromProposal(p: { planId: string | null; moduleCodes: string[]; billingMode?: BillingMode; annual?: { discountBps: number } | null; discountMonthlyCents: number; discountSetupCents: number; paymentProvider?: string | null }, catalog: Catalog | null): Selection {
   const inPlan = new Set(catalog?.plans.find((x) => x.id === p.planId)?.modules ?? []);
   return {
     planId: p.planId ?? '',
@@ -33,6 +35,7 @@ export function selectionFromProposal(p: { planId: string | null; moduleCodes: s
     annualPct: String((p.annual?.discountBps ?? 3500) / 100).replace('.', ','),
     discMonthly: centsInput(p.discountMonthlyCents),
     discSetup: centsInput(p.discountSetupCents),
+    provider: PAYMENT_PROVIDERS.find((x) => x === p.paymentProvider) ?? '',
   };
 }
 
@@ -43,6 +46,11 @@ export function annualBpsOf(sel: Selection) {
 /** O plano grátis não tem anual na assinatura: vale mensal, sem perder a escolha se o vendedor trocar de plano. */
 export function effectiveMode(catalog: Catalog | null, sel: Selection): BillingMode {
   return catalog?.plans.find((p) => p.id === sel.planId)?.freeOrdersPerMonth ? 'MONTHLY' : sel.mode;
+}
+
+/** O pacote tem cardápio digital, ou seja, a loja vai receber Pix e cartão pelo site? */
+export function sellsOnline(catalog: Catalog | null, sel: Selection) {
+  return sel.mods.includes('cardapio') || !!catalog?.plans.find((p) => p.id === sel.planId)?.modules.includes('cardapio');
 }
 
 /** Prévia dos valores (o servidor confere de novo na confirmação). */
@@ -77,6 +85,7 @@ export function proposalBody(catalog: Catalog | null, sel: Selection) {
     billingMode: mode,
     discountMonthlyCents: mode === 'ANNUAL' ? 0 : toCents(sel.discMonthly),
     discountSetupCents: toCents(sel.discSetup),
+    ...(sellsOnline(catalog, sel) && sel.provider ? { paymentProvider: sel.provider } : {}),
     ...(mode === 'ANNUAL' ? { annualDiscountBps: annualBpsOf(sel) } : {}),
   };
 }

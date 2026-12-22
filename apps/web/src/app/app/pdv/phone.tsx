@@ -449,7 +449,7 @@ export function PhoneCheckout({
                 disabled={off}
                 onClick={() => chooseMoment(m)}
                 className={`rounded-lg px-3 py-2 font-semibold ${moment === m ? 'bg-white shadow-sm' : 'text-zinc-600'} disabled:opacity-40`}
-                title={off && m === 'NOW' ? 'Ligue o Asaas da loja para cobrar online' : undefined}
+                title={off && m === 'NOW' ? 'Conecte a conta de pagamento da loja para cobrar online' : undefined}
               >
                 {m === 'NOW' ? 'Pagar agora' : type === 'DELIVERY' ? 'Pagar na entrega' : 'Pagar na retirada'}
               </button>

@@ -125,7 +125,7 @@ export function OrderBotCard() {
             e cola. O pedido só vai para a cozinha depois de pago.
           </span>
           {state.checkout && !state.enabled && <span className="mt-1 block text-amber-700">Falta ligar o robô no botão acima para valer com os clientes.</span>}
-          {state.checkout && !state.pixReady && <span className="mt-1 block text-amber-700">Conecte a conta Asaas da loja para o Pix sair. Até lá o robô manda o link do cardápio.</span>}
+          {state.checkout && !state.pixReady && <span className="mt-1 block text-amber-700">Conecte a conta de pagamento da loja para o Pix sair. Até lá o robô manda o link do cardápio.</span>}
         </span>
       </label>
       {note && <p className="text-sm text-emerald-700">{note}</p>}

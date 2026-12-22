@@ -32,6 +32,7 @@ interface FinanceRow extends Finance {
   name: string;
   status: string;
   asaasConnected: boolean;
+  paymentProvider?: string | null;
   sandbox: boolean;
   custom: boolean;
   bps: number;
@@ -246,7 +247,7 @@ export default function PlatformFinancePage() {
                   <td className="px-4 py-3">
                     <div className="font-medium">{r.name}</div>
                     <div className="mt-1 flex flex-wrap gap-1 text-xs text-zinc-500">
-                      {r.asaasConnected ? <Badge tone="green">Asaas{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem Asaas</Badge>}
+                      {r.asaasConnected ? <Badge tone="green">{r.paymentProvider === 'mercadopago' ? 'Mercado Pago' : 'Asaas'}{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem conta</Badge>}
                       <span>{r.label}{r.custom ? ' (própria)' : ''}</span>
                     </div>
                   </td>

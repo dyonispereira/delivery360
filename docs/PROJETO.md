@@ -59,7 +59,7 @@ Referências de mercado:
 | API | NestJS 11 + Prisma 6 + PostgreSQL (`apps/api`) |
 | Site e painel | Next.js 16 + Tailwind 4 (`apps/web`) |
 | Código comum | `packages/shared` (tipos e regras puras) |
-| Pagamento | Asaas (conta de cada restaurante), Pix e cartão com checkout transparente |
+| Pagamento | Asaas ou Mercado Pago (conta de cada restaurante), Pix e cartão com checkout transparente |
 | WhatsApp | Evolution API (número da loja via QR Code), Private Service `restora360-whatsapp` no Render com Postgres próprio (`docs/whatsapp-servidor.md`) |
 | NFC-e | **Focus NFe** (conta GestorPec, PR #86) ou simulado; homologação primeiro. Ver `docs/nfce-focus.md` |
 | Hospedagem | Render, serviço `delivery360` (plano grátis, auto deploy da main): sistema em app.restora360.com.br, site em restora360.com.br. Piloto exige plano Starter (o grátis dorme e para o polling do iFood) |
@@ -365,7 +365,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 
 1. **O caixa e as contas a receber mostram o valor que o cliente pagou de fato**, para bater no fechamento.
    Descontos, cupons, promoções e fidelidade aparecem só como dedução na DRE (conta 2.4).
-2. **Pagamento online pelo Asaas, na conta de cada restaurante.** A Restora360 não guarda dinheiro. Pix e cartão com
+2. **Pagamento online pelo Asaas ou pelo Mercado Pago (`docs/mercado-pago.md`), na conta de cada restaurante.** A Restora360 não guarda dinheiro. Pix e cartão com
    checkout transparente (sem telas do Asaas).
    - **Comissão da Restora360 por venda online (split do Asaas):** % e/ou valor fixo, padrão da rede e taxa própria por
      restaurante (`/admin/comissao`, só super admin). O Asaas separa a comissão na hora e manda para a carteira da

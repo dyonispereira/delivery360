@@ -1,12 +1,7 @@
+import { GatewayError } from './gateway-error';
+
 /** Erro devolvido pela API do Asaas, com a mensagem dela (em português). */
-export class AsaasError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
+export class AsaasError extends GatewayError {}
 
 /**
  * Avisos de cobrança que a conta do restaurante manda: pagamento (confirmado/recebido), estorno e chargeback

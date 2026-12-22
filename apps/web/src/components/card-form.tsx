@@ -1,5 +1,9 @@
 'use client';
 
+import type { OrderTracking } from '@delivery360/shared';
+import { api } from '@/lib/api';
+import { mercadoPagoCardToken } from '@/lib/mercadopago';
+
 /**
  * Campos do cartão para o checkout transparente: o cliente digita o cartão na própria loja.
  * Os dados vão direto para a API (que repassa ao gateway) e nunca são guardados no navegador.
@@ -72,6 +76,20 @@ export function cardPayload(c: CardState, document?: string) {
     addressNumber: c.addressNumber.trim(),
     ...(document ? { document } : {}),
   };
+}
+
+/**
+ * Paga o cartão de um pedido. No Mercado Pago (o pedido traz a chave pública) o cartão vira um token aqui no navegador
+ * e só o token vai para a API.
+ */
+export async function payOrderCard(code: string, c: CardState, payment: OrderTracking['payment'], document?: string) {
+  let body: Record<string, string> = cardPayload(c, document);
+  if (payment?.cardPublicKey) {
+    const { holderName, email, postalCode, addressNumber, number, expiryMonth, expiryYear, ccv } = cardPayload(c);
+    const token = await mercadoPagoCardToken(payment.cardPublicKey, { number, holderName, expiryMonth, expiryYear, ccv, document });
+    body = { holderName, email, postalCode, addressNumber, ...token, ...(document ? { document } : {}) };
+  }
+  return api<OrderTracking>(`/public/orders/${encodeURIComponent(code)}/pay-card`, { method: 'POST', body });
 }
 
 const groupCard = (v: string) => digits(v).slice(0, 19).replace(/(\d{4})(?=\d)/g, '$1 ');
