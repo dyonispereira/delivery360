@@ -11,6 +11,7 @@ import { CampaignsService } from '../cardapio/campaigns.service';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
 import { PdvPointService } from '../cardapio/pdv-point.service';
+import { PdvStoneService } from '../cardapio/pdv-stone.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { normalizePhone } from '../cardapio/order-pricing';
@@ -26,6 +27,7 @@ export class PublicController {
     private readonly totem: TotemService,
     private readonly billing: CommissionBillingService,
     private readonly point: PdvPointService,
+    private readonly stone: PdvStoneService,
     private readonly salao: SalaoService,
     private readonly campaigns: CampaignsService,
     private readonly accounts: PaymentAccountsService,
@@ -213,6 +215,15 @@ export class PublicController {
     const key = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
     if (key && !validSignature(key, signature, requestId, id)) throw new UnauthorizedException('Assinatura do aviso inválida.');
     await this.point.webhook(id, body?.data?.external_reference);
+    return { received: true };
+  }
+
+  /** Avisos da maquininha Stone (charge.paid e charge.refunded), com a senha da loja. A situação é consultada na conta dela. */
+  @SkipThrottle()
+  @Post('webhooks/stone/:tenantId')
+  @HttpCode(200)
+  async stoneWebhook(@Param('tenantId', ParseUUIDPipe) tenantId: string, @Headers('authorization') authorization: string | undefined, @Body() body: { type?: string; data?: { id?: string; code?: string; order?: { id?: string; code?: string } } }) {
+    await this.stone.webhook(tenantId, authorization, body);
     return { received: true };
   }
 

@@ -54,7 +54,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   (padrão) ou separar cozinha e bar (estação por categoria e exceção por produto; KDS Cozinha/Bar/Todas; uma comanda por
   estação; o pedido continua um só para caixa, garçom, estoque e nota; PR #119).
 - **PDV (balcão):** caixa (abertura, sangria, suprimento, fechamento conferido); pagamento único por padrão, com opção de
-  vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); débito/crédito na maquininha Mercado Pago Point integrada; cupom não fiscal ou NFC-e por
+  vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); débito/crédito na maquininha integrada (Mercado Pago Point ou Stone); cupom não fiscal ou NFC-e por
   venda; impressão térmica (10 modelos prontos, 58/80 mm) e PDF. Pedido por telefone (retirada ou entrega, origem
   Telefone): mesma regra do cardápio, pagar agora (Pix/link) ou no local; recebimento no caixa em "Pedidos por telefone".
 - **Totem:** autoatendimento por toque, senha, comer aqui/levar; paga no caixa (sem maquininha integrada).

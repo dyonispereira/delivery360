@@ -115,6 +115,8 @@ export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: b
 function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState('');
   const [refundCard, setRefundCard] = useState(true);
+  /** Volta ao cartão do cliente: pela Point (o sistema devolve) ou na própria Stone. */
+  const onMachines = (refundCard ? sale.machineCents : 0) + sale.stoneCents;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function go() {
@@ -136,7 +138,7 @@ function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () =
           Cancelar venda #{sale.number} ({formatBRL(sale.totalCents)})
         </h3>
         <p className="text-sm text-zinc-600">
-          {sale.machineCents > 0 && refundCard ? (sale.machineCents < sale.totalCents ? 'Devolva ao cliente a parte que não foi na maquininha. ' : '') : 'Devolva o dinheiro ao cliente. '}A venda sai do caixa e do financeiro.
+          {onMachines > 0 ? (onMachines < sale.totalCents ? 'Devolva ao cliente a parte que não foi na maquininha. ' : '') : 'Devolva o dinheiro ao cliente. '}A venda sai do caixa e do financeiro.
           {sale.fiscalStatus === 'AUTHORIZED' ? ' A NFC-e também é cancelada (a SEFAZ aceita até 30 minutos depois da emissão).' : ''}
         </p>
         {sale.machineCents > 0 && (
@@ -147,6 +149,11 @@ function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () =
               <span className="block text-xs text-zinc-500">O Mercado Pago devolve ao cliente na forma em que ele pagou. Não dá para desfazer.</span>
             </span>
           </label>
+        )}
+        {sale.stoneCents > 0 && (
+          <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+            <b>Estorne {formatBRL(sale.stoneCents)} na maquininha Stone.</b> A Stone não aceita estorno pelo sistema. O PDV mostra a pendência até o estorno ser confirmado.
+          </p>
         )}
         <textarea className="input min-h-20" placeholder="Motivo (pelo menos 15 letras), ex.: cliente desistiu da compra" value={reason} maxLength={255} onChange={(e) => setReason(e.target.value)} />
         <ErrorBox message={error} />

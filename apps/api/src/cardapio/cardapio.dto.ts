@@ -815,6 +815,21 @@ export class PointChargeDto {
   @IsUUID('4') machineId: string;
   @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
   @IsIn(['DEBIT', 'CREDIT']) kind: 'DEBIT' | 'CREDIT';
+  /** Mandar de novo com a mesma chave devolve a mesma cobrança. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9-]{16,80}$/) requestKey?: string;
+}
+
+/** Conta Stone da loja (Connect). A chave só é enviada para trocar; nunca volta para a tela. */
+export class StoneSettingsDto {
+  @IsOptional() @Matches(/^\s*sk_[A-Za-z0-9_]{8,200}\s*$/, { message: 'A chave secreta da Stone começa com sk_. Confira se copiou a chave certa.' }) secretKey?: string;
+  @IsOptional() @Matches(/^\s*\d{0,20}\s*$/, { message: 'O StoneCode tem só números.' }) stoneCode?: string;
+  @IsOptional() @IsIn(['LIST', 'DIRECT']) mode?: 'LIST' | 'DIRECT';
+  @IsOptional() @IsIn(['DISABLED', 'TESTING', 'ACTIVE']) status?: 'DISABLED' | 'TESTING' | 'ACTIVE';
+}
+
+export class StoneMachineDto {
+  @IsString() @MinLength(2, { message: 'Dê um nome à maquininha.' }) @MaxLength(40) name: string;
+  @IsString() @Matches(/^\s*[A-Za-z0-9-]{5,40}\s*$/, { message: 'Número de série inválido. Ele fica na etiqueta atrás da maquininha.' }) serial: string;
 }
 
 export class CancelSaleDto {

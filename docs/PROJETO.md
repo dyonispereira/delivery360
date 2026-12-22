@@ -271,6 +271,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - **emissor simulado** continua para teste sem certificado.
 - **Maquininha Point (Mercado Pago):** com a conta Mercado Pago conectada e a máquina ligada em PDV > Nota fiscal, impressoras e maquininha, débito e
   crédito vão para a tela da máquina e a venda fecha na aprovação. Sem ela, o cartão continua só registrado. Guia: `docs/mercado-pago.md`.
+- **Maquininha Stone (Connect 2.0):** com a chave da conta Stone da loja e o número de série da máquina, o valor vai do PDV para a lista de pedidos da
+  máquina (ou direto na tela, se a Stone liberar). Aceita pagamento em partes; o estorno é feito na máquina e o PDV confere. Começa desligada. Guia: `docs/stone.md`.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
 - **Fiado (venda a prazo):** forma "Fiado" no pagamento da venda do balcão (sozinha ou junto com outras). Pede telefone,
   nome e vencimento (padrão 30 dias); a dívida (`FiadoCharge`) fica no nome do cliente. Limite por cliente (dono/gerente).
@@ -482,6 +484,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 | #218 | Maquininha Mercado Pago Point no PDV: loja, caixa e modo PDV criados pelo painel, débito/crédito na tela da máquina, venda fecha sozinha, devolução ao cancelar (`docs/mercado-pago.md`) |
+| #219 | Maquininha Stone no PDV (Connect 2.0): conta por loja, débito e crédito na máquina, pagamento em partes, conferência do estorno; desligada por padrão, falta homologar com a Stone (`docs/stone.md`) |
 
 ---
 

@@ -10,7 +10,7 @@ import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, MenuPicker, type CartLine } from '../salao/menu-picker';
-import { PointPay, PointLoose, type PointState } from './point';
+import { PointPay, PointLoose, type MachinePaid, type PointState } from './point';
 import type { PdvState } from './page';
 
 type Menu = { categories: { id: string; name: string; products: PublicProduct[] }[]; topProductIds: string[] };
@@ -218,7 +218,7 @@ function Checkout({
   nfce: PdvState['nfce'];
   /** A loja gera Pix com QR Code no caixa (conta Asaas conectada). */
   pixQr: boolean;
-  /** Maquininhas Point ligadas ao caixa: débito e crédito vão para a tela da máquina. */
+  /** Maquininhas integradas ao caixa: débito e crédito vão para a máquina. */
   machines: PdvState['machines'];
   onBack: () => void;
   onDone: (r: SaleResult) => void;
@@ -268,6 +268,20 @@ function Checkout({
     setDivide(true);
   }
   const setPay = (id: number, patch: Partial<PayLine>) => setPays((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+
+  /** Uma linha por cartão que passou na máquina, com o valor e a forma de verdade. */
+  const paidLines = (paid: MachinePaid[], label = ''): PayLine[] =>
+    paid.map((x, i) => ({ id: Date.now() + i, key: x.kind, amount: money(x.amountCents), received: '', label, pointId: x.id, pointPaid: true }));
+  function singlePaid(paid: MachinePaid[]) {
+    if (paid.length === 1 && paid[0].amountCents === total) {
+      setMethod(paid[0].kind);
+      return setSingle((s) => ({ ...s, pointId: paid[0].id, pointPaid: true, pointManual: false }));
+    }
+    // Vários cartões ou só uma parte: vira pagamento dividido para o caixa completar o que falta.
+    setPays(paidLines(paid));
+    setSingle({});
+    setDivide(true);
+  }
 
   // Pagamento único em Pix ou na maquininha: quando o dinheiro cai, a venda fecha sozinha (o caixa não precisa tocar em nada).
   const pixPaidSingle = !divide && ((method === 'PIX' && !!single.pixPaid) || !!single.pointPaid);
@@ -466,7 +480,7 @@ function Checkout({
                       <PixQr amountCents={cents(p.amount)} document={doc} state={p} onChange={(patch) => setPay(p.id, patch)} />
                     )}
                     {isCard(p.key) && machines.length > 0 && cents(p.amount) > 0 && (
-                      <PointPay machines={machines} kind={p.key} amountCents={cents(p.amount)} state={p} usedIds={pays.flatMap((x) => (x.pointId ? [x.pointId] : []))} onChange={(patch, kind) => setPay(p.id, { ...patch, ...(kind ? { key: kind } : {}) })} />
+                      <PointPay machines={machines} kind={p.key} amountCents={cents(p.amount)} state={p} usedIds={pays.flatMap((x) => (x.pointId ? [x.pointId] : []))} onChange={(patch) => setPay(p.id, patch)} onPaid={(paid) => setPays((ps) => ps.flatMap((x) => (x.id === p.id ? paidLines(paid, x.label).map((l, i) => (i ? l : { ...l, id: x.id })) : [x])))} />
                     )}
                     {p.key === 'PIX' && p.pointPaid && <PaidByMachine />}
                   </li>
@@ -490,10 +504,8 @@ function Checkout({
               amountCents={total}
               state={single}
               usedIds={[]}
-              onChange={(patch, kind) => {
-                setSingle((s) => ({ ...s, ...patch }));
-                if (kind) setMethod(kind);
-              }}
+              onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))}
+              onPaid={singlePaid}
             />
           )}
           {method === 'PIX' && single.pointPaid && <PaidByMachine />}
