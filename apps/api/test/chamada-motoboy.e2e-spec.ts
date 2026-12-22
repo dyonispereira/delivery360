@@ -178,6 +178,21 @@ describe('Chamada de motoboy com aceite e ordem pelo GPS (e2e)', () => {
     await owner().patch(`/entregas/couriers/${ids.perto}`).send({ feeCents: 700 }).expect(200);
   });
 
+  it('voltou com ocorrência e saiu de novo à mão: o acréscimo da corrida anterior não vai para o outro motoboy', async () => {
+    const o = await readyOrder('(65) 98888-0022');
+    await owner().post('/entregas/chamadas').send({ orderIds: [o], bonusCents: 300 }).expect(201);
+    const offer = (await courier('perto').view()).body.callOffer;
+    await courier('perto').accept(offer.offerId).expect(200);
+    await http().post(`/public/courier/${tok.perto}/pickup`).send({ orderIds: [o] }).expect(200);
+    await http().post(`/public/courier/${tok.perto}/orders/${o}/fail`).send({ reason: 'CUSTOMER_ABSENT' }).expect(200);
+    await owner().post('/entregas/batches').send({ courierId: ids.medio, orderIds: [o] }).expect(201);
+    await owner().patch(`/cardapio/orders/${o}/status`).send({ status: 'OUT_FOR_DELIVERY' }).expect(200);
+    await owner().patch(`/cardapio/orders/${o}/status`).send({ status: 'COMPLETED' }).expect(200);
+    const { feeCents } = await prisma.courier.findUniqueOrThrow({ where: { id: ids.medio } });
+    const ev = await prisma.domainEvent.findFirstOrThrow({ where: { tenantId, type: 'entrega.concluida', payload: { path: ['orderId'], equals: o } } });
+    expect(ev.payload).toMatchObject({ courierId: ids.medio, courierFeeCents: feeCents });
+  });
+
   it('"hoje" no app é o dia da loja (Mato Grosso), não o do servidor', async () => {
     await prisma.store.update({ where: { tenantId }, data: { city: 'Cuiabá - MT' } });
     const { localAt, localDay } = await import('@delivery360/shared');
