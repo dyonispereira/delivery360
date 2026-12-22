@@ -9,6 +9,7 @@ import { DeliveryMap } from './delivery-map';
 import { MotoboyPanel } from './motoboy-panel';
 import { CourierAppAccess, type AppAccess } from './courier-app-access';
 import { CourierNotices } from './courier-notices';
+import { CourierSettlements } from './courier-settlements';
 import { CourierEditForm } from './courier-edit';
 import { useCurrentTenant } from '../tenant-context';
 
@@ -72,9 +73,10 @@ const formatPhone = (p: string) => {
 
 export default function EntregasPage() {
   const tenant = useCurrentTenant();
-  const [tab, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'avisos' | 'gorjetas'>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'motoboys' ? 'motoboys' : 'painel',
-  );
+  const [tab, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'acerto' | 'avisos' | 'gorjetas'>(() => {
+    const aba = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('aba') : null;
+    return aba === 'motoboys' || aba === 'acerto' ? aba : 'painel';
+  });
   const [couriers, setCouriers] = useState<Courier[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canManage = tenant.role === null || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
@@ -97,10 +99,10 @@ export default function EntregasPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-semibold">Entregas</h1>
-        <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
-          {(['painel', 'mapa', 'motoboys', 'avisos', 'gorjetas'] as const).map((t) => (
+        <div className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1">
+          {(['painel', 'mapa', 'motoboys', 'acerto', 'avisos', 'gorjetas'] as const).filter((t) => t !== 'acerto' || canManage).map((t) => (
             <button key={t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
-              {t === 'painel' ? 'Painel Motoboy' : t === 'mapa' ? 'Mapa' : t === 'motoboys' ? 'Motoboys' : t === 'avisos' ? 'Avisos' : 'Gorjetas'}
+              {t === 'painel' ? 'Painel Motoboy' : t === 'mapa' ? 'Mapa' : t === 'motoboys' ? 'Motoboys' : t === 'acerto' ? 'Acerto' : t === 'avisos' ? 'Avisos' : 'Gorjetas'}
             </button>
           ))}
         </div>
@@ -108,6 +110,8 @@ export default function EntregasPage() {
       <ErrorBox message={error} />
       {tab === 'mapa' ? (
         <DeliveryMap key={tenant.id} tenantId={tenant.id} canManage={canManage} />
+      ) : tab === 'acerto' && canManage ? (
+        <CourierSettlements key={tenant.id} />
       ) : !couriers ? (
         <Spinner />
       ) : tab === 'painel' ? (
