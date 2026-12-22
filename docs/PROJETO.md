@@ -296,6 +296,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   do mais perto da loja para o mais longe; até 5 min só quem está a até 3 km (se não sobrar ninguém perto, já chama o de longe);
   depois de 5 min, todos; 10 min sem aceite = pendência, onde a loja põe acréscimo e chama de novo. O aceite é de um só
   (atômico) e vira lote travado: a loja não troca nem tira o motoboy, só o suporte da Restora360. Acréscimo entra no 6.1.
+  Pedido atribuído à mão, cancelado ou já despachado sai da chamada sozinho; sem pedido sobrando, ela é encerrada e para de tocar.
   Código: `entregas/delivery-call.service.ts`, regra `shared/delivery-call.ts`.
 - **Ordem pelo GPS (07):** sem trava. O app mostra primeiro a entrega mais perto de onde ele entregou por último (ou da loja);
   entregar outra pede motivo (cliente pediu, caminho, trânsito, endereço próximo, outro), que aparece no detalhe do pedido.
