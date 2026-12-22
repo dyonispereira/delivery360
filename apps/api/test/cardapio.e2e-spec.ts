@@ -1221,4 +1221,24 @@ describe('Cardápio, loja online e pedidos (e2e)', () => {
     await owner().put('/cardapio/store').send({ hoursEnabled: false, hoursExceptions: [], isOpen: true });
     expect((await http().get(`/public/stores/${slug}`)).body.store.isOpen).toBe(true);
   });
+
+  it('cupom de 100% com Pix ou cartão: o pedido entra direto, sem cobrança de R$ 0,00', async () => {
+    const total = await owner().post('/cardapio/coupons').send({ code: 'CORTESIA', type: 'PERCENT', value: 10_000, maxUsesPerCustomer: 9 });
+    expect(total.status).toBe(201);
+    await owner().put('/cardapio/store').send({ paymentMethods: ['PIX', 'CREDIT_CARD', 'CASH_ON_DELIVERY'] }).expect(200);
+    for (const [i, paymentMethod] of ['PIX', 'CREDIT_CARD'].entries()) {
+      const res = await http().post(`/public/stores/${slug}/orders`).send(orderBody({ type: 'PICKUP', address: undefined, paymentMethod, couponCode: 'CORTESIA', customer: { name: 'Convidada', phone: `(11) 97777-000${i}` } }));
+      expect(res.status).toBe(201);
+      expect(res.body).toMatchObject({ status: 'PAID', totalCents: 0, payment: { status: 'PAID', pixCopyPaste: null, cardForm: false } });
+      const order = await prisma.order.findUniqueOrThrow({ where: { trackingCode: res.body.trackingCode }, include: { payments: true } });
+      expect(order.payments).toHaveLength(1);
+      expect(order.payments[0]).toMatchObject({ provider: 'offline', externalId: null, amountCents: 0 });
+      expect((await owner().get('/cardapio/orders/board')).body.map((o: { id: string }) => o.id)).toContain(order.id);
+
+      // Cancelado: nada foi pago, nada a devolver.
+      await owner().patch(`/cardapio/orders/${order.id}/status`).send({ status: 'CANCELLED' }).expect(200);
+      await owner().get('/gestao/summary');
+      expect(await prisma.financialEntry.findFirst({ where: { tenantId, externalKey: `order:${order.id}:refund` } })).toBeNull();
+    }
+  });
 });
