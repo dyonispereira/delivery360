@@ -87,7 +87,8 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
     if (res.status === 401 && token) {
       session.clear();
       if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        window.location.href = '/login';
+        // O app do dono tem a própria tela de entrar.
+        window.location.href = window.location.pathname.startsWith('/dono') ? '/dono/app' : '/login';
       }
     }
     throw new ApiError(res.status, message);

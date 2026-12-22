@@ -107,6 +107,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/trafego': 'megaphone',
     '/app/faturas': 'shield',
     '/app/lojas': 'store',
+    '/dono/app': 'phone',
   };
   const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
   // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
@@ -135,6 +136,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       .map((m) => ({ href: MODULES[m].path, label: MODULES[m].name })),
     // Faturas da comissão da Restora360 (mensalidade e vendas online sem split): só dono e gerente.
     ...(ownerOrManager ? [{ href: '/app/faturas', label: 'Faturas Restora360' }] : []),
+    ...(ownerOrManager && tenant.role ? [{ href: '/dono/app', label: 'App do dono' }] : []),
   ];
   const initials = user.name
     .split(/\s+/)

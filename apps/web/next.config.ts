@@ -21,9 +21,12 @@ const nextConfig: NextConfig = {
       ],
     }];
   },
-  /** Endereço curto do app do motoboy (fácil de digitar): app.restora360.com.br/motoboy. */
+  /** Endereços curtos dos apps (fáceis de digitar): app.restora360.com.br/motoboy e /dono. */
   async redirects() {
-    return [{ source: '/motoboy', destination: '/entregador/app', permanent: false }];
+    return [
+      { source: '/motoboy', destination: '/entregador/app', permanent: false },
+      { source: '/dono', destination: '/dono/app', permanent: false },
+    ];
   },
   async rewrites() {
     const target = process.env.API_INTERNAL_URL;
