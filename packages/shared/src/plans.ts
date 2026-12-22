@@ -55,7 +55,7 @@ export interface AnnualQuote {
 
 /**
  * Anual à vista. Base do desconto = 12 × mensalidade do pacote; a implantação fica separada.
- * Tudo em centavos, arredondado uma vez sobre o total anual (ex.: R$ 149 × 12 = R$ 1.788; 35% → R$ 1.162,20).
+ * Tudo em centavos, arredondado uma vez sobre o total anual (ex.: R$ 99,90 × 12 = R$ 1.198,80; 35% → R$ 779,22).
  */
 export function annualQuote(monthlyCents: number, discountBps: number, setupCents = 0): AnnualQuote {
   const monthly = Math.max(0, Math.round(monthlyCents));

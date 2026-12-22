@@ -1,4 +1,4 @@
-import type { BillingMode } from '@delivery360/shared';
+import type { BillingMode, CommissionRate } from '@delivery360/shared';
 import type { Pitch } from './argumento';
 
 export type LeadStatus = 'NEW' | 'CONTACT' | 'PROPOSAL' | 'WON' | 'LOST';
@@ -65,7 +65,9 @@ export interface LeadDetail extends Lead {
 }
 
 export interface Catalog {
-  plans: { id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean; pitch?: Pitch }[];
+  /** Comissão padrão da rede (só nas vendas pagas online). */
+  defaultCommission: CommissionRate;
+  plans: { commission: CommissionRate; id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean; pitch?: Pitch }[];
   modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean; pitch?: Pitch }[];
 }
 

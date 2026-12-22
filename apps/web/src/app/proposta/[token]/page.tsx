@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { bpsLabel, formatBRL, type BillingMode } from '@delivery360/shared';
+import { bpsLabel, commissionPitch, formatBRL, type BillingMode, type CommissionRate } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -22,6 +22,7 @@ interface View {
   closingCents: number;
   billingMode?: BillingMode;
   annual?: { discountBps: number; listCents: number; totalCents: number; savingsCents: number; perMonthCents: number; months: number } | null;
+  commission?: CommissionRate;
   charge: { status: string; valueCents: number; simulated: boolean } | null;
 }
 
@@ -97,6 +98,7 @@ export default function PropostaPage() {
   const step = view.status === 'PAID' ? 3 : view.status === 'SIGNED' ? 2 : view.status === 'SIGNING' ? 1 : 0;
   const monthlyNet = Math.max(0, view.monthlyCents - view.discountMonthlyCents);
   const setupNet = Math.max(0, view.setupCents - view.discountSetupCents);
+  const fee = view.commission ? commissionPitch(view.commission) : null;
   const annual = view.billingMode === 'ANNUAL' && view.annual ? view.annual : null;
 
   return (
@@ -152,6 +154,11 @@ export default function PropostaPage() {
               <div className="flex justify-between border-t border-zinc-200 pt-1 text-base"><span>Hoje você paga</span><b>{formatBRL(view.closingCents)}</b></div>
               <p className="text-xs text-zinc-500">Implantação + 1ª mensalidade. As próximas mensalidades vêm na fatura mensal da Restora360.</p>
             </div>
+          )}
+          {fee && (
+            <p className="rounded-xl bg-green-50 p-3 text-sm text-green-900 ring-1 ring-green-200">
+              <b>{fee.title}.</b> {fee.text}
+            </p>
           )}
         </section>
 

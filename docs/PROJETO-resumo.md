@@ -21,13 +21,13 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 ## 2. Planos e preços (aprovados em 30/11/2026)
 
 - Cadastro e edição em `/admin/planos`. Preço do pacote = plano + módulos ligados fora do plano (`packagePrice`).
-- **Planos/mês:** Cardápio Digital R$ 149 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba
+- **Planos/mês:** Cardápio Digital R$ 99,90 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba
   · Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (com consultoria mensal). Cada um tem implantação.
-- **Avulsos/mês:** Cardápio 149 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
+- **Avulsos/mês:** Cardápio 99,90 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
   Redes sociais 1.490 · Consultoria 1.490.
 - **Anual à vista:** 12 mensalidades com desconto (padrão 35%, vendedor até 40%, super admin até 45%), cobrança única.
-- **Comissão por venda** (além da mensalidade): padrão 2,89%, configurável em % ou valor fixo, por plano ou por restaurante.
-- Site mostra só "a partir de R$ 149"; o resto é sob consulta. Argumento de venda por plano, sem prometer número.
+- **Comissão só nas vendas pagas online** (além da mensalidade; decisão de 21/12/2026): padrão 2,89%, configurável em % ou valor fixo, por plano ou por restaurante.
+- Site mostra só "a partir de R$ 99,90"; o resto é sob consulta. Argumento de venda por plano, sem prometer número.
 
 ## 3. Stack e arquitetura
 
@@ -83,9 +83,8 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 2. **Pagamento online pelo Asaas, na conta de cada restaurante** (checkout transparente, Pix e cartão). A Restora360 não
    guarda dinheiro. Conectar a conta exige chave Pix ativa no Asaas.
 3. **Comissão da Restora360:** split do Asaas nas vendas online (vai para a carteira da GestorPec; DRE 2.6 do
-   restaurante). Vendas fora do Asaas (maquininha, dinheiro, balcão, totem, salão, Pix do PDV) e split que falhou:
-   **fatura mensal** pelo Asaas da GestorPec, junto com a mensalidade. Nenhuma venda fica sem comissão; apps de
-   delivery ficam fora. Falha no split nunca trava a loja.
+   restaurante). Venda online em que o split falhou: **fatura mensal** pelo Asaas da GestorPec, junto
+   com a mensalidade. Balcão, salão, totem, dinheiro, maquininha e apps de delivery não pagam comissão. Falha no split nunca trava a loja.
 4. **WhatsApp** sai do número da própria loja via QR Code (Evolution API), não da API oficial da Meta.
 5. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:** PDV (balcão), Telefone, Cardápio Digital, Salão,
    Totem, iFood, 99Food ou Keeta (`orderOrigin()`).

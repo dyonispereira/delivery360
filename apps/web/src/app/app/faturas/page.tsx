@@ -6,7 +6,7 @@ import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dayLabel, INVOICE_STATUS, InvoiceOrders, monthLabel, type Invoice, type InvoiceDetail } from './invoice-parts';
 
-/** Dono: faturas mensais da comissão da Restora360 sobre as vendas que não passaram pelo Asaas. */
+/** Dono: faturas mensais da Restora360 (mensalidade e comissão das vendas online sem split). */
 export default function InvoicesPage() {
   const [data, setData] = useState<{ invoices: Invoice[]; blocked: boolean; blockAfterDays: number | null } | null>(null);
   const [open, setOpen] = useState<InvoiceDetail | null>(null);

@@ -174,7 +174,7 @@ export function paymentCondition(c: ContractData) {
     return [
       'Modalidade: mensal.',
       `Mensalidade: ${formatBRL(Math.max(0, c.monthlyCents - c.discountMonthlyCents))}. Implantação: ${setup}.`,
-      'A implantação e a 1ª mensalidade são pagas na assinatura deste contrato. As mensalidades seguintes vêm na fatura mensal da Restora360, junto com a comissão sobre as vendas, quando houver.',
+      'A implantação e a 1ª mensalidade são pagas na assinatura deste contrato. As mensalidades seguintes vêm na fatura mensal da Restora360, junto com a comissão sobre as vendas pagas online pelo site, quando houver.',
     ].join('\n');
   }
   const total = c.annualTotalCents ?? 0;
@@ -187,7 +187,7 @@ export function paymentCondition(c: ContractData) {
     `Valor do plano anual: ${formatBRL(total)}, que cobre 12 meses de uso a partir da confirmação do pagamento.`,
     `Implantação: ${setup} (cobrada à parte, sem o desconto anual).`,
     `Total a pagar na assinatura: ${formatBRL(total + setupNet)}.`,
-    'Durante os 12 meses pagos, a fatura mensal da Restora360 não cobra a mensalidade nem os módulos contratados aqui; cobra só a comissão sobre as vendas, quando houver, e módulos ligados depois. Ao fim do período, a mensalidade volta na fatura mensal.',
+    'Durante os 12 meses pagos, a fatura mensal da Restora360 não cobra a mensalidade nem os módulos contratados aqui; cobra só a comissão sobre as vendas pagas online pelo site, quando houver, e módulos ligados depois. Ao fim do período, a mensalidade volta na fatura mensal.',
   ].join('\n');
 }
 

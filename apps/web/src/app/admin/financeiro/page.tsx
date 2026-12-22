@@ -291,7 +291,7 @@ export default function PlatformFinancePage() {
           </table>
         </div>
         <p className="px-4 pb-4 text-xs text-zinc-500">
-          Split = comissão que o Asaas separou na hora da venda no site. Fatura = comissão das vendas sem split (balcão, dinheiro, maquininha, salão, totem no caixa e vendas no site em que o split não saiu), cobrada no fechamento do mês em Comissão. &quot;A faturar&quot; usa a taxa de hoje até o mês ser fechado.
+          Split = comissão que o Asaas separou na hora da venda no site. Fatura = comissão das vendas pagas no site em que o split não saiu, cobrada no fechamento do mês em Comissão. Balcão, salão, totem, dinheiro e maquininha não pagam comissão. &quot;A faturar&quot; usa a taxa de hoje até o mês ser fechado.
         </p>
       </section>
     </div>

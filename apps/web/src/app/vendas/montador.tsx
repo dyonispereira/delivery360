@@ -1,6 +1,6 @@
 'use client';
 
-import { annualQuote, bpsLabel, formatBRL, parseBRL, type BillingMode } from '@delivery360/shared';
+import { annualQuote, bpsLabel, commissionPitch, formatBRL, parseBRL, type BillingMode } from '@delivery360/shared';
 import { Badge } from '@/components/ui';
 import { BillingChoice, modeLabel } from './modalidade';
 import { PitchPanel } from './argumento';
@@ -54,7 +54,8 @@ export function previewOf(catalog: Catalog | null, sel: Selection) {
   const bps = annualBpsOf(sel);
   const annual = annualQuote(monthly, bps, setupNet);
   const closing = sel.mode === 'ANNUAL' ? annual.dueTodayCents : setupNet + Math.max(0, monthly - dm);
-  return { plan, extras, monthly, setup, setupNet, dm, ds, annual, bps, closing, empty: !plan && extras.length === 0 };
+  const commission = plan?.commission ?? catalog.defaultCommission;
+  return { plan, extras, commission, monthly, setup, setupNet, dm, ds, annual, bps, closing, empty: !plan && extras.length === 0 };
 }
 
 export type Preview = NonNullable<ReturnType<typeof previewOf>>;
@@ -142,7 +143,7 @@ export function Montador({ catalog, rules, sel, onChange }: {
 
       <section>
         <span className="label">Como apresentar</span>
-        <PitchPanel plan={plan} extras={preview.extras} />
+        <PitchPanel plan={plan} extras={preview.extras} commission={preview.commission} />
       </section>
 
       {preview.monthly > 0 && (
@@ -184,6 +185,7 @@ export function Montador({ catalog, rules, sel, onChange }: {
 /** Resumo do que o cliente paga (fica fixo ao lado no computador). */
 export function Resumo({ preview, mode }: { preview: Preview; mode: BillingMode }) {
   if (preview.empty) return <p className="text-sm text-zinc-500">Escolha um plano ou módulos para ver os valores.</p>;
+  const fee = commissionPitch(preview.commission);
   return (
     <div className="space-y-1 text-sm">
       <div className="flex justify-between gap-2"><span>Pacote</span><b className="text-right">{[preview.plan?.name, ...preview.extras.map((m) => m.name)].filter(Boolean).join(' + ')}</b></div>
@@ -207,6 +209,7 @@ export function Resumo({ preview, mode }: { preview: Preview; mode: BillingMode 
           <p className="text-xs text-zinc-500">Hoje: implantação + 1ª mensalidade. Da 2ª em diante, fatura mensal.</p>
         </>
       )}
+      <p className="text-xs text-zinc-500"><b>{fee.title}.</b> {fee.text}</p>
     </div>
   );
 }

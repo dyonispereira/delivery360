@@ -91,6 +91,9 @@ describe('Portal de vendas (e2e)', () => {
     // Cliente vê a proposta. O vendedor revisa os dados e coleta a assinatura.
     const view = (await http().get(`/public/sales/proposals/${token}`)).body;
     expect(view).toMatchObject({ restaurantName: 'Cantina Boa', status: 'SENT', closingCents: p.closingCents });
+    // A comissão (só no pago online) aparece para o cliente e para o vendedor com a mesma taxa.
+    expect(view.commission).toEqual(plan.commission);
+    expect(catalog.defaultCommission).toMatchObject({ bps: expect.any(Number), fixedCents: expect.any(Number) });
     expect((await http().post(`/public/sales/proposals/${token}/fake-pay`)).status).toBe(400); // antes de assinar
     const path = `/sales/proposals/${p.id}/contract`;
     const review = await as(sellerToken).post(`${path}/review`).send(customer);

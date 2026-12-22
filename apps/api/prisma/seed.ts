@@ -15,7 +15,7 @@ const prisma = new PrismaClient();
  */
 /** Preço avulso inicial de cada módulo (só na criação; depois quem manda é o admin). */
 const MODULE_PRICES: Record<ModuleCode, number> = {
-  cardapio: 14900,
+  cardapio: 9990,
   pdv: 7900,
   salao: 6900,
   entregas: 5900,
@@ -30,7 +30,7 @@ const SORT: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao', 't
 
 const ALL_SYSTEM: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao'];
 const PLANS: { name: string; description: string; monthlyCents: number; highlight?: boolean; modules: ModuleCode[] }[] = [
-  { name: 'Cardápio Digital', description: 'Para vender online com a sua cara.', monthlyCents: 14900, modules: ['cardapio'] },
+  { name: 'Cardápio Digital', description: 'Para vender online com a sua cara.', monthlyCents: 9990, modules: ['cardapio'] },
   { name: 'Essencial', description: 'A operação inteira num lugar.', monthlyCents: 28900, modules: ['cardapio', 'pdv', 'salao', 'entregas'] },
   { name: 'Gestão 360', description: 'Para quem quer enxergar o lucro.', monthlyCents: 48900, highlight: true, modules: ALL_SYSTEM },
   {
