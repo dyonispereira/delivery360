@@ -250,6 +250,7 @@ export class PdvService {
     const discountCents = dto.discountCents ?? 0;
     if (discountCents > priced.subtotalCents) throw new BadRequestException('O desconto passa do valor dos itens.');
     const totalCents = priced.subtotalCents - discountCents;
+    if (totalCents === 0 && dto.receipt === 'NFCE') throw new BadRequestException('Venda sem valor (cortesia) não tem NFC-e. Use o cupom não fiscal.');
     let settled;
     try {
       settled = settlePayments(totalCents, dto.payments);
@@ -431,11 +432,15 @@ export class PdvService {
     if (await this.prisma.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) {
       throw new ConflictException('Este fiado já tem pagamento recebido. Não dá para cancelar a venda.');
     }
+    // Confere a gaveta antes de mexer na nota: a NFC-e cancelada não volta.
+    await this.prisma.$transaction((tx) => this.oldCashRefund(tx, tenantId, order));
     // A nota primeiro: se a SEFAZ não deixar (passou de 30 min), a venda continua de pé.
     await this.fiscal.cancel(tenantId, userId, orderId, reason);
     // Depois o cartão: se o Mercado Pago não devolver, a venda continua e o gerente tenta de novo.
     if (refundCard) await this.point.refundOrder(tenantId, userId, orderId);
+    const name = await this.userName(userId);
     await this.prisma.$transaction(async (tx) => {
+      const refund = await this.oldCashRefund(tx, tenantId, order);
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: 'CANCELLED' } });
       if (!count) throw new ConflictException('A venda acabou de mudar em outra tela. Confira e tente de novo.');
       await tx.orderStatusHistory.create({ data: { orderId, status: 'CANCELLED', userId, note: reason.trim() } });
@@ -443,9 +448,31 @@ export class PdvService {
       await tx.fiadoCharge.updateMany({ where: { orderId, paidCents: 0, status: 'OPEN' }, data: { status: 'CANCELLED' } });
       if (await tx.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) throw new ConflictException('Este fiado acabou de receber um pagamento. Não dá para cancelar a venda.');
       await this.events.publish(tenantId, 'pedido.cancelado', { orderId, from: order.status, to: 'CANCELLED', totalCents: order.totalCents }, tx);
+      if (refund) {
+        await tx.cashMovement.create({
+          data: { tenantId, sessionId: refund.sessionId, kind: 'SANGRIA', amountCents: refund.cents, reason: `Devolução da venda #${order.number} (de um caixa já fechado)`, userId, userName: name },
+        });
+      }
       await refundOrderPoints(tx, orderId);
       await this.audit.log({ tenantId, userId, action: 'pdv.cancel', entity: 'order', entityId: orderId, before: { status: order.status }, after: { reason } }, tx);
     });
     return { ok: true };
+  }
+
+  /**
+   * Venda em dinheiro de um caixa que já fechou: o resumo antigo está congelado, então a devolução sai da gaveta
+   * de hoje como sangria. Venda do caixa aberto não precisa (sai sozinha do resumo dele). null = nada a tirar.
+   */
+  private async oldCashRefund(tx: Prisma.TransactionClient, tenantId: string, order: { id: string; number: number }) {
+    const session = await this.lockOpenIfAny(tx, tenantId);
+    if (!session) return null;
+    const { _sum } = await tx.counterPayment.aggregate({ where: { orderId: order.id, method: CASH, sessionId: { not: session.id } }, _sum: { amountCents: true } });
+    const cents = _sum.amountCents ?? 0;
+    if (cents <= 0) return null;
+    const drawer = await this.expectedCash(tx, session);
+    if (cents > drawer) {
+      throw new ConflictException(`A venda #${order.number} foi paga em dinheiro num caixa já fechado, e a gaveta de hoje deveria ter só ${brl(drawer)}. Coloque dinheiro no caixa (suprimento) antes de devolver ${brl(cents)}.`);
+    }
+    return { sessionId: session.id, cents };
   }
 }

@@ -197,7 +197,9 @@ export class SalaoService {
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
       // Uma conta aberta por mesa (open_key único): dois garçons ao mesmo tempo caem na mesma conta.
-      let tab = await tx.tableTab.findUnique({ where: { openKey: table.id } });
+      // A trava é a mesma do fechamento: se o caixa está fechando a conta agora, a rodada espera e cai numa conta nova.
+      const [open] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM table_tabs WHERE open_key = ${table.id}::uuid FOR UPDATE`;
+      let tab = open ? await tx.tableTab.findUniqueOrThrow({ where: { id: open.id } }) : null;
       if (!tab) {
         tab = await tx.tableTab.create({
           data: { tenantId, tableId: table.id, tableName: table.name, openKey: table.id, people: dto.people ?? null, openedById: userId, waiterId: userId, waiterName },

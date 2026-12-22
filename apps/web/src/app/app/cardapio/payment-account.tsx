@@ -22,6 +22,7 @@ interface AccountStatus {
   commission?: { active: boolean; label: string };
   /** O Asaas recusou o split na última venda: a comissão vai para a fatura mensal até habilitar. */
   pixBlockedAt?: string | null;
+  accessDeniedAt?: string | null;
   splitBlocked?: { at: string; message: string | null } | null;
 }
 
@@ -76,7 +77,9 @@ export function PaymentAccount({ canConnect, tenantId, team = false }: { canConn
             &quot;Cartão de crédito (online)&quot; nas formas de pagamento da loja.
           </p>
         </div>
-        {status.connected ? (
+        {status.connected && status.accessDeniedAt ? (
+          <Badge tone="red">{gateway} sem acesso</Badge>
+        ) : status.connected ? (
           <Badge tone="green">{gateway} conectado{status.sandbox ? ' (sandbox)' : ''}</Badge>
         ) : (
           <Badge tone="amber">Não conectado</Badge>
@@ -119,6 +122,14 @@ export function PaymentAccount({ canConnect, tenantId, team = false }: { canConn
         <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
           <strong>Os clientes não estão conseguindo pagar com Pix.</strong> O Mercado Pago recusou porque falta chave Pix ou a verificação de identidade na
           conta da loja. Abra o aplicativo do Mercado Pago, cadastre a chave Pix e termine a verificação. Este aviso some no próximo Pix que der certo.
+        </div>
+      )}
+
+      {status.connected && status.accessDeniedAt && (
+        <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+          <strong>Pix e cartão pelo site estão parados.</strong> O {gateway} não aceita mais o acesso desta loja desde{' '}
+          {new Date(status.accessDeniedAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}. Clique em
+          &quot;Trocar conta&quot; e conecte de novo a mesma conta. Este aviso some quando o acesso voltar.
         </div>
       )}
 

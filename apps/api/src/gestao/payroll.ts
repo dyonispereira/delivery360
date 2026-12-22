@@ -80,6 +80,17 @@ export function daysInMonth(month: string, start: string, end: string): number {
   return Number(b.slice(8)) - Number(a.slice(8)) + 1;
 }
 
+/** Dias de falta no mês. O mesmo dia lançado duas vezes conta uma vez só. */
+export function unjustifiedDays(month: string, absences: { kind: AbsenceKind; startDate: string; endDate: string }[]): number {
+  const faltas = absences.filter((a) => a.kind === 'FALTA');
+  let count = 0;
+  for (let d = 1; d <= monthDays(month); d++) {
+    const day = `${month}-${String(d).padStart(2, '0')}`;
+    if (faltas.some((a) => a.startDate <= day && a.endDate >= day)) count++;
+  }
+  return count;
+}
+
 const bps = (v: number, b: number) => Math.round((v * b) / 10_000);
 
 export function calcPayroll(
@@ -100,7 +111,7 @@ export function calcPayroll(
   // Falta sem justificativa desconta 1/30 do salário por dia (CLT e estágio; PJ e diarista não).
   const discountsAbsence = e.type === 'CLT' || e.type === 'ESTAGIO';
   const absenceDays = discountsAbsence
-    ? Math.min(days, absences.filter((a) => a.kind === 'FALTA').reduce((t, a) => t + daysInMonth(month, a.startDate, a.endDate), 0))
+    ? Math.min(days, unjustifiedDays(month, absences))
     : 0;
   const absenceCents = Math.round((e.salaryCents * absenceDays) / COMMERCIAL_MONTH);
 

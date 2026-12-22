@@ -14,6 +14,7 @@ type Db = Prisma.TransactionClient | PrismaService;
 
 /** A SEFAZ só aceita cancelar a NFC-e até 30 minutos depois da autorização (na maioria dos estados). */
 export const CANCEL_WINDOW_MIN = 30;
+const EMIT_IN_FLIGHT_MS = 60_000;
 
 const ORDER_INCLUDE = {
   items: { include: { options: true } },
@@ -277,6 +278,7 @@ export class FiscalService {
    * não trava o pedido: devolve 'EXPIRED' (a nota continua valendo e a devolução é com o contador).
    */
   async cancelForOrder(tenantId: string, userId: string, orderId: string, reason: string): Promise<'NONE' | 'CANCELLED' | 'EXPIRED'> {
+    await this.settleProcessing(tenantId, orderId);
     const doc = await this.prisma.fiscalDocument.findFirst({ where: { tenantId, orderId, status: 'AUTHORIZED' }, select: { authorizedAt: true, createdAt: true } });
     if (!doc) return 'NONE';
     if ((Date.now() - (doc.authorizedAt ?? doc.createdAt).getTime()) / 60_000 > CANCEL_WINDOW_MIN) return 'EXPIRED';
@@ -284,7 +286,28 @@ export class FiscalService {
     return 'CANCELLED';
   }
 
+  /**
+   * Antes de cancelar um pedido com a nota "em processamento": a resposta da emissão pode ter se perdido com a nota
+   * já autorizada. Pergunta ao emissor; sem resposta, não deixa cancelar enquanto ainda dá para cancelar a nota.
+   */
+  private async settleProcessing(tenantId: string, orderId: string) {
+    const doc = await this.prisma.fiscalDocument.findFirst({ where: { tenantId, orderId, status: 'PROCESSING' } });
+    if (!doc) return;
+    const now = await this.refresh(tenantId, doc.id);
+    // A emissão espera até 30 s pela resposta: nota recente que o emissor "não conhece" pode estar chegando lá agora.
+    if (!now && Date.now() - doc.createdAt.getTime() > EMIT_IN_FLIGHT_MS) {
+      // O emissor nunca recebeu a nota: não há o que cancelar lá.
+      await this.prisma.fiscalDocument.updateMany({ where: { id: doc.id, status: 'PROCESSING' }, data: { status: 'REJECTED', message: 'A nota não chegou ao emissor e o pedido foi cancelado.' } });
+      return;
+    }
+    const minutes = (Date.now() - doc.createdAt.getTime()) / 60_000;
+    if ((!now || now.status === 'PROCESSING') && minutes <= CANCEL_WINDOW_MIN) {
+      throw new ConflictException('A NFC-e deste pedido ainda está em processamento no emissor. Espere um pouco e cancele de novo, para a nota não ficar valendo.');
+    }
+  }
+
   async cancel(tenantId: string, userId: string, orderId: string, reason: string, db: Db = this.prisma) {
+    await this.settleProcessing(tenantId, orderId);
     const doc = await db.fiscalDocument.findFirst({ where: { tenantId, orderId, status: 'AUTHORIZED' } });
     if (!doc) return null;
     const minutes = (Date.now() - (doc.authorizedAt ?? doc.createdAt).getTime()) / 60_000;

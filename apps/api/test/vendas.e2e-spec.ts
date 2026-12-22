@@ -155,7 +155,8 @@ describe('Portal de vendas (e2e)', () => {
 
   describe('anual à vista', () => {
     const asaas: { method: string; url: string; body?: Record<string, unknown> }[] = [];
-    const payments = new Map<string, { id: string; value: number; status: string; externalReference: string; invoiceUrl: string }>();
+    const payments = new Map<string, { id: string; value: number; status: string; externalReference: string; invoiceUrl: string; deleted?: boolean }>();
+    let deleteFails = false;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     let n = 0;
     const person = (k: string) => ({
@@ -186,6 +187,11 @@ describe('Portal de vendas (e2e)', () => {
           const pay = payments.get(path.split('/')[2])!;
           pay.status = 'CONFIRMED';
           json = pay;
+        } else if (init.method === 'DELETE') {
+          const pay = payments.get(path.split('/')[2])!;
+          if (deleteFails) return { ok: false, status: 503, text: async () => '{}' };
+          pay.deleted = true;
+          json = { deleted: true };
         } else if (path.startsWith('/payments/')) json = payments.get(path.split('/')[2]);
         return { ok: true, status: 200, text: async () => JSON.stringify(json) };
       };
@@ -330,6 +336,71 @@ describe('Portal de vendas (e2e)', () => {
       const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
       expect(p.billingMode).toBe('MONTHLY');
       expect(p.closingCents).toBe(p.monthlyCents + p.setupCents);
+    });
+
+    describe('cobrança vencida e duas propostas do mesmo cliente', () => {
+      const newLead = async (restaurantName: string, phone: string) => (await as(sellerToken).post('/sales/leads').send({ restaurantName, contactName: 'Rita', phone })).body.id as string;
+      const signedWithPix = async (leadId: string, data: typeof customer) => {
+        const { plan } = await catalogPick();
+        const p = (await as(sellerToken).post(`/sales/leads/${leadId}/proposals`).send({ planId: plan.id, moduleCodes: [], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
+        await sign(p.id, data);
+        const token = p.link.split('/proposta/')[1] as string;
+        const pix = await http().get(`/public/sales/proposals/${token}/pix`);
+        const charge = await prisma.salesCharge.findFirst({ where: { proposalId: p.id } });
+        return { id: p.id as string, token, pix, charge };
+      };
+      const cancel = (id: string) => as(sellerToken).post(`/sales/proposals/${id}/cancel`);
+      const paid = async (paymentId: string) => {
+        payments.get(paymentId)!.status = 'RECEIVED';
+        await app.get(VendasService).onAsaasPayment(paymentId);
+      };
+      const unmatched = (id: string) => prisma.auditLog.count({ where: { action: 'sales.payment_unmatched', entityId: id } });
+
+      it('cancelar proposta vencida apaga a cobrança no Asaas; se não der, a proposta fica; se já pagou, vira venda', async () => {
+        const a = await signedWithPix(await newLead('Vencida', '65999990011'), person('venc'));
+        const pay = payments.get(a.charge!.asaasPaymentId!)!;
+        pay.status = 'OVERDUE';
+        await app.get(VendasService).onAsaasPayment(pay.id);
+        deleteFails = true;
+        expect((await cancel(a.id)).status).toBe(400);
+        expect((await prisma.proposal.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('SIGNED');
+        deleteFails = false;
+        expect((await cancel(a.id)).status).toBe(200);
+        expect(pay.deleted).toBe(true);
+        // Pagamento que mesmo assim entrar numa cobrança cancelada fica registrado uma vez.
+        await paid(pay.id);
+        await paid(pay.id);
+        expect(await unmatched(a.charge!.id)).toBe(1);
+
+        const leadId = await newLead('Pagou antes', '65999990013');
+        const b = await signedWithPix(leadId, person('pagou'));
+        payments.get(b.charge!.asaasPaymentId!)!.status = 'RECEIVED';
+        expect((await cancel(b.id)).status).toBe(409);
+        expect((await prisma.proposal.findUniqueOrThrow({ where: { id: b.id } })).status).toBe('PAID');
+        expect((await prisma.lead.findUniqueOrThrow({ where: { id: leadId } })).tenantId).toBeTruthy();
+      });
+
+      it('pagou uma proposta: a cobrança da outra é apagada e não dá para pagar de novo', async () => {
+        const leadId = await newLead('Dupla', '65999990012');
+        const data = person('dupla');
+        const a = await signedWithPix(leadId, data);
+        const b = await signedWithPix(leadId, data);
+        await paid(a.charge!.asaasPaymentId!);
+        expect(payments.get(b.charge!.asaasPaymentId!)!.deleted).toBe(true);
+        expect((await prisma.salesCharge.findUniqueOrThrow({ where: { id: b.charge!.id } })).status).toBe('CANCELLED');
+        expect((await http().get(`/public/sales/proposals/${b.token}/pix`)).status).toBe(409);
+        expect(await prisma.tenant.count({ where: { cnpj: data.cnpj } })).toBe(1);
+      });
+
+      it('as duas pagas ao mesmo tempo: um restaurante só e o segundo pagamento fica para devolver', async () => {
+        const leadId = await newLead('Juntas', '65999990014');
+        const data = person('juntas');
+        const both = [await signedWithPix(leadId, data), await signedWithPix(leadId, data)];
+        for (const x of both) payments.get(x.charge!.asaasPaymentId!)!.status = 'RECEIVED';
+        await Promise.all(both.map((x) => app.get(VendasService).onAsaasPayment(x.charge!.asaasPaymentId!)));
+        expect(await prisma.tenant.count({ where: { cnpj: data.cnpj } })).toBe(1);
+        expect((await unmatched(both[0].charge!.id)) + (await unmatched(both[1].charge!.id))).toBe(1);
+      });
     });
 
     describe('visitas e montador central', () => {

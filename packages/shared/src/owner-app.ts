@@ -39,6 +39,8 @@ export interface OwnerAlertFacts {
   /** Chamadas de motoboy que ninguém aceitou. */
   pendingCalls: number;
   whatsappDown: boolean;
+  /** O gateway (Asaas ou Mercado Pago) recusou o acesso à conta da loja. */
+  paymentDown?: boolean;
   /** Caixa aberto desde outro dia. */
   staleCash: boolean;
   cancelled: { orders: number; cents: number };
@@ -98,6 +100,9 @@ export function ownerAlerts(f: OwnerAlertFacts): OwnerAlert[] {
   }
   if (f.pendingCalls) {
     out.push({ key: 'chamada', level: 'URGENTE', title: 'Nenhum motoboy aceitou a corrida', text: `${plural(f.pendingCalls, 'chamada parada', 'chamadas paradas')}. Reenvie ou aumente o valor.`, href: '/app/motoboy' });
+  }
+  if (f.paymentDown) {
+    out.push({ key: 'pagamento', level: 'URGENTE', title: 'Pix e cartão do site parados', text: 'A conta de pagamento não aceita mais o acesso. Conecte de novo.', href: '/app/cardapio?aba=loja' });
   }
   if (f.whatsappDown) {
     out.push({ key: 'whatsapp', level: 'URGENTE', title: 'WhatsApp da loja desconectado', text: 'Os clientes não recebem os avisos do pedido. Leia o QR Code de novo.', href: '/app/cardapio?aba=loja' });

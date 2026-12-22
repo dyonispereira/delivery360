@@ -511,4 +511,15 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     }
   });
 
+  it('motoboy com entrega em aberto não pode ser desativado; depois de concluir, pode', async () => {
+    const id = (await owner().post('/entregas/couriers').send({ name: 'Saída Moto', phone: '(11) 91111-7777', feeCents: 700 })).body.id;
+    const o = await readyOrder();
+    await sendOut(id, [o.id]);
+    const off = () => owner().patch(`/entregas/couriers/${id}`).send({ active: false });
+    const no = await off();
+    expect([no.status, no.body.message]).toEqual([409, expect.stringContaining('Saída Moto ainda está com o pedido #')]);
+    await staff().post(`/entregas/orders/${o.id}/remove-from-batch`);
+    await staff().patch(`/cardapio/orders/${o.id}/status`).send({ status: 'CANCELLED', note: 'Cliente desistiu' });
+    expect((await off()).body).toMatchObject({ active: false });
+  });
 });

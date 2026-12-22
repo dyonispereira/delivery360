@@ -17,7 +17,7 @@ import {
   isBotCancel,
   isBotDone,
   isBotNo,
-  isBotYes,
+  isBareQuantity, isBotYes,
   looksLikeBotOrder,
   maskBotNumbers,
   matchBotZones,
@@ -304,7 +304,7 @@ class Conversation {
         if (!cut.items.length) this.d.itemsDone = false;
         return this.next();
       }
-      if (step !== 'MAIS' && looksLikeBotOrder(this.text)) {
+      if (step !== 'MAIS' && looksLikeBotOrder(this.text) && !this.answersStep(step, wholeOrder)) {
         const before = JSON.stringify(this.d.items);
         const answer = await this.readItems();
         if (answer) this.notes.push(answer);
@@ -313,6 +313,14 @@ class Conversation {
       }
     }
     return this.answer(step);
+  }
+
+  /** "1 sim", "1 - Entrega", "45 B" e "1 de Maio" respondem a pergunta da vez; não são um item novo. */
+  private answersStep(step: Step, wholeOrder: () => boolean) {
+    if (!isBareQuantity(this.text) || wholeOrder()) return false;
+    if (step === 'CONFIRMAR') return isBotYes(this.text) || isBotNo(this.text);
+    if (step === 'TIPO') return /^[12] (?:(?:para|pra|quero) )?(?:entreg|deliver|em casa|retir|busc|balcao)/.test(botPlain(this.text));
+    return true;
   }
 
   /** Primeira mensagem: só vira pedido se tiver item do cardápio (ou o cliente disser que quer pedir). */

@@ -741,7 +741,8 @@ export class CloseCashDto {
 
 export class PdvPaymentDto {
   @IsIn(['CASH', 'PIX', 'DEBIT', 'CREDIT', 'FIADO']) key: 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT' | 'FIADO';
-  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  /** Zero só na cortesia (desconto de 100%); nas outras vendas a conferência dos pagamentos recusa. */
+  @IsInt() @Min(0) @Max(MAX_CENTS) amountCents: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) receivedCents?: number;
   @IsOptional() @IsString() @MaxLength(40) label?: string;
 }

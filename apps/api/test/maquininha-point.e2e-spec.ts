@@ -167,6 +167,8 @@ describe('Maquininha Point no PDV (e2e)', () => {
   it('cancelar com a cobrança já na tela da máquina espera a confirmação', async () => {
     const c = await charge();
     mp.set(mp.last().id, 'at_terminal');
+    // Com cartão na máquina, a conta não sai: o pagamento ficaria sem confirmação.
+    expect((await http().delete('/cardapio/payments/account').set('Authorization', `Bearer ${ownerToken}`).set('x-tenant-id', tenantId)).status).toBe(409);
     expect((await staff().post(`${C}/${c.body.id}/cancelar`).send({})).body.status).toBe('PENDING');
     mp.set(mp.last().id, 'canceled');
     await notify(mp.last().id);
