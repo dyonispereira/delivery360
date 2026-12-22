@@ -88,7 +88,7 @@ export class SalesSettingsDto {
   @IsOptional() @IsInt() @Min(0) @Max(9_000) annualAdminMaxBps?: number;
 }
 
-class CardDto {
+export class CardDto {
   @IsString() @Length(2, 80) holderName: string;
   @IsString() @Matches(/^\d{13,19}$/) number: string;
   @IsString() @Matches(/^\d{2}$/) expiryMonth: string;

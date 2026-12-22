@@ -49,3 +49,4 @@ export * from './multi-store-network';
 export * from './sponsor-report';
 export * from './owner-app';
 export * from './courier-settlement';
+export * from './free-plan';

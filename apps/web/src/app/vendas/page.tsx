@@ -181,7 +181,7 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
                 </div>
                 <div className="mt-0.5 text-xs text-zinc-500">
                   {l.contactName} · {l.city ?? 'sem cidade'}
-                  {l.lastProposal && l.lastProposal.status !== 'CANCELLED' ? ` · ${formatBRL(l.lastProposal.monthlyCents - l.lastProposal.discountMonthlyCents)}/mês` : ''}
+                  {l.lastProposal && l.lastProposal.status !== 'CANCELLED' && l.lastProposal.monthlyCents > 0 ? ` · ${formatBRL(l.lastProposal.monthlyCents - l.lastProposal.discountMonthlyCents)}/mês` : ''}
                   {isAdmin ? ` · ${l.seller.name}` : ''}
                 </div>
               </button>
@@ -320,12 +320,12 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
                 <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
                 {p.billingMode === 'ANNUAL' && p.annual
                   ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
-                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
+                  : p.closingCents === 0 ? 'grátis, nada a pagar na assinatura' : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
                 {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
                 {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
               </p>
               {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
-                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
+                <ContractActions free={p.closingCents === 0} key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
                   emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
                   defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
               )}

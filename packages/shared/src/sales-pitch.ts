@@ -16,6 +16,18 @@ export interface SalesPitch {
 }
 
 export const PLAN_PITCH_DEFAULTS: Record<string, SalesPitch> = {
+  'Cardápio Digital Grátis': {
+    pitch:
+      'Para começar a vender pelo próprio site sem mensalidade. A loja usa o cardápio digital completo e só paga a comissão do que for vendido online. Quando os pedidos crescerem, ela libera o uso sem limite.',
+    results: [
+      'Começar hoje sem compromisso de mensalidade.',
+      'Cardápio com a marca do restaurante, link na bio, WhatsApp e QR Code.',
+      'Pagou na entrega, em dinheiro ou maquininha: não tem comissão.',
+      'O painel mostra quantos pedidos grátis já foram usados e avisa antes do limite.',
+      'Quem já sabe que vai vender mais economiza fechando os doze meses à vista.',
+    ],
+    hook: 'Quantos pedidos por mês vocês recebem hoje fora dos aplicativos?',
+  },
   'Cardápio Digital': {
     pitch:
       'Seu restaurante vendendo pelo próprio site, com a sua marca, sem pagar comissão de aplicativo em cada pedido. O cliente pede pelo celular, paga no Pix ou cartão e o pedido cai direto na cozinha.',

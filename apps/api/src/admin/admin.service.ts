@@ -75,6 +75,8 @@ export class AdminService {
           description: p.description,
           monthlyCents: p.monthlyCents,
           setupCents: p.setupCents,
+          freeOrdersPerMonth: p.freeOrdersPerMonth,
+          overLimitCents: p.overLimitCents,
           highlight: p.highlight,
           modules: p.modules,
           commissionBps: p.commissionBps,
@@ -101,6 +103,8 @@ export class AdminService {
       description: p.description,
       monthlyCents: p.monthlyCents,
       setupCents: p.setupCents,
+      freeOrdersPerMonth: p.freeOrdersPerMonth,
+      overLimitCents: p.overLimitCents,
       commissionBps: p.commissionBps,
       commissionFixedCents: p.commissionFixedCents,
       sortOrder: p.sortOrder,
@@ -112,11 +116,16 @@ export class AdminService {
   }
 
   private planData(dto: PlanDto) {
+    const free = dto.freeOrdersPerMonth ?? null;
+    if (free && dto.monthlyCents > 0) throw new BadRequestException('Plano com pedidos grátis não tem mensalidade: deixe a mensalidade em zero.');
+    if (free && (dto.overLimitCents ?? 0) < 500) throw new BadRequestException('Informe quanto a loja paga por mês depois do limite (mínimo R$ 5,00).');
     return {
       name: dto.name.trim(),
       description: dto.description?.trim() || null,
       monthlyCents: dto.monthlyCents,
       setupCents: dto.setupCents ?? 0,
+      freeOrdersPerMonth: free,
+      overLimitCents: free ? (dto.overLimitCents ?? 0) : 0,
       commissionBps: dto.commissionBps ?? null,
       commissionFixedCents: dto.commissionFixedCents ?? null,
       sortOrder: dto.sortOrder ?? 0,

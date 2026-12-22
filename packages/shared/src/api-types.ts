@@ -53,6 +53,9 @@ export interface PlanSummary {
   monthlyCents: number;
   /** Implantação, cobrada no fechamento da venda. */
   setupCents: number;
+  /** Plano grátis: pedidos do cardápio digital por mês sem mensalidade (null = sem limite) e o preço de 1 mês depois disso. */
+  freeOrdersPerMonth: number | null;
+  overLimitCents: number;
   /** Comissão própria do plano; null nos dois = usa o padrão da rede. */
   commissionBps: number | null;
   commissionFixedCents: number | null;

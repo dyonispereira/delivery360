@@ -14,6 +14,7 @@ import type { OrderStatus } from '@prisma/client';
 import { isStaleCash } from '../cardapio/pdv.service';
 import { releaseAt } from '../cardapio/schedule';
 import { localDate, toDbDate } from '../gestao/chart';
+import { FreePlanService } from '../comissao/free-plan.service';
 import { GestaoService } from '../gestao/gestao.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -29,6 +30,7 @@ export class DonoService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gestao: GestaoService,
+    private readonly freePlan: FreePlanService,
   ) {}
 
   async summary(tenantId: string, modules: ModuleCode[], now = new Date()): Promise<OwnerSummary> {
@@ -38,7 +40,7 @@ export class DonoService {
     const hasGestao = modules.includes('gestao');
     const weekAgo = new Date(start.getTime() - 7 * DAY_MS);
 
-    const [tenant, sales, open, cancelled, lowRatings, pendingCalls, whatsapp, cash, stock, payables, invoice, margin, marginYesterday, completed] = await Promise.all([
+    const [tenant, sales, open, cancelled, lowRatings, pendingCalls, whatsapp, cash, stock, payables, invoice, margin, marginYesterday, completed, freePlan] = await Promise.all([
       this.prisma.tenant.findUniqueOrThrow({
         where: { id: tenantId },
         select: { name: true, store: { select: { estimatedMinutes: true, timezone: true, city: true } } },
@@ -74,10 +76,11 @@ export class DonoService {
             select: { amountCents: true, dueDate: true },
           })
         : [],
-      this.prisma.commissionInvoice.findFirst({ where: { tenantId, status: 'OPEN', dueDate: { lt: toDbDate(today) } }, select: { id: true } }),
+      this.prisma.commissionInvoice.findFirst({ where: { tenantId, status: 'OPEN', kind: 'MONTHLY', dueDate: { lt: toDbDate(today) } }, select: { id: true } }),
       hasGestao ? this.gestao.productsMargin(tenantId, today, today) : null,
       hasGestao ? this.gestao.productsMargin(tenantId, yesterday, yesterday) : null,
       this.prisma.order.count({ where: { tenantId, status: 'COMPLETED', createdAt: { gte: start } } }),
+      this.freePlan.status(tenantId),
     ]);
 
     const sum = (list: { totalCents: number }[]) => list.reduce((t, o) => t + o.totalCents, 0);
@@ -157,6 +160,7 @@ export class DonoService {
         lowStock: stock.filter((s) => stockAlert(s)).map((s) => s.name),
         payables: { overdueCount: overdue.count, overdueCents: overdue.cents, todayCount: dueToday.count, todayCents: dueToday.cents },
         platformInvoiceOverdue: !!invoice,
+        freePlan,
         missingCost: margin?.missingCost.length ?? 0,
       }),
     };

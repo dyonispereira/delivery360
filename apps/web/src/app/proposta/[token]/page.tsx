@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { bpsLabel, commissionPitch, formatBRL, type BillingMode, type CommissionRate } from '@delivery360/shared';
+import { bpsLabel, commissionPitch, formatBRL, freePlanRule, type BillingMode, type CommissionRate } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
@@ -14,7 +14,7 @@ interface View {
   status: 'DRAFT' | 'SENT' | 'SIGNING' | 'SIGNED' | 'PAID' | 'CANCELLED';
   expired: boolean;
   validUntil: string | null;
-  items: { kind: 'plan' | 'module'; name: string; monthlyCents: number; setupCents: number }[];
+  items: { kind: 'plan' | 'module'; name: string; monthlyCents: number; setupCents: number; free?: { orders: number; monthCents: number; annualBps: number } }[];
   monthlyCents: number;
   setupCents: number;
   discountMonthlyCents: number;
@@ -95,7 +95,11 @@ export default function PropostaPage() {
 
   if (!view) return <div className="mx-auto max-w-lg p-6">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
 
-  const step = view.status === 'PAID' ? 3 : view.status === 'SIGNED' ? 2 : view.status === 'SIGNING' ? 1 : 0;
+  const free = view.items.find((i) => i.free)?.free ?? null;
+  /** Nada a pagar: fecha na assinatura. */
+  const noCharge = view.closingCents === 0;
+  const steps = noCharge ? STEPS.filter((s) => s !== 'Pagamento') : STEPS;
+  const step = noCharge ? (view.status === 'PAID' ? 2 : view.status === 'SENT' ? 0 : 1) : view.status === 'PAID' ? 3 : view.status === 'SIGNED' ? 2 : view.status === 'SIGNING' ? 1 : 0;
   const monthlyNet = Math.max(0, view.monthlyCents - view.discountMonthlyCents);
   const setupNet = Math.max(0, view.setupCents - view.discountSetupCents);
   const fee = view.commission ? commissionPitch(view.commission) : null;
@@ -111,7 +115,7 @@ export default function PropostaPage() {
       </header>
       <main className="mx-auto max-w-2xl space-y-4 p-4">
         <ol className="flex gap-2 text-xs">
-          {STEPS.map((s, i) => (
+          {steps.map((s, i) => (
             <li key={s} className={`flex-1 truncate rounded-full px-1 py-1 text-center ${i <= step ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-500'}`}>{i + 1}. {s}</li>
           ))}
         </ol>
@@ -122,7 +126,7 @@ export default function PropostaPage() {
             {view.items.map((i) => (
               <li key={i.name} className="flex justify-between py-1.5">
                 <span>{i.kind === 'plan' ? 'Plano' : 'Módulo'} <b>{i.name}</b></span>
-                <span>{formatBRL(i.monthlyCents)}/mês{i.setupCents ? ` + ${formatBRL(i.setupCents)}` : ''}</span>
+                <span>{i.free ? `Grátis até ${i.free.orders} pedidos/mês` : `${formatBRL(i.monthlyCents)}/mês`}{i.setupCents ? ` + ${formatBRL(i.setupCents)}` : ''}</span>
               </li>
             ))}
           </ul>
@@ -144,6 +148,11 @@ export default function PropostaPage() {
                 <p className="text-xs text-zinc-500">Pagamento único, por Pix ou cartão em uma vez. Cobre 12 meses de uso: nesse período não vem mensalidade do pacote contratado.</p>
               </div>
             </div>
+          ) : noCharge ? (
+            <div className="space-y-1 rounded bg-zinc-50 p-3 text-sm">
+              <div className="flex justify-between"><span>Mensalidade</span><b>Grátis</b></div>
+              <div className="flex justify-between border-t border-zinc-200 pt-1 text-base"><span>Hoje você paga</span><b>{formatBRL(0)}</b></div>
+            </div>
           ) : (
             <div className="space-y-1 rounded bg-zinc-50 p-3 text-sm">
               <div className="flex justify-between"><span>Modalidade</span><b>Mensal</b></div>
@@ -153,6 +162,12 @@ export default function PropostaPage() {
               <div className="flex justify-between"><span>Implantação (uma vez)</span><b>{formatBRL(setupNet)}</b></div>
               <div className="flex justify-between border-t border-zinc-200 pt-1 text-base"><span>Hoje você paga</span><b>{formatBRL(view.closingCents)}</b></div>
               <p className="text-xs text-zinc-500">Implantação + 1ª mensalidade. As próximas mensalidades vêm na fatura mensal da Restora360.</p>
+            </div>
+          )}
+          {free && (
+            <div className="space-y-1 rounded-xl bg-orange-50 p-3 text-sm text-orange-950 ring-1 ring-orange-200">
+              <p><b>Como funciona o grátis.</b> {freePlanRule(free.orders, free.monthCents, free.annualBps)}</p>
+              <p>Contam só os pedidos de entrega e retirada do cardápio digital. No limite, a cobrança aparece no painel e, até o pagamento, o cardápio digital não recebe pedidos novos. O painel avisa antes.</p>
             </div>
           )}
           {fee && (
@@ -169,7 +184,7 @@ export default function PropostaPage() {
         ) : view.status === 'SENT' || view.status === 'SIGNING' ? (
           <section className="card space-y-2 text-sm">
             <h2 className="font-semibold">Aguardando assinatura presencial</h2>
-            <p>Revise e assine o contrato com {view.seller}. Depois, o pagamento será liberado nesta página.</p>
+            <p>Revise e assine o contrato com {view.seller}. {noCharge ? 'Não há nada a pagar: o acesso é criado na assinatura.' : 'Depois, o pagamento será liberado nesta página.'}</p>
           </section>
         ) : view.status === 'SIGNED' ? (
           <section className="card space-y-3">
@@ -215,7 +230,7 @@ export default function PropostaPage() {
         ) : view.status === 'PAID' ? (
           <section className="card space-y-2 text-sm">
             <h2 className="text-lg font-semibold text-green-700">Tudo certo, bem-vindo à Restora360!</h2>
-            <p>Pagamento confirmado. Seu acesso já foi criado: entre com o e-mail e a senha registrados no fechamento.</p>
+            <p>{noCharge ? 'Contrato assinado.' : 'Pagamento confirmado.'} Seu acesso já foi criado: entre com o e-mail e a senha registrados no fechamento.</p>
             <p>Nossa equipe vai configurar o sistema com você. Até lá, o acesso mostra &quot;aguardando implantação&quot;. Avisamos pelo WhatsApp quando estiver liberado.</p>
             <a className="btn-primary inline-block" href="/login">Ir para o login</a>
           </section>

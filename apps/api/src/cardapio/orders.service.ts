@@ -17,6 +17,7 @@ import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
 import type { PaymentGateway } from '../payments/payment-gateway';
 import { CommissionService } from '../payments/commission.service';
+import { FreePlanService } from '../comissao/free-plan.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { PdvPixService } from './pdv-pix.service';
@@ -134,6 +135,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly campaigns: CampaignsService,
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
+    private readonly freePlan: FreePlanService,
     private readonly pdvPix: PdvPixService,
     private readonly fiscal: FiscalService,
   ) {}
@@ -177,7 +179,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const tenantId = store.tenantId;
     const now = new Date();
     // Loja com "Parar de vender sem insumo": o que acabou aparece como esgotado.
-    const [categories, zones, ratings, top, coupons, banners, gateway] = await Promise.all([
+    const [categories, zones, ratings, top, coupons, banners, gateway, overLimit] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { tenantId, active: true },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -261,7 +263,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       // Banners das campanhas da rede (criados pela equipe Restora360).
       this.campaigns.banners(tenantId, now),
       this.payments.gatewayFor(tenantId),
+      this.freePlan.isBlocked(tenantId),
     ]);
+    const paused = store.digitalMenuPaused || overLimit;
     const names = new Map(categories.flatMap((c) => c.products.map((p) => [p.id, p.name] as const)));
     const visible = new Set(categories.flatMap((c) => c.products.filter((p) => p.available).map((p) => p.id)));
     return {
@@ -273,8 +277,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
-        /** Fechada pelo botão da Home: o cliente vê o cardápio, mas não finaliza (nem agenda). */
-        digitalMenuPaused: store.digitalMenuPaused,
+        /** Fechada pelo botão da Home ou pelo limite do plano grátis: o cliente vê o cardápio, mas não finaliza (nem agenda). */
+        digitalMenuPaused: paused,
         /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
         opensAt: store.opensAt,
         acceptsDelivery: store.acceptsDelivery,
@@ -288,7 +292,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         /** Fuso da loja (IANA): a página mostra os horários nele. */
         timezone: storeTimezone(store),
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
-        schedule: store.schedulingEnabled && !store.digitalMenuPaused ? { days: scheduleSlots(store, now) } : null,
+        schedule: store.schedulingEnabled && !paused ? { days: scheduleSlots(store, now) } : null,
         /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
         askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
         /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
@@ -990,6 +994,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     // Depois da repetição: um pedido aceito antes de fechar devolve o mesmo; pedido novo fica recusado.
     this.assertDigitalMenuOpen(store, staff);
+    // Plano grátis no limite do mês e sem pagamento: só pedido novo do cardápio digital é recusado.
+    if (!staff && (await this.freePlan.blocksNewOrder(tenantId))) throw new BadRequestException(DIGITAL_MENU_PAUSED_MESSAGE);
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
     if (staff && dto.scheduledFor) throw new BadRequestException('Pedido por telefone sai para agora. Para agendar, use o cardápio digital.');
     const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);

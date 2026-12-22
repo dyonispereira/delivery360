@@ -11,6 +11,7 @@ import { setStoreTz } from '@/lib/timezone';
 import { useSession } from '@/lib/session-context';
 import { CurrentTenant, TenantCtx } from './tenant-context';
 import { OverdueBanner } from './faturas/overdue-banner';
+import { FreePlanBanner } from './faturas/plano-gratis';
 
 /** Sistema do restaurante: o menu é montado só com os módulos ativos do restaurante. */
 export default function RestaurantLayout({ children }: { children: React.ReactNode }) {
@@ -222,6 +223,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
             <button className="btn-ghost ml-auto py-1" onClick={logout}>Sair</button>
           </header>
           <main className="p-4 md:p-8">
+            {ownerOrManager && <FreePlanBanner tenantId={tenant.id} />}
             {ownerOrManager && <OverdueBanner tenantId={tenant.id} />}
             {children}
           </main>
