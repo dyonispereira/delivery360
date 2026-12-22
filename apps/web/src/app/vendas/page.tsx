@@ -56,26 +56,26 @@ export default function VendasPage() {
   const isAdmin = user.staffRole === 'SUPER_ADMIN';
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <header className="border-b border-zinc-200 bg-white">
+    <div className="min-h-screen">
+      <header className="bg-[var(--lousa)] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-3">
-            <Wordmark />
-            <span className="hidden text-sm font-medium text-zinc-500 sm:inline">Portal de vendas</span>
+            <Wordmark dark />
+            <span className="hidden text-sm font-medium text-[var(--lousa-text)] sm:inline">Portal de vendas</span>
           </div>
           <div className="flex items-center gap-2 text-sm">
             {isAdmin && <a className="btn-ghost" href="/admin/vendas">Painel de vendas</a>}
-            <span className="hidden text-zinc-500 md:inline">{user.name}</span>
+            <span className="hidden text-[var(--lousa-text)] md:inline">{user.name}</span>
             <button className="btn-ghost" onClick={logout}>Sair</button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-6xl gap-1 px-4" aria-label="Seções">
+        <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 [scrollbar-width:none]" aria-label="Seções">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => go({ aba: t.id })}
               aria-current={route.aba === t.id ? 'page' : undefined}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${route.aba === t.id ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'}`}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium min-h-11 whitespace-nowrap ${route.aba === t.id ? 'border-white text-white' : 'border-transparent text-[var(--lousa-text)] hover:text-white'}`}
             >
               {t.label}
             </button>
@@ -142,9 +142,9 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button className={`btn-ghost ${filter === '' ? 'ring-2 ring-zinc-300' : ''}`} onClick={() => setFilter('')}>Todos</button>
+        <button className={`btn-ghost ${filter === '' ? '!border-zinc-900 !bg-zinc-900 !text-white' : ''}`} onClick={() => setFilter('')}>Todos</button>
         {(Object.keys(STATUS) as LeadStatus[]).map((s) => (
-          <button key={s} className={`btn-ghost ${filter === s ? 'ring-2 ring-zinc-300' : ''}`} onClick={() => setFilter(s)}>
+          <button key={s} className={`btn-ghost ${filter === s ? '!border-zinc-900 !bg-zinc-900 !text-white' : ''}`} onClick={() => setFilter(s)}>
             {STATUS[s].label}{!filter && counts[s] ? ` (${counts[s]})` : ''}
           </button>
         ))}
@@ -276,7 +276,7 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
         {lead.notes && <p className="whitespace-pre-line text-sm text-zinc-500">{lead.notes}</p>}
         {lead.lostReason && <p className="text-sm text-red-600">Motivo da perda: {lead.lostReason}</p>}
         {closed ? (
-          <p className="rounded bg-green-50 p-2 text-sm text-green-800">
+          <p className="rounded bg-emerald-50 p-2 text-sm text-emerald-800">
             Venda fechada! Acesso criado para <b>{lead.tenant?.name}</b>, {lead.tenant?.status === 'ONBOARDING' ? 'aguardando implantação pela equipe.' : 'já liberado.'}
           </p>
         ) : (

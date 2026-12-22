@@ -47,36 +47,36 @@ export function BillingChoice({
       <div
         {...pick('ANNUAL')}
         aria-checked={annual}
-        className={`group cursor-pointer rounded-2xl outline-none focus-visible:ring-4 focus-visible:ring-orange-300 bg-[image:var(--grad-fire)] p-[2px] text-left transition-all duration-300 motion-reduce:transition-none ${annual ? 'shadow-[0_12px_32px_-12px_rgba(229,37,42,0.55)]' : 'opacity-90 hover:opacity-100'}`}
+        className={`group cursor-pointer rounded-2xl outline-none focus-visible:ring-4 focus-visible:ring-zinc-400 p-[2px] text-left ${annual ? 'bg-zinc-900' : 'bg-zinc-200 hover:bg-zinc-300'}`}
       >
-        <div className={`h-full rounded-[14px] p-4 ${annual ? 'bg-white' : 'bg-white/95'}`}>
+        <div className={`h-full rounded-lg bg-white p-4`}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-base font-bold">Anual à vista</span>
-            <span className="rounded-full bg-[image:var(--grad-ember)] px-2 py-0.5 text-xs font-semibold text-white">Melhor preço</span>
+            <span className="rounded bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">Melhor preço</span>
           </div>
           <p className="mt-2 text-sm text-zinc-500">
             De <s>{formatBRL(q.listCents)}</s> por
           </p>
-          <p className="text-3xl font-extrabold tracking-tight text-[var(--brand)]">
+          <p className="figure text-3xl">
             <Price cents={q.totalCents} />
           </p>
           <p className="text-sm text-zinc-600">em um único pagamento</p>
-          <p className="mt-2 rounded-lg bg-orange-50 px-2 py-1 text-sm font-semibold text-orange-800">
+          <p className="mt-2 rounded-lg bg-emerald-50 px-2 py-1 text-sm font-semibold text-emerald-800">
             Você economiza <Price cents={q.savingsCents} /> em 12 meses ({bpsLabel(annualBps)})
           </p>
           <p className="mt-1 text-sm text-zinc-600">
             Equivale a <b><Price cents={q.perMonthCents} /></b> por mês
           </p>
           {setupCents > 0 && (
-            <div className="mt-3 rounded-lg border border-orange-200 bg-orange-50/60 p-2 text-sm">
+            <div className="mt-3 rounded-lg border border-zinc-200 bg-zinc-50 p-2 text-sm">
               <div className="flex justify-between text-zinc-600"><span>Implantação (à parte, sem o desconto anual)</span><span>{formatBRL(setupCents)}</span></div>
               <div className="mt-1 flex items-baseline justify-between font-bold">
                 <span>Total a pagar hoje</span>
-                <Price cents={q.dueTodayCents} className="text-lg text-[var(--brand)]" />
+                <Price cents={q.dueTodayCents} className="text-lg" />
               </div>
             </div>
           )}
-          <span className={`mt-3 flex w-full items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold ${annual ? 'bg-[image:var(--grad-ember)] text-white' : 'border border-orange-300 text-orange-700 group-hover:bg-orange-50'}`}>
+          <span className={`mt-3 flex w-full items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold ${annual ? 'bg-zinc-900 text-white' : 'border border-zinc-300 text-zinc-800'}`}>
             {annual ? '✓ Anual à vista escolhido' : 'Escolher anual à vista'}
           </span>
         </div>

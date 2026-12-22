@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
@@ -177,7 +178,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
   const card = (o: PanelOrder, extra?: React.ReactNode, selectable = false) => {
     const st = stage(o);
     return (
-      <li key={o.id} className="rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm" data-order={o.number}>
+      <li key={o.id} className="comanda p-3 text-sm" data-order={o.number}>
         <div className="flex items-start gap-2">
           {selectable && (
             <input
@@ -195,14 +196,14 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
           )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <b className="text-base">#{o.number}</b>
+              <b className="num text-2xl leading-none">{o.number}</b>
               <span className="truncate">{o.customerName}</span>
               {o.viaPhone && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-800">Telefone</span>}
               {o.channel !== 'LOJA' && <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-semibold">{CHANNEL_LABELS[o.channel]}{o.externalCode ? ` ${o.externalCode}` : ''}</span>}
             </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
               <Badge tone={st.tone}>{st.label}</Badge>
-              <span title="Tempo na etapa">⏱ {inStage(o)}</span>
+              <span className="inline-flex items-center gap-1" title="Tempo na etapa"><Icon name="clock" className="h-3.5 w-3.5" /> {inStage(o)}</span>
               {o.production && o.status !== 'OUT_FOR_DELIVERY' && o.status !== 'COMPLETED' && (
                 <span>Produção: {o.production.ready}/{o.production.total} prontas</span>
               )}
@@ -221,15 +222,15 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
             )}
             {o.status !== 'COMPLETED' && (
               <div className="mt-1.5 text-xs text-zinc-500">
-                📍 {address(o)}
-                {o.addressReference && <> · Ref.: {o.addressReference}</>}
+                {address(o)}
+                {o.addressReference && <span className="block">Ref.: {o.addressReference}</span>}
                 <span className="block">
-                  {formatBRL(o.totalCents)} · {PAYMENT_METHOD_LABELS[o.paymentMethod]}
-                  {o.changeForCents ? ` · troco para ${formatBRL(o.changeForCents)}` : ''}
+                  {formatBRL(o.totalCents)}, {PAYMENT_METHOD_LABELS[o.paymentMethod]}
+                  {o.changeForCents ? `, troco para ${formatBRL(o.changeForCents)}` : ''}
                 </span>
               </div>
             )}
-            {o.deliveryIssue && <p className="mt-1 text-xs font-medium text-red-700">⚠ Voltou: {DELIVERY_FAIL_LABELS[o.deliveryIssue]}</p>}
+            {o.deliveryIssue && <p className="mt-1 text-xs font-medium text-red-700">Voltou: {DELIVERY_FAIL_LABELS[o.deliveryIssue]}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
               {extra}
               {o.status !== 'COMPLETED' && (
@@ -256,12 +257,12 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
   };
 
   const column = (title: string, count: number, hint: string, body: React.ReactNode) => (
-    <section className="flex min-w-0 flex-col gap-2 rounded-2xl bg-zinc-100/70 p-3">
+    <section className="flex min-w-0 flex-col gap-2 rounded-xl bg-[#dfe6e2] p-3">
       <header>
         <h2 className="font-semibold">
-          {title} <span className="text-zinc-500">({count})</span>
+          {title} <span className="num ml-1 text-lg">{count}</span>
         </h2>
-        <p className="text-xs text-zinc-500">{hint}</p>
+        <p className="text-xs text-zinc-600">{hint}</p>
       </header>
       {body}
     </section>
@@ -275,19 +276,17 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
           {online ? 'Ao vivo' : 'Sem conexão: tentando de novo'}
         </span>
         {lastOk && <span className="text-zinc-500">Atualizado às {new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: storeTz() })}</span>}
-        <span className="text-zinc-500">Só pedidos de entrega. Retirada no balcão fica no painel de pedidos.</span>
       </div>
       {!online && <ErrorBox message="Sem conexão com o servidor. Os dados podem estar desatualizados; nada é confirmado até o servidor responder." />}
       <ErrorBox message={error} />
       {data.whatsapp && (!data.whatsapp.connected || !data.whatsapp.notifyEnabled) && (
         <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
-          <b>⚠ WhatsApp da loja {data.whatsapp.connected ? 'com os avisos desligados' : 'desconectado'}.</b> Os clientes não estão recebendo o status da entrega e os
+          <b>WhatsApp da loja {data.whatsapp.connected ? 'com os avisos desligados' : 'desconectado'}.</b> Os clientes não estão recebendo o status da entrega e os
           motoboys não recebem o link. {data.whatsapp.connected ? 'Religue os avisos' : 'Leia o QR Code de novo'} em <b>Cardápio › Loja online › WhatsApp</b>.
         </div>
       )}
       {notice && (
         <p className={`rounded-xl p-3 text-sm ${notice.ok ? 'bg-emerald-50 text-emerald-800' : 'border border-amber-300 bg-amber-50 text-amber-900'}`} role="status">
-          {notice.ok ? '✅ ' : '⚠ '}
           {notice.text}
         </p>
       )}
@@ -298,9 +297,9 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
         {column(
           'Sem motoboy',
           data.queue.length,
-          'Em preparo e prontos. Selecione e atribua; o pedido só sai quando o motoboy confirmar a retirada.',
+          'Marque os pedidos e escolha quem leva.',
           <>
-            {data.queue.length === 0 && <p className="py-4 text-center text-sm text-zinc-400">Nenhum pedido esperando motoboy.</p>}
+            {data.queue.length === 0 && <p className="py-4 text-center text-sm text-zinc-600">Nenhum pedido esperando motoboy.</p>}
             <ul className="space-y-2">
               {data.queue.map((o) =>
                 card(
@@ -342,7 +341,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
               )}
             </ul>
             {data.queue.length > 0 && (
-              <div className="sticky bottom-0 space-y-2 rounded-xl bg-white p-2 shadow">
+              <div className="sticky bottom-0 space-y-2 rounded-lg border border-zinc-300 bg-white p-2">
                 <select className="input" value={courierId} onChange={(e) => setCourierId(e.target.value)} aria-label="Motoboy">
                   <option value="">{active.length ? 'Escolha o motoboy' : 'Cadastre um motoboy primeiro'}</option>
                   {active.map((c) => (
@@ -377,7 +376,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
                     })
                   }
                 >
-                  📣 Chamar motoboy pelo app
+                  <Icon name="phone" className="h-4 w-4" /> Chamar pelo app
                 </button>
               </div>
             )}
@@ -387,14 +386,14 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
         {column(
           'Aguardando retirada',
           waiting.reduce((t, g) => t + g.orders.length, 0),
-          'Atribuídos, ainda no restaurante. Troque o motoboy ou tire da fila dele antes da saída.',
+          'Já têm motoboy e ainda estão na loja.',
           waiting.length === 0 ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Nenhum motoboy esperando pedido.</p>
+            <p className="py-4 text-center text-sm text-zinc-600">Nenhum motoboy esperando pedido.</p>
           ) : (
             waiting.map(({ batch, orders }) => (
               <div key={batch.id} className="space-y-2">
-                <p className="text-xs font-semibold text-zinc-700">
-                  🛵 {batch.courier.name} · lote {batch.number} · atribuído às {hhmm(batch.createdAt)}
+                <p className="text-sm font-semibold text-zinc-800">
+                  <Icon name="bike" className="mr-1 inline h-4 w-4 align-[-3px]" /> {batch.courier.name}, desde as {hhmm(batch.createdAt)}
                 </p>
                 <ul className="space-y-2">
                   {orders.map((o) =>
@@ -435,14 +434,14 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
         {column(
           'A caminho',
           onTheWay.reduce((t, g) => t + g.orders.length, 0),
-          'Retirada confirmada pelo motoboy no app.',
+          'O motoboy confirmou a retirada no app.',
           onTheWay.length === 0 ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Nenhum pedido na rua.</p>
+            <p className="py-4 text-center text-sm text-zinc-600">Nenhum pedido na rua.</p>
           ) : (
             onTheWay.map(({ batch, orders }) => (
               <div key={batch.id} className="space-y-2">
-                <p className="text-xs font-semibold text-zinc-700">
-                  🛵 {batch.courier.name} · lote {batch.number}
+                <p className="text-sm font-semibold text-zinc-800">
+                  <Icon name="bike" className="mr-1 inline h-4 w-4 align-[-3px]" /> {batch.courier.name}
                 </p>
                 <ul className="space-y-2">
                   {orders.map((o) =>
@@ -472,15 +471,15 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
         {column(
           'Entregues',
           delivered.length,
-          'Últimas 12 horas, com o horário da entrega.',
+          'Últimas 12 horas.',
           delivered.length === 0 ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Nenhuma entrega concluída ainda.</p>
+            <p className="py-4 text-center text-sm text-zinc-600">Nenhuma entrega concluída ainda.</p>
           ) : (
             <ul className="divide-y divide-zinc-200 rounded-xl bg-white text-sm">
               {delivered.map((o) => (
                 <li key={o.id} className="flex items-center justify-between gap-2 px-3 py-2">
                   <span className="min-w-0 truncate">
-                    <b>#{o.number}</b> {o.customerName.split(' ')[0]} · {o.courierName}
+                    <b className="num text-base">{o.number}</b> {o.customerName.split(' ')[0]}, com {o.courierName.split(' ')[0]}
                   </span>
                   <Badge tone="green">Entregue {o.deliveredAt ? `às ${hhmm(o.deliveredAt)}` : ''}</Badge>
                 </li>

@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader } from '@/components/shell';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
@@ -38,40 +39,17 @@ export default function TenantsPage() {
 
   return (
     <div className="space-y-6">
-      <section className="relative overflow-hidden rounded-3xl bg-[image:var(--grad-fire)] p-6 text-white shadow-[0_24px_60px_-28px_rgba(229,37,42,0.6)] sm:p-8">
-        <div aria-hidden className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/15 blur-2xl" />
-        <div aria-hidden className="absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-black/20 blur-3xl" />
-        <div className="relative flex flex-wrap items-end justify-between gap-6">
-          <div className="animate-slide-in">
-            <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/80">Carteira Restora360</p>
-            <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Restaurantes</h1>
-            <p className="mt-1 max-w-md text-sm text-white/85">Ative módulos, acompanhe o plano e entre no sistema de cada cliente.</p>
-          </div>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {[
-              ['Clientes', tenants?.length ?? '–'],
-              ['Ativos', tenants ? active : '–'],
-              ['Módulos ligados', tenants ? modulesOn : '–'],
-            ].map(([label, value], k) => (
-              <div key={label} className="animate-rise rounded-2xl bg-black/20 px-4 py-3 backdrop-blur" style={{ animationDelay: `${k * 80}ms` }}>
-                <div className="text-2xl font-black">{value}</div>
-                <div className="text-[11px] font-medium text-white/80">{label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <PageHeader title="Restaurantes" note={tenants ? `${tenants.length} clientes, ${active} ativos, ${modulesOn} módulos ligados.` : undefined}>
+        {isSuper && (
+          <button className="btn-primary" onClick={() => setShowForm((v) => !v)}>
+            {showForm ? 'Fechar' : 'Novo restaurante'}
+          </button>
+        )}
+      </PageHeader>
 
       {isSuper && <StuckFinance />}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <input className="input max-w-xs" placeholder="Buscar por nome ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
-        {isSuper && (
-          <button className="btn-primary ml-auto rounded-full px-5" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Fechar' : '+ Novo restaurante'}
-          </button>
-        )}
-      </div>
+      <input className="input max-w-sm" placeholder="Buscar por nome ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
 
       {showForm && (
         <NewTenantForm
@@ -93,7 +71,7 @@ export default function TenantsPage() {
       ) : (
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-sm">
-            <thead className="border-b border-zinc-100 bg-zinc-50/70 text-left text-xs uppercase tracking-wide text-zinc-500">
+            <thead className="border-b border-zinc-100 bg-zinc-50/70 text-left text-xs text-zinc-500">
               <tr>
                 <th className="px-4 py-3 font-semibold">Restaurante</th>
                 <th className="px-4 py-3 font-semibold">Plano</th>
@@ -103,10 +81,10 @@ export default function TenantsPage() {
             </thead>
             <tbody>
               {tenants.map((t) => (
-                <tr key={t.id} className="border-b border-zinc-100 transition last:border-0 hover:bg-orange-50/40">
+                <tr key={t.id} className="border-b border-zinc-100 transition last:border-0 hover:bg-zinc-50">
                   <td className="px-4 py-3">
                     <Link href={`/admin/restaurantes/${t.id}`} className="group flex items-center gap-3">
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[image:var(--grad-fire)] text-sm font-black text-white shadow-sm">
+                      <span aria-hidden className="num flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-200 text-lg text-zinc-800">
                         {t.name.trim().slice(0, 1).toUpperCase()}
                       </span>
                       <span>

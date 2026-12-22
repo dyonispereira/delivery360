@@ -40,7 +40,7 @@ export function TotemQueue({ activeId, onReceive }: { activeId: string | null; o
   if (!list.length && !error) return null;
   return (
     <section className="card space-y-2 border-amber-300 bg-amber-50/60" aria-label="Pedidos do totem aguardando pagamento">
-      <h2 className="font-semibold">🖥️ Totem: aguardando pagamento no caixa ({list.length})</h2>
+      <h2 className="font-semibold">Totem: aguardando pagamento no caixa ({list.length})</h2>
       {error && <p className="text-sm text-red-700">{error}</p>}
       <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((o) => {

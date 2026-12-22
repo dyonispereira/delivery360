@@ -17,6 +17,16 @@ const paths = {
   flame: 'M12 21c-4 0-7-2.7-7-6.5 0-3 2-5 3.5-6.5.3 2 1.5 3 2.5 3.5C11 8 12 5 15 3c-.5 3 3.5 5.5 4 9 .6 4.6-2.6 9-7 9zm0 0c-1.7 0-3-1.2-3-3 0-1.5 1-2.5 2-3.5.2 1 .8 1.5 1.5 1.5.3-1 .7-2 1.5-2.5.3 1.2 1 2 1 3.5 0 2.3-1.3 4-3 4z',
   chat: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm4 5h8m-8 3h5',
   ticket: 'M3 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v2h18v-2a2 2 0 0 1 0-4 2 2 0 0 1 0-4V6H3zm11-2v12',
+  more: 'M4 7h16M4 12h16M4 17h16',
+  printer: 'M7 9V3h10v6M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3M7 14h10v7H7z',
+  plus: 'M12 5v14M5 12h14',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm5-2 5 5',
+  alert: 'M12 3 2.5 20h19zm0 6v5m0 3v.01',
+  tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM8 8v.01',
+  gift: 'M4 11h16v10H4zM3 7h18v4H3zm9 0v14M12 7S10.500 3 8 3.500 8 7 12 7zm0 0s1.500-4 4-3.500S16 7 12 7z',
+  lock: 'M6 11h12v10H6zm2 0V8a4 4 0 0 1 8 0v3',
+  calendar: 'M4 6h16v15H4zM4 10h16M8 3v4m8-4v4',
+  qr: 'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h2v2h-2zm4 4h2v2h-2zm0-4h2m-6 6h2',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   chevronLeft: 'M15 5l-7 7 7 7',
   chevronRight: 'M9 5l7 7-7 7',
@@ -44,17 +54,16 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
   );
 }
 
-/** Marca Restora360: chama estilizada dentro de um quadrado com degradê quente. */
+/** Marca Restora360: a chama na cor brasa. */
 export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
-    <span className={`relative inline-flex shrink-0 items-center justify-center rounded-xl bg-[image:var(--grad-fire)] text-white shadow-[0_6px_16px_-6px_rgba(255,122,26,0.8)] ${className}`}>
-      <svg viewBox="0 0 24 24" className="h-[60%] w-[60%]" aria-hidden="true">
+    <span className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-[var(--brand)] text-white ${className}`}>
+      <svg viewBox="0 0 24 24" className="h-[64%] w-[64%]" aria-hidden="true">
         <path
           fill="currentColor"
-          d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.3-5.6 4-7.2.2 2 1.3 3.2 2.4 3.8C11 8.2 12.3 5 15.5 2.8c-.4 3.4 3.8 5.9 4.2 9.6.6 5-2.9 9.6-7.7 9.6z"
-          opacity=".95"
+          d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.3-5.6 4-7.2.2 2 1.3 3.2 2.4 3.8C11 8.2 12.3 5 15.5 2.8c-.4 3.4 3.8 5.9 4.200 9.600.6 5-2.900 9.600-7.700 9.600z"
         />
-        <path fill="#14110f" opacity=".35" d="M12 22c-1.9 0-3.3-1.3-3.3-3.2 0-1.6 1-2.7 2.1-3.7.2 1 .8 1.6 1.6 1.6.3-1.1.8-2.1 1.6-2.7.4 1.3 1.1 2.2 1.1 3.8 0 2.4-1.4 4.2-3.1 4.2z" />
+        <path fill="#c43a0e" d="M12 22c-1.900 0-3.300-1.300-3.300-3.200 0-1.600 1-2.700 2.100-3.700.2 1 .8 1.600 1.600 1.600.3-1.100.8-2.100 1.600-2.700.4 1.300 1.100 2.200 1.100 3.800 0 2.400-1.400 4.200-3.100 4.200z" opacity=".55" />
       </svg>
     </span>
   );
@@ -62,11 +71,9 @@ export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
 
 export function Wordmark({ dark = false }: { dark?: boolean }) {
   return (
-    <span className="flex items-center gap-2.5">
-      <BrandMark />
-      <span className={`text-lg font-extrabold tracking-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
-        Restora<span className="text-fire">360</span>
-      </span>
+    <span className="flex items-center gap-2">
+      <BrandMark className="h-8 w-8" />
+      <span className={`text-lg font-bold [font-stretch:108%] ${dark ? 'text-white' : 'text-zinc-900'}`}>Restora360</span>
     </span>
   );
 }

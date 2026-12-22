@@ -196,7 +196,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
         <OpeningHoursEditor store={store} canEdit={canEdit} onSaved={setStore} />
         <div className="space-y-1 text-sm">
           <div className="label">Link da loja</div>
-          <a href={`/loja/${store.slug}`} target="_blank" className="break-all text-[var(--brand)] underline">{storeUrl}</a>
+          <a href={`/loja/${store.slug}`} target="_blank" className="break-all text-zinc-900 underline underline-offset-4">{storeUrl}</a>
           <p className="text-xs text-zinc-500">Use no Instagram, no WhatsApp e no QR Code das mesas. Pedido mínimo: {formatBRL(store.minOrderCents)}.</p>
         </div>
       </aside>

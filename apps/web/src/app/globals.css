@@ -1,44 +1,183 @@
 @import "tailwindcss";
 
 /*
- * Identidade Restora360: cores quentes (laranja, amarelo, vermelho) sobre preto,
- * degradês suaves e cantos bem arredondados.
+ * Identidade Restora360: a lousa do cardápio e a comanda no passa-pratos.
+ * - Lousa (verde-escuro) segura a navegação; papel e azulejo seguram o conteúdo.
+ * - Brasa (laranja queimado) aparece só onde alguém precisa agir agora.
+ * - Uma família só (Archivo): larga nos títulos, estreita nos números de pedido.
+ * As escalas do Tailwind são trocadas aqui para o sistema inteiro mudar junto.
  */
-:root {
-  --brand: #f2581d;
-  --brand-orange: #ff7a1a;
-  --brand-yellow: #ffb81c;
-  --brand-red: #e5252a;
-  --brand-ink: #14110f;
-  --grad-fire: linear-gradient(135deg, #ffb81c 0%, #ff7a1a 45%, #e5252a 100%);
-  --grad-ember: linear-gradient(135deg, #ff7a1a 0%, #e5252a 100%);
-  --grad-night: radial-gradient(120% 140% at 0% 0%, #3a1b0d 0%, #1b1411 45%, #0d0b0a 100%);
+@theme {
+  --font-sans: var(--font-archivo), 'Archivo', system-ui, sans-serif;
+
+  --color-zinc-50: #f4f7f5;
+  --color-zinc-100: #e8edea;
+  --color-zinc-200: #d5ddd9;
+  --color-zinc-300: #b4c0ba;
+  --color-zinc-400: #64736c;
+  --color-zinc-500: #52605a;
+  --color-zinc-600: #414e48;
+  --color-zinc-700: #2f3b36;
+  --color-zinc-800: #20302a;
+  --color-zinc-900: #14211d;
+  --color-zinc-950: #0c1512;
+
+  --color-orange-50: #fdf2ed;
+  --color-orange-100: #fae0d6;
+  --color-orange-200: #f4c4b2;
+  --color-orange-300: #ec9c80;
+  --color-orange-400: #e2693f;
+  --color-orange-500: #cf4315;
+  --color-orange-600: #c43a0e;
+  --color-orange-700: #a02f0b;
+  --color-orange-800: #7f270d;
+  --color-orange-900: #5e1f0c;
+
+  --color-red-50: #fcf0f1;
+  --color-red-100: #f8dade;
+  --color-red-200: #efb9c0;
+  --color-red-300: #e28c98;
+  --color-red-400: #cf5567;
+  --color-red-500: #bb2a42;
+  --color-red-600: #aa1833;
+  --color-red-700: #8d122a;
+  --color-red-800: #701024;
+  --color-red-900: #570e1e;
+
+  --color-amber-50: #fdf7e6;
+  --color-amber-100: #faebc2;
+  --color-amber-200: #f3d88d;
+  --color-amber-300: #ebc257;
+  --color-amber-400: #e5b135;
+  --color-amber-500: #dba11c;
+  --color-amber-600: #a87409;
+  --color-amber-700: #855a06;
+  --color-amber-800: #6a4808;
+  --color-amber-900: #523908;
+  --color-amber-950: #3a2805;
+
+  --color-emerald-50: #edf6f0;
+  --color-emerald-100: #d3e9da;
+  --color-emerald-200: #abd4b9;
+  --color-emerald-300: #7cb992;
+  --color-emerald-400: #479c68;
+  --color-emerald-500: #23804c;
+  --color-emerald-600: #1a7041;
+  --color-emerald-700: #155d36;
+  --color-emerald-800: #114b2c;
+  --color-emerald-900: #0d3a23;
+
+  --color-sky-50: #eef4f8;
+  --color-sky-100: #d6e5ef;
+  --color-sky-500: #2d6f9e;
+  --color-sky-600: #235f8a;
+  --color-sky-700: #1c4f74;
+  --color-sky-800: #173f5d;
+  --color-sky-900: #133349;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.90625rem;
+  --text-sm--line-height: 1.5;
+
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --radius-3xl: 0.75rem;
+
+  --font-weight-black: 800;
 }
 
-body {
-  @apply bg-[#faf6f1] text-zinc-900 antialiased;
+:root {
+  --brand: #c43a0e;
+  --brand-orange: #c43a0e;
+  --brand-yellow: #e5b135;
+  --brand-red: #aa1833;
+  --brand-ink: #14211d;
+  --lousa: #17352c;
+  --lousa-2: #21463b;
+  --lousa-text: #c7d6cf;
+  /* Os degradês antigos viraram cor chapada: o nome ficou para não mexer em cada tela. */
+  --grad-fire: linear-gradient(#c43a0e, #c43a0e);
+  --grad-ember: linear-gradient(#c43a0e, #c43a0e);
+  --grad-night: linear-gradient(#17352c, #17352c);
+}
+
+@layer base {
+  body {
+    @apply bg-[#eef2f0] font-sans text-zinc-900 antialiased;
+  }
+  h1 {
+    font-stretch: 112%;
+    letter-spacing: -0.012em;
+  }
+  h2 {
+    font-stretch: 104%;
+  }
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-emerald-600);
+  }
 }
 
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
 }
+/* Uma por região da tela: é a ação que a pessoa veio fazer. */
 @utility btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-[image:var(--grad-ember)] px-4 py-2 text-sm font-semibold text-white shadow-[0_6px_18px_-6px_rgba(229,37,42,0.55)] transition hover:brightness-105 active:scale-[0.98] disabled:opacity-50 disabled:shadow-none disabled:active:scale-100;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500;
+}
+/* Ação esperada no fluxo, sem urgência. */
+@utility btn-dark {
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--lousa)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--lousa-2)] disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-ghost {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm font-medium transition hover:border-orange-300 hover:bg-orange-50/60 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-400 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility input {
-  @apply w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand)]/15;
+  @apply min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition-colors placeholder:text-zinc-400 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/15;
 }
 @utility label {
   @apply mb-1 block text-sm font-medium text-zinc-700;
 }
 @utility card {
-  @apply rounded-2xl border border-zinc-200/70 bg-white p-5 shadow-[0_1px_2px_rgba(20,17,15,0.04),0_8px_24px_-12px_rgba(20,17,15,0.12)];
+  @apply rounded-2xl border border-zinc-200 bg-white p-5;
 }
 @utility text-fire {
-  @apply bg-[image:var(--grad-fire)] bg-clip-text text-transparent;
+  color: var(--brand);
+}
+/* Número de pedido, senha e mesa: estreito e pesado, para ler de longe. */
+@utility num {
+  font-stretch: 78%;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.005em;
+}
+/* Valor de destaque (faturamento, total). */
+@utility figure {
+  font-stretch: 92%;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+}
+/* Comanda: papel com a borda de baixo picotada. Só para pedido; o resto é cartão comum. */
+@utility comanda {
+  --dente: 6px;
+  position: relative;
+  background: #fff;
+  border-radius: 4px 4px 0 0;
+  padding-bottom: calc(var(--dente) + 2px);
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - var(--dente)) no-repeat,
+    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--dente) * 2) var(--dente) repeat-x;
 }
 
 /* Slides do painel */

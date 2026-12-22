@@ -177,7 +177,7 @@ function VisitPanel({ id, go, onEdit }: { id: string; go: (r: Route) => void; on
         </p>
         {v.commercial && <p>Situação comercial: <Badge tone={v.commercial.tone}>{v.commercial.label}</Badge></p>}
         {accepted && v.next.action !== 'DONE' && (
-          <p className="rounded-lg bg-green-50 p-2 text-green-800">
+          <p className="rounded-lg bg-emerald-50 p-2 text-emerald-800">
             Cliente fechou com o Restora360{v.acceptedAt ? ` em ${brDateTime(v.acceptedAt)}` : ''}.{' '}
             {v.next.action === 'GENERATE' ? 'Falta gerar a proposta.' : v.next.action === 'PAY' ? 'Falta gerar a cobrança.' : v.next.action === 'TRACK' ? 'Cobrança aguardando pagamento.' : 'Falta assinar o contrato.'}
           </p>

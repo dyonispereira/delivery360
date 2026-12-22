@@ -72,50 +72,30 @@ export function DigitalMenuCard() {
   }
 
   if (!data) {
-    return (
-      <div className="card flex items-center justify-between gap-3 p-4" aria-busy={!loadError}>
-        {loadError ? (
-          <>
-            <span className="text-sm text-red-700">Não foi possível ver se o cardápio digital está aberto. {loadError}</span>
-            <button className="btn-ghost shrink-0" onClick={load}>
-              Tentar de novo
-            </button>
-          </>
-        ) : (
-          <div className="h-10 w-full animate-pulse rounded-xl bg-zinc-100" />
-        )}
+    return loadError ? (
+      <div className="flex items-center gap-3 text-sm">
+        <span className="text-red-700">Não foi possível ver se o cardápio digital está aberto. {loadError}</span>
+        <button className="btn-ghost shrink-0" onClick={load}>Tentar de novo</button>
       </div>
+    ) : (
+      <div className="h-14 w-72 rounded-xl bg-zinc-200/70" aria-busy="true" />
     );
   }
 
   const open = data.open;
   return (
-    <div className={`card flex flex-wrap items-center justify-between gap-3 border-l-4 p-4 ${open ? 'border-l-emerald-500' : 'border-l-red-500'}`} data-testid="digital-menu-card">
+    <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-zinc-200 bg-white py-2 pl-4 pr-2 sm:w-auto" data-testid="digital-menu-card">
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ${open ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
-            role="status"
-          >
-            <span className={`h-2.5 w-2.5 rounded-full ${open ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden="true" />
-            {open ? 'Loja aberta' : 'Loja fechada'}
-          </span>
-          <span className="text-sm font-semibold text-zinc-700">Cardápio digital</span>
-        </div>
-        <p className="mt-1.5 text-xs text-zinc-500">{data.reason}</p>
-        {error && (
-          <p className="mt-1.5 text-xs font-semibold text-red-700" role="alert">
-            {error}
-          </p>
-        )}
+        <p className="flex items-center gap-2 text-sm font-semibold" role="status">
+          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${open ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden="true" />
+          {open ? 'Cardápio digital aberto' : 'Cardápio digital fechado'}
+        </p>
+        <p className="text-xs text-zinc-500">{data.reason}</p>
+        {error && <p className="mt-1 max-w-xs text-xs font-semibold text-red-700" role="alert">{error}</p>}
       </div>
       {canChange && (
-        <button
-          className={`shrink-0 rounded-full px-5 py-2.5 text-sm font-bold text-white shadow-sm transition disabled:opacity-60 ${data.paused ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'}`}
-          onClick={toggle}
-          disabled={saving}
-        >
-          {saving ? 'Salvando…' : data.paused ? 'Abrir cardápio digital' : 'Fechar cardápio digital'}
+        <button className={data.paused ? 'btn-dark' : 'btn-ghost'} onClick={toggle} disabled={saving}>
+          {saving ? 'Salvando…' : data.paused ? 'Abrir' : 'Fechar'}
         </button>
       )}
     </div>

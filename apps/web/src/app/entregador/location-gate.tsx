@@ -45,7 +45,7 @@ function CopyLink() {
       className="btn-ghost w-full rounded-2xl border border-zinc-200 bg-white py-3.5 text-base font-bold"
       onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setCopied(true), () => window.prompt('Copie o link:', window.location.href))}
     >
-      {copied ? '✓ Link copiado' : '🔗 Copiar link'}
+      {copied ? '✓ Link copiado' : 'Copiar link'}
     </button>
   );
 }
@@ -83,12 +83,12 @@ export function LocationGate({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#f7f5f2]">
-      <header className="rounded-b-[28px] bg-[image:var(--grad-night)] px-4 pb-6 pt-8 text-white">
+    <div className="min-h-dvh bg-[#eef2f0]">
+      <header className="bg-[var(--lousa)] px-4 py-5 text-white">
         <div className="mx-auto flex max-w-md items-center gap-3">
           <BrandMark className="h-12 w-12" />
           <div>
-            <p className="text-xs font-medium text-orange-200/80">Restora360</p>
+            <p className="text-xs font-medium text-[var(--lousa-text)]">Restora360</p>
             <h1 className="text-2xl font-black tracking-tight">Motoboy</h1>
           </div>
         </div>
@@ -96,12 +96,12 @@ export function LocationGate({ onDone }: { onDone: () => void }) {
       <main className="mx-auto max-w-md space-y-4 px-4 pt-5 pb-[max(2rem,env(safe-area-inset-bottom))]">
         {app && <OpenOutside app={app} platform={platform} />}
         <section className="space-y-3">
-          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-100 text-orange-600"><Icon name="pin" className="h-8 w-8" /></span>
+          <span className="flex h-14 w-14 items-center justify-center rounded-lg bg-zinc-200 text-zinc-900"><Icon name="pin" className="h-8 w-8" /></span>
           <h2 className="text-xl font-black">Ative a localização</h2>
-          <ul className="space-y-1.5 text-sm text-zinc-700">
-            <li>📍 O cliente acompanha você no mapa até a porta dele.</li>
-            <li>✅ A retirada só é confirmada com o GPS ligado.</li>
-            <li>🔒 A posição só é enviada enquanto você está com uma entrega na rua.</li>
+          <ul className="list-disc space-y-1.5 pl-5 text-base text-zinc-700">
+            <li>O cliente acompanha você no mapa até a porta dele.</li>
+            <li>A retirada só é confirmada com o GPS ligado.</li>
+            <li>A posição só é enviada enquanto você está com uma entrega na rua.</li>
           </ul>
           <p className="text-sm text-zinc-600">Quando o celular perguntar, toque em <b>Permitir</b>. Nas próximas vezes o GPS liga sozinho.</p>
         </section>
@@ -116,7 +116,7 @@ export function LocationGate({ onDone }: { onDone: () => void }) {
         {state === 'unsupported' && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800">Este navegador não libera a localização. Abra o link no {platform === 'ios' ? 'Safari' : 'Chrome'}.</p>}
 
         <button className="btn-primary w-full rounded-2xl py-4 text-lg" disabled={state === 'asking'} onClick={ask}>
-          {state === 'asking' ? 'Aguardando o celular...' : state === 'idle' ? '📍 Ativar localização' : 'Tentar de novo'}
+          {state === 'asking' ? 'Aguardando o celular...' : state === 'idle' ? 'Ativar localização' : 'Tentar de novo'}
         </button>
         <button className="btn-ghost w-full py-3 text-zinc-600" onClick={onDone}>Agora não</button>
       </main>
@@ -129,7 +129,7 @@ export function GpsHelp({ state, onRetry }: { state: string; onRetry: () => void
   const { app, platform } = useDevice();
   if (app) return <OpenOutside app={app} platform={platform} />;
   if (state === 'asking' || state === 'paused') {
-    return <p className="rounded-xl bg-zinc-100 px-3 py-2 text-sm text-zinc-700">📍 Ligando o GPS... Se o celular perguntar, toque em <b>Permitir</b>.</p>;
+    return <p className="rounded-xl bg-zinc-100 px-3 py-2 text-sm text-zinc-700">Ligando o GPS... Se o celular perguntar, toque em <b>Permitir</b>.</p>;
   }
   return (
     <section className="space-y-2 rounded-xl bg-red-50 p-3 text-red-900 ring-1 ring-red-200">

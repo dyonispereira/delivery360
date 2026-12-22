@@ -120,7 +120,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
         {(['ZONE', 'DISTANCE', 'BOTH'] as const).map((m) => (
-          <button key={m} type="button" disabled={!canEdit} className={mode === m ? 'btn-primary' : 'btn-ghost'} onClick={() => { setMode(m); changed(); }}>
+          <button key={m} type="button" disabled={!canEdit} className={mode === m ? 'btn-dark' : 'btn-ghost'} onClick={() => { setMode(m); changed(); }}>
             {MODE_LABEL[m]}
           </button>
         ))}
@@ -144,7 +144,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
               {p && (
                 <>
                   {' '}
-                  <a className="text-[var(--brand)] underline" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer">Conferir no mapa</a>
+                  <a className="text-zinc-900 underline underline-offset-4" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer">Conferir no mapa</a>
                 </>
               )}
             </p>
@@ -168,7 +168,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
               </div>
             ))}
             {canEdit && rows.length < 20 && (
-              <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setRows([...rows, { km: '', fee: '' }])}>
+              <button type="button" className="text-sm text-zinc-900 underline underline-offset-4" onClick={() => setRows([...rows, { km: '', fee: '' }])}>
                 + Outra faixa
               </button>
             )}

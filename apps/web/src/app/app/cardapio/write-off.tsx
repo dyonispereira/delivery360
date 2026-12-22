@@ -112,7 +112,7 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
           </select>
         </label>
         <div className="space-y-1.5">
-          <div className="grid grid-cols-[1fr_5rem_5rem_auto] gap-1.5 text-[11px] text-zinc-500">
+          <div className="grid grid-cols-[1fr_5rem_5rem_auto] gap-1.5 text-xs text-zinc-500">
             <span>Item do estoque</span><span>Qtd.</span><span className="text-right">Custo</span><span className="w-4" />
           </div>
           {rows.map((r, n) => (

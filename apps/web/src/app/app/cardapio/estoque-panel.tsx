@@ -121,7 +121,7 @@ export function EstoquePanel() {
   const missing = montar.filter((m) => m.active && m.units === 0);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+    <div className="grid gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
       <div className="space-y-4">
         {priceAlert && <PriceAlertCard alert={priceAlert} onClose={() => setPriceAlert(null)} />}
         <div className="card space-y-3">
@@ -183,7 +183,7 @@ export function EstoquePanel() {
                     <tr key={i.id} className="cursor-pointer border-b border-zinc-50 hover:bg-zinc-50" onClick={() => setPanel({ kind: 'item', item: i })}>
                       <td className="px-4 py-2">
                         {i.name}
-                        {i.prepId && <span className="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-800">preparo</span>}
+                        {i.prepId && <span className="ml-1 rounded bg-amber-50 px-1 text-xs text-amber-800">preparo</span>}
                       </td>
                       <td className={`px-2 text-right ${warn ? 'font-semibold text-red-700' : ''}`}>{fmtQty(i.qtyMilli, i.unit)}</td>
                       <td className="px-2 text-right text-zinc-600">
@@ -342,7 +342,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
         <div>
           <span className="label">Itens (como estão na nota)</span>
           <div className="space-y-2">
-            <div className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-[11px] text-zinc-500">
+            <div className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-xs text-zinc-500">
               <span>Item</span>
               <span>Qtd.</span>
               <span>Medida</span>
@@ -402,8 +402,8 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
                 </div>
               );
             })}
-            <p className="text-[11px] text-zinc-500">Comprou em caixa, pacote ou garrafa? Escolha &quot;caixa/emb.&quot; na medida e informe o conteúdo de cada uma (ex.: 1 garrafa com 900 ml).</p>
-            <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setLines([...lines, blankLine()])}>
+            <p className="text-xs text-zinc-500">Comprou em caixa, pacote ou garrafa? Escolha &quot;caixa/emb.&quot; na medida e informe o conteúdo de cada uma (ex.: 1 garrafa com 900 ml).</p>
+            <button type="button" className="text-sm text-zinc-900 underline underline-offset-4" onClick={() => setLines([...lines, blankLine()])}>
               + Item
             </button>
           </div>
@@ -498,7 +498,7 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
         {prep && lines.length > 0 && (
           <>
             <table className="w-full text-sm">
-              <thead className="text-[11px] text-zinc-500">
+              <thead className="text-xs text-zinc-500">
                 <tr>
                   <th className="py-1 text-left font-normal">Sai do estoque</th>
                   <th className="text-right font-normal">Previsto</th>
@@ -511,7 +511,7 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
                     <td className="py-1.5">
                       {l.name}
                       {l.targetPct !== null && <span className="text-xs text-zinc-400"> {l.targetPct.toLocaleString('pt-BR')}%</span>}
-                      {!l.stockItemId && <span className="block text-[11px] text-zinc-500">fora do estoque</span>}
+                      {!l.stockItemId && <span className="block text-xs text-zinc-500">fora do estoque</span>}
                     </td>
                     <td className="text-right">{fmtQty(Math.round(l.plannedQty * 1000), l.unit)}</td>
                     <td className="py-1 text-right">

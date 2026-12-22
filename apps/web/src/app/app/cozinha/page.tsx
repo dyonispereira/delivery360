@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { STATION_LABELS, ticketLate, usesPrinter, type OrderStatus, type ProductionMode, type ProductionStation, type StationOutput } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { Icon } from '@/components/icons';
 import { useCurrentTenant } from '../tenant-context';
 import { SoundSettings } from '../pedidos/sound-settings';
 import { minutesSince, playAlert, primaryAction, readPref, soundUnlocked, unlockSound, useBoard, writePref, type BoardOrder, type OrderStationPart } from '../pedidos/board';
@@ -161,10 +162,10 @@ export default function CozinhaPage() {
   };
 
   return (
-    <div className="-m-4 min-h-[calc(100vh-4rem)] bg-zinc-900 p-4 text-white md:-m-6 md:p-6">
+    <div className="-m-4 min-h-screen bg-[#0f1b17] p-4 text-white md:-m-8 md:p-6">
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">{station ? STATION_LABELS[station] : split ? 'Todas as estações' : 'Cozinha'}</h1>
-        <span className="rounded-full bg-zinc-700 px-3 py-1 text-sm">{list.length} na fila</span>
+        <h1 className="text-3xl font-bold">{station ? STATION_LABELS[station] : split ? 'Todas as estações' : 'Cozinha'}</h1>
+        <span className="text-lg text-zinc-300"><b className="num text-2xl text-white">{list.length}</b> na fila</span>
         {split && (
           <div className="flex gap-1 rounded-lg bg-zinc-800 p-1" role="tablist" aria-label="Estação">
             {(['KITCHEN', 'BAR', 'ALL'] as View[]).map((v) => (
@@ -185,7 +186,7 @@ export default function CozinhaPage() {
             (['KITCHEN', 'BAR'] as ProductionStation[])
               .filter((st) => usesPrinter(output(st)))
               .map((st) => (
-                <label key={st} className="flex items-center gap-2 rounded-lg bg-zinc-700 px-3 py-2 text-sm">
+                <label key={st} className="flex items-center gap-2 inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-4 py-2 text-sm font-medium hover:bg-white/10">
                   <input
                     type="checkbox"
                     checked={printHere[st]}
@@ -194,19 +195,19 @@ export default function CozinhaPage() {
                       setPrintHere({ ...printHere, [st]: e.target.checked });
                     }}
                   />
-                  🖨 Imprimir aqui: {STATION_LABELS[st]}
+                  Imprimir aqui: {STATION_LABELS[st]}
                 </label>
               ))}
           <SoundSettings dark onUnlocked={() => force((n) => n + 1)} />
           {!soundUnlocked() && (
-            <button className="rounded-lg bg-amber-400 px-3 py-2 text-sm font-medium text-zinc-900" onClick={() => void unlockSound().then(() => { playAlert(); force((n) => n + 1); })}>
-              🔔 Ativar som
+            <button className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-400 px-4 text-sm font-semibold text-zinc-950" onClick={() => void unlockSound().then(() => { playAlert(); force((n) => n + 1); })}>
+              <Icon name="bell" /> Ativar som
             </button>
           )}
-          <button className="rounded-lg bg-zinc-700 px-3 py-2 text-sm" onClick={() => void document.documentElement.requestFullscreen?.()}>
+          <button className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-4 py-2 text-sm font-medium hover:bg-white/10" onClick={() => void document.documentElement.requestFullscreen?.()}>
             Tela cheia
           </button>
-          <Link href="/app/pedidos" className="rounded-lg bg-zinc-700 px-3 py-2 text-sm">Painel</Link>
+          <Link href="/app/pedidos" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-4 py-2 text-sm font-medium hover:bg-white/10">Painel</Link>
         </div>
       </div>
       {(error || actionError) && <div className="mb-3 rounded-lg bg-red-900/60 px-3 py-2 text-sm">{actionError ?? error}</div>}
@@ -216,7 +217,7 @@ export default function CozinhaPage() {
           {late.map(({ o, p }) => (
             <div key={`${o.id}:${p.station}`} className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">
-                🖨 Comanda {p.station === 'BAR' ? 'do bar' : 'da cozinha'} do pedido #{o.number} não saiu{p.printError ? `: ${p.printError}` : ' (a tela da impressora está ligada?)'}.
+                Comanda {p.station === 'BAR' ? 'do bar' : 'da cozinha'} do pedido #{o.number} não saiu{p.printError ? `: ${p.printError}` : ' (a tela da impressora está ligada?)'}.
               </span>
               <button className="rounded bg-white px-2 py-1 font-semibold text-red-800" onClick={() => void print(o, p.station, true)}>
                 Imprimir aqui
@@ -227,9 +228,9 @@ export default function CozinhaPage() {
       )}
 
       {list.length === 0 ? (
-        <p className="py-24 text-center text-2xl text-zinc-500">Nenhum pedido na fila 🎉</p>
+        <p className="py-24 text-center text-2xl text-zinc-300">Fila zerada. O próximo pedido aparece aqui.</p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {list.map((o) =>
             station ? (
               <StationCard key={o.id} order={o} station={station} now={now} onAction={(a) => void stationAction(o, station, a)} onReprint={() => void print(o, station, true)} printer={usesPrinter(output(station))} />
@@ -271,19 +272,17 @@ export default function CozinhaPage() {
 
 function Who({ o }: { o: BoardOrder }) {
   return (
-    <div className="text-sm text-zinc-300">
+    <div className="border-b border-dashed border-zinc-300 pb-2 text-base">
       {o.type === 'DINE_IN' ? (
-        <span className="rounded bg-sky-500 px-2 py-0.5 text-base font-black text-white">🍽 {o.tableName}{o.waiterName ? ` · ${o.waiterName}` : ''}</span>
+        <><b>{o.tableName}</b>{o.waiterName ? <span className="text-zinc-600">, {o.waiterName}</span> : null}</>
       ) : o.ticket ? (
-        <span className="rounded bg-amber-400 px-2 py-0.5 text-base font-black text-black">Senha {o.ticket} · {o.consumption === 'EAT_IN' ? 'Comer aqui' : 'Levar'}</span>
+        <><b>Senha {o.ticket}</b><span className="text-zinc-600">, {o.consumption === 'EAT_IN' ? 'comer aqui' : 'para levar'}</span></>
       ) : (
         <>
           {o.type === 'DELIVERY' || o.type === 'PICKUP' ? (
-            <span className={`mr-1 rounded px-2 py-0.5 text-base font-black ${o.type === 'DELIVERY' ? 'bg-orange-500 text-white' : 'bg-emerald-500 text-black'}`}>
-              {o.type === 'DELIVERY' ? 'ENTREGA' : 'RETIRADA'}
-            </span>
+            <b>{o.type === 'DELIVERY' ? 'Entrega, ' : 'Retirada, '}</b>
           ) : null}
-          {o.customerName.split(' ')[0]}{o.type === 'COUNTER' ? ' · Balcão' : ''}
+          <span className="text-zinc-600">{o.type === 'COUNTER' ? 'Balcão, ' : ''}{o.customerName.split(' ')[0]}</span>
         </>
       )}
     </div>
@@ -294,13 +293,13 @@ function Lines({ o, station }: { o: BoardOrder; station: ProductionStation }) {
   return (
     <ul className="space-y-2">
       {stationLines(o, station).map((l, idx) => (
-        <li key={`${l.itemId}:${idx}`} className="text-lg leading-tight">
-          <b className="text-amber-300">{l.quantity}x</b> {l.name}
-          {l.fromItem && <div className="pl-6 text-sm text-zinc-400">do {l.fromItem}</div>}
+        <li key={`${l.itemId}:${idx}`} className="text-xl font-medium leading-tight">
+          <b className="num mr-1 text-2xl">{l.quantity}</b> {l.name}
+          {l.fromItem && <div className="pl-6 text-sm font-normal text-zinc-500">do {l.fromItem}</div>}
           {l.options.map((x) => (
-            <div key={x} className="pl-6 text-base text-zinc-300">+ {x}</div>
+            <div key={x} className="pl-6 text-base font-normal text-zinc-600">{x}</div>
           ))}
-          {l.notes && <div className="pl-6 text-base font-bold text-amber-300">⚠ {l.notes}</div>}
+          {l.notes && <div className="ml-6 mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-base font-semibold text-amber-950">{l.notes}</div>}
         </li>
       ))}
     </ul>
@@ -322,31 +321,31 @@ function StationCard(props: {
   const mins = minutesSince(o, props.now);
   const others = partsOf(o).filter((p) => p.station !== station);
   return (
-    <article className="flex flex-col overflow-hidden rounded-xl bg-zinc-800">
-      <header className={`flex items-center justify-between px-4 py-2 ${started ? 'bg-amber-500 text-zinc-900' : 'bg-red-600'}`}>
-        <span className="text-2xl font-black">
-          #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle text-sm" />
+    <article className="comanda flex flex-col text-zinc-900">
+      <header className={`flex items-center justify-between px-4 py-2 ${started ? 'bg-amber-400 text-zinc-950' : 'bg-[var(--brand)] text-white'}`}>
+        <span className="num text-4xl leading-none">
+          {o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" />
         </span>
-        <span className="text-right text-sm font-bold">
-          {started ? 'EM PREPARO' : 'NOVO'}
+        <span className="text-right text-sm font-semibold leading-snug">
+          {started ? 'Em preparo' : 'Novo'}
           <br />
-          <span className={mins >= 30 ? 'rounded bg-black/40 px-1' : ''}>{mins} min</span>
+          <span className={`text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{mins} min</span>
         </span>
       </header>
       <div className="flex-1 space-y-2 px-4 py-3">
         <Who o={o} />
         <Lines o={o} station={station} />
-        {o.notes && <p className="font-bold text-amber-300">⚠ {o.notes}</p>}
+        {o.notes && <p className="rounded bg-amber-100 px-2 py-1 font-semibold text-amber-950">{o.notes}</p>}
         {others.length > 0 && (
-          <p className="text-xs text-zinc-400">
+          <p className="text-sm text-zinc-600">
             {others.map((p) => `${STATION_LABELS[p.station]}: ${p.readyAt ? 'pronto' : 'preparando'}`).join(' · ')}
           </p>
         )}
         {props.printer && (
           <div className="flex flex-wrap gap-2 text-xs">
-            <button className="rounded bg-zinc-700 px-2 py-1" onClick={props.onReprint}>🖨 Reimprimir{part.printCount > 0 ? ` (${part.printCount}ª)` : ''}</button>
+            <button className="rounded border border-zinc-300 px-2 py-1" onClick={props.onReprint}>Reimprimir{part.printCount > 0 ? ` (${part.printCount}ª)` : ''}</button>
             {part.printedAt && (
-              <button className="rounded bg-zinc-700 px-2 py-1" onClick={() => props.onAction('falha-impressao')}>
+              <button className="rounded border border-zinc-300 px-2 py-1" onClick={() => props.onAction('falha-impressao')}>
                 Não saiu
               </button>
             )}
@@ -354,7 +353,7 @@ function StationCard(props: {
         )}
       </div>
       <button
-        className="m-3 rounded-lg bg-white py-3 text-lg font-bold text-zinc-900 active:scale-95"
+        className="m-3 min-h-14 rounded-lg bg-[var(--lousa)] text-lg font-semibold text-white hover:bg-[var(--lousa-2)]"
         onClick={() => props.onAction(started ? 'pronto' : 'iniciar')}
       >
         {started ? `Pronto no ${STATION_LABELS[station].toLowerCase()}` : 'Iniciar preparo'}
@@ -380,19 +379,19 @@ function KitchenCard(props: {
   // Com duas estações, "Pronto" só sai quando as duas terminarem (cada uma marca a sua).
   const action = multi && o.status === 'IN_PREPARATION' ? null : primaryAction(o, withCouriers);
   const header =
-    o.status === 'PAID' ? 'bg-red-600' : o.status === 'IN_PREPARATION' ? 'bg-amber-500 text-zinc-900' : 'bg-emerald-600';
-  const label = o.status === 'PAID' ? 'NOVO' : o.status === 'IN_PREPARATION' ? 'EM PREPARO' : 'PRONTO';
+    o.status === 'PAID' ? 'bg-[var(--brand)] text-white' : o.status === 'IN_PREPARATION' ? 'bg-amber-400 text-zinc-950' : 'bg-emerald-600 text-white';
+  const label = o.status === 'PAID' ? 'Novo' : o.status === 'IN_PREPARATION' ? 'Em preparo' : 'Pronto';
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-xl bg-zinc-800">
+    <article className="comanda flex flex-col text-zinc-900">
       <header className={`flex items-center justify-between px-4 py-2 ${header}`}>
-        <span className="text-2xl font-black">
-          #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle text-sm" />
+        <span className="num text-4xl leading-none">
+          {o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" />
         </span>
-        <span className="text-right text-sm font-bold">
+        <span className="text-right text-sm font-semibold leading-snug">
           {label}
           <br />
-          <span className={mins >= 30 ? 'rounded bg-black/40 px-1' : ''}>{mins} min</span>
+          <span className={`text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{mins} min</span>
         </span>
       </header>
       <div className="flex-1 space-y-2 px-4 py-3">
@@ -400,17 +399,17 @@ function KitchenCard(props: {
         {split ? (
           parts.map((p) => (
             <div key={p.station} className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wide">
-                <span className={p.readyAt || o.status === 'READY' ? 'text-emerald-400' : 'text-amber-300'}>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                <span className={p.readyAt || o.status === 'READY' ? 'text-emerald-700' : 'text-amber-700'}>
                   {STATION_LABELS[p.station]} · {p.readyAt || o.status === 'READY' ? 'pronto' : 'preparando'}
                 </span>
                 {props.printerOf(p.station) && (
-                  <button className="rounded bg-zinc-700 px-2 py-0.5 normal-case" onClick={() => props.onReprint(p.station)}>
-                    🖨 Reimprimir
+                  <button className="rounded border border-zinc-300 px-2 py-1 font-medium" onClick={() => props.onReprint(p.station)}>
+                    Reimprimir
                   </button>
                 )}
                 {multi && !p.readyAt && o.status === 'IN_PREPARATION' && (
-                  <button className="rounded bg-white px-2 py-0.5 normal-case text-zinc-900" onClick={() => props.onStation(p.station, 'pronto')}>
+                  <button className="rounded bg-[var(--lousa)] px-2 py-1 text-white" onClick={() => props.onStation(p.station, 'pronto')}>
                     Pronto
                   </button>
                 )}
@@ -421,24 +420,24 @@ function KitchenCard(props: {
         ) : (
           <ul className="space-y-2">
             {o.items.map((i) => (
-              <li key={i.id} className="text-lg leading-tight">
-                <b className="text-amber-300">{i.quantity}x</b> {i.name}
+              <li key={i.id} className="text-xl font-medium leading-tight">
+                <b className="num mr-1 text-2xl">{i.quantity}</b> {i.name}
                 {i.options.map((x) => (
-                  <div key={x.name} className="pl-6 text-base text-zinc-300">+ {x.name}</div>
+                  <div key={x.name} className="pl-6 text-base font-normal text-zinc-600">{x.name}</div>
                 ))}
-                {i.notes && <div className="pl-6 text-base font-bold text-amber-300">⚠ {i.notes}</div>}
+                {i.notes && <div className="ml-6 mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-base font-semibold text-amber-950">{i.notes}</div>}
               </li>
             ))}
           </ul>
         )}
-        {o.notes && <p className="font-bold text-amber-300">⚠ {o.notes}</p>}
+        {o.notes && <p className="rounded bg-amber-100 px-2 py-1 font-semibold text-amber-950">{o.notes}</p>}
       </div>
-      {!action && o.status === 'READY' && <p className="m-3 rounded-lg bg-zinc-700 py-3 text-center font-semibold">Aguardando motoboy</p>}
+      {!action && o.status === 'READY' && <p className="m-3 rounded-lg bg-zinc-100 py-3.5 text-center font-medium text-zinc-700">Aguardando motoboy</p>}
       {!action && multi && o.status === 'IN_PREPARATION' && (
-        <p className="m-3 rounded-lg bg-zinc-700 py-3 text-center font-semibold">Pronto quando todas as estações terminarem</p>
+        <p className="m-3 rounded-lg bg-zinc-100 py-3.5 text-center font-medium text-zinc-700">Pronto quando todas as estações terminarem</p>
       )}
       {action && (
-        <button className="m-3 rounded-lg bg-white py-3 text-lg font-bold text-zinc-900 active:scale-95" onClick={() => onMove(action.to)}>
+        <button className="m-3 min-h-14 rounded-lg bg-[var(--lousa)] text-lg font-semibold text-white hover:bg-[var(--lousa-2)]" onClick={() => onMove(action.to)}>
           {action.label}
         </button>
       )}

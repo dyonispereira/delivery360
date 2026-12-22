@@ -142,7 +142,7 @@ export function CardFields({ value, onChange, idPrefix = 'card' }: { value: Card
         </div>
       </div>
       <p className="flex items-center gap-1.5 text-xs text-zinc-500">
-        <span aria-hidden>🔒</span> Pagamento protegido. Os dados do cartão não ficam salvos na loja.
+        Pagamento protegido. Os dados do cartão não ficam salvos na loja.
       </p>
     </div>
   );

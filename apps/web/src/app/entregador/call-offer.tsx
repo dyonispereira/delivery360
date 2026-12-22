@@ -60,7 +60,7 @@ export function AvailableCard({ client, available, gpsOk, onChange }: { client: 
     <div className={`rounded-2xl px-4 py-3 ring-1 ${available ? 'bg-emerald-50 ring-emerald-200' : 'bg-white ring-zinc-200'}`}>
       <div className="flex items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-bold">{available ? '🟢 Disponível para chamadas' : '⚪ Fora das chamadas'}</p>
+          <p className="text-sm font-bold">{available ? 'Disponível para chamadas' : 'Fora das chamadas'}</p>
           <p className="text-xs text-zinc-600">
             {available
               ? gpsOk
@@ -126,7 +126,7 @@ export function CallOfferModal({ client, offer, offset, onDone }: { client: Cour
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center">
       <div role="alertdialog" aria-label="Nova corrida" className="w-full max-w-md space-y-4 rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         <div className="flex items-center justify-between">
-          <p className="animate-pulse text-lg font-black text-orange-600">🔔 Nova corrida!</p>
+          <p className="text-2xl font-black text-[var(--brand)]">Nova corrida!</p>
           <span className={`rounded-full px-3 py-1 text-sm font-black ${secs <= 10 ? 'bg-red-100 text-red-700' : 'bg-zinc-100 text-zinc-700'}`}>{secs}s</span>
         </div>
         <div className="space-y-1 text-sm">

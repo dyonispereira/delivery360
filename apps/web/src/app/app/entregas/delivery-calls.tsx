@@ -69,7 +69,7 @@ export function DeliveryCalls({ refreshKey, onChange }: { refreshKey: number; on
   if (!visible.length) return null;
   return (
     <section className="card space-y-2" aria-label="Chamadas pelo app">
-      <h2 className="text-sm font-semibold">📣 Chamadas pelo app do motoboy</h2>
+      <h2 className="text-sm font-semibold">Chamadas pelo app do motoboy</h2>
       {error && <p className="text-sm text-red-600">{error}</p>}
       <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {visible.map((c) => {
@@ -88,7 +88,7 @@ export function DeliveryCalls({ refreshKey, onChange }: { refreshKey: number; on
                 <p className="text-xs text-zinc-600">
                   {c.ringing ? (
                     <>
-                      🔔 Tocando para <b>{c.ringing.courierName}</b>
+                      Tocando para <b>{c.ringing.courierName}</b>
                       {km(c.ringing.distanceM)} · {secs}s
                     </>
                   ) : (
@@ -99,7 +99,7 @@ export function DeliveryCalls({ refreshKey, onChange }: { refreshKey: number; on
               )}
               {c.status === 'ACCEPTED' && (
                 <p className="text-xs text-emerald-700">
-                  ✅ {c.courierName} aceitou. Só o suporte da Restora360 troca o motoboy desta corrida.
+                  {c.courierName} aceitou. Só o suporte da Restora360 troca o motoboy desta corrida.
                 </p>
               )}
               {c.tries.filter((t) => t.response && t.response !== 'ACCEPTED' && t.round === c.round).length > 0 && (

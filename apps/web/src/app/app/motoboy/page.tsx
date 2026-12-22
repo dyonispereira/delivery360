@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader } from '@/components/shell';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ErrorBox, Spinner } from '@/components/ui';
@@ -21,16 +22,15 @@ export default function PainelMotoboyPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo Entregas não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">Painel Motoboy</h1>
-        <Link href="/app/entregas?aba=motoboys" className="text-sm text-[var(--brand)] underline">Motoboys, mapa e gorjetas</Link>
-      </div>
+      <PageHeader title="Saída dos motoboys" note="Só pedidos de entrega. A retirada no balcão fica na tela de pedidos.">
+        <Link href="/app/entregas?aba=motoboys" className="btn-ghost">Motoboys, mapa e gorjetas</Link>
+      </PageHeader>
       <ErrorBox message={error} />
       {couriers ? <MotoboyPanel couriers={couriers} canManage={canManage} /> : !error && <Spinner />}
     </div>

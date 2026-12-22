@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { formatBRL, type PublicProduct } from '@delivery360/shared';
 
@@ -53,12 +54,15 @@ export function MenuPicker({
 
   return (
     <div>
-      <input className="input mb-3 py-3 text-base" placeholder="Buscar no cardápio..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar no cardápio" />
+      <div className="relative mb-3">
+        <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-500" />
+        <input className="input min-h-12 pl-10 text-base" placeholder="Buscar no cardápio..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar no cardápio" />
+      </div>
       {!q.trim() && (
         <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1">
           {top.length > 0 && (
             <Chip active={cat === 'top'} onClick={() => setCat('top')}>
-              ⭐ Mais pedidos
+              Mais pedidos
             </Chip>
           )}
           {categories.map((c) => (
@@ -69,34 +73,41 @@ export function MenuPicker({
         </div>
       )}
       {list.length === 0 && <p className="py-8 text-center text-sm text-zinc-500">Nada encontrado.</p>}
-      <ul className="divide-y divide-zinc-100 overflow-hidden rounded-2xl border border-zinc-200/70 bg-white">
+      {/* No celular do garçom, lista; na tela do balcão, quadro de toque com a foto. */}
+      <ul className="overflow-hidden rounded-2xl border border-zinc-200 bg-white max-md:divide-y max-md:divide-zinc-200 md:grid md:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] md:gap-3 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent">
         {list.map((p) => {
           const n = inCart(p.id);
           return (
-            <li key={p.id}>
+            <li key={p.id} className="md:flex">
               <button
                 type="button"
                 disabled={!p.available}
                 onClick={() => tap(p)}
-                className="flex w-full items-center gap-3 px-3 py-3 text-left transition active:bg-orange-50 disabled:opacity-50"
+                className={`relative flex w-full items-center gap-3 bg-white px-3 py-3 text-left transition-colors active:bg-zinc-100 disabled:opacity-50 md:flex-col md:items-stretch md:gap-0 md:overflow-hidden md:rounded-xl md:border md:p-0 ${
+                  n > 0 ? 'md:border-zinc-900 md:ring-1 md:ring-zinc-900' : 'md:border-zinc-200 md:hover:border-zinc-400'
+                }`}
               >
                 {p.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                  <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover md:h-24 md:w-full md:rounded-none" />
                 ) : (
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-lg">🍽️</span>
+                  <span aria-hidden className="num flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xl text-zinc-500 md:h-24 md:w-full md:rounded-none md:text-3xl">
+                    {p.name.trim().slice(0, 1).toUpperCase()}
+                  </span>
                 )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{p.name}</span>
-                  <span className="text-sm text-zinc-500">
+                <span className="min-w-0 flex-1 md:flex md:flex-col md:justify-between md:gap-1 md:p-3">
+                  <span className="block font-medium leading-snug max-md:truncate md:line-clamp-2">{p.name}</span>
+                  <span className="block text-sm text-zinc-600">
                     {p.available ? formatBRL(p.priceCents) : 'Esgotado'}
-                    {p.optionGroups.some((g) => g.minSelect > 0) && ' · com escolhas'}
+                    {p.optionGroups.some((g) => g.minSelect > 0) && <span className="block text-xs text-zinc-500">com escolhas</span>}
                   </span>
                 </span>
                 {n > 0 ? (
-                  <span className="flex h-8 min-w-8 items-center justify-center rounded-full bg-[image:var(--grad-ember)] px-2 text-sm font-bold text-white">{n}</span>
+                  <span className="num flex h-8 min-w-8 items-center justify-center rounded-lg bg-zinc-900 px-2 text-base text-white md:absolute md:right-2 md:top-2">{n}</span>
                 ) : (
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full border border-orange-200 text-lg text-[var(--brand)]">+</span>
+                  <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-300 text-zinc-700 md:hidden">
+                    <Icon name="plus" className="h-4 w-4" />
+                  </span>
                 )}
               </button>
             </li>
@@ -122,7 +133,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 rounded-full px-4 py-2 text-sm font-medium transition ${active ? 'bg-zinc-900 text-white' : 'border border-zinc-200 bg-white text-zinc-700'}`}
+      className={`shrink-0 min-h-10 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${active ? 'bg-zinc-900 text-white' : 'border border-zinc-200 bg-white text-zinc-700'}`}
     >
       {children}
     </button>
@@ -155,7 +166,7 @@ function OptionsSheet({ product: p, onClose, onAdd }: { product: PublicProduct; 
             <p className="text-sm text-zinc-500">{formatBRL(p.priceCents)}</p>
           </div>
           <button className="rounded-full p-2 text-zinc-500" onClick={onClose} aria-label="Fechar">
-            ✕
+            <Icon name="x" />
           </button>
         </div>
         {p.optionGroups.map((g) => {
@@ -178,7 +189,7 @@ function OptionsSheet({ product: p, onClose, onAdd }: { product: PublicProduct; 
                       type="button"
                       disabled={!o.available}
                       onClick={() => toggle(g.id, o.id)}
-                      className={`flex items-center justify-between rounded-xl border px-3 py-3 text-left text-sm transition disabled:opacity-40 ${on ? 'border-[var(--brand)] bg-orange-50 font-semibold' : 'border-zinc-200'}`}
+                      className={`flex items-center justify-between rounded-xl border px-3 py-3 text-left text-sm transition disabled:opacity-40 ${on ? 'border-zinc-900 bg-zinc-50 font-semibold' : 'border-zinc-200'}`}
                     >
                       <span>
                         {on ? '✓ ' : ''}

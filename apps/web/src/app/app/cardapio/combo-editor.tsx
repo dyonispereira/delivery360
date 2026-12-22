@@ -271,7 +271,7 @@ export function ComboEditor({
               </div>
             </fieldset>
           ))}
-          <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setSteps([...steps, NEW_STEP('Sobremesa')])}>
+          <button type="button" className="text-sm text-zinc-900 underline underline-offset-4" onClick={() => setSteps([...steps, NEW_STEP('Sobremesa')])}>
             + Adicionar etapa
           </button>
         </div>

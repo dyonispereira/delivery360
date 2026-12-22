@@ -47,13 +47,13 @@ export function PhoneArt() {
           {msgs.map(([e, t], k) => (
             <div
               key={t}
-              className="w-fit max-w-[95%] rounded-xl rounded-tl-sm bg-white px-2 py-1 text-[9px] font-semibold text-zinc-800 shadow animate-rise"
+              className="w-fit max-w-[95%] rounded-xl rounded-tl-sm bg-white px-2 py-1 text-xs font-semibold text-zinc-800 shadow animate-rise"
               style={{ animationDelay: `${0.3 + k * 0.35}s` }}
             >
               {e} {t}
             </div>
           ))}
-          <div className="ml-auto w-fit rounded-xl rounded-tr-sm bg-orange-200 px-2 py-1 text-[9px] font-semibold text-zinc-800 animate-rise" style={{ animationDelay: '1.8s' }}>
+          <div className="ml-auto w-fit rounded-xl rounded-tr-sm bg-orange-200 px-2 py-1 text-xs font-semibold text-zinc-800 animate-rise" style={{ animationDelay: '1.8s' }}>
             Oba! 😋
           </div>
         </div>
@@ -73,7 +73,7 @@ export function ChartArt() {
   return (
     <div className="relative">
       <div className="w-60 rotate-[3deg] rounded-3xl bg-white p-4 text-zinc-900 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.5)]">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Recebido na semana</div>
+        <div className="text-xs font-boldr text-zinc-400">Recebido na semana</div>
         <div className="text-xl font-black">R$ 12.480</div>
         <div className="mt-3 flex h-24 items-end gap-1.5">
           {bars.map((h, k) => (

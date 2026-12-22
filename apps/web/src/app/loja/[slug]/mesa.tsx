@@ -30,20 +30,20 @@ export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: M
   const [open, setOpen] = useState(false);
 
   return (
-    <section className="sticky top-0 z-30 border-b border-amber-200 bg-amber-50 px-4 py-3" aria-label="Sua mesa">
+    <section className="sticky top-0 z-30 bg-[var(--lousa)] px-4 py-3 text-white" aria-label="Sua mesa">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm">
-          <b>🍽️ {info.tableName}</b>
-          <span className="block text-xs text-zinc-600">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
+          <b className="num text-xl leading-none">{info.tableName}</b>
+          <span className="block text-xs text-[var(--lousa-text)]">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
         </p>
         {info.tab && (
-          <button className="text-sm font-medium text-[var(--brand)] underline" onClick={() => setOpen(!open)}>
+          <button className="min-h-10 text-sm font-medium text-white underline underline-offset-4" onClick={() => setOpen(!open)}>
             Minha conta: {formatBRL(info.tab.totalCents)}
           </button>
         )}
       </div>
       {open && info.tab && (
-        <div className="mt-3 rounded-xl bg-white p-3 text-sm shadow-sm">
+        <div className="mt-3 rounded-xl bg-white p-3 text-sm text-zinc-900">
           <ul className="space-y-1">
             {info.tab.items.map((i, n) => (
               <li key={n} className="flex justify-between gap-2">

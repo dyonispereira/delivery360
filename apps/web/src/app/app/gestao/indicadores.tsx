@@ -143,7 +143,7 @@ function Body({ d }: { d: Indicators }) {
       <section className="card space-y-3">
         <h3 className="font-semibold">Vendas por origem</h3>
         <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase text-zinc-500">
+          <thead className="text-left text-xs text-zinc-500">
             <tr>
               <th className="py-1">Origem</th>
               <th className="py-1 text-right">Pedidos</th>
@@ -305,7 +305,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
           </div>
           <div className="max-h-[28rem] overflow-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white text-left text-xs uppercase text-zinc-500">
+              <thead className="sticky top-0 bg-white text-left text-xs text-zinc-500">
                 <tr>
                   <th className="py-1">#</th>
                   <th className="py-1">Produto</th>
@@ -365,7 +365,7 @@ export function Bar({ value, max, label }: { value: number; max: number; label: 
   return (
     <div className="flex items-center gap-2">
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-100">
-        <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
+        <div className="h-full rounded-full bg-[var(--lousa)]" style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
       </div>
       {label && <span className="w-12 text-right text-xs text-zinc-600">{label}</span>}
     </div>
@@ -380,8 +380,8 @@ export function Columns({ rows }: { rows: { key: string; label: string; value: n
     <div className="flex h-36 items-end gap-0.5">
       {rows.map((r, i) => (
         <div key={r.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={r.title}>
-          <div className="w-full rounded-t bg-[var(--brand)]" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
-          <span className="truncate text-[10px] text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
+          <div className="w-full rounded-t bg-[var(--lousa)]" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
+          <span className="truncate text-xs text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
         </div>
       ))}
     </div>

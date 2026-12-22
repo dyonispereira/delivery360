@@ -114,7 +114,7 @@ function PrejuizoDoMes() {
           </div>
           <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
             <table className="w-full min-w-[760px] text-sm">
-              <thead className="bg-zinc-50 text-left text-xs uppercase text-zinc-500">
+              <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                 <tr>
                   <th className="px-3 py-2">Produto</th>
                   <th className="px-3 py-2">Canal</th>
@@ -131,7 +131,7 @@ function PrejuizoDoMes() {
                   <tr key={`${r.channel}-${r.productId ?? r.name}`}>
                     <td className="px-3 py-2 font-medium">
                       {r.name}
-                      {r.isCombo && <span className="ml-2 rounded bg-zinc-100 px-1.5 text-[11px] text-zinc-600">combo</span>}
+                      {r.isCombo && <span className="ml-2 rounded bg-zinc-100 px-1.5 text-xs text-zinc-600">combo</span>}
                     </td>
                     <td className="px-3 py-2">{LABEL[r.channel]}</td>
                     <td className="px-3 py-2 text-right">

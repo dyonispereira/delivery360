@@ -50,8 +50,8 @@ export function IfoodSavingsCard() {
 
   const { current, previous, rates } = data;
   return (
-    <div className="card relative overflow-hidden border-l-4 border-l-emerald-500 p-4 sm:p-5" data-testid="ifood-savings-card">
-      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Economia com o iFood · {current.label}</p>
+    <div className="card" data-testid="ifood-savings-card">
+      <p className="text-sm font-medium text-zinc-600">Economia com o iFood em {current.label.toLowerCase()}</p>
       {current.orders > 0 ? (
         <>
           <p className="mt-1 text-lg font-bold text-zinc-900 sm:text-xl">
@@ -72,7 +72,7 @@ export function IfoodSavingsCard() {
         {previous.orders > 0 && <>{previous.label}: {formatBRL(previous.savedCents)} de economia. </>}
         Estimativa com a taxa do iFood de {rates.label}
         {rates.fromSettings ? ' (a que você cadastrou)' : ' (plano Básico do iFood)'}.{' '}
-        <Link href="/app/cardapio?aba=canais" className="font-semibold text-[var(--brand)] underline">
+        <Link href="/app/cardapio?aba=canais" className="font-semibold text-zinc-900 underline underline-offset-4">
           {rates.fromSettings ? 'Mudar a taxa' : 'Usar a minha taxa'}
         </Link>
       </p>

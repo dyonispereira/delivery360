@@ -247,7 +247,7 @@ export default function PlanosPage() {
                 {savings(p) > 0 && (
                   <div className="flex justify-between gap-2">
                     <dt className="text-zinc-500">Economia x avulsos</dt>
-                    <dd className="text-green-700">{formatBRL(savings(p))}/mês</dd>
+                    <dd className="text-emerald-700">{formatBRL(savings(p))}/mês</dd>
                   </div>
                 )}
                 <div className="flex justify-between gap-2">

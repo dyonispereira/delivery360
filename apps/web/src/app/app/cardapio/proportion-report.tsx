@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: storeTz() });
-const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-yellow-800', 'bg-rose-500', 'bg-lime-600', 'bg-sky-600'];
+const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-[var(--lousa)]', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600'];
 const pct = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('pt-BR')}%`);
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}`;
 const qty = (v: number, unit: string) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${STOCK_UNIT_SHORT[unit as StockUnit] ?? unit}`;
@@ -16,9 +16,9 @@ const qty = (v: number, unit: string) => `${v.toLocaleString('pt-BR', { maximumF
 function badge(diff: number | null) {
   if (diff === null) return null;
   const d = Math.abs(diff);
-  if (d <= 1) return <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">ok</span>;
-  if (d <= 3) return <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">atenção</span>;
-  return <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">fora</span>;
+  if (d <= 1) return <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">ok</span>;
+  if (d <= 3) return <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">atenção</span>;
+  return <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">fora</span>;
 }
 
 function Bar({ values }: { values: (number | null)[] }) {
@@ -79,7 +79,7 @@ export function ProportionReport({ revision }: { revision: number }) {
           ) : (
             <>
               <table className="w-full text-sm">
-                <thead className="text-[11px] text-zinc-500">
+                <thead className="text-xs text-zinc-500">
                   <tr>
                     <th className="text-left font-normal">Corte</th>
                     <th className="text-right font-normal">Meta</th>

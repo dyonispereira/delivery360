@@ -214,7 +214,7 @@ function FiadoDetail({ customerId, canManage, cashOpen, onChange }: { customerId
                 role="radio"
                 aria-checked={key === k.key}
                 onClick={() => setKey(k.key)}
-                className={`rounded-xl border px-3 py-1.5 ${key === k.key ? 'border-[var(--brand)] bg-orange-50 ring-1 ring-[var(--brand)]' : 'border-zinc-200 bg-white'}`}
+                className={`rounded-xl border px-3 py-1.5 ${key === k.key ? 'border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900' : 'border-zinc-200 bg-white'}`}
               >
                 {k.label}
               </button>

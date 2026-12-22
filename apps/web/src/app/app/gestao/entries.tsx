@@ -16,6 +16,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 export function Entries({ type }: { type: EntryType }) {
   const payable = type === 'PAYABLE';
+  const [shown, setShown] = useState(50);
   const [filter, setFilter] = useState<Filter>('OPEN');
   const [month, setMonth] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -116,7 +117,7 @@ export function Entries({ type }: { type: EntryType }) {
           ) : (
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
               <table className="w-full min-w-[720px] text-sm">
-                <thead className="bg-zinc-50 text-left text-xs uppercase text-zinc-500">
+                <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                   <tr>
                     <th className="w-8 px-3 py-2" />
                     <th className="px-3 py-2">Vencimento</th>
@@ -128,7 +129,7 @@ export function Entries({ type }: { type: EntryType }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
-                  {data.items.map((e) => {
+                  {data.items.slice(0, shown).map((e) => {
                     const overdue = e.status === 'OPEN' && e.dueDate < today;
                     return (
                       <tr key={e.id} className={e.status === 'CANCELLED' ? 'text-zinc-400 line-through' : ''}>
@@ -208,6 +209,11 @@ export function Entries({ type }: { type: EntryType }) {
                   })}
                 </tbody>
               </table>
+              {data.items.length > shown && (
+                <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
+                  Mostrar mais ({shown} de {data.items.length})
+                </button>
+              )}
             </div>
           )}
         </>

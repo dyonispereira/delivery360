@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useRef, useState } from 'react';
 import { formatBRL, parseBRL, PDV_PAYMENT_METHODS, splitAmong, type FiadoCustomerRow, type PdvPayKey, type PublicProduct, type Receipt, type ReceiptKind, type TotemPendingOrder } from '@delivery360/shared';
 import { TotemQueue } from './totem-queue';
@@ -36,7 +37,7 @@ interface SaleResult {
   receipt: Receipt;
 }
 
-const ICON: Record<PdvPayKey, string> = { CASH: '💵', PIX: '⚡', DEBIT: '💳', CREDIT: '💳', FIADO: '📒' };
+const ICON: Record<PdvPayKey, IconName> = { CASH: 'money', PIX: 'qr', DEBIT: 'wallet', CREDIT: 'wallet', FIADO: 'orders' };
 const cents = (v: string) => parseBRL(v) ?? 0;
 const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 
@@ -91,7 +92,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
         setStep('pay');
       }}
     />
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] xl:grid-cols-[minmax(0,1fr)_26rem]">
       <div className={step === 'pay' ? 'hidden lg:block' : ''}>
         <MenuPicker categories={menu.categories} topIds={menu.topProductIds} cart={cart} onAdd={add} />
       </div>
@@ -101,8 +102,8 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
             <div className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1 text-xs" role="radiogroup" aria-label="Tipo de venda">
               {([
                 ['COUNTER', 'Balcão'],
-                ['PICKUP', 'Telefone · Retirada'],
-                ['DELIVERY', 'Telefone · Entrega'],
+                ['PICKUP', 'Telefone, retirada'],
+                ['DELIVERY', 'Telefone, entrega'],
               ] as const).map(([m, label]) => (
                 <button
                   key={m}
@@ -124,7 +125,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
                 </button>
               )}
             </div>
-            {cart.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">Toque nos produtos para adicionar.</p>}
+            {cart.length === 0 && <p className="py-10 text-center text-sm text-zinc-500">Toque nos produtos para adicionar.</p>}
             <ul className="divide-y divide-zinc-100">
               {cart.map((l) => (
                 <li key={l.key} className="flex items-start gap-2 py-2">
@@ -134,22 +135,22 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
                     <p className="text-sm text-zinc-600">{formatBRL(lineUnit(l) * l.quantity)}</p>
                   </div>
                   <div className="flex items-center gap-1">
-                    <button className="h-8 w-8 rounded-full border border-zinc-200 text-lg" aria-label={`Tirar um ${l.product.name}`} onClick={() => setQty(l.key, l.quantity - 1)}>
+                    <button className="h-10 w-10 rounded-lg border border-zinc-300 text-lg" aria-label={`Tirar um ${l.product.name}`} onClick={() => setQty(l.key, l.quantity - 1)}>
                       −
                     </button>
                     <span className="w-7 text-center font-semibold">{l.quantity}</span>
-                    <button className="h-8 w-8 rounded-full border border-zinc-200 text-lg" aria-label={`Mais um ${l.product.name}`} onClick={() => setQty(l.key, l.quantity + 1)}>
+                    <button className="h-10 w-10 rounded-lg border border-zinc-300 text-lg" aria-label={`Mais um ${l.product.name}`} onClick={() => setQty(l.key, l.quantity + 1)}>
                       +
                     </button>
                   </div>
                 </li>
               ))}
             </ul>
-            <div className="flex items-center justify-between border-t border-zinc-100 pt-3 text-lg font-bold">
-              <span>Total</span>
-              <span>{formatBRL(subtotal)}</span>
+            <div className="flex items-center justify-between border-t-2 border-zinc-900 pt-3">
+              <span className="font-semibold">Total</span>
+              <span className="figure text-3xl">{formatBRL(subtotal)}</span>
             </div>
-            <button className="btn-primary w-full py-3 text-base" disabled={!cart.length} onClick={() => setStep('pay')}>
+            <button className="btn-primary min-h-14 w-full text-lg" disabled={!cart.length} onClick={() => setStep('pay')}>
               {mode === 'COUNTER' ? `Cobrar ${formatBRL(subtotal)}` : `Continuar: ${mode === 'DELIVERY' ? 'entrega' : 'retirada'} e pagamento`}
             </button>
           </div>
@@ -370,7 +371,7 @@ function Checkout({
                 aria-checked={receipt === k}
                 disabled={k === 'NFCE' && !nfce.available}
                 onClick={() => setReceipt(k)}
-                className={`rounded-xl border px-3 py-2 text-left transition disabled:opacity-50 ${receipt === k ? 'border-[var(--brand)] bg-orange-50 ring-1 ring-[var(--brand)]' : 'border-zinc-200 bg-white'}`}
+                className={`rounded-xl border px-3 py-2 text-left transition disabled:opacity-50 ${receipt === k ? 'border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900' : 'border-zinc-200 bg-white'}`}
               >
                 <span className="block font-semibold">{k === 'NFCE' ? 'NFC-e' : 'Não fiscal'}</span>
                 <span className="block text-xs text-zinc-500">
@@ -501,11 +502,11 @@ function MethodButtons({ selected, locked, onPick, noFiado }: { selected?: PdvPa
             role={selected !== undefined ? 'radio' : undefined}
             aria-checked={selected !== undefined ? on : undefined}
             disabled={locked && !on}
-            className={`rounded-xl border px-2 py-2 text-sm font-medium transition hover:border-[var(--brand)] disabled:opacity-40 ${on ? 'border-[var(--brand)] bg-orange-50 ring-1 ring-[var(--brand)]' : 'border-zinc-200 bg-white'}`}
+            className={`rounded-xl border px-2 py-2 text-sm font-medium transition hover:border-zinc-500 disabled:opacity-40 ${on ? 'border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900' : 'border-zinc-200 bg-white'}`}
             onClick={() => onPick(m.key)}
           >
             <span className="block text-lg" aria-hidden>
-              {ICON[m.key]}
+              <Icon name={ICON[m.key]} />
             </span>
             {m.label}
           </button>
@@ -552,7 +553,7 @@ function FiadoFields({ value, onChange }: { value: FiadoInfo; onChange: (v: Fiad
   const in30 = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
   return (
     <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
-      <p className="font-semibold">📒 Fiado: quem vai pagar depois?</p>
+      <p className="font-semibold">Fiado: quem vai pagar depois?</p>
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
           <span className="label">Telefone (com DDD)</span>
@@ -801,10 +802,10 @@ function LastSale({ result, onClose }: { result: SaleResult; onClose: () => void
       <ErrorBox message={error} />
       <div className="flex flex-wrap gap-2">
         <button className="btn-ghost bg-white text-sm" onClick={() => void printReceipt(receipt).catch((e) => setError((e as Error).message))}>
-          🖨️ Imprimir cupom
+          <Icon name="printer" className="h-4 w-4" /> Imprimir cupom
         </button>
         <button className="btn-ghost bg-white text-sm" onClick={() => void openReceiptPdf(result.orderId).catch((e) => setError((e as Error).message))}>
-          📄 Ver PDF
+          Ver PDF
         </button>
       </div>
     </div>

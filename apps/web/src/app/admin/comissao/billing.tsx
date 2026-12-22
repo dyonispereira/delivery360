@@ -141,7 +141,7 @@ export function MonthlyBilling() {
       </div>
 
       <ErrorBox message={error} />
-      {notice && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+      {notice && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
 
       {pending.length > 0 && (
         <div>

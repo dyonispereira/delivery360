@@ -128,7 +128,7 @@ export function ZonesEditor({ canEdit }: { canEdit: boolean }) {
                     <Toggle checked={z.active} disabled={!canEdit} onChange={(v) => run(() => api(`/cardapio/zones/${z.id}`, { method: 'PATCH', body: { active: v }, tenant: true }))} />
                     {canEdit && (
                       <>
-                        <button className="text-xs text-[var(--brand)] hover:underline" onClick={() => setEditing({ id: z.id, name: z.name, city: z.city, fee: feeText(z.feeCents) })}>
+                        <button className="text-xs text-zinc-900 underline underline-offset-4" onClick={() => setEditing({ id: z.id, name: z.name, city: z.city, fee: feeText(z.feeCents) })}>
                           Editar
                         </button>
                         <button className="text-xs text-red-600 hover:underline" onClick={() => window.confirm(`Apagar ${z.name}?`) && run(() => api(`/cardapio/zones/${z.id}`, { method: 'DELETE', tenant: true }))}>

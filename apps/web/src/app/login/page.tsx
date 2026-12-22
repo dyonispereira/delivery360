@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ErrorBox } from '@/components/ui';
-import { BrandMark } from '@/components/icons';
+import { Wordmark } from '@/components/icons';
 import { useSession } from '@/lib/session-context';
 
 export default function LoginPage() {
@@ -29,41 +29,58 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[image:var(--grad-night)] px-4 py-10">
-      <div aria-hidden className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-orange-500/30 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-40 -right-24 h-[28rem] w-[28rem] rounded-full bg-red-600/25 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute right-1/4 top-10 h-40 w-40 rounded-full bg-yellow-400/15 blur-3xl" />
-      <div className="relative w-full max-w-sm space-y-6">
-        <div className="flex flex-col items-center gap-3 text-center text-white animate-rise">
-          <BrandMark className="h-14 w-14 rounded-2xl" />
-          <div>
-            <h1 className="text-3xl font-black tracking-tight">
-              Restora<span className="text-fire">360</span>
-            </h1>
-            <p className="text-sm text-zinc-400">Seu restaurante inteiro, num lugar só.</p>
+    <main className="grid min-h-screen lg:grid-cols-[minmax(0,1.15fr)_minmax(26rem,1fr)]">
+      {/* A lousa com a comanda: o mesmo que a pessoa vai encontrar do lado de dentro. */}
+      <section className="flex flex-col justify-between gap-10 bg-[var(--lousa)] px-6 py-6 text-white lg:p-12">
+        <Wordmark dark />
+        <div className="hidden lg:block">
+          <div aria-hidden className="mb-12 flex max-w-xl gap-4 border-t-[10px] border-[var(--lousa-2)] text-zinc-900">
+            {[
+              ['718', 'Retirada', ['1 Frango com Catupiry', '2 Suco natural'], 'bg-emerald-600 text-white', 'Pronto'],
+              ['719', 'Mesa 4', ['1 Quatro Queijos', '4 Cerveja'], 'bg-amber-400', 'Em preparo'],
+              ['720', 'Entrega', ['1 Calabresa', '1 Refrigerante 2L'], 'bg-[var(--brand)] text-white', 'Novo'],
+            ].map(([n, where, items, tone, label]) => (
+              <div key={n as string} className="comanda flex-1">
+                <p className={`flex items-baseline justify-between px-3 py-1.5 ${tone}`}>
+                  <span className="num text-3xl leading-none">{n}</span>
+                  <span className="text-xs font-semibold">{label}</span>
+                </p>
+                <div className="space-y-1 px-3 py-3 text-sm">
+                  <p className="font-semibold">{where}</p>
+                  {(items as string[]).map((i) => (
+                    <p key={i}>{i}</p>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
+          <p className="max-w-lg text-4xl font-bold leading-tight [font-stretch:112%]">Seu restaurante inteiro, num lugar só.</p>
+          <p className="mt-4 max-w-md text-lg text-[var(--lousa-text)]">Do pedido que entra ao dinheiro que sobra no fim do mês.</p>
         </div>
-        <form onSubmit={onSubmit} className="card animate-rise space-y-4 rounded-3xl p-6" style={{ animationDelay: '120ms' }}>
-          <div>
-            <h2 className="text-lg font-bold">Entrar</h2>
-            <p className="text-sm text-zinc-500">Use seu e-mail e senha.</p>
-          </div>
+        <p className="hidden text-sm text-[var(--lousa-text)] lg:block">
+          Precisa de ajuda?{' '}
+          <a className="text-white underline underline-offset-4" href="mailto:contato@restora360.com.br">contato@restora360.com.br</a>
+        </p>
+      </section>
+      <section className="flex flex-col justify-center bg-white px-6 py-10 max-lg:justify-start lg:px-16">
+        <form onSubmit={onSubmit} className="w-full max-w-sm space-y-5">
+          <h1 className="text-3xl font-bold">Entrar</h1>
           <div>
             <label className="label" htmlFor="email">E-mail</label>
-            <input id="email" type="email" className="input py-2.5" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input id="email" type="email" className="input min-h-12 text-base" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div>
             <label className="label" htmlFor="password">Senha</label>
-            <input id="password" type="password" className="input py-2.5" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input id="password" type="password" className="input min-h-12 text-base" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <ErrorBox message={error} />
-          <button className="btn-primary w-full py-3 text-base" disabled={busy}>{busy ? 'Entrando...' : 'Entrar'}</button>
+          <button className="btn-primary min-h-12 w-full text-base" disabled={busy}>{busy ? 'Entrando...' : 'Entrar'}</button>
+          <p className="text-sm text-zinc-600 lg:hidden">
+            Precisa de ajuda?{' '}
+            <a className="underline underline-offset-4" href="mailto:contato@restora360.com.br">contato@restora360.com.br</a>
+          </p>
         </form>
-        <p className="text-center text-sm text-zinc-300">
-          Precisa de ajuda?{' '}
-          <a className="underline underline-offset-4" href="mailto:contato@restora360.com.br">contato@restora360.com.br</a>
-        </p>
-      </div>
+      </section>
     </main>
   );
 }

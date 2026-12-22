@@ -54,15 +54,15 @@ export function CourierChatButtons({
     <>
       {chat.near && !arrivedSent && (
         <div className="space-y-2 rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
-          <p className="text-sm font-bold text-emerald-900">📍 Você está na frente do endereço.</p>
+          <p className="text-sm font-bold text-emerald-900">Você está na frente do endereço.</p>
           <button className="btn-primary w-full rounded-2xl bg-emerald-600 py-3 text-base" disabled={busy} onClick={arrived}>
-            {busy ? 'Avisando...' : '🛵 Cheguei · avisar o cliente'}
+            {busy ? 'Avisando...' : 'Cheguei, avisar o cliente'}
           </button>
           {error && <p className="text-xs text-red-600">{error}</p>}
         </div>
       )}
       <button className="btn-ghost relative w-full rounded-2xl border border-zinc-200 py-3" onClick={() => setOpen(true)}>
-        💬 Chat com o cliente
+        Chat com o cliente
         {chat.unread > 0 && (
           <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white" aria-label={`${chat.unread} mensagens novas`}>
             {chat.unread}
@@ -112,7 +112,7 @@ function CourierChatSheet({ client, orderId, customerName, onClose }: { client: 
       <section role="dialog" aria-label="Chat com o cliente" onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         <header className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold">💬 Chat com {customerName.split(' ')[0]}</h2>
+            <h2 className="text-lg font-bold">Chat com {customerName.split(' ')[0]}</h2>
             <p className="text-xs text-zinc-500">O cliente vê na página do pedido e recebe aviso no WhatsApp.</p>
           </div>
           <button className="btn-ghost rounded-xl px-3 py-1.5 text-sm" onClick={onClose}>

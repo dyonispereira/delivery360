@@ -213,15 +213,15 @@ function Chart({ d }: { d: TrafficReport }) {
           >
             <div className="flex h-full w-full items-end justify-center gap-px">
               <div className="w-1/2 max-w-6 rounded-t bg-amber-400" style={{ height: `${(r.spendCents / max) * 100}%`, minHeight: r.spendCents ? 2 : 0 }} />
-              <div className="w-1/2 max-w-6 rounded-t bg-[var(--brand)]" style={{ height: `${(r.revenueCents / max) * 100}%`, minHeight: r.revenueCents ? 2 : 0 }} />
+              <div className="w-1/2 max-w-6 rounded-t bg-[var(--lousa)]" style={{ height: `${(r.revenueCents / max) * 100}%`, minHeight: r.revenueCents ? 2 : 0 }} />
             </div>
-            <span className="w-full truncate text-center text-[10px] text-zinc-500">{i % every === 0 ? r.label : ' '}</span>
+            <span className="w-full truncate text-center text-xs text-zinc-500">{i % every === 0 ? r.label : ' '}</span>
           </div>
         ))}
       </div>
       <div className="flex flex-wrap gap-4 text-xs text-zinc-600">
         <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> Investimento</span>
-        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--brand)]" /> Faturamento das campanhas</span>
+        <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[var(--lousa)]" /> Faturamento das campanhas</span>
       </div>
       {grain !== 'day' && (
         <div className="overflow-x-auto">

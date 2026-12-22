@@ -85,10 +85,10 @@ export function ChatThread({
         {messages.length === 0 && <p className="py-4 text-center text-sm text-zinc-500">{emptyText}</p>}
         {messages.map((m) => (
           <div key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.mine ? 'rounded-br-md bg-orange-500 text-white' : 'rounded-bl-md bg-white text-zinc-900 ring-1 ring-zinc-200'}`}>
-              {!m.mine && <div className="text-[11px] font-bold text-orange-700">{m.senderName}</div>}
+            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.mine ? 'rounded-br-md bg-[var(--lousa)] text-white' : 'rounded-bl-md bg-white text-zinc-900 ring-1 ring-zinc-200'}`}>
+              {!m.mine && <div className="text-xs font-bold text-zinc-700">{m.senderName}</div>}
               <div className="whitespace-pre-wrap break-words">{m.body}</div>
-              <div className={`mt-0.5 text-right text-[10px] ${m.mine ? 'text-orange-100' : 'text-zinc-400'}`}>
+              <div className={`mt-0.5 text-right text-xs ${m.mine ? 'text-[var(--lousa-text)]' : 'text-zinc-400'}`}>
                 {time(m.createdAt)}
                 {m.mine && (m.readAt ? ' · visto' : ' · enviado')}
               </div>
@@ -108,7 +108,7 @@ export function ChatThread({
                   type="button"
                   disabled={sending}
                   onClick={() => void send(q)}
-                  className="rounded-full border border-orange-200 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-800 disabled:opacity-50"
+                  className="min-h-10 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-800 disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -124,7 +124,7 @@ export function ChatThread({
               placeholder="Escreva uma mensagem"
               aria-label="Mensagem"
             />
-            <button className="btn-primary px-4" disabled={sending || !text.trim()}>
+            <button className="btn-dark px-4" disabled={sending || !text.trim()}>
               {sending ? 'Enviando…' : 'Enviar'}
             </button>
           </form>
@@ -161,10 +161,10 @@ export function CustomerDeliveryChat({ code }: { code: string }) {
   return (
     <section className="card space-y-3" aria-label="Conversa com o entregador">
       <div>
-        <h2 className="font-semibold">💬 Fale com o entregador</h2>
+        <h2 className="font-semibold">Fale com o entregador</h2>
         {arrived && view.open ? (
           <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-900">
-            🛵 {courier} chegou na frente do seu endereço.
+            {courier} chegou na frente do seu endereço.
           </p>
         ) : (
           <p className="text-xs text-zinc-500">Use para combinar a entrega (portaria, número, ponto de referência).</p>
@@ -202,11 +202,11 @@ export function StoreChatLog({ orderId }: { orderId: string }) {
   if (!messages?.length) return null;
   return (
     <div className="mt-3 space-y-1">
-      <h4 className="font-medium">💬 Conversa do motoboy com o cliente</h4>
+      <h4 className="font-medium">Conversa do motoboy com o cliente</h4>
       <ul className="space-y-1 rounded-lg bg-zinc-50 p-2 text-xs">
         {messages.map((m) => (
           <li key={m.id}>
-            <span className="text-zinc-500">{time(m.createdAt)}</span> · <b>{m.sender === 'COURIER' ? `🛵 ${m.senderName}` : `👤 ${m.senderName}`}</b>: {m.body}
+            <span className="text-zinc-500">{time(m.createdAt)}</span> · <b>{m.sender === 'COURIER' ? `${m.senderName}` : `👤 ${m.senderName}`}</b>: {m.body}
             {m.whatsapp && <span className="text-zinc-500"> ({WHATSAPP_LABELS[m.whatsapp] ?? m.whatsapp})</span>}
           </li>
         ))}

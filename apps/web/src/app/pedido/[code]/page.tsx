@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, ORDER_STATUS_LABELS, parseBRL, PAYMENT_METHOD_LABELS, RATING_LABELS, TIP_MAX_CENTS, TIP_MIN_CENTS, type OrderStatus, type OrderTracking } from '@delivery360/shared';
@@ -128,34 +129,43 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
 
   return (
     <main className="mx-auto max-w-lg space-y-4 p-4 pb-10">
-      <header className="pt-2">
-        {order.store && (
-          <Link href={`/loja/${order.store.slug}`} className="text-sm text-[var(--brand)] hover:underline">
-            ← {order.store.displayName}
-          </Link>
+      {/* A resposta que a pessoa veio buscar, em letra grande: onde está o meu pedido. */}
+      <header className="-mx-4 -mt-4 bg-[var(--lousa)] px-5 pb-6 pt-4 text-white sm:mx-0 sm:mt-0 sm:rounded-2xl">
+        <div className="flex items-center justify-between gap-3 text-sm">
+          {order.store ? (
+            <Link href={`/loja/${order.store.slug}`} className="inline-flex min-h-10 items-center gap-1 underline underline-offset-4">
+              <Icon name="chevronLeft" className="h-4 w-4" /> {order.store.displayName}
+            </Link>
+          ) : (
+            <span />
+          )}
+          <span className="num text-xl">{order.number}</span>
+        </div>
+        <p className="mt-4 text-sm text-[var(--lousa-text)]">{order.customerName.split(' ')[0]}, seu pedido está assim:</p>
+        <h1 className="mt-1 text-3xl font-bold leading-tight">{expired ? 'Pagamento expirado' : stepLabel(order.status, order.type)}</h1>
+        {current >= 0 && order.status !== 'CANCELLED' && (
+          <div className="mt-4 flex gap-1" aria-hidden>
+            {steps.map((s, i) => (
+              <span key={s} className={`h-2 flex-1 rounded-sm ${i <= current ? 'bg-amber-300' : 'bg-white/20'}`} />
+            ))}
+          </div>
         )}
-        <h1 className="mt-1 text-2xl font-bold">Pedido #{order.number}</h1>
-        <p className="text-sm text-zinc-500">Olá, {order.customerName.split(' ')[0]}! Acompanhe seu pedido por aqui.</p>
       </header>
 
       <ErrorBox message={error} />
 
       <section className="card">
-        <p className="text-sm text-zinc-500">Situação</p>
-        <p className={`text-lg font-semibold ${order.status === 'CANCELLED' ? 'text-red-600' : ''}`}>
-          {expired ? 'Pagamento expirado' : stepLabel(order.status, order.type)}
-        </p>
         {offline && <p role="status" className="mt-1 text-xs font-medium text-red-700">Sem conexão. Atualizamos sozinhos assim que a internet voltar.</p>}
         {order.status !== 'AWAITING_PAYMENT' && order.status !== 'CANCELLED' && (
-          <ol className="mt-4 space-y-3">
+          <ol className="space-y-3">
             {steps.map((s, i) => (
               <li key={s} className="flex items-center gap-3 text-sm">
                 <span
                   className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                    i <= current ? 'bg-emerald-500 text-white' : 'bg-zinc-200 text-zinc-500'
+                    i <= current ? 'bg-emerald-600 text-white' : 'bg-zinc-200 text-zinc-600'
                   }`}
                 >
-                  {i < current || order.status === 'COMPLETED' ? '✓' : i + 1}
+                  {i < current || order.status === 'COMPLETED' ? <Icon name="check" className="h-4 w-4" strokeWidth={2.6} /> : i + 1}
                 </span>
                 <span className={i <= current ? 'font-medium' : 'text-zinc-500'}>
                   {stepLabel(s, order.type)}
@@ -171,11 +181,11 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           </p>
         )}
         {order.status === 'OUT_FOR_DELIVERY' && order.courierName && (
-          <p className="mt-4 text-sm font-medium">🛵 {order.courierName} está levando seu pedido.</p>
+          <p className="mt-4 text-sm font-medium"><Icon name="bike" className="mr-1 inline h-5 w-5 align-[-4px]" /> {order.courierName} está levando seu pedido.</p>
         )}
         {order.scheduledFor && !FINAL.includes(order.status) ? (
           <p className="mt-4 rounded-xl bg-sky-50 px-3 py-2 text-sm font-medium text-sky-900">
-            🗓️ {order.type === 'PICKUP' ? 'Retirada' : 'Entrega'} agendada para{' '}
+            {order.type === 'PICKUP' ? 'Retirada' : 'Entrega'} agendada para{' '}
             {new Date(order.scheduledFor).toLocaleString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: storeTz() })}.
             {order.status === 'PAID' && ' A cozinha começa perto do horário.'}
           </p>
@@ -390,7 +400,7 @@ function RatingCard({ order, code, onSaved }: { order: OrderTracking; code: stri
     const r = order.rating;
     return (
       <section className="card space-y-1 text-center">
-        <p className="font-semibold">Obrigado pela avaliação! 💛</p>
+        <p className="font-semibold">Obrigado pela avaliação!</p>
         <p className="text-sm text-zinc-600">
           Restaurante: <span className="text-amber-400">{'★'.repeat(r.store)}</span>
           <span className="text-zinc-300">{'★'.repeat(5 - r.store)}</span>
@@ -480,7 +490,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
   if (tip?.status === 'PAID') {
     return (
       <section className="card text-center">
-        <p className="font-semibold">💚 Gorjeta de {formatBRL(tip.amountCents)} enviada!</p>
+        <p className="font-semibold">Gorjeta de {formatBRL(tip.amountCents)} enviada!</p>
         <p className="text-sm text-zinc-500">O restaurante repassa para {name}. Obrigado pelo carinho!</p>
       </section>
     );
@@ -527,7 +537,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
   return (
     <section className="card space-y-3">
       <div>
-        <h2 className="font-semibold">Gostou da entrega? Dê uma gorjeta para {name} 🛵</h2>
+        <h2 className="font-semibold">Gostou da entrega? Dê uma gorjeta para {name}</h2>
         <p className="text-sm text-zinc-500">É opcional. O valor vai inteiro para o entregador, pelo restaurante.</p>
       </div>
       <div className="grid grid-cols-4 gap-2">

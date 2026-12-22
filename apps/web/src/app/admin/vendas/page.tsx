@@ -129,7 +129,7 @@ export default function AdminVendasPage() {
       </div>
 
       <ErrorBox message={error} />
-      {msg && <p className="text-sm text-green-700">{msg}</p>}
+      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
       {!data.settings.asaasConfigured && (
         <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">
           {!data.settings.asaasConfigured && 'Asaas da GestorPec não configurado: cobrança só simulada (teste).'}

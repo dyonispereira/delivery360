@@ -67,7 +67,7 @@ const PRESETS = [
   { key: 'ano', label: 'Este ano', range: () => [`${today().slice(0, 4)}-01-01`, today()] },
 ] as const;
 
-const COLORS = { split: '#16a34a', invoice: '#f97316' };
+const COLORS = { split: '#1a7041', invoice: '#e5b135' };
 const br = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 const bucketLabel = (key: string, by: 'day' | 'month') => (by === 'day' ? br(key) : `${key.slice(5, 7)}/${key.slice(2, 4)}`);
 const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : '0%');
@@ -89,7 +89,7 @@ function CommissionColumns({ data }: { data: FinanceReport }) {
               <div style={{ background: COLORS.invoice, flexGrow: s.invoiceCents }} />
               <div style={{ background: COLORS.split, flexGrow: s.splitCents }} />
             </div>
-            <span className="truncate text-[10px] text-zinc-500">{i % every === 0 ? bucketLabel(s.key, data.by) : ' '}</span>
+            <span className="truncate text-xs text-zinc-500">{i % every === 0 ? bucketLabel(s.key, data.by) : ' '}</span>
           </div>
         ))}
       </div>
@@ -112,17 +112,17 @@ function RevenueBars({ rows }: { rows: FinanceRow[] }) {
         <div key={r.tenantId} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 text-sm">
           <span className="truncate" title={r.name}>{r.name}</span>
           <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100" style={{ width: `${(r.revenueCents / max) * 100}%` }} title={`Asaas ${formatBRL(r.onlineCents)} · fora do Asaas ${formatBRL(r.offlineCents)} · apps ${formatBRL(r.appsCents)}`}>
-            <div style={{ background: '#16a34a', flexGrow: r.onlineCents }} />
-            <div style={{ background: '#f97316', flexGrow: r.offlineCents }} />
-            <div style={{ background: '#a1a1aa', flexGrow: r.appsCents }} />
+            <div style={{ background: '#1a7041', flexGrow: r.onlineCents }} />
+            <div style={{ background: '#e5b135', flexGrow: r.offlineCents }} />
+            <div style={{ background: '#9db0a7', flexGrow: r.appsCents }} />
           </div>
           <span className="w-28 text-right tabular-nums">{formatBRL(r.revenueCents)}</span>
         </div>
       ))}
       <div className="flex flex-wrap gap-4 pt-1 text-xs text-zinc-600">
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#16a34a]" /> Pago no site (Asaas)</span>
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#f97316]" /> Fora do Asaas (balcão, dinheiro, maquininha, salão)</span>
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#a1a1aa]" /> iFood, 99Food, Keeta (sem comissão)</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#1a7041]" /> Pago no site (Asaas)</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#e5b135]" /> Fora do Asaas (balcão, dinheiro, maquininha, salão)</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#9db0a7]" /> iFood, 99Food, Keeta (sem comissão)</span>
       </div>
     </div>
   );
@@ -178,7 +178,7 @@ export default function PlatformFinancePage() {
         {PRESETS.map((p) => (
           <button
             key={p.key}
-            className={preset === p.key ? 'btn-primary' : 'btn-ghost'}
+            className={preset === p.key ? 'btn-dark' : 'btn-ghost'}
             onClick={() => {
               const [f, tt] = p.range();
               setPreset(p.key);
@@ -228,7 +228,7 @@ export default function PlatformFinancePage() {
         <h2 className="px-4 pt-4 font-semibold">Detalhe por restaurante</h2>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-zinc-500">
+            <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="px-4 py-2">Restaurante</th>
                 <th className="px-4 py-2 text-right">Faturamento</th>

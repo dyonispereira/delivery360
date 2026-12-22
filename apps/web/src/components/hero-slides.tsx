@@ -67,7 +67,7 @@ export function HeroSlides({ slides }: { slides: Slide[] }) {
         )}
         <div className="relative grid min-h-[240px] items-center gap-4 p-6 sm:min-h-[260px] sm:grid-cols-[1.25fr_1fr] sm:p-8">
           <div className="animate-slide-in max-w-md space-y-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/25 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] backdrop-blur">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/25 px-3 py-1 text-xs font-bold backdrop-blur">
               <Icon name="spark" className="h-3.5 w-3.5" /> {s.eyebrow}
             </span>
             <h2 className="text-2xl font-black leading-[1.1] tracking-tight sm:text-[32px]">{s.title}</h2>
