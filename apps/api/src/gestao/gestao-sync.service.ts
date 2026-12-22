@@ -438,6 +438,14 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           },
           data: { status: 'OPEN', notes: 'Pedido reativado' },
         });
+        // Parte fiada: o aberto no nome do cliente volta junto com a dívida.
+        const fiadoBack = await tx.counterPayment.findMany({ where: { orderId: String(p.orderId), method: 'FIADO' }, select: { id: true } });
+        if (fiadoBack.length) {
+          await tx.financialEntry.updateMany({
+            where: { tenantId: t, externalKey: { in: fiadoBack.map((x) => `pdvpay:${x.id}:sale`) }, status: 'CANCELLED', notes: 'Pedido cancelado' },
+            data: { status: 'OPEN', notes: 'Pedido reativado' },
+          });
+        }
         // Já recebido no caixa antes do cancelamento: a devolução ao cliente (2.5) ainda em aberto deixa de existir.
         await tx.financialEntry.updateMany({
           where: { tenantId: t, externalKey: `order:${String(p.orderId)}:refund`, status: 'OPEN' },

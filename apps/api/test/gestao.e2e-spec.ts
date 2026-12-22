@@ -339,6 +339,30 @@ describe('Gestão: financeiro, lançamentos automáticos e DRE (e2e)', () => {
     expect(mine.map((e: { account: { code: string } }) => e.account.code).sort()).toEqual(['1.2', '2.1', '2.3']);
   });
 
+  it('mais de 500 contas: os totais somam todas e a lista vem em páginas', async () => {
+    const rent = await acc('5.1');
+    const d = (x: string) => new Date(`${x}T00:00:00Z`);
+    await prisma.financialEntry.createMany({
+      data: Array.from({ length: 700 }, (_, i) => ({
+        tenantId, accountId: rent, type: 'PAYABLE', description: `Lote grande ${i}`, amountCents: 1000, competenceDate: d('2020-01-01'),
+        // 100 pagas, 200 vencidas e 400 a vencer.
+        dueDate: d(i < 300 ? '2020-01-10' : '2099-01-10'), status: i < 100 ? 'PAID' : 'OPEN', paidAt: i < 100 ? d('2020-01-10') : null,
+      })),
+    });
+    const get = async (q = '') => (await owner().get(`/gestao/entries?type=PAYABLE&search=Lote grande${q}`)).body;
+    const p1 = await get();
+    expect(p1.totals).toEqual({ openCents: 600_000, overdueCents: 200_000, paidCents: 100_000 });
+    expect(p1).toMatchObject({ count: 700, page: 1, pageSize: 500 });
+    const p2 = await get('&page=2');
+    expect(p2.totals).toEqual(p1.totals);
+    expect(p2.items).toHaveLength(200);
+    expect(new Set([...p1.items, ...p2.items].map((e: { id: string }) => e.id)).size).toBe(700);
+    // Página que não existe mais: mostra a última. Vencidas somam só as vencidas.
+    expect(await get('&page=9')).toMatchObject({ page: 2 });
+    expect((await get('&status=OVERDUE')).totals).toEqual({ openCents: 200_000, overdueCents: 200_000, paidCents: 0 });
+    await prisma.financialEntry.deleteMany({ where: { tenantId, description: { startsWith: 'Lote grande' } } });
+  });
+
   it('sem o módulo Gestão contratado, as rotas ficam bloqueadas', async () => {
     await http().put(`/admin/tenants/${tenantId}/modules/gestao`).set('Authorization', `Bearer ${adminToken}`).send({ active: false });
     expect((await owner().get('/gestao/summary')).status).toBe(403);

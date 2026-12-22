@@ -1834,6 +1834,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         data: { status: plan.to, batchId: null, pickedUpAt: null, pickedUpCourierId: null, deliveryCodeFails: 0, cancelCause: null },
       });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
+      // Fiado: o cancelamento tirou a dívida da conta do cliente; o pedido voltou, a dívida volta junto.
+      await tx.fiadoCharge.updateMany({ where: { orderId, status: 'CANCELLED' }, data: { status: 'OPEN' } });
       await tx.orderStatusHistory.create({ data: { orderId, status: plan.to, userId, note } });
       await this.audit.log(
         { tenantId, userId, action: 'order.reactivate', entity: 'order', entityId: orderId, before: { status: 'CANCELLED' }, after: { status: plan.to } },
