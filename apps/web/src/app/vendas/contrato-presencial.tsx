@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { contractPartyProblems, formatCnpj, formatCpf, isValidCnpj, isValidCpf, normalizeBrPhone, normalizeCnpj, normalizeCpf, OWNER_UNKNOWN, type OwnerCheck } from '@delivery360/shared';
 import { ErrorBox } from '@/components/ui';
 import { api, apiBlobUrl } from '@/lib/api';
 
@@ -10,6 +11,13 @@ const fields = [
   ['responsibleName', 'Nome do responsável'], ['responsibleCpf', 'CPF do responsável'],
   ['responsibleEmail', 'E-mail do cliente'], ['responsiblePhone', 'WhatsApp'], ['password', 'Senha de acesso do cliente'],
 ] as const;
+type FieldKey = (typeof fields)[number][0];
+
+/** CPF e CNPJ ganham a máscara enquanto digita. */
+const typed = (key: FieldKey, value: string) => (key === 'cnpj' ? formatCnpj(value) : key === 'responsibleCpf' ? formatCpf(value) : value);
+/** Já dá para avisar do erro antes de sair do campo: CPF ou CNPJ com todos os números. */
+const complete = (key: FieldKey, value: string) =>
+  (key === 'cnpj' && normalizeCnpj(value).length === 14) || (key === 'responsibleCpf' && normalizeCpf(value).length === 11);
 
 export function ContractActions({ proposalId, signed, emailSent: initialEmailSent, paymentLink, free, onSigned, defaults }: {
   proposalId: string;
@@ -26,6 +34,8 @@ export function ContractActions({ proposalId, signed, emailSent: initialEmailSen
     legalName: '', cnpj: '', address: '', responsibleName: defaults.name, responsibleCpf: '',
     responsibleEmail: defaults.email, responsiblePhone: defaults.phone, password: '',
   });
+  const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
+  const [owner, setOwner] = useState<{ pair: string; check: OwnerCheck | null } | null>(null);
   const [review, setReview] = useState<{ body: string; reviewHash: string } | null>(null);
   const [strokes, setStrokes] = useState<Point[][]>([]);
   const [consent, setConsent] = useState(false);
@@ -35,9 +45,30 @@ export function ContractActions({ proposalId, signed, emailSent: initialEmailSen
   const pointer = useRef<number | null>(null);
   const path = `/sales/proposals/${proposalId}/contract`;
   const data = {
-    ...form, cnpj: form.cnpj.replace(/\D/g, ''), responsibleCpf: form.responsibleCpf.replace(/\D/g, ''),
-    responsiblePhone: form.responsiblePhone.replace(/\D/g, ''),
+    ...form, cnpj: normalizeCnpj(form.cnpj), responsibleCpf: normalizeCpf(form.responsibleCpf),
+    responsiblePhone: normalizeBrPhone(form.responsiblePhone),
   };
+  const problems = contractPartyProblems(form);
+  const missing = fields.filter(([key]) => problems[key]);
+
+  // CPF e CNPJ certos: confere na Receita se o responsável é dono da empresa.
+  const { cnpj, responsibleCpf: cpf } = data;
+  const name = form.responsibleName.trim();
+  const pair = open && isValidCnpj(cnpj) && isValidCpf(cpf) ? `${cnpj}|${cpf}|${name}` : null;
+  const ownerCheck = pair && owner?.pair === pair ? owner.check : null;
+  const checking = !!pair && owner?.pair !== pair;
+  useEffect(() => {
+    if (!pair) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      api<OwnerCheck>('/sales/owner-check', { method: 'POST', body: { cnpj, cpf, name } })
+        .then((check) => { if (live) setOwner({ pair, check }); })
+        // Sem resposta não trava aqui: o servidor confere de novo na revisão.
+        .catch(() => { if (live) setOwner({ pair, check: null }); });
+    }, 500);
+    return () => { live = false; clearTimeout(timer); };
+  }, [pair, cnpj, cpf, name]);
+  const blocked = missing.length > 0 || checking || ownerCheck?.status === 'MISMATCH';
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -106,22 +137,41 @@ export function ContractActions({ proposalId, signed, emailSent: initialEmailSen
       ) : !review ? (
         <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => {
           e.preventDefault();
+          if (blocked) return;
           void run(async () => {
             setReview(await api(`${path}/review`, { method: 'POST', body: data }));
             setStrokes([]);
             setConsent(false);
           });
         }}>
-          {fields.map(([key, label]) => (
+          {fields.map(([key, label]) => {
+            const problem = touched[key] || complete(key, form[key]) ? problems[key] : undefined;
+            return (
             <label key={key} className="label">{label}
               <input className="input" required value={form[key]} minLength={key === 'password' ? 8 : undefined}
                 autoComplete={key === 'password' ? 'new-password' : undefined}
                 type={key === 'password' ? 'password' : key === 'responsibleEmail' ? 'email' : 'text'}
-                onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                inputMode={key === 'responsibleCpf' ? 'numeric' : key === 'responsiblePhone' ? 'tel' : undefined}
+                aria-invalid={!!problem}
+                onBlur={() => setTouched((prev) => ({ ...prev, [key]: true }))}
+                onChange={(e) => setForm({ ...form, [key]: typed(key, e.target.value) })} />
+              {problem && <span className="mt-1 block text-xs font-normal text-red-600">{problem}</span>}
             </label>
-          ))}
+            );
+          })}
+          {pair && (
+            <p role="status" className={`rounded-lg border p-2 sm:col-span-2 ${
+              ownerCheck?.status === 'MATCH' ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : ownerCheck?.status === 'MISMATCH' ? 'border-red-200 bg-red-50 text-red-700'
+              : checking ? 'border-zinc-200 text-zinc-600' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+              {checking ? 'Conferindo na Receita se o CPF é do dono do CNPJ…' : (ownerCheck ?? OWNER_UNKNOWN).message}
+            </p>
+          )}
+          {missing.length > 0 && (
+            <p className="text-xs text-zinc-500 sm:col-span-2">Para continuar, falta acertar: {missing.map(([, label]) => label).join(', ')}.</p>
+          )}
           <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <button className="btn-primary" disabled={busy}>Revisar contrato com o cliente</button>
+            <button className="btn-primary" disabled={busy || blocked}>Revisar contrato com o cliente</button>
             <button type="button" className="btn-ghost" disabled={busy} onClick={() => {
               setForm({ ...form, password: '' });
               setOpen(false);

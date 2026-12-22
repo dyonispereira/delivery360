@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { testCnpj } from './cnpj';
 
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
@@ -115,7 +116,7 @@ describe('Plano grátis até N pedidos por mês (e2e)', () => {
     const p = (await create({ expectedClosingCents: 0 }).expect(201)).body;
     expect(p).toMatchObject({ closingCents: 0, monthlyCents: 0 });
     const customer = {
-      legalName: 'Doce Grátis LTDA', cnpj: `7${String(Date.now()).slice(-13)}`, responsibleName: 'Lia Reis', responsibleCpf: '12345678909',
+      legalName: 'Doce Grátis LTDA', cnpj: testCnpj(Date.now()), responsibleName: 'Lia Reis', responsibleCpf: '12345678909',
       responsibleEmail: 'lia@docegratis.test', responsiblePhone: '65999990077', address: 'Rua A, 1, Cuiabá-MT', password: 'senha-da-lia-1',
     };
     expect((await mine.post(`/sales/proposals/${p.id}/charge`)).status).toBe(400); // antes de assinar
