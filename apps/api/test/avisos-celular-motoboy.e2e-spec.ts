@@ -111,8 +111,8 @@ describe('Avisos no celular do motoboy com o app fechado (e2e)', () => {
     const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
     tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Avisos Burger' })).body.id;
     for (const m of ['cardapio', 'entregas']) await admin(http().put(`/admin/tenants/${tenantId}/modules/${m}`)).send({ active: true });
-    await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Dona', email: 'dono@avisos.test', password: 'senha-forte-1', role: 'OWNER' });
-    ownerToken = (await http().post('/auth/login').send({ email: 'dono@avisos.test', password: 'senha-forte-1' })).body.accessToken;
+    await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Dona', email: 'dono@avisoscelular.test', password: 'senha-forte-1', role: 'OWNER' });
+    ownerToken = (await http().post('/auth/login').send({ email: 'dono@avisoscelular.test', password: 'senha-forte-1' })).body.accessToken;
     slug = (await owner().get('/cardapio/store')).body.slug;
     await http().put('/cardapio/store').set('Authorization', `Bearer ${ownerToken}`).set('x-tenant-id', tenantId).send({ isOpen: true });
     await prisma.store.update({ where: { tenantId }, data: { storeLat: LOJA.lat, storeLng: LOJA.lng } });
@@ -251,7 +251,7 @@ describe('Avisos no celular do motoboy com o app fechado (e2e)', () => {
   });
 
   it('app com CPF e senha: o aviso abre a loja certa; sair do app corta na hora', async () => {
-    const cpf = '52998224725';
+    const cpf = '71428793860';
     const pin = (await owner().post(`/entregas/couriers/${ids.fora}/app-access`).send({ cpf }).expect(200)).body.tempPin;
     const s = (await http().post('/public/courier-app/login').send({ cpf, pin }).expect(200)).body.session;
     const appPost = (path: string, body: object) => http().post(`/public/courier-app${path}`).set('x-courier-session', s).send(body);
