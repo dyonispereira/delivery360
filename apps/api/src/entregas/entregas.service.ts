@@ -12,7 +12,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder, localAt, localDay, storeTimezone } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
@@ -134,6 +134,16 @@ export class EntregasService {
     if (dto.phone !== undefined) {
       phone = normalizePhone(dto.phone) ?? undefined;
       if (!phone) throw new BadRequestException('Informe o telefone do motoboy com DDD.');
+    }
+    if (dto.active === false && before.active) {
+      // O app deixa de abrir para quem é desativado: com entrega na mão, ele não conseguiria confirmar nem receber.
+      const open = await this.prisma.order.findMany({
+        where: { tenantId, status: { notIn: ['COMPLETED', 'CANCELLED'] }, batch: { courierId: id, status: { in: OPEN_BATCH } } },
+        select: { number: true }, orderBy: { number: 'asc' },
+      });
+      if (open.length) {
+        throw new ConflictException(`${before.name} ainda está com ${open.length === 1 ? 'o pedido' : 'os pedidos'} ${open.map((o) => `#${o.number}`).join(', ')}. Conclua a entrega ou passe para outro motoboy antes de desativar.`);
+      }
     }
     const after = await this.prisma.courier.update({
       where: { id },
@@ -289,7 +299,10 @@ export class EntregasService {
     if (order.batch?.courierId === courier.id) return { ok: true, already: true };
     const batch = await this.withBatchNumber(async (tx) => {
       if (order.batchId) await this.unassignInTx(tx, tenantId, userId, orderId, order.batchId, `Trocado para ${courier.name}`);
+      const { courierBonusCents } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { courierBonusCents: true } });
       const created = await this.assignInTx(tx, tenantId, userId, courier, [orderId]);
+      // Troca antes da retirada: é a mesma corrida, então o acréscimo combinado vai para quem assumiu.
+      if (courierBonusCents) await tx.order.update({ where: { id: orderId }, data: { courierBonusCents } });
       await this.audit.log({ tenantId, userId, action: 'batch.reassign', entity: 'order', entityId: orderId, before: { batchId: order.batchId }, after: { batchId: created.id, courierId: courier.id } }, tx);
       return created;
     });
@@ -319,8 +332,9 @@ export class EntregasService {
     // Condicional: se outro lote pegou o pedido no meio do caminho, ninguém fica com dois motoboys.
     const { count } = await tx.order.updateMany({
       where: { tenantId, id: { in: ids }, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
-      // Pedido que voltou com ocorrência pode sair de novo: a ocorrência fica só no histórico.
-      data: { batchId: batch.id, deliveryIssue: null, deliveryIssueAt: null, deliveryCodeFails: 0, pickedUpAt: null, pickedUpCourierId: null },
+      // Pedido que voltou com ocorrência pode sair de novo: a ocorrência fica só no histórico. O acréscimo da corrida
+      // anterior também não vale para esta (a chamada com aceite grava o dela logo depois).
+      data: { batchId: batch.id, courierBonusCents: 0, deliveryIssue: null, deliveryIssueAt: null, deliveryCodeFails: 0, pickedUpAt: null, pickedUpCourierId: null },
     });
     if (count !== ids.length) {
       throw new ConflictException('Algum pedido já está com outro motoboy, foi cancelado ou não é de entrega. Atualize a tela.');
@@ -447,7 +461,7 @@ export class EntregasService {
           orders: {
             where: { status: { not: 'CANCELLED' } },
             select: {
-              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true,
+              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true, destinationLookupResult: true,
               payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
               items: pickupItems,
               statusHistory: { where: { status: { in: ['IN_PREPARATION', 'READY'] } }, orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
@@ -474,8 +488,11 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, destinationLookupResult, ...o }) => ({
           ...o,
+          // Local que a loja marcou no mapa: o Google Maps e o Waze vão direto nele. Ponto achado sozinho pelo
+          // endereço não vai (pode errar o número): nesse caso o app de mapas procura o endereço escrito.
+          mapPoint: destinationLookupResult === 'MANUAL' && destinationLat !== null && destinationLng !== null ? { lat: destinationLat, lng: destinationLng } : null,
           // Chat com o cliente: abre na retirada; "near" destaca o "Cheguei" quando o GPS está na porta.
           chat: {
             open: chatOpen(o.status),
@@ -489,7 +506,9 @@ export class EntregasService {
           // Pago (online confirmado, no app ou já recebido) ou quanto cobrar, com o troco.
           payment: paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: payments[0]?.status ?? null, changeForCents: o.changeForCents, orderStatus: o.status }),
           // Pedido de app com código próprio: o cliente informa o código que o app mostrou para ele.
-          appCode: !!deliveryCode,
+          appCode: !!deliveryCode && !o.viaPhone,
+          // Pedido por telefone com código sorteado (o cliente recebeu da loja). O código em si nunca vem para cá.
+          orderCode: !!deliveryCode && o.viaPhone,
           locked: deliveryCodeFails >= MAX_CODE_FAILS,
         })),
       })),
@@ -644,14 +663,18 @@ export class EntregasService {
       select: { orderId: true, amountCents: true, paidOutAt: true },
     });
     const tipByOrder = new Map(tips.map((t) => [t.orderId, t]));
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    // "Hoje" é o dia da loja (o servidor roda em UTC: sem o fuso, o dia virava às 20h ou 21h).
+    const store = await this.prisma.store.findUnique({ where: { tenantId: courier.tenantId }, select: { city: true, timezone: true } });
+    const tz = storeTimezone(store);
+    const startOfDay = localAt(localDay(new Date(), tz), 0, tz);
     const today = attempts.filter((a) => a.createdAt >= startOfDay);
+    const earned = await deliveryEarnings(this.prisma, courier, startOfDay);
     return {
       today: {
-        delivered: today.filter((a) => a.outcome === 'DELIVERED').length,
+        // Conta também a entrega que a loja finalizou pelo painel (sem o motoboy confirmar no app).
+        delivered: earned.length,
         failed: today.filter((a) => a.outcome === 'FAILED').length,
-        feeCents: today.filter((a) => a.outcome === 'DELIVERED').length * courier.feeCents,
+        feeCents: earned.reduce((sum, e) => sum + e.feeCents, 0),
       },
       tips: {
         pendingCents: tips.filter((t) => !t.paidOutAt).reduce((sum, t) => sum + t.amountCents, 0),
@@ -817,6 +840,25 @@ export function assertCallBatchChange(batch: { callId: string | null } | null, s
 
 /** Sinal interno: a retirada mudou no meio da transação; confere de novo. */
 class RetryPickup extends Error {}
+
+/**
+ * O que o motoboy ganhou por entrega desde `since`: o mesmo valor (com acréscimo) que vai para o financeiro (6.1),
+ * congelado na conclusão. Mudar o valor por entrega no cadastro não muda o que já foi feito.
+ */
+export async function deliveryEarnings(prisma: PrismaService, courier: { id: string; tenantId: string }, since: Date) {
+  const events = await prisma.domainEvent.findMany({
+    where: { tenantId: courier.tenantId, type: 'entrega.concluida', createdAt: { gte: since }, payload: { path: ['courierId'], equals: courier.id } },
+    orderBy: { createdAt: 'asc' },
+    select: { payload: true },
+  });
+  // Uma vez por pedido, como no financeiro (a chave do 6.1 é pedido + motoboy).
+  const byOrder = new Map<string, number>();
+  for (const { payload } of events) {
+    const p = payload as { orderId?: string; courierFeeCents?: number };
+    if (p.orderId) byOrder.set(p.orderId, Number(p.courierFeeCents ?? 0));
+  }
+  return [...byOrder].map(([orderId, feeCents]) => ({ orderId, feeCents }));
+}
 
 /** Mensagens do cliente no chat da entrega que o motoboy ainda não viu, por pedido. */
 async function unreadChat(prisma: PrismaService, orderIds: string[]): Promise<Record<string, number>> {

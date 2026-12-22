@@ -249,6 +249,8 @@ export interface PublicLoyalty {
 
 export interface OrderTracking {
   trackingCode: string;
+  /** Pedido por telefone: código de entrega sorteado (vazio = 4 últimos números do telefone). */
+  deliveryCode?: string | null;
   /** Só na criação: o número já tinha cadastro e o aniversário/ofertas só salvam depois de confirmar o WhatsApp. */
   preferencesPending?: boolean;
   number: number;
@@ -301,7 +303,7 @@ export interface OrderTracking {
   totalCents: number;
   paymentMethod: PaymentMethod;
   changeForCents: number | null;
-  payment: { status: PaymentStatus; pixCopyPaste: string | null; pixQrImage?: string | null; pixCheckoutUrl?: string | null; /** Cartão: mostra o formulário do cartão na página do pedido (checkout transparente). */ cardForm?: boolean; expiresAt: string | null; canSimulate: boolean } | null;
+  payment: { status: PaymentStatus; pixCopyPaste: string | null; pixQrImage?: string | null; pixCheckoutUrl?: string | null; /** Cartão: mostra o formulário do cartão na página do pedido (checkout transparente). */ cardForm?: boolean; /** Mercado Pago: chave pública para trocar o cartão por um token no navegador. */ cardPublicKey?: string | null; expiresAt: string | null; canSimulate: boolean } | null;
   history: { status: OrderStatus; createdAt: string }[];
   store: { slug: string; displayName: string; whatsapp: string | null; estimatedMinutes: number; timezone?: string } | null;
   courierName: string | null;

@@ -147,4 +147,20 @@ describe('Carteira de clientes e score (e2e)', () => {
     expect(s.body.peakHour).not.toBeNull();
     expect((await waiter().get('/cardapio/carteira/resumo')).status).toBe(403);
   });
+
+  it('Balcão, Salão e Totem não são clientes: ficam fora da lista e do resumão', async () => {
+    const before = (await owner().get('/cardapio/carteira')).body as { id: string }[];
+    const summary = (await owner().get('/cardapio/carteira/resumo?dias=30')).body;
+    for (const [i, phone] of ['balcao', 'salao', 'totem'].entries()) {
+      const c = await prisma.customer.upsert({ where: { tenantId_phone: { tenantId, phone } }, update: {}, create: { tenantId, phone, name: phone } });
+      await prisma.order.create({
+        data: {
+          tenantId, customerId: c.id, number: 9000 + i, trackingCode: `interno-${phone}`, type: 'COUNTER', status: 'COMPLETED', customerName: phone, customerPhone: phone,
+          subtotalCents: 1000, deliveryFeeCents: 0, totalCents: 1000, paymentMethod: 'CASH_ON_DELIVERY', createdAt: new Date(Date.now() - 100 * 86_400_000),
+        },
+      });
+    }
+    expect(((await owner().get('/cardapio/carteira')).body as { id: string }[]).map((c) => c.id)).toEqual(before.map((c) => c.id));
+    expect((await owner().get('/cardapio/carteira/resumo?dias=30')).body).toEqual(summary);
+  });
 });

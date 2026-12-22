@@ -10,6 +10,7 @@ import { DeliveryMap } from './delivery-map';
 import { MotoboyPanel } from './motoboy-panel';
 import { CourierAppAccess, type AppAccess } from './courier-app-access';
 import { CourierNotices } from './courier-notices';
+import { CourierSettlements } from './courier-settlements';
 import { CourierEditForm } from './courier-edit';
 import { useCurrentTenant } from '../tenant-context';
 
@@ -71,23 +72,27 @@ const formatPhone = (p: string) => {
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : p;
 };
 
-type Aba = 'painel' | 'mapa' | 'motoboys' | 'avisos' | 'gorjetas';
+type Aba = 'painel' | 'mapa' | 'motoboys' | 'acerto' | 'avisos' | 'gorjetas';
 const TABS: { id: Aba; label: string }[] = [
   { id: 'painel', label: 'Saída dos motoboys' },
   { id: 'mapa', label: 'Mapa' },
   { id: 'motoboys', label: 'Motoboys' },
+  { id: 'acerto', label: 'Acerto' },
   { id: 'avisos', label: 'Avisos' },
   { id: 'gorjetas', label: 'Gorjetas' },
 ];
 
 export default function EntregasPage() {
   const tenant = useCurrentTenant();
-  const [tab, setTab] = useState<Aba>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'motoboys' ? 'motoboys' : 'painel',
-  );
+  const [chosen, setTab] = useState<Aba>(() => {
+    const aba = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('aba') : null;
+    return aba === 'motoboys' || aba === 'acerto' ? aba : 'painel';
+  });
   const [couriers, setCouriers] = useState<Courier[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canManage = tenant.role === null || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
+  // O acerto é só do dono e do gerente: pelo endereço direto, o funcionário cai no painel.
+  const tab = chosen === 'acerto' && !canManage ? 'painel' : chosen;
 
   const loadCouriers = useCallback(() => api<Courier[]>('/entregas/couriers', { tenant: true }).then(setCouriers).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -106,10 +111,12 @@ export default function EntregasPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Motoboys e mapa" />
-      <Tabs items={TABS} value={tab} onChange={setTab} label="Seções das entregas" />
+      <Tabs items={TABS.filter((t) => t.id !== 'acerto' || canManage)} value={tab} onChange={setTab} label="Seções das entregas" />
       <ErrorBox message={error} />
       {tab === 'mapa' ? (
         <DeliveryMap key={tenant.id} tenantId={tenant.id} canManage={canManage} />
+      ) : tab === 'acerto' ? (
+        <CourierSettlements key={tenant.id} hasPdv={tenant.activeModules.includes('pdv')} />
       ) : !couriers ? (
         <Spinner />
       ) : tab === 'painel' ? (

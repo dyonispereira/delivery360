@@ -32,6 +32,7 @@ interface FinanceRow extends Finance {
   name: string;
   status: string;
   asaasConnected: boolean;
+  paymentProvider?: string | null;
   sandbox: boolean;
   custom: boolean;
   bps: number;
@@ -246,7 +247,7 @@ export default function PlatformFinancePage() {
                   <td className="px-4 py-3">
                     <div className="font-medium">{r.name}</div>
                     <div className="mt-1 flex flex-wrap gap-1 text-xs text-zinc-500">
-                      {r.asaasConnected ? <Badge tone="green">Asaas{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem Asaas</Badge>}
+                      {r.asaasConnected ? <Badge tone="green">{r.paymentProvider === 'mercadopago' ? 'Mercado Pago' : 'Asaas'}{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem conta</Badge>}
                       <span>{r.label}{r.custom ? ' (própria)' : ''}</span>
                     </div>
                   </td>
@@ -291,7 +292,7 @@ export default function PlatformFinancePage() {
           </table>
         </div>
         <p className="px-4 pb-4 text-xs text-zinc-500">
-          Split = comissão que o Asaas separou na hora da venda no site. Fatura = comissão das vendas sem split (balcão, dinheiro, maquininha, salão, totem no caixa e vendas no site em que o split não saiu), cobrada no fechamento do mês em Comissão. &quot;A faturar&quot; usa a taxa de hoje até o mês ser fechado.
+          Split = comissão que o Asaas separou na hora da venda no site. Fatura = comissão das vendas pagas no site em que o split não saiu, cobrada no fechamento do mês em Comissão. Balcão, salão, totem, dinheiro e maquininha não pagam comissão. &quot;A faturar&quot; usa a taxa de hoje até o mês ser fechado.
         </p>
       </section>
     </div>

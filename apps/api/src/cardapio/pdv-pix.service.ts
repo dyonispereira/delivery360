@@ -2,8 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { PdvPixCharge, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
-import { PaymentAccountsService } from '../payments/payment-accounts.service';
-import { AsaasError } from '../payments/asaas.client';
+import { AccountChangedError, PaymentAccountsService } from '../payments/payment-accounts.service';
+import { GatewayError } from '../payments/gateway-error';
 import { normalizeDocument } from './document';
 
 export interface PdvPixView {
@@ -44,7 +44,7 @@ export class PdvPixService {
 
   async create(tenantId: string, userId: string, amountCents: number, rawDocument?: string) {
     const gateway = await this.payments.gatewayFor(tenantId);
-    if (!gateway) throw new ConflictException('Conecte a conta Asaas da loja (Pagamentos online) para gerar o Pix no caixa.');
+    if (!gateway) throw new ConflictException('Conecte a conta de pagamento da loja (Pagamento online) para gerar o Pix no caixa.');
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, cnpj: true, store: { select: { displayName: true } } } });
     const storeName = tenant?.store?.displayName ?? tenant?.name ?? 'Loja';
     let document: string | null = null;
@@ -64,25 +64,37 @@ export class PdvPixService {
         customer: { name: document === normalizeDocument(tenant?.cnpj) ? `Consumidor balcão · ${storeName}` : 'Cliente balcão', phone: '', document },
       });
     } catch (e) {
-      if (e instanceof AsaasError) {
-        this.log.warn(`Asaas recusou o Pix do PDV (loja ${tenantId}): ${e.message}`);
+      if (e instanceof GatewayError) {
+        this.log.warn(`Gateway recusou o Pix do PDV (loja ${tenantId}): ${e.detail ?? e.message}`);
         throw new BadRequestException(`Não foi possível gerar o Pix: ${e.message}`);
       }
       throw e;
     }
-    if (!charge.pixCopyPaste) throw new BadRequestException('O Asaas não devolveu o código Pix. Tente de novo.');
-    const row = await this.prisma.pdvPixCharge.create({
-      data: {
-        tenantId,
-        amountCents,
-        provider: gateway.name,
-        externalId: charge.externalId,
-        pixCopyPaste: charge.pixCopyPaste,
-        pixQrImage: charge.pixQrImage ?? null,
-        expiresAt: charge.expiresAt ?? null,
-        createdById: userId,
-      },
-    });
+    if (!charge.pixCopyPaste) throw new BadRequestException('O banco não devolveu o código Pix. Tente de novo.');
+    let row;
+    try {
+      row = await this.prisma.$transaction(async (tx) => {
+        await this.payments.assertSameAccount(tx, tenantId, gateway);
+        return tx.pdvPixCharge.create({
+          data: {
+            tenantId,
+            amountCents,
+            provider: gateway.name,
+            externalId: charge.externalId,
+            pixCopyPaste: charge.pixCopyPaste,
+            pixQrImage: charge.pixQrImage ?? null,
+            expiresAt: charge.expiresAt ?? null,
+            createdById: userId,
+          },
+        });
+      });
+    } catch (e) {
+      // A cobrança nasceu na conta que acabou de sair: cancela para ninguém pagar.
+      if (e instanceof AccountChangedError) {
+        await gateway.cancelCharge(charge.externalId).catch((err) => this.log.warn(`Pix ${charge.externalId} não cancelado: ${(err as Error).message}`));
+      }
+      throw e;
+    }
     await this.audit.log({ tenantId, userId, action: 'pdv.pix', entity: 'pdv_pix_charge', entityId: row.id, after: { amountCents } });
     return this.view(row);
   }

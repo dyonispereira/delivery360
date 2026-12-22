@@ -133,7 +133,7 @@ export function PrepsEditor() {
   if (!preps) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   return (
-    <div className="grid gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+    <div className="grid grid-cols-1 gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
       <div className="space-y-4">
         <div className="card space-y-2 text-sm text-zinc-700">
           <h2 className="font-semibold text-zinc-900">Preparos da casa</h2>

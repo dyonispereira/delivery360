@@ -25,6 +25,8 @@ import { storeTz } from '@/lib/timezone';
 import { StoreChatLog } from '@/components/delivery-chat';
 
 interface OrderDetail extends BoardOrder {
+  /** Código de entrega próprio (app de delivery ou sorteado no pedido por telefone). */
+  deliveryCode?: string | null;
   deliveredAt: string | null;
   batchId?: string | null;
   ratingComment: string | null;
@@ -120,7 +122,10 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
           ) : o.status === 'COMPLETED' ? (
             <p className="text-zinc-500">Finalizado pelo painel em {o.deliveredAt ? dateTime(o.deliveredAt) : '—'}, sem confirmação do motoboy.</p>
           ) : (
-            <p className="text-zinc-500">Ainda não entregue.</p>
+            <p className="text-zinc-500">
+              Ainda não entregue.
+              {o.viaPhone && o.deliveryCode && o.status !== 'CANCELLED' && <> Código que o cliente diz ao motoboy: <b className="text-zinc-900">{o.deliveryCode}</b></>}
+            </p>
           )}
           {canEdit && (o.status === 'READY' || o.status === 'IN_PREPARATION') && !o.batchId && o.statusHistory.some((h) => h.note?.startsWith('Pedido reativado')) && (
             <a href="/app/motoboy" className="mt-2 inline-block rounded-lg bg-sky-50 px-3 py-1.5 font-medium text-sky-800 underline">

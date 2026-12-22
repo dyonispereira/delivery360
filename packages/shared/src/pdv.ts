@@ -64,6 +64,8 @@ export function splitAmong(totalCents: number, people: number): number[] {
  * (o cliente entrega R$ 50 numa venda de R$ 42 → troco de R$ 8).
  */
 export function settlePayments(totalCents: number, input: PdvPaymentInput[]): SettledPayment[] {
+  // Cortesia (desconto de 100%): não há o que receber. Fica uma linha de R$ 0,00 para a venda aparecer no caixa.
+  if (totalCents === 0) return [{ key: 'CASH', method: 'CASH_ON_DELIVERY', cardKind: null, amountCents: 0, receivedCents: null, changeCents: 0, label: 'Cortesia' }];
   if (!input.length) throw new PdvPaymentError('Escolha a forma de pagamento.');
   const out = input.map((p) => {
     const m = PDV_PAYMENT_METHODS.find((x) => x.key === p.key);
@@ -130,6 +132,10 @@ export interface PdvSaleRow {
   payments: string;
   receipt: ReceiptKind;
   fiscalStatus: string | null;
+  /** Pago na maquininha integrada: dá para devolver no cartão pelo sistema ao cancelar. */
+  machineCents: number;
+  /** Pago na maquininha Stone: a Stone só estorna na própria máquina ou no portal dela. */
+  stoneCents: number;
 }
 
 /** Cupom pronto para imprimir (térmica) ou virar PDF: o mesmo conteúdo nos dois. */

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
 import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner } from '@/components/ui';
+import { SegmentField } from '@/components/segment-field';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 
@@ -49,7 +50,7 @@ export default function TenantsPage() {
 
       {isSuper && <StuckFinance />}
 
-      <input className="input max-w-sm" placeholder="Buscar por nome ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="input max-w-sm" placeholder="Buscar por nome, ramo ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
 
       {showForm && (
         <NewTenantForm
@@ -89,6 +90,7 @@ export default function TenantsPage() {
                       </span>
                       <span>
                         <span className="block font-semibold text-zinc-900 group-hover:text-[var(--brand)]">{t.name}</span>
+                        {t.segment && <span className="block text-xs text-zinc-500">{t.segment}</span>}
                         {t.cnpj && <span className="block text-xs text-zinc-500">CNPJ {t.cnpj}</span>}
                       </span>
                     </Link>
@@ -113,7 +115,7 @@ export default function TenantsPage() {
 }
 
 function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: () => void }) {
-  const [form, setForm] = useState({ name: '', legalName: '', cnpj: '', phone: '', email: '', planId: '' });
+  const [form, setForm] = useState({ name: '', legalName: '', segment: '', cnpj: '', phone: '', email: '', planId: '' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [k]: e.target.value });
@@ -140,6 +142,10 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
       <div>
         <label className="label">Nome do restaurante *</label>
         <input className="input" required value={form.name} onChange={set('name')} />
+      </div>
+      <div>
+        <label className="label" htmlFor="ramo">Ramo</label>
+        <SegmentField id="ramo" value={form.segment} onChange={(segment) => setForm((f) => ({ ...f, segment }))} placeholder="Digite para buscar: pizzaria, marmitaria..." />
       </div>
       <div>
         <label className="label">Razão social</label>

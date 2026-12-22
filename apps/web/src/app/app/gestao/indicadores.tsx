@@ -124,7 +124,7 @@ function Body({ d }: { d: Indicators }) {
   const vs = `vs. ${br(d.previous.from)} a ${br(d.previous.to)}`;
   return (
     <>
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Faturamento" value={formatBRL(s.revenueCents)} delta={s.delta.revenueCents} hint={vs} />
         <Kpi label="Pedidos" value={s.orders.toLocaleString('pt-BR')} delta={s.delta.orders} hint={`${s.cancelled.orders} cancelado(s) · ${formatBRL(s.cancelled.cents)}`} />
         <Kpi label="Ticket médio" value={formatBRL(s.ticketCents)} delta={s.delta.ticketCents} hint={`Descontos dados: ${formatBRL(s.discountCents)}`} />
@@ -168,7 +168,7 @@ function Body({ d }: { d: Indicators }) {
         </table>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="card space-y-2">
           <h3 className="font-semibold">Horários de pico</h3>
           <Columns
@@ -212,7 +212,7 @@ function PeriodSales({ d }: { d: Indicators }) {
     grain === 'day' ? d.byDay.map((x) => ({ key: x.day, label: br(x.day).slice(0, 5), from: x.day, to: x.day, days: 1, ...x })) : grain === 'week' ? d.byWeek : d.byMonth;
   const best = [...d.byDay].filter((x) => x.orders > 0).sort((a, b) => b.revenueCents - a.revenueCents).slice(0, 5);
   return (
-    <section className="grid gap-4 lg:grid-cols-[1fr_18rem]">
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_18rem]">
       <div className="card space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold">Vendas por {GRAINS.find((g) => g.key === grain)!.label.toLowerCase()}</h3>
@@ -288,7 +288,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
         <p className="text-sm text-zinc-500">Nenhum produto vendido no período.</p>
       ) : (
         <>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {abc.summary.map((c) => (
               <button
                 key={c.class}

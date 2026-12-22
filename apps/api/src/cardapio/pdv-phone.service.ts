@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import type { PaymentMethod } from '@prisma/client';
+import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { OrderStatus, PaymentMethod, Prisma } from '@prisma/client';
 import { addDaysToDay, checkFiadoLimit, FIADO_DEFAULT_DAYS, FiadoError, fiadoOpenCents, localDay, paymentSituation, pdvPayLabel, PdvPaymentError, phoneOrderMissing, settlePayments, storeTimezone, usesZones, zoneCity } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
@@ -159,13 +159,16 @@ export class PdvPhoneService {
     const order = await this.prisma.order.findUniqueOrThrow({ where: { trackingCode: tracking.trackingCode }, select: { id: true } });
     await this.audit.log({ tenantId, userId, action: 'pdv.phone_order', entity: 'order', entityId: order.id, after: { number: tracking.number, type: dto.type, paymentMethod: dto.paymentMethod, totalCents: tracking.totalCents } });
     // Fiado: a dívida já vai para a conta do cliente (PDV > Fiado). Repetição da mesma tela não lança de novo.
-    // Se falhar aqui, o pedido fica "a receber" e o caixa lança o fiado pelo "Receber".
+    // Se falhar aqui, o pedido fica "a receber", a tela avisa e o caixa lança o fiado pelo "Receber".
+    let fiadoError: string | null = null;
     if (dto.paymentMethod === 'FIADO') {
       await this.receive(tenantId, userId, order.id, { payments: [{ key: 'FIADO', amountCents: tracking.totalCents }], fiadoDueDate: dto.fiadoDueDate }).catch((e) => {
-        if (!(e instanceof ConflictException && /já foi recebido/.test(e.message))) this.log.warn(`Fiado do pedido ${tracking.number} não lançado: ${(e as Error).message}`);
+        if (e instanceof ConflictException && /já foi recebido|acabou de ser recebido/.test(e.message)) return;
+        this.log.warn(`Fiado do pedido ${tracking.number} não lançado: ${(e as Error).message}`);
+        fiadoError = e instanceof HttpException ? e.message : 'Não foi possível lançar agora.';
       });
     }
-    return { orderId: order.id, ...tracking };
+    return { orderId: order.id, ...tracking, fiadoError };
   }
 
   /** Pedidos por telefone das últimas 16 horas, com a situação da produção e do pagamento (independentes). */
@@ -193,6 +196,8 @@ export class PdvPhoneService {
         createdAt: o.createdAt,
         customerName: o.customerName,
         customerPhone: o.customerPhone,
+        /** Código que o cliente diz ao motoboy (o atendente informa se ele não souber). */
+        deliveryCode: o.deliveryCode,
         totalCents: o.totalCents,
         deliveryFeeCents: o.deliveryFeeCents,
         paymentMethod: o.paymentMethod,
@@ -245,29 +250,13 @@ export class PdvPhoneService {
     const main = ([...byMethod.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'FIADO') as PaymentMethod;
     const who = (await this.staff(userId)).name;
     const courier = order.type === 'DELIVERY' ? order.batch?.courier.name ?? null : null;
-    const label = courier ? `Motoboy ${courier.split(' ')[0]}` : null;
 
     await this.prisma.$transaction(async (tx) => {
-      const session = await this.pdv.lockOpen(tx, tenantId);
-      const { count } = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
-      if (!count) throw new ConflictException('Este pedido acabou de ser recebido em outra tela.');
-      for (const p of settled) {
-        const pay = await tx.counterPayment.create({
-          data: { tenantId, orderId, sessionId: session.id, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label ?? label },
-        });
-        if (p.method === 'FIADO') {
-          const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { id: true, creditLimitCents: true } });
-          await this.checkLimit(tx, tenantId, customer, p.amountCents);
-          await tx.fiadoCharge.create({ data: { tenantId, customerId: customer.id, orderId, counterPaymentId: pay.id, amountCents: p.amountCents, dueDate: new Date(`${fiadoDue}T00:00:00Z`) } });
-        }
-      }
+      // Tudo fiado não mexe no dinheiro do caixa: lança a dívida mesmo com o caixa fechado.
+      const onlyFiado = settled.every((p) => p.method === 'FIADO');
+      const session = onlyFiado ? await this.pdv.lockOpenIfAny(tx, tenantId) : await this.pdv.lockOpen(tx, tenantId);
+      await this.registerReceipt(tx, { tenantId, userId, who, sessionId: session?.id ?? null, order, paymentId: payment.id, courier, settled, main, fiadoDue });
       if (document !== order.customerDocument) await tx.order.update({ where: { id: orderId }, data: { customerDocument: document } });
-      const what = settled.map((p) => `${pdvPayLabel(p.method, p.cardKind)} ${brl(p.amountCents)}${p.changeCents ? ` (troco ${brl(p.changeCents)})` : ''}`).join(' + ');
-      await tx.orderStatusHistory.create({
-        data: { orderId, status: order.status, userId, note: `Recebido no caixa${courier ? ` (prestação de contas de ${courier})` : ''}: ${what}${who ? ` · ${who}` : ''}` },
-      });
-      await this.events.publish(tenantId, 'pedido.recebido_no_local', { orderId, method: main }, tx);
-      await this.audit.log({ tenantId, userId, action: 'pdv.phone_receive', entity: 'order', entityId: orderId, after: { number: order.number, courier, payments: settled.map((p) => [p.key, p.amountCents, p.changeCents]) } }, tx);
     });
 
     let fiscalError: string | null = null;
@@ -288,6 +277,51 @@ export class PdvPhoneService {
       fiscalError,
       receipt: await this.fiscal.receipt(tenantId, orderId),
     };
+  }
+
+  /**
+   * Grava o recebimento de um pedido por telefone no caixa, dentro da transação de quem chama (que já travou o
+   * caixa): baixa o pagamento, lança cada forma, o histórico e o evento do financeiro. Usado pelo "Receber" e
+   * pelo acerto do motoboy.
+   */
+  async registerReceipt(
+    tx: Prisma.TransactionClient,
+    r: {
+      tenantId: string;
+      userId: string;
+      who: string | null;
+      /** Vazio só quando é tudo fiado com o caixa fechado. */
+      sessionId: string | null;
+      order: { id: string; number: number; status: OrderStatus; customerId: string };
+      paymentId: string;
+      courier: string | null;
+      settled: ReturnType<typeof settlePayments>;
+      main: PaymentMethod;
+      /** Só quando alguma parte é fiado. */
+      fiadoDue?: string | null;
+    },
+  ) {
+    const { tenantId, userId, who, order, courier, settled, main } = r;
+    const orderId = order.id;
+    const label = courier ? `Motoboy ${courier.split(' ')[0]}` : null;
+    const { count } = await tx.payment.updateMany({ where: { id: r.paymentId, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
+    if (!count) throw new ConflictException('Este pedido acabou de ser recebido em outra tela.');
+    for (const p of settled) {
+      const pay = await tx.counterPayment.create({
+        data: { tenantId, orderId, sessionId: r.sessionId, method: p.method, cardKind: p.cardKind, amountCents: p.amountCents, receivedCents: p.receivedCents, changeCents: p.changeCents, label: p.label ?? label },
+      });
+      if (p.method === 'FIADO') {
+        const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { id: true, creditLimitCents: true } });
+        await this.checkLimit(tx, tenantId, customer, p.amountCents);
+        await tx.fiadoCharge.create({ data: { tenantId, customerId: customer.id, orderId, counterPaymentId: pay.id, amountCents: p.amountCents, dueDate: new Date(`${r.fiadoDue}T00:00:00Z`) } });
+      }
+    }
+    const what = settled.map((p) => `${pdvPayLabel(p.method, p.cardKind)} ${brl(p.amountCents)}${p.changeCents ? ` (troco ${brl(p.changeCents)})` : ''}`).join(' + ');
+    await tx.orderStatusHistory.create({
+      data: { orderId, status: order.status, userId, note: `${main === 'FIADO' ? 'Lançado na conta do cliente' : 'Recebido no caixa'}${courier ? ` (prestação de contas de ${courier})` : ''}: ${what}${who ? ` · ${who}` : ''}` },
+    });
+    await this.events.publish(tenantId, 'pedido.recebido_no_local', { orderId, method: main }, tx);
+    await this.audit.log({ tenantId, userId, action: 'pdv.phone_receive', entity: 'order', entityId: orderId, after: { number: order.number, courier, payments: settled.map((p) => [p.key, p.amountCents, p.changeCents]) } }, tx);
   }
 
   /** Vencimento do fiado (AAAA-MM-DD, no fuso da loja): o informado ou daqui a 30 dias; nunca antes de hoje. */

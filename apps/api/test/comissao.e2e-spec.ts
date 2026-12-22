@@ -53,7 +53,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
     prisma = app.get(PrismaService);
     adminToken = (await http().post('/auth/login').send({ email: 'admin@delivery360.local', password: 'admin123' })).body.accessToken;
     const plans = (await admin().get('/admin/plans')).body;
-    tenantId = (await http().post('/admin/tenants').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Cantina Comissão', planId: plans[0].id })).body.id;
+    tenantId = (await http().post('/admin/tenants').set('Authorization', `Bearer ${adminToken}`).send({ name: 'Cantina Comissão', planId: plans.find((p: { name: string }) => p.name === 'Cardápio Digital').id })).body.id;
     await http().put(`/admin/tenants/${tenantId}/modules/cardapio`).set('Authorization', `Bearer ${adminToken}`).send({ active: true });
     await http().post(`/admin/tenants/${tenantId}/users`).set('Authorization', `Bearer ${adminToken}`).send({ name: 'Dono', email: 'dono@comissao.test', password: 'senha-forte-1', role: 'OWNER' });
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@comissao.test', password: 'senha-forte-1' })).body.accessToken;

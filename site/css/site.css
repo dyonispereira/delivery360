@@ -288,6 +288,7 @@ td.us .yes { color: #fff; background: var(--grad); border-radius: 50%; padding: 
 .plans { display: grid; gap: 16px; }
 @media (min-width: 680px) { .plans { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1100px) { .plans { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1100px) { .plans-4 { grid-template-columns: repeat(4, 1fr); gap: 14px; } .plans-4 .plan { padding: 26px 20px; } }
 .price-ask { font-size: 1.35rem; }
 .price-ask small { display: block; margin: 4px 0 0; }
 .price .from { display: block; margin: 0 0 2px; font-size: .8rem; }
@@ -351,6 +352,11 @@ details[open] summary::after { transform: rotate(45deg); }
 .form select option { color: #000; }
 .form input:focus, .form select:focus { outline: none; border-color: var(--brand-2); box-shadow: 0 0 0 3px rgba(255, 138, 31, .25); }
 .form .btn { margin-top: 6px; }
+.city-field { position: relative; display: grid; gap: 6px; }
+.city-list { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 6px 0; list-style: none; max-height: 240px; overflow: auto; background: #fff; color: #1c1917; border-radius: 12px; box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .6); }
+.city-list[hidden] { display: none; }
+.city-list li { padding: 9px 14px; font-size: .95rem; cursor: pointer; }
+.city-list li:hover, .city-list li[aria-selected="true"] { background: #fff1e8; }
 .form-msg { font-size: .88rem; color: #fcd34d; min-height: 1.2em; }
 
 /* Rodapé */

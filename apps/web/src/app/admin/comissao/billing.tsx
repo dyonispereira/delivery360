@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
-import { dayLabel, INVOICE_STATUS, InvoiceOrders, monthLabel, type Invoice, type InvoiceDetail } from '@/app/app/faturas/invoice-parts';
+import { dayLabel, INVOICE_STATUS, InvoiceOrders, invoiceTitle, monthLabel, type Invoice, type InvoiceDetail } from '@/app/app/faturas/invoice-parts';
 
 interface BillingSettings {
   invoiceDueDays: number;
@@ -176,15 +176,15 @@ export function MonthlyBilling() {
                 <div className="mr-auto">
                   <div className="font-medium">{i.tenantName}</div>
                   <div className="text-xs text-zinc-500">
-                    {i.salesCount} vendas · {formatBRL(i.salesCents)}
-                    {i.planFeeCents > 0 && ` · mensalidade ${i.planName ?? ''} ${formatBRL(i.planFeeCents)}`} · vence {dayLabel(i.dueDate)}
+                    {i.kind === 'FREE_LIMIT' ? `Plano grátis: ${invoiceTitle(i).toLowerCase()}` : `${i.salesCount} vendas · ${formatBRL(i.salesCents)}`}
+                    {i.kind === 'MONTHLY' && i.planFeeCents > 0 && ` · mensalidade ${i.planName ?? ''} ${formatBRL(i.planFeeCents)}`} · vence {dayLabel(i.dueDate)}
                     {i.daysLate > 0 && ` · ${i.daysLate} dias de atraso`}
                   </div>
                   {i.billingError && <div className="text-xs text-red-700">{i.billingError}</div>}
                 </div>
                 <span className="font-semibold">{formatBRL(i.amountCents)}</span>
                 <Badge tone={INVOICE_STATUS[i.status].tone}>{INVOICE_STATUS[i.status].label}</Badge>
-                {!i.sent && (i.status === 'OPEN' || i.status === 'OVERDUE') && (
+                {i.kind === 'MONTHLY' && !i.sent && (i.status === 'OPEN' || i.status === 'OVERDUE') && (
                   <button className="btn-ghost" disabled={saving} onClick={() => void run(() => api(`/admin/commission/invoices/${i.id}/send`, { method: 'POST' }))}>Enviar ao Asaas</button>
                 )}
                 {i.invoiceUrl && <a className="btn-ghost" href={i.invoiceUrl} target="_blank" rel="noreferrer">Fatura</a>}

@@ -19,7 +19,7 @@ import {
   TENANT_SCOPED,
   WAITER_ALLOWED,
 } from './access.decorators';
-import { activeModuleCodes, hasTenantRole, resolveTenantAccess } from './access.rules';
+import { activeModuleCodes, hasTenantRole, passwordStamp, resolveTenantAccess } from './access.rules';
 import { AuthUser, JwtPayload, TENANT_HEADER, TenantContext } from './access.types';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -100,9 +100,10 @@ export class AccessGuard implements CanActivate {
     // Confere no banco a cada requisição: usuário desativado perde o acesso na hora.
     const dbUser = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, active: true, staffRole: true },
+      select: { id: true, active: true, staffRole: true, passwordHash: true },
     });
     if (!dbUser || !dbUser.active) throw new UnauthorizedException('Usuário inativo.');
+    if (payload.pw && payload.pw !== passwordStamp(dbUser.passwordHash)) throw new UnauthorizedException('Sua senha mudou. Entre de novo.');
     return { id: dbUser.id, staffRole: dbUser.staffRole };
   }
 

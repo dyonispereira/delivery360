@@ -63,8 +63,9 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     const res = await asAdmin(http().get('/admin/plans'));
     expect(res.status).toBe(200);
     plans = res.body;
-    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360', 'Resultado 360']);
-    expect(plans.map((p) => p.monthlyCents)).toEqual([14900, 28900, 48900, 149000, 299000, 429000]);
+    expect(plans.map((p) => p.name)).toEqual(['Cardápio Digital Grátis', 'Cardápio Digital', 'Essencial', 'Gestão 360', 'Crescimento', 'Marketing 360', 'Resultado 360']);
+    expect(plans.map((p) => p.monthlyCents)).toEqual([0, 9990, 28900, 48900, 149000, 299000, 429000]);
+    expect(plans[0]).toMatchObject({ freeOrdersPerMonth: 30, overLimitCents: 9990, modules: ['cardapio'] });
     expect(plans.find((p) => p.name === 'Gestão 360')).toMatchObject({ highlight: true, modules: ['cardapio', 'entregas', 'gestao', 'pdv', 'salao'] });
   });
 
@@ -73,8 +74,8 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.modules.map((m: { code: string }) => m.code)).toEqual(['cardapio', 'pdv', 'salao', 'entregas', 'gestao', 'trafego', 'redes', 'consultoria']);
     expect(res.body.modules.find((m: { code: string }) => m.code === 'redes')).toMatchObject({ monthlyCents: 149000, service: true });
-    // Gestão 360: avulsos somam 149 + 79 + 69 + 59 + 249 = 605; plano 489 → economia 116.
-    expect(res.body.plans.find((p: { name: string }) => p.name === 'Gestão 360')).toMatchObject({ monthlyCents: 48900, savingsCents: 11600 });
+    // Gestão 360: avulsos somam 99,90 + 79 + 69 + 59 + 249 = 555,90; plano 489 → economia 66,90.
+    expect(res.body.plans.find((p: { name: string }) => p.name === 'Gestão 360')).toMatchObject({ monthlyCents: 48900, savingsCents: 6690 });
   });
 
   it('preço avulso do módulo: só o super admin muda', async () => {
@@ -253,5 +254,14 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     expect(actions).toEqual(
       expect.arrayContaining(['tenant.create', 'membership.create', 'tenant.set_module', 'tenant.set_plan', 'tenant.update']),
     );
+  });
+
+  it('endereço com caractere inválido dá 400, não erro interno', async () => {
+    for (const url of ['/public/orders/%00', '/public/stores/abc%00d', '/public/stores/abc/fidelidade?telefone=%00']) {
+      const res = await request(app.getHttpServer()).get(url);
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe('Endereço inválido.');
+    }
+    expect((await request(app.getHttpServer()).get('/public/orders/nao-existe')).status).toBe(404);
   });
 });

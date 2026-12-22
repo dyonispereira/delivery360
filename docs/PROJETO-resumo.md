@@ -21,13 +21,14 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 ## 2. Planos e preços (aprovados em 30/11/2026)
 
 - Cadastro e edição em `/admin/planos`. Preço do pacote = plano + módulos ligados fora do plano (`packagePrice`).
-- **Planos/mês:** Cardápio Digital R$ 149 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba
+- **Cardápio Digital Grátis:** até 30 pedidos/mês do cardápio digital, só a comissão do online; no limite, cobrança automática (12 meses à vista R$ 779,22 ou 1 mês R$ 99,90, só Pix ou cartão) e pausa dos pedidos novos do site até pagar.
+- **Planos/mês:** Cardápio Digital R$ 99,90 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba
   · Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (com consultoria mensal). Cada um tem implantação.
-- **Avulsos/mês:** Cardápio 149 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
+- **Avulsos/mês:** Cardápio 99,90 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
   Redes sociais 1.490 · Consultoria 1.490.
 - **Anual à vista:** 12 mensalidades com desconto (padrão 35%, vendedor até 40%, super admin até 45%), cobrança única.
-- **Comissão por venda** (além da mensalidade): padrão 2,89%, configurável em % ou valor fixo, por plano ou por restaurante.
-- Site mostra só "a partir de R$ 149"; o resto é sob consulta. Argumento de venda por plano, sem prometer número.
+- **Comissão só nas vendas pagas online** (além da mensalidade; decisão de 21/12/2026): padrão 2,89%, configurável em % ou valor fixo, por plano ou por restaurante.
+- Site mostra o grátis e o Cardápio Digital (R$ 99,90); o resto é sob consulta. Argumento de venda por plano, sem prometer número.
 
 ## 3. Stack e arquitetura
 
@@ -53,13 +54,13 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   (padrão) ou separar cozinha e bar (estação por categoria e exceção por produto; KDS Cozinha/Bar/Todas; uma comanda por
   estação; o pedido continua um só para caixa, garçom, estoque e nota; PR #119).
 - **PDV (balcão):** caixa (abertura, sangria, suprimento, fechamento conferido); pagamento único por padrão, com opção de
-  vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); cupom não fiscal ou NFC-e por
+  vários cartões e rateio entre clientes; Pix com QR Code pelo Asaas da loja (sem split); débito/crédito na maquininha integrada (Mercado Pago Point ou Stone); cupom não fiscal ou NFC-e por
   venda; impressão térmica (10 modelos prontos, 58/80 mm) e PDF. Pedido por telefone (retirada ou entrega, origem
   Telefone): mesma regra do cardápio, pagar agora (Pix/link) ou no local; recebimento no caixa em "Pedidos por telefone".
 - **Totem:** autoatendimento por toque, senha, comer aqui/levar; paga no caixa (sem maquininha integrada).
 - **Salão/garçom:** mesas, rodadas, conta com taxa de serviço e divisão; QR Code na mesa (cliente pede e vê a conta); painel com ocupação, a receber, filtros e prioridade por sinal (pronto, paga para
   liberar), Fechar conta com Recebimento externo, lugares da mesa e pessoas corrigíveis (`shared/salao-panel.ts`).
-- **Entregas:** motoboy por link secreto, lotes, código de 4 dígitos (final do telefone do cliente), ocorrências,
+- **Entregas:** motoboy por link secreto, lotes, código de 4 dígitos (final do telefone do cliente; sorteado no pedido por telefone), ocorrências,
   mapa ao vivo. Painel Motoboy (PR #148): atribuir não põe a caminho; só a "Confirmar retirada" do motoboy (idempotente). App instalável Restora360 Motoboy em `/motoboy` com CPF + senha de 6 números (PR #153, `docs/app-motoboy.md`). Home: botão Abrir/Fechar cardápio digital (pausa só o site, por cima do horário).
   App nativo ainda não existe (tela web).
 - **Gestão:** plano de contas, contas a pagar/receber, DRE, indicadores (vendas por origem, horário, curva ABC,
@@ -80,12 +81,11 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
 
 1. **Caixa e contas a receber = o valor que o cliente pagou de fato** (para bater no fechamento). Descontos, cupons,
    fidelidade e cashback só como dedução na DRE (2.4).
-2. **Pagamento online pelo Asaas, na conta de cada restaurante** (checkout transparente, Pix e cartão). A Restora360 não
+2. **Pagamento online pelo Asaas ou Mercado Pago, na conta de cada restaurante** (checkout transparente, Pix e cartão). A Restora360 não
    guarda dinheiro. Conectar a conta exige chave Pix ativa no Asaas.
 3. **Comissão da Restora360:** split do Asaas nas vendas online (vai para a carteira da GestorPec; DRE 2.6 do
-   restaurante). Vendas fora do Asaas (maquininha, dinheiro, balcão, totem, salão, Pix do PDV) e split que falhou:
-   **fatura mensal** pelo Asaas da GestorPec, junto com a mensalidade. Nenhuma venda fica sem comissão; apps de
-   delivery ficam fora. Falha no split nunca trava a loja.
+   restaurante). Venda online em que o split falhou: **fatura mensal** pelo Asaas da GestorPec, junto
+   com a mensalidade. Balcão, salão, totem, dinheiro, maquininha e apps de delivery não pagam comissão. Falha no split nunca trava a loja.
 4. **WhatsApp** sai do número da própria loja via QR Code (Evolution API), não da API oficial da Meta.
 5. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:** PDV (balcão), Telefone, Cardápio Digital, Salão,
    Totem, iFood, 99Food ou Keeta (`orderOrigin()`).

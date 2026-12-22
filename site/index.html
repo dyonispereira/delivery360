@@ -345,7 +345,7 @@
   </div>
 </section>
 
-<!-- PLANOS: por decisão do Dyonis (30/11/2026) o site mostra só o preço de entrada (R$ 149); o resto é sob consulta.
+<!-- PLANOS: por decisão do Dyonis (30/11/2026) o site mostra só o preço de entrada (grátis até 30 pedidos e R$ 99,90 desde 22/12/2026); o resto é sob consulta.
      Preços completos em /admin/planos e GET /public/catalog. -->
 <!-- Preços espelham o cadastro em /admin/planos (seed em apps/api/prisma/seed.ts). Mudou lá, mude aqui. -->
 <section class="section planos" id="planos">
@@ -354,15 +354,24 @@
       <p class="eyebrow">Planos</p>
       <h2>Comece pelo que precisa hoje.</h2>
       <p class="lead">Todos os planos com implantação feita pela nossa equipe e 7 dias grátis. Sem fidelidade: muda de plano quando quiser.</p>
-      <p class="price-hook">A partir de <b>R$ 149/mês</b>. Os sistemas de cardápio digital mais usados no Brasil cobram de R$ 190 a R$ 400 por mês.</p>
+      <p class="price-hook">Comece <b>grátis até 30 pedidos por mês</b>. Comissão <b>só no que o cliente paga online</b>: balcão, salão, totem, dinheiro e maquininha, zero.</p>
     </header>
-    <div class="plans">
+    <div class="plans plans-4">
+      <article class="plan" data-card>
+        <h3>Cardápio Digital Grátis</h3>
+        <p class="price">Grátis<small>até 30 pedidos/mês</small></p>
+        <p class="plan-desc">Para começar sem mensalidade.</p>
+        <ul>
+          <li>O cardápio digital completo</li><li>Só 2,89% do que for pago online</li><li>O painel avisa antes do limite</li><li>Passou de 30: 12 meses à vista por R$ 779,22 (sai a R$ 64,94/mês) ou R$ 99,90 por mês</li><li>Pagamento no Pix ou cartão</li>
+        </ul>
+        <a class="btn btn-brand" data-wa="Olá! Quero começar no plano grátis do Restora360 (até 30 pedidos por mês)." href="#contato">Começar grátis</a>
+      </article>
       <article class="plan" data-card>
         <h3>Cardápio Digital</h3>
-        <p class="price"><small class="from">a partir de</small><span>R$</span> 149<small>/mês</small></p>
+        <p class="price"><span>R$</span> 99,90<small>/mês</small></p>
         <p class="plan-desc">Para vender online com a sua cara.</p>
         <ul>
-          <li>Loja online e QR Code</li><li>Pix e cartão na página</li><li>Cupons, combos e fidelidade</li><li>Pedido agendado</li><li>Painel de pedidos e cozinha</li><li>Status no WhatsApp da loja</li>
+          <li>Pedidos sem limite</li><li>Loja online e QR Code</li><li>Pix e cartão na página</li><li>Cupons, combos e fidelidade</li><li>Pedido agendado</li><li>Painel de pedidos e cozinha</li><li>Status no WhatsApp da loja</li>
         </ul>
         <a class="btn btn-outline" data-wa="Olá! Tenho interesse no plano Cardápio Digital do Restora360." href="#contato">Quero este</a>
       </article>
@@ -433,7 +442,7 @@
         <li><span>Consultoria mensal</span></li>
       </ul>
     </div>
-    <p class="plans-foot" data-reveal>Em todos os planos: 2,89% por venda feita pelo sistema, já separado na hora do pagamento online. A verba de anúncio é paga direto ao Meta e ao Google.</p>
+    <p class="plans-foot" data-reveal>Em todos os planos: 2,89% só nas vendas pagas online pelo site (Pix ou cartão), já separado na hora do pagamento. Balcão, salão, totem, dinheiro e maquininha não pagam comissão. A taxa do Pix e do cartão online é a do Asaas. A verba de anúncio é paga direto ao Meta e ao Google. No plano grátis contam os pedidos de entrega e retirada feitos no cardápio digital; ao chegar em 30 no mês, o cardápio digital volta a receber pedidos depois do pagamento.</p>
   </div>
 </section>
 
@@ -461,6 +470,8 @@
     <div class="faq-list">
       <details data-reveal><summary>Preciso instalar alguma coisa?</summary><div class="ans"><p>Não. O Restora360 funciona no navegador do celular, tablet ou computador. Para imprimir pedidos e cupons, basta uma impressora térmica de 58 ou 80 mm.</p></div></details>
       <details data-reveal><summary>O dinheiro das vendas online cai onde?</summary><div class="ans"><p>Direto na conta do seu restaurante no Asaas, por Pix ou cartão, sem o cliente sair da sua página. A Restora360 não guarda o dinheiro das suas vendas.</p></div></details>
+      <details data-reveal><summary>Vocês cobram comissão por pedido?</summary><div class="ans"><p>Só no que o cliente paga online pelo seu site, por Pix ou cartão: 2,89%, separados na hora do pagamento. Pedido pago na entrega, balcão, salão, totem, dinheiro e maquininha não pagam comissão nenhuma, só a mensalidade.</p></div></details>
+      <details data-reveal><summary>Como funciona o plano grátis?</summary><div class="ans"><p>Você usa o cardápio digital sem mensalidade até 30 pedidos por mês e paga só 2,89% do que vender online. Contam os pedidos de entrega e retirada feitos no cardápio digital; iFood, balcão, telefone, salão e totem não contam. O painel avisa quando faltam poucos. Ao chegar em 30, a cobrança aparece no painel e os pedidos novos do cardápio digital voltam assim que o pagamento cai: 12 meses à vista por R$ 779,22 (sai a R$ 64,94 por mês) ou R$ 99,90 por 1 mês, no Pix ou cartão. Sem pagar, a contagem recomeça no mês seguinte.</p></div></details>
       <details data-reveal><summary>Emite nota fiscal?</summary><div class="ans"><p>Sim. No PDV você escolhe, em cada venda, se emite NFC-e ou cupom não fiscal. Todo cupom mostra a origem do pedido: balcão, cardápio digital, salão, totem ou app.</p></div></details>
       <details data-reveal><summary>Funciona com iFood, 99Food e Keeta?</summary><div class="ans"><p>Sim. Você importa o cardápio do iFood sem redigitar, controla o preço de cada app e vê a margem de cada canal descontando a comissão. Fale com a gente para ver como fica a integração na sua loja.</p></div></details>
       <details data-reveal><summary>Preciso trocar a minha maquininha?</summary><div class="ans"><p>Não. No balcão, no salão e no totem você continua usando a maquininha que já tem e registra o pagamento no sistema.</p></div></details>
@@ -483,7 +494,11 @@
     <form class="form" id="form-demo" data-reveal>
       <label>Seu nome<input name="nome" required autocomplete="name"></label>
       <label>Nome do restaurante<input name="restaurante" required autocomplete="organization"></label>
-      <label>Cidade<input name="cidade" autocomplete="address-level2"></label>
+      <div class="city-field">
+        <label for="f-cidade">Cidade</label>
+        <input id="f-cidade" name="cidade" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="lista-cidades" aria-autocomplete="list">
+        <ul id="lista-cidades" class="city-list" role="listbox" aria-label="Cidades" hidden></ul>
+      </div>
       <label>O que mais precisa hoje?
         <select name="interesse">
           <option>Cardápio digital e loja online</option>

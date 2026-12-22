@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { PRINTER_PROFILES, printerLabel, printerProfile, printerSummary, type ReceiptKind } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
+import { PointSettings } from './point-settings';
+import { StoneSettings } from './stone-settings';
 import { printTestPage } from '@/components/receipt';
 
 interface Fiscal {
@@ -39,12 +41,16 @@ interface Printers {
 
 const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO'];
 
-/** Dados fiscais (NFC-e), cupom padrão do PDV e impressoras térmicas. Só dono e gerente. */
+/** Dados fiscais (NFC-e), cupom padrão do PDV, maquininha integrada e impressoras térmicas. Só dono e gerente. */
 export function PdvSettings({ onSaved }: { onSaved: () => void }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <FiscalForm onSaved={onSaved} />
-      <PrinterForm />
+      <div className="space-y-4">
+        <PointSettings onChange={onSaved} />
+        <StoneSettings onChange={onSaved} />
+        <PrinterForm />
+      </div>
     </div>
   );
 }

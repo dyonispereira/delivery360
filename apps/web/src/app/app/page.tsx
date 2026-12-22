@@ -52,14 +52,20 @@ export default function RestaurantHome() {
   const inactive = MODULE_CODES.filter((m) => !tenant.activeModules.includes(m));
   const services = tenant.activeModules.filter((m) => MODULES[m].service);
   const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  // Semana somada no servidor: a lista de pedidos traz só os 100 mais novos.
+  const [weekDays, setWeekDays] = useState<{ day: string; cents: number; count: number }[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
 
   useEffect(() => {
     if (!hasMenu) return;
-    const load = () =>
+    const load = () => {
       api<OrderRow[]>('/cardapio/orders', { tenant: true })
         .then(setOrders)
         .catch(() => setOrders([]));
+      api<{ days: { day: string; cents: number; count: number }[] }>('/cardapio/orders/semana', { tenant: true })
+        .then((r) => setWeekDays(r.days))
+        .catch(() => setWeekDays(null));
+    };
     load();
     api<Campaign[]>('/cardapio/campaigns', { tenant: true })
       .then((c) => setCampaigns(c.filter((x) => x.participating)))
@@ -70,21 +76,28 @@ export default function RestaurantHome() {
 
   const stats = useMemo(() => {
     if (!orders) return null;
-    const today = dayKey(new Date());
-    const valid = orders.filter((o) => o.status !== 'CANCELLED');
-    const todays = valid.filter((o) => dayKey(new Date(o.createdAt)) === today);
-    const revenue = todays.reduce((s, o) => s + o.totalCents, 0);
-    const week = Array.from({ length: 7 }, (_, k) => {
-      const d = new Date();
-      d.setDate(d.getDate() - (6 - k));
-      const key = dayKey(d);
-      const list = valid.filter((o) => dayKey(new Date(o.createdAt)) === key);
-      return { label: d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''), cents: list.reduce((s, o) => s + o.totalCents, 0), count: list.length };
-    });
+    const weekday = (day: string) =>
+      new Date(`${day}T12:00:00Z`).toLocaleDateString('pt-BR', { weekday: 'short', timeZone: 'UTC' }).replace('.', '');
+    let week: { label: string; cents: number; count: number }[];
+    if (weekDays) {
+      week = weekDays.map((d) => ({ label: weekday(d.day), cents: d.cents, count: d.count }));
+    } else {
+      // Sem o resumo do servidor: conta pela lista (só os 100 pedidos mais novos).
+      const valid = orders.filter((o) => o.status !== 'CANCELLED');
+      week = Array.from({ length: 7 }, (_, k) => {
+        const d = new Date();
+        d.setDate(d.getDate() - (6 - k));
+        const key = dayKey(d);
+        const list = valid.filter((o) => dayKey(new Date(o.createdAt)) === key);
+        return { label: d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''), cents: list.reduce((s, o) => s + o.totalCents, 0), count: list.length };
+      });
+    }
+    const today = week[6];
+    const revenue = today.cents;
     return {
-      count: todays.length,
+      count: today.count,
       revenue,
-      ticket: todays.length ? Math.round(revenue / todays.length) : 0,
+      ticket: today.count ? Math.round(revenue / today.count) : 0,
       live: orders.filter((o) => ACTIVE.includes(o.status)).length,
       stages: STAGES.map((st) => {
         const list = orders.filter((o) => o.status === st.status);
@@ -95,7 +108,7 @@ export default function RestaurantHome() {
       max: Math.max(1, ...week.map((w) => w.cents)),
       recent: orders.slice(0, 6),
     };
-  }, [orders]);
+  }, [orders, weekDays]);
 
   const inactiveNames = inactive.map((m) => MODULES[m].name).join(', ');
 

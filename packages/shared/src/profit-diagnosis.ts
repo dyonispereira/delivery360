@@ -28,7 +28,7 @@ export interface IfoodTotals {
 export interface DiagnosisOptions {
   /** Parte dos pedidos que pode ir para o canal próprio (padrão 30%). */
   migrateBps?: number;
-  /** Mensalidade da Restora360 (padrão: plano de entrada R$ 149). */
+  /** Mensalidade da Restora360 (padrão: plano de entrada R$ 99,90). */
   planCents?: number;
   /** Comissão da Restora360 (só no pago online pelo site; padrão 2,89%). */
   restoraBps?: number;
@@ -36,7 +36,7 @@ export interface DiagnosisOptions {
   onlineShareBps?: number;
 }
 
-export const DIAGNOSIS_DEFAULTS = { migrateBps: 3000, planCents: 14_900, restoraBps: 289, onlineShareBps: 7000 } as const;
+export const DIAGNOSIS_DEFAULTS = { migrateBps: 3000, planCents: 9_990, restoraBps: 289, onlineShareBps: 7000 } as const;
 
 export interface Diagnosis {
   /** Fator para levar o período a 30 dias. */

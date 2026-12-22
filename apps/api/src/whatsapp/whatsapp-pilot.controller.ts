@@ -6,6 +6,7 @@ import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { OrderBotService } from './order-bot.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { publicWebUrl, whatsappNumber } from './order-messages';
+import { findConnectionOwner } from './shared-connection';
 import { WhatsappService } from './whatsapp.service';
 
 type IncomingMessage = {
@@ -13,7 +14,7 @@ type IncomingMessage = {
   instance?: string;
   data?: {
     key?: { id?: string; fromMe?: boolean; remoteJid?: string; remoteJidAlt?: string };
-    message?: { conversation?: string; extendedTextMessage?: { text?: string } };
+    message?: { conversation?: string; extendedTextMessage?: { text?: string }; locationMessage?: { degreesLatitude?: number; degreesLongitude?: number } };
   };
 };
 
@@ -43,7 +44,10 @@ export class WhatsappPilotController {
 
     const key = payload?.data?.key;
     const message = payload?.data?.message;
-    const text = message?.conversation ?? message?.extendedTextMessage?.text;
+    // Localização enviada pelo clipe: o robô usa para calcular a entrega do pedido que está montando.
+    const pin = message?.locationMessage;
+    const isPin = typeof pin?.degreesLatitude === 'number' && typeof pin.degreesLongitude === 'number';
+    const text = message?.conversation ?? message?.extendedTextMessage?.text ?? (isPin ? `geo:${pin.degreesLatitude},${pin.degreesLongitude}` : undefined);
     const instanceName = payload?.instance;
     const id = key?.id;
     if (
@@ -58,13 +62,13 @@ export class WhatsappPilotController {
     const recipient = typeof phoneJid === 'string' ? /^(55\d{10,11})@s\.whatsapp\.net$/.exec(phoneJid)?.[1] : undefined;
     if (!recipient) return { accepted: false };
 
-    // Conexão emprestada (WHATSAPP_SHARED_CONNECTIONS): a mensagem recebida é da loja dona do número (a primeira).
-    const account = await this.prisma.whatsappAccount.findFirst({
-      where: { instanceName },
-      orderBy: { createdAt: 'asc' },
+    // Conexão emprestada (WHATSAPP_SHARED_CONNECTIONS): a mensagem recebida é da loja dona do número.
+    const numberOwner = await findConnectionOwner(this.prisma, instanceName);
+    const account = numberOwner && await this.prisma.whatsappAccount.findUnique({
+      where: { tenantId: numberOwner.tenantId },
       select: {
         id: true, status: true, tenantId: true,
-        tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true, orderBotEnabled: true } } } },
+        tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true, orderBotEnabled: true, orderBotCheckout: true } } } },
       },
     });
     const store = account?.tenant.store;
@@ -79,9 +83,11 @@ export class WhatsappPilotController {
       return { accepted: false };
     }
 
+    if (isPin && !store?.orderBotCheckout) return { accepted: false };
+
     // Gerente de lucro: o dono (celular autorizado na loja) pergunta e recebe o lucro no mesmo WhatsApp.
     const owner = store?.profitAssistantPhones?.some((p) => whatsappPhoneKey(p) === whatsappPhoneKey(recipient));
-    if (account?.status === 'CONNECTED' && owner) {
+    if (account?.status === 'CONNECTED' && owner && !isPin) {
       const claimed = await this.prisma.whatsappPilotReceipt.createMany({ data: { accountId: account.id, messageId: id }, skipDuplicates: true });
       if (!claimed.count) return { accepted: false };
       const reply = await this.assistant.ask(account.tenantId, text, 'WHATSAPP');
@@ -89,7 +95,7 @@ export class WhatsappPilotController {
       return { accepted: true };
     }
 
-    const pilot = !!tester && recipient === tester && !!storeSlug;
+    const pilot = !isPin && !!tester && recipient === tester && !!storeSlug;
     const code = adsEnabled ? parseWhatsappAdCode(text) : undefined;
     if (!pilot && !code) {
       // Robô de pedidos (ligado pela loja): responde o cliente com cardápio, horário, entrega, pagamento e sugestão.
@@ -101,7 +107,7 @@ export class WhatsappPilotController {
       menu.searchParams.set('utm_campaign', 'robo');
       const out = await this.bot.answer(account.tenantId, recipient, text, menu.href);
       if (!out) return { accepted: false };
-      await provider.sendText(instanceName, recipient, out.reply);
+      for (const reply of out.replies) await provider.sendText(instanceName, recipient, reply);
       return { accepted: true };
     }
     if (!web) return { accepted: false };

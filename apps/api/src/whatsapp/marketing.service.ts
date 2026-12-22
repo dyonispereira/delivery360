@@ -6,6 +6,7 @@ import { WhatsappService } from './whatsapp.service';
 import { applyConsent, PROMO_SOURCES } from '../cardapio/customer-consent';
 import { promotionAllowed } from '@delivery360/shared';
 import { publicWebUrl, whatsappNumber } from './order-messages';
+import { SHARED_BLOCKED_NOTE, sharedBlocks } from './shared-connection';
 import {
   AUTOMATIONS,
   DAILY_LIMIT,
@@ -28,7 +29,10 @@ import {
 import { backgroundJobsEnabled } from '../config/background-jobs';
 
 const DAY = 86_400_000;
-/** Mensagem que ficou na fila mais de 3 dias (WhatsApp fora do ar) não sai mais. */
+/**
+ * Mensagem automática que ficou na fila mais de 3 dias não sai mais. Campanha grande leva vários dias (250 por dia):
+ * só perde a vez se a loja passou 3 dias sem mandar nada (WhatsApp fora do ar).
+ */
 const STALE_MS = 3 * DAY;
 /** Automações conferidas a cada 10 minutos. */
 const AUTOMATION_EVERY_MS = 10 * 60_000;
@@ -370,7 +374,20 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
     const provider = this.whatsapp.provider;
     if (!provider || !withinSendingHours(now)) return 0;
     // Fila velha não sai mais (o cliente receberia fora de hora).
-    await this.prisma.whatsappOutbox.updateMany({ where: { status: 'PENDING', createdAt: { lt: new Date(now.getTime() - STALE_MS) } }, data: { status: 'SKIPPED', error: 'Ficou na fila mais de 3 dias' } });
+    const stale = new Date(now.getTime() - STALE_MS);
+    await this.prisma.whatsappOutbox.updateMany({
+      where: {
+        status: 'PENDING',
+        createdAt: { lt: stale },
+        OR: [{ campaignId: null }, { tenant: { whatsappOutbox: { none: { status: 'SENT', sentAt: { gte: stale } } } } }],
+      },
+      data: { status: 'SKIPPED', error: 'Ficou na fila mais de 3 dias' },
+    });
+    // Campanha sem mais nada na fila (fila velha, cliente que saiu da lista pelo link) termina.
+    await this.prisma.whatsappCampaign.updateMany({
+      where: { status: 'SENDING', messages: { none: { status: { in: ['PENDING', 'SENDING'] } } } },
+      data: { status: 'DONE' },
+    });
     const accounts = await this.prisma.whatsappAccount.findMany({
       where: {
         status: 'CONNECTED',
@@ -385,21 +402,40 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
     for (const account of accounts) {
       const today = await this.prisma.whatsappOutbox.count({ where: { tenantId: account.tenantId, status: 'SENT', sentAt: { gte: startOfDay } } });
       if (today >= DAILY_LIMIT) continue;
-      const next = await this.prisma.whatsappOutbox.findFirst({
-        where: { tenantId: account.tenantId, status: 'PENDING' },
-        orderBy: { createdAt: 'asc' },
-        include: { customer: { select: { marketingOptOut: true, marketingConsent: true } } },
-      });
+      // Mensagem automática (aniversário, avaliação) tem dia certo: passa na frente da campanha, que pode levar dias.
+      const pick = (campaignId: null | { not: null }) =>
+        this.prisma.whatsappOutbox.findFirst({
+          where: { tenantId: account.tenantId, status: 'PENDING', campaignId },
+          orderBy: { createdAt: 'asc' },
+          include: { customer: { select: { marketingOptOut: true, marketingConsent: true } }, campaign: { select: { couponCode: true, message: true } } },
+        });
+      const next = (await pick(null)) ?? (await pick({ not: null }));
       if (!next) continue;
+      // O cupom da campanha venceu ou acabou no meio do envio: o resto não sai prometendo o que não vale mais.
+      if (next.campaign?.couponCode && /\{cupom\}/i.test(next.campaign.message)) {
+        const problem = await this.checkCoupon(account.tenantId, next.campaign.couponCode).then(() => null, (e) => (e instanceof BadRequestException ? e.message : null));
+        if (problem) {
+          await this.prisma.whatsappOutbox.updateMany({ where: { campaignId: next.campaignId, status: 'PENDING' }, data: { status: 'SKIPPED', error: problem } });
+          await this.finishCampaign(next.campaignId!);
+          continue;
+        }
+      }
       const claimed = await this.prisma.whatsappOutbox.updateMany({ where: { id: next.id, status: 'PENDING' }, data: { status: 'SENDING' } });
       if (!claimed.count) continue;
       if (next.customer.marketingOptOut) {
         await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: 'Cliente saiu da lista' } });
+        if (next.campaignId) await this.finishCampaign(next.campaignId);
         continue;
       }
       // Oferta (campanha, aniversário, cliente sumido): confere a autorização de novo na hora de mandar.
       if ((PROMO_SOURCES as readonly string[]).includes(next.source) && !promotionAllowed(next.customer)) {
         await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: 'Cliente não autorizou ofertas' } });
+        if (next.campaignId) await this.finishCampaign(next.campaignId);
+        continue;
+      }
+      // WhatsApp emprestado de outra loja: oferta não sai para fora dos números de teste.
+      if (await sharedBlocks(this.prisma, account, whatsappNumber(next.phone) ?? next.phone)) {
+        await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: SHARED_BLOCKED_NOTE } });
         if (next.campaignId) await this.finishCampaign(next.campaignId);
         continue;
       }

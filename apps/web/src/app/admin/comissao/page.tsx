@@ -15,6 +15,7 @@ interface Row {
   tenantId: string;
   name: string;
   asaasConnected: boolean;
+  paymentProvider?: string | null;
   sandbox: boolean;
   custom: boolean;
   planRate: string | null;
@@ -32,7 +33,7 @@ interface Row {
 }
 interface Report {
   rows: Row[];
-  totals: Omit<Row, 'tenantId' | 'name' | 'asaasConnected' | 'sandbox' | 'custom' | 'planRate' | 'bps' | 'fixedCents' | 'label'>;
+  totals: Omit<Row, 'tenantId' | 'name' | 'asaasConnected' | 'paymentProvider' | 'sandbox' | 'custom' | 'planRate' | 'bps' | 'fixedCents' | 'label'>;
 }
 
 /** Dia de hoje e o 1º do mês, em Brasília. */
@@ -179,7 +180,7 @@ export default function CommissionPage() {
                     <td className="px-4 py-3">
                       <div className="font-medium">{r.name}</div>
                       <div className="mt-1">
-                        {r.asaasConnected ? <Badge tone="green">Asaas{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem Asaas</Badge>}
+                        {r.asaasConnected ? <Badge tone="green">{r.paymentProvider === 'mercadopago' ? 'Mercado Pago' : 'Asaas'}{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem conta</Badge>}
                       </div>
                     </td>
                     <td className="px-4 py-3">

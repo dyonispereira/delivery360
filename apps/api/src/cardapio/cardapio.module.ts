@@ -32,6 +32,8 @@ import { FiadoService } from './fiado.service';
 import { CustomerWalletService } from './customer-wallet.service';
 import { CustomerWalletController } from './customer-wallet.controller';
 import { PdvPixService } from './pdv-pix.service';
+import { PdvPointService } from './pdv-point.service';
+import { PdvStoneService } from './pdv-stone.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { ProductionController } from './production.controller';
 import { ProductionService } from './production.service';
@@ -39,7 +41,7 @@ import { ProductionService } from './production.service';
 @Module({
   imports: [EstoqueModule],
   controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController, CustomerWalletController, IfoodSavingsController],
-  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiadoService, CustomerWalletService, PdvPhoneService, PdvPixService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService, IfoodSavingsService],
-  exports: [OrdersService],
+  providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiadoService, CustomerWalletService, PdvPhoneService, PdvPixService, PdvPointService, PdvStoneService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService, IfoodSavingsService],
+  exports: [OrdersService, PdvService, PdvPhoneService],
 })
 export class CardapioModule {}

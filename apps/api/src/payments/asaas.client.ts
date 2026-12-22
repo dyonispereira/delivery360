@@ -1,12 +1,7 @@
+import { GatewayError } from './gateway-error';
+
 /** Erro devolvido pela API do Asaas, com a mensagem dela (em português). */
-export class AsaasError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-  }
-}
+export class AsaasError extends GatewayError {}
 
 /**
  * Avisos de cobrança que a conta do restaurante manda: pagamento (confirmado/recebido), estorno e chargeback
@@ -101,7 +96,7 @@ export class AsaasClient {
   }
 
   accountInfo() {
-    return this.call<{ name?: string; companyName?: string; tradingName?: string }>('GET', '/myAccount/commercialInfo/');
+    return this.call<{ name?: string; companyName?: string; tradingName?: string }>('GET', '/myAccount/commercialInfo/', undefined, AbortSignal.timeout(15_000));
   }
 
   /**
@@ -145,7 +140,7 @@ export class AsaasClient {
    * Não é idempotente: se a resposta não chegar, consulte a cobrança antes de tentar de novo.
    */
   payWithCreditCard(id: string, input: { creditCard: CardData; creditCardHolderInfo: CardHolder; remoteIp: string }) {
-    return this.call<AsaasPayment>('POST', `/payments/${encodeURIComponent(id)}/payWithCreditCard`, input);
+    return this.call<AsaasPayment>('POST', `/payments/${encodeURIComponent(id)}/payWithCreditCard`, input, AbortSignal.timeout(60_000));
   }
 
   /** Cobranças com a nossa referência (para não criar outra se a resposta da criação se perdeu). */

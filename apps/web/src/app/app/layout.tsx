@@ -12,6 +12,7 @@ import { setStoreTz } from '@/lib/timezone';
 import { useSession } from '@/lib/session-context';
 import { CurrentTenant, TenantCtx } from './tenant-context';
 import { OverdueBanner } from './faturas/overdue-banner';
+import { FreePlanBanner } from './faturas/plano-gratis';
 
 /** Sistema do restaurante: o menu é montado só com os módulos ativos do restaurante. */
 export default function RestaurantLayout({ children }: { children: React.ReactNode }) {
@@ -108,6 +109,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     '/app/trafego': 'megaphone',
     '/app/faturas': 'orders',
     '/app/lojas': 'store',
+    '/dono/app': 'phone',
   };
   const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
   // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
@@ -151,6 +153,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
             // Financeiro (Gestão) é só do dono e do gerente.
             ...(has('gestao') && tenant.role !== 'STAFF' ? [item('/app/gestao', 'Gestão')] : []),
             ...(ownerOrManager ? [item('/app/faturas', 'Faturas Restora360')] : []),
+            ...(ownerOrManager && tenant.role ? [item('/dono/app', 'App do dono')] : []),
           ],
         },
       ];
@@ -202,6 +205,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
             </div>
           )}
           <main className="px-3 py-3 md:px-5 md:py-4">
+            {ownerOrManager && <FreePlanBanner tenantId={tenant.id} />}
             {ownerOrManager && <OverdueBanner tenantId={tenant.id} />}
             {children}
           </main>

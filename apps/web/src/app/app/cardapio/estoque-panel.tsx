@@ -121,7 +121,7 @@ export function EstoquePanel() {
   const missing = montar.filter((m) => m.active && m.units === 0);
 
   return (
-    <div className="grid gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+    <div className="grid grid-cols-1 gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
       <div className="space-y-4">
         {priceAlert && <PriceAlertCard alert={priceAlert} onClose={() => setPriceAlert(null)} />}
         <div className="card space-y-3">

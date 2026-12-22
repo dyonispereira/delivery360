@@ -17,11 +17,18 @@ import { PdvSettings } from './settings';
 import { TotemSettings } from './totems';
 import { storeTz } from '@/lib/timezone';
 
+export interface Machine {
+  id: string;
+  name: string;
+  provider: 'mercadopago' | 'stone';
+}
 export interface PdvState {
   session: CashSessionView | null;
   nfce: { available: boolean; defaultReceipt: ReceiptKind; environment: string };
   /** A loja tem conta Asaas: o Pix do balcão sai com QR Code na tela. */
   pixQr: boolean;
+  /** Maquininhas integradas (Mercado Pago Point ou Stone) ligadas a este caixa. */
+  machines: Machine[];
 }
 
 type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
@@ -79,7 +86,7 @@ function Pdv() {
     { id: 'caixa', label: 'Caixa' },
     { id: 'vendas', label: 'Vendas' },
     { id: 'fiado', label: 'Fiado' },
-    ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal e impressoras' }] : []),
+    ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal, impressoras e maquininha' }] : []),
   ];
 
   return (

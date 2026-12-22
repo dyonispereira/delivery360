@@ -15,19 +15,21 @@ import { PrismaService } from '../prisma/prisma.service';
 import { openState } from './opening-hours';
 import { EventsService } from '../core/events.service';
 import { activeModuleCodes } from '../access/access.rules';
-import type { PaymentGateway } from '../payments/payment-gateway';
+import type { PayCardInput, PaymentGateway } from '../payments/payment-gateway';
 import { CommissionService } from '../payments/commission.service';
+import { FreePlanService } from '../comissao/free-plan.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
-import { PaymentAccountsService } from '../payments/payment-accounts.service';
+import { AccountChangedError, PaymentAccountsService } from '../payments/payment-accounts.service';
 import { PdvPixService } from './pdv-pix.service';
-import { AsaasError } from '../payments/asaas.client';
+import { GatewayError } from '../payments/gateway-error';
+import { mpFees } from '../payments/mercadopago-gateway';
 import { AddressInputDto, CreateOrderDto, PayCardDto, QuoteOrderDto, RateOrderDto, TipDto } from './cardapio.dto';
 import { CouponError, couponDiscount, couponLabel } from './coupon-rules';
 import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, pointsFor } from './loyalty-rules';
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
 import { DIGITAL_MENU_PAUSED_MESSAGE } from './digital-menu';
 import { liveCourierLocation, trackingMap } from './tracking-map';
-import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
+import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints, retakeOrderPoints } from './loyalty.service';
 import { activePromoPrice, causeFromDeliveryIssue, cleanTiers, type CancelCause, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, storeTimezone, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder, type PaymentMethodCode } from './order-pricing';
@@ -37,9 +39,11 @@ import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { reactivationPlan, REACTIVATED_NOTE } from './order-reactivate';
+import { weekSales, weekStart } from './week-sales';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
+import { randomDeliveryCode } from '../entregas/delivery-code';
 import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 import { backgroundJobsEnabled } from '../config/background-jobs';
 
@@ -60,6 +64,10 @@ export interface PhoneStaff {
 
 /** Cobrança vencida que não deu para conferir no gateway: depois deste tempo, o pedido é cancelado mesmo assim. */
 const EXPIRE_GRACE_MS = 24 * 3_600_000;
+/** O pedido não vence antes disto depois que o cliente manda pagar com cartão (a resposta do gateway pode levar mais de um minuto). */
+const CARD_HOLD_MS = 3 * 60_000;
+/** O cliente não resolve a conta da loja: vê só o que pode fazer (o dono é avisado no painel e no app). */
+const PAYMENT_ACCESS_DENIED = 'O pagamento pelo site está fora do ar nesta loja agora. Escolha outra forma de pagamento ou fale com o restaurante.';
 
 /** Até quantos dias depois de receber o cliente ainda pode avaliar e dar gorjeta. */
 const FEEDBACK_DAYS = 7;
@@ -117,6 +125,8 @@ export function trackingCode(): string {
   return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
 }
 
+const GATEWAY_LABELS = { asaas: 'Asaas', mercadopago: 'Mercado Pago' } as const;
+
 @Injectable()
 export class OrdersService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(OrdersService.name);
@@ -132,6 +142,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly campaigns: CampaignsService,
     private readonly commission: CommissionService,
     private readonly billing: CommissionBillingService,
+    private readonly freePlan: FreePlanService,
     private readonly pdvPix: PdvPixService,
     private readonly fiscal: FiscalService,
   ) {}
@@ -175,7 +186,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const tenantId = store.tenantId;
     const now = new Date();
     // Loja com "Parar de vender sem insumo": o que acabou aparece como esgotado.
-    const [categories, zones, ratings, top, coupons, banners, gateway] = await Promise.all([
+    const [categories, zones, ratings, top, coupons, banners, gateway, overLimit] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { tenantId, active: true },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -259,7 +270,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       // Banners das campanhas da rede (criados pela equipe Restora360).
       this.campaigns.banners(tenantId, now),
       this.payments.gatewayFor(tenantId),
+      this.freePlan.isBlocked(tenantId),
     ]);
+    const paused = store.digitalMenuPaused || overLimit;
     const names = new Map(categories.flatMap((c) => c.products.map((p) => [p.id, p.name] as const)));
     const visible = new Set(categories.flatMap((c) => c.products.filter((p) => p.available).map((p) => p.id)));
     return {
@@ -271,8 +284,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
-        /** Fechada pelo botão da Home: o cliente vê o cardápio, mas não finaliza (nem agenda). */
-        digitalMenuPaused: store.digitalMenuPaused,
+        /** Fechada pelo botão da Home ou pelo limite do plano grátis: o cliente vê o cardápio, mas não finaliza (nem agenda). */
+        digitalMenuPaused: paused,
         /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
         opensAt: store.opensAt,
         acceptsDelivery: store.acceptsDelivery,
@@ -286,7 +299,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         /** Fuso da loja (IANA): a página mostra os horários nele. */
         timezone: storeTimezone(store),
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
-        schedule: store.schedulingEnabled && !store.digitalMenuPaused ? { days: scheduleSlots(store, now) } : null,
+        schedule: store.schedulingEnabled && !paused ? { days: scheduleSlots(store, now) } : null,
         /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
         askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
         /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
@@ -988,6 +1001,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     // Depois da repetição: um pedido aceito antes de fechar devolve o mesmo; pedido novo fica recusado.
     this.assertDigitalMenuOpen(store, staff);
+    // Plano grátis no limite do mês e sem pagamento: só pedido novo do cardápio digital é recusado.
+    if (!staff && (await this.freePlan.blocksNewOrder(tenantId))) throw new BadRequestException(DIGITAL_MENU_PAUSED_MESSAGE);
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
     if (staff && dto.scheduledFor) throw new BadRequestException('Pedido por telefone sai para agora. Para agendar, use o cardápio digital.');
     const birthday = birthdayData(dto.customer.birthDay, dto.customer.birthMonth);
@@ -1008,7 +1023,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     );
 
     if (dto.paymentMethod === 'FIADO' && !staff) throw new BadRequestException('Forma de pagamento não aceita por esta loja.');
-    const online = ONLINE_METHODS.includes(dto.paymentMethod);
+    const onlineMethod = ONLINE_METHODS.includes(dto.paymentMethod);
+    // Desconto de 100%: não há o que cobrar. O pedido entra direto, sem Pix de R$ 0,00 (o Asaas recusa).
+    const free = onlineMethod && totalCents === 0;
+    const online = onlineMethod && !free;
     const gateway = online ? await this.payments.gatewayFor(tenantId) : null;
     const card = dto.paymentMethod === 'CREDIT_CARD';
     if (online && !gateway) throw new BadRequestException(`Esta loja ainda não recebe ${card ? 'cartão' : 'Pix'} pelo site. Escolha pagar na entrega.`);
@@ -1034,6 +1052,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     let preferencesPending = false;
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
+      if (gateway) await this.payments.assertSameAccount(tx, tenantId, gateway);
       // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
       await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
       // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda
@@ -1088,6 +1107,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           // Sem cidade digitada: a do bairro escolhido (ou a da loja).
           addressCity: dto.type === 'DELIVERY' ? dto.address!.city?.trim() || (priced.zone ? zoneCity(priced.zone, store.city) || null : null) : null,
           viaPhone: !!staff,
+          // O motoboy vê o telefone inteiro neste pedido: o código de entrega é sorteado.
+          deliveryCode: staff && dto.type === 'DELIVERY' ? randomDeliveryCode(phone) : null,
           customerDocument: staff ? document : null,
           waiterName: staff?.name ?? null,
           deliveryZoneId: priced.zone?.id ?? null,
@@ -1143,7 +1164,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               userId: staff?.userId ?? null,
               note: [
                 staff ? `Pedido por telefone${staff.name ? ` · ${staff.name}` : ''}` : null,
-                online ? 'Aguardando pagamento' : dto.paymentMethod === 'FIADO' ? 'Fiado (na conta do cliente)' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
+                online ? 'Aguardando pagamento' : free ? 'Nada a pagar (desconto de 100%)' : dto.paymentMethod === 'FIADO' ? 'Fiado (na conta do cliente)' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
                 scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor, storeTimezone(store))}` : null,
                 checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
               ].filter(Boolean).join(' · '),
@@ -1155,6 +1176,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               provider: gateway ? gateway.name : 'offline',
               method: dto.paymentMethod,
               amountCents: totalCents,
+              ...(free ? { status: 'PAID' as const, paidAt: new Date() } : {}),
               externalId: charge?.externalId ?? null,
               pixCopyPaste: charge?.pixCopyPaste ?? null,
               pixQrImage: charge?.pixQrImage ?? null,
@@ -1176,7 +1198,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       }
       if (!online) await this.publishReceived(tx, created.id, tenantId, totalCents, dto.paymentMethod);
       return created;
-    }).catch(nullIfRepeated);
+    })
+      .catch(nullIfRepeated)
+      .catch(async (e) => {
+        if (e instanceof AccountChangedError) await this.dropCharge(gateway, charge?.externalId);
+        throw e;
+      });
 
     if (!order) {
       // A mesma chave chegou duas vezes ao mesmo tempo: fica o pedido que gravou primeiro; o Pix desta tentativa é cancelado.
@@ -1231,6 +1258,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       number: order.number,
       status: order.status,
       type: order.type,
+      // Só no pedido por telefone (código sorteado). Vazio = os 4 últimos números do telefone.
+      deliveryCode: order.viaPhone ? order.deliveryCode : null,
       createdAt: order.createdAt,
       scheduledFor: order.scheduledFor,
       customerName: order.customerName,
@@ -1273,6 +1302,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             pixCheckoutUrl: payment.status === 'PENDING' && payment.method === 'PIX' ? payment.checkoutUrl : null,
             // Checkout transparente: o cartão é digitado na própria loja, sem link para a página do gateway.
             cardForm: payment.status === 'PENDING' && payment.method === 'CREDIT_CARD',
+            // Mercado Pago: o navegador troca o cartão por um token com esta chave pública.
+            cardPublicKey: payment.status === 'PENDING' && payment.method === 'CREDIT_CARD' && payment.provider === 'mercadopago' ? await this.payments.cardPublicKey(order.tenantId) : null,
             expiresAt: payment.expiresAt,
             canSimulate: payment.provider === 'fake' && payment.method === 'PIX' && payment.status === 'PENDING' && this.fakeEnabled(),
           }
@@ -1442,11 +1473,19 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       expiresAt: charge.expiresAt ?? null,
     };
     // Um registro por pedido: trocar o valor ou gerar de novo depois de vencer reaproveita o mesmo.
-    await this.prisma.tip.upsert({
-      where: { orderId: order.id },
-      create: { tenantId: order.tenantId, orderId: order.id, ...data },
-      update: data,
-    });
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await this.payments.assertSameAccount(tx, order.tenantId, gateway);
+        await tx.tip.upsert({
+          where: { orderId: order.id },
+          create: { tenantId: order.tenantId, orderId: order.id, ...data },
+          update: data,
+        });
+      });
+    } catch (e) {
+      if (e instanceof AccountChangedError) await this.dropCharge(gateway, charge.externalId);
+      throw e;
+    }
     return this.getTracking(code);
   }
 
@@ -1478,7 +1517,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
    * Confirma um pagamento vindo do gateway (webhook). Idempotente: chamar de novo não duplica nada.
    * Só aqui o pedido PIX passa a "Pago" e entra na operação.
    */
-  async markPaid(provider: string, externalId: string, feeCents = 0) {
+  async markPaid(provider: string, externalId: string, feeCents = 0, platformFeeCents?: number) {
     await this.prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({ where: { provider_externalId: { provider, externalId } }, include: { order: true } });
       if (!payment) throw new NotFoundException('Pagamento não encontrado.');
@@ -1489,7 +1528,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       // Atualização condicional: se dois webhooks chegarem juntos, só um vence.
       const updated = await tx.payment.updateMany({ where: { id: payment.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date(), feeCents } });
       if (updated.count === 0) return;
-      await tx.order.update({ where: { id: payment.orderId }, data: { status: 'PAID' } });
+      // O gateway informou a comissão que separou de fato: vale ela (0 = não saiu, entra na fatura mensal).
+      await tx.order.update({ where: { id: payment.orderId }, data: { status: 'PAID', ...(platformFeeCents !== undefined ? { platformFeeCents } : {}) } });
       await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'PAID', note: 'Pagamento confirmado' } });
       await this.publishReceived(tx, payment.orderId, payment.tenantId, payment.amountCents, payment.method);
     });
@@ -1512,17 +1552,34 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const document = normalizeDocument(dto.document) ?? order.customer.document;
     if (gateway.requiresDocument && !document) throw new BadRequestException('Informe o CPF do titular do cartão.');
-    const year = dto.expiryYear.length === 2 ? `20${dto.expiryYear}` : dto.expiryYear;
-    const month = dto.expiryMonth.padStart(2, '0');
-    const now = new Date();
-    if (Number(year) < now.getFullYear() || (Number(year) === now.getFullYear() && Number(month) < now.getMonth() + 1)) {
-      throw new BadRequestException('Cartão vencido. Confira a validade.');
+    // Com token (Mercado Pago) o cartão foi conferido no navegador e os números nem chegam aqui.
+    let card: PayCardInput['card'];
+    if (!dto.cardToken) {
+      const year = dto.expiryYear!.length === 2 ? `20${dto.expiryYear}` : dto.expiryYear!;
+      const month = dto.expiryMonth!.padStart(2, '0');
+      const now = new Date();
+      if (Number(year) < now.getFullYear() || (Number(year) === now.getFullYear() && Number(month) < now.getMonth() + 1)) {
+        throw new BadRequestException('Cartão vencido. Confira a validade.');
+      }
+      card = { holderName: dto.holderName.trim(), number: dto.number!.replace(/\D/g, ''), expiryMonth: month, expiryYear: year, ccv: dto.ccv! };
     }
+
+    // Segura o vencimento enquanto o cartão é cobrado: sem isso a rotina cancelava o pedido com o pagamento em curso.
+    const { count: held } = await this.prisma.payment.updateMany({
+      where: { id: payment.id, status: 'PENDING', order: { status: 'AWAITING_PAYMENT' } },
+      data: { expiresAt: new Date(Math.max(payment.expiresAt?.getTime() ?? 0, Date.now() + CARD_HOLD_MS)) },
+    });
+    if (!held) throw new ConflictException('O prazo para pagar este pedido acabou. Faça o pedido de novo.');
 
     let result;
     try {
       result = await gateway.payCard(payment.externalId, {
-        card: { holderName: dto.holderName.trim(), number: dto.number.replace(/\D/g, ''), expiryMonth: month, expiryYear: year, ccv: dto.ccv },
+        card,
+        token: dto.cardToken,
+        paymentMethodId: dto.paymentMethodId,
+        amountCents: payment.amountCents,
+        description: `Pedido #${order.number}`,
+        platformFeeCents: order.platformFeeCents,
         holder: {
           name: dto.holderName.trim(),
           email: dto.email.trim(),
@@ -1534,14 +1591,18 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         remoteIp,
       });
     } catch (e) {
-      if (e instanceof AsaasError) {
+      if (e instanceof GatewayError) {
         // Só a mensagem do gateway, nunca os dados enviados.
         this.log.warn(`Cartão não aprovado no pedido ${order.id}: ${e.message}`);
+        if (e.status === 401) throw new BadRequestException(PAYMENT_ACCESS_DENIED);
         throw new BadRequestException(e.status === 503 ? e.message : `Pagamento não aprovado: ${e.message}`);
       }
       throw e;
     }
-    if (result.outcome === 'paid') await this.markPaid(payment.provider, payment.externalId, result.feeCents ?? 0);
+    if (result.outcome === 'paid') await this.markPaid(payment.provider, payment.externalId, result.feeCents ?? 0, result.platformFeeCents);
+    else if (result.platformFeeCents !== undefined && result.platformFeeCents !== order.platformFeeCents) {
+      await this.prisma.order.updateMany({ where: { id: order.id, status: 'AWAITING_PAYMENT' }, data: { platformFeeCents: result.platformFeeCents } });
+    }
     return this.getTracking(code);
   }
 
@@ -1584,10 +1645,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     let expired = 0;
     for (const p of stale) {
       if ((await this.gatewayVerdict(p, now)) !== 'expire') continue;
-      expired++;
       await this.prisma.$transaction(async (tx) => {
-        const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+        // Mesmo prazo de quando foi conferido: se o cliente começou a pagar com cartão agora, o prazo mudou e o pedido fica.
+        const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING', expiresAt: p.expiresAt }, data: { status: 'EXPIRED' } });
         if (res.count === 0) return;
+        expired++;
         await tx.order.updateMany({ where: { id: p.orderId, status: 'AWAITING_PAYMENT' }, data: { status: 'CANCELLED', cancelCause: 'PAYMENT' } });
         await refundOrderPoints(tx, p.orderId);
         await tx.orderStatusHistory.create({ data: { orderId: p.orderId, status: 'CANCELLED', note: p.method === 'CREDIT_CARD' ? 'Cartão não pago no prazo' : 'PIX não pago no prazo' } });
@@ -1615,7 +1677,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     }
     const paidNow = async () => {
       const s = await gateway.chargeStatus(externalId);
-      if (s.paid) await this.markPaid(p.provider, externalId, s.feeCents ?? 0);
+      if (s.paid) await this.markPaid(p.provider, externalId, s.feeCents ?? 0, s.platformFeeCents);
       return s;
     };
     try {
@@ -1645,6 +1707,21 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       take: 100,
       include: { items: { include: { options: true } } },
     });
+  }
+
+  /**
+   * Vendas dos últimos 7 dias para a Home, somadas no banco (a lista de pedidos traz só os 100 mais novos e
+   * deixava a semana e o "hoje" incompletos em loja movimentada). Sem cancelado nem aguardando pagamento.
+   */
+  async weekSummary(tenantId: string) {
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } });
+    const tz = storeTimezone(store);
+    const now = new Date();
+    const rows = await this.prisma.order.findMany({
+      where: { tenantId, createdAt: { gte: weekStart(now, tz) }, status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] } },
+      select: { createdAt: true, totalCents: true },
+    });
+    return { timezone: tz, days: weekSales(rows, now, tz) };
   }
 
   // ---------- Painel e cozinha ----------
@@ -1700,13 +1777,22 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException(`O fiado do pedido #${order.number} já recebeu pagamento. Não dá para cancelar o pedido.`);
     }
     const nfce = to === 'CANCELLED' ? await this.fiscal.cancelForOrder(tenantId, userId, orderId, note ?? '') : 'NONE';
-    const historyNote = [
+    const historyNote = (tabRefundCents: number) => [
       note?.trim() || null,
+      tabRefundCents > 0 ? `A conta da mesa já estava paga: devolva R$ ${(tabRefundCents / 100).toFixed(2).replace('.', ',')} ao cliente (está em Contas a pagar)` : null,
       nfce === 'EXPIRED' ? `A NFC-e continua valendo (passou de ${CANCEL_WINDOW_MIN} min para cancelar): fale com o contador para fazer a devolução` : null,
     ].filter(Boolean).join(' · ') || null;
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
       // Cancelamento guarda quem causou (carteira de clientes): o que a tela mandou ou, se o motoboy voltou, pela ocorrência.
+      // Rodada de mesa: trava a conta para saber se ela já foi paga (o fechamento usa a mesma trava).
+      const [tab] = to === 'CANCELLED' && order.tabId
+        ? await tx.$queryRaw<{ status: string; subtotal: number; service: number }[]>`
+            SELECT status::text AS status, subtotal_cents AS subtotal, service_fee_cents AS service FROM table_tabs WHERE id = ${order.tabId}::uuid FOR UPDATE`
+        : [];
+      const tabPaid = tab?.status === 'CLOSED' && order.totalCents > 0;
+      // A parte da taxa de serviço (10%) que o cliente pagou por esta rodada.
+      const tabServiceCents = tabPaid && tab.subtotal > 0 ? Math.round((tab.service * order.totalCents) / tab.subtotal) : 0;
       const cancelCause = to === 'CANCELLED' ? (cause ?? causeFromDeliveryIssue(order.deliveryIssue)) : undefined;
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to, ...(to === 'CANCELLED' ? { cancelCause } : {}) } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
@@ -1715,12 +1801,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         await tx.fiadoCharge.updateMany({ where: { orderId, paidCents: 0, status: 'OPEN' }, data: { status: 'CANCELLED' } });
         if (await tx.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) throw new ConflictException('Este fiado acabou de receber um pagamento. Não dá para cancelar o pedido.');
       }
-      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
+      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote(tabPaid ? order.totalCents + tabServiceCents : 0) } });
       await this.audit.log(
         { tenantId, userId, action: 'order.status', entity: 'order', entityId: orderId, before: { status: order.status }, after: { status: to, note } },
         tx,
       );
-      await this.events.publish(tenantId, to === 'CANCELLED' ? 'pedido.cancelado' : 'pedido.status', { orderId, from: order.status, to, totalCents: order.totalCents }, tx);
+      await this.events.publish(tenantId, to === 'CANCELLED' ? 'pedido.cancelado' : 'pedido.status', { orderId, from: order.status, to, totalCents: order.totalCents, ...(tabPaid ? { tabPaid, tabServiceCents } : {}) }, tx);
       // Saída marcada pelo painel num pedido já atribuído a um motoboy: vale como retirada (o lote sai).
       if (to === 'OUT_FOR_DELIVERY' && order.batchId) {
         const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true } });
@@ -1740,7 +1826,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             await this.events.publish(
               tenantId,
               'entrega.concluida',
-              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents + (order.courierBonusCents ?? 0), manual: true },
               tx,
             );
           }
@@ -1763,7 +1849,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true, number: true, status: true, type: true, channel: true, totalCents: true, batchId: true,
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true } },
-        payments: { where: { status: { in: ['PAID', 'REFUNDED'] } }, select: { id: true }, take: 1 },
+        payments: { where: { status: { in: ['PAID', 'REFUNDED'] }, provider: { not: 'offline' } }, select: { id: true }, take: 1 },
       },
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
@@ -1788,6 +1874,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         data: { status: plan.to, batchId: null, pickedUpAt: null, pickedUpCourierId: null, deliveryCodeFails: 0, cancelCause: null },
       });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
+      // Fiado: o cancelamento tirou a dívida da conta do cliente; o pedido voltou, a dívida volta junto.
+      await tx.fiadoCharge.updateMany({ where: { orderId, status: 'CANCELLED' }, data: { status: 'OPEN' } });
       await tx.orderStatusHistory.create({ data: { orderId, status: plan.to, userId, note } });
       await this.audit.log(
         { tenantId, userId, action: 'order.reactivate', entity: 'order', entityId: orderId, before: { status: 'CANCELLED' }, after: { status: plan.to } },
@@ -1795,8 +1883,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       );
       await this.events.publish(tenantId, 'pedido.reativado', { orderId, to: plan.to, totalCents: order.totalCents }, tx);
       // Pontos e cashback usados no pedido: o cancelamento devolveu; reativado, o uso vale de novo.
-      await tx.loyaltyTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
-      await tx.cashbackTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
+      await retakeOrderPoints(tx, orderId);
       return tx.order.findUniqueOrThrow({ where: { id: orderId } });
     });
   }
@@ -1843,7 +1930,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         order.status === 'CANCELLED' &&
         reactivationPlan({
           status: order.status, type: order.type, channel: order.channel, history: statusHistory,
-          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] } } })) > 0, now: new Date(),
+          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] }, provider: { not: 'offline' } } })) > 0, now: new Date(),
         }).ok,
       attempts: deliveryAttempts,
       tip: tip && tip.status === 'PAID' ? tip : null,
@@ -1867,61 +1954,95 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const id = body.payment?.id;
     if (!id) return { received: true };
     if (REVERSAL_EVENTS.includes(body.event ?? '')) {
-      await this.asaasReversal(tenantId, id, body.event!);
+      await this.gatewayReversal('asaas', tenantId, id, body.event!);
       return { received: true };
     }
     if (!['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'].includes(body.event ?? '')) return { received: true };
-    const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
-    if (payment && payment.tenantId === tenantId) {
-      try {
-        await this.markPaid('asaas', id, PaymentAccountsService.feeCents(body.payment ?? {}));
-      } catch (e) {
-        // Pago depois de cancelado (raro: a cobrança é apagada no Asaas quando o prazo vence). Fica registrado para devolver.
-        if (!(e instanceof ConflictException)) throw e;
-        this.log.warn(`Pagamento ${id} feito depois de o pedido ${payment.orderId} ser cancelado: devolver pelo Asaas.`);
-        const note = payment.method === 'CREDIT_CARD' ? 'Cartão pago depois do prazo: estornar pelo Asaas' : 'Pix pago depois do prazo: devolver ao cliente pelo Asaas';
-        // O Asaas manda mais de um aviso para o mesmo pagamento (confirmado e recebido): anota uma vez só.
-        const noted = await this.prisma.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note }, select: { id: true } });
-        if (!noted) await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note } });
-      }
-      return { received: true };
-    }
-    const tip = await this.prisma.tip.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
-    if (tip && tip.tenantId === tenantId) {
-      await this.markTipPaid('asaas', id);
-      return { received: true };
-    }
-    // Pix gerado no caixa do PDV.
-    const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId: id } } });
-    if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid('asaas', id, PaymentAccountsService.feeCents(body.payment ?? {}));
+    await this.gatewayPaid('asaas', tenantId, id, PaymentAccountsService.feeCents(body.payment ?? {}));
     return { received: true };
   }
 
   /**
-   * Estorno e chargeback avisados pelo Asaas (pedido do cardápio). Idempotente: o Asaas reenvia avisos.
+   * Webhook do Mercado Pago: o aviso só traz o número do pagamento. A situação vem da consulta na conta da loja,
+   * então um aviso falso não consegue marcar nada como pago. Idempotente (o Mercado Pago reenvia).
+   */
+  async mercadoPagoWebhook(tenantId: string, id: string) {
+    const p = await this.payments.mercadoPagoPayment(tenantId, id);
+    if (!p) return { received: true };
+    // Cartão: a cobrança guardada é a nossa referência (cada tentativa é um pagamento novo no Mercado Pago).
+    const externalId = p.external_reference?.startsWith('mpcard_') ? p.external_reference : String(p.id);
+    if (p.status === 'refunded') await this.gatewayReversal('mercadopago', tenantId, externalId, 'PAYMENT_REFUNDED');
+    else if (p.status === 'charged_back') {
+      await this.gatewayReversal('mercadopago', tenantId, externalId, p.status_detail === 'reimbursed' ? 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL' : 'PAYMENT_CHARGEBACK_REQUESTED');
+    } else if (p.status === 'in_mediation') await this.gatewayReversal('mercadopago', tenantId, externalId, 'PAYMENT_CHARGEBACK_DISPUTE');
+    else if (p.status === 'approved') {
+      // Contestação ganha pela loja: o pagamento estornado volta a "aprovado".
+      const known = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'mercadopago', externalId } }, select: { status: true } });
+      if (known?.status === 'REFUNDED') {
+        await this.gatewayReversal('mercadopago', tenantId, externalId, 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL');
+        return { received: true };
+      }
+      const { feeCents = 0, platformFeeCents } = mpFees(p);
+      await this.gatewayPaid('mercadopago', tenantId, externalId, feeCents, platformFeeCents);
+      if (p.status_detail === 'partially_refunded') await this.gatewayReversal('mercadopago', tenantId, externalId, 'PAYMENT_PARTIALLY_REFUNDED');
+    }
+    return { received: true };
+  }
+
+  /** Cobrança paga, avisada pelo gateway: pedido, gorjeta ou Pix do caixa. */
+  private async gatewayPaid(provider: 'asaas' | 'mercadopago', tenantId: string, id: string, feeCents: number, platformFeeCents?: number) {
+    const label = GATEWAY_LABELS[provider];
+    const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider, externalId: id } } });
+    if (payment && payment.tenantId === tenantId) {
+      try {
+        await this.markPaid(provider, id, feeCents, platformFeeCents);
+      } catch (e) {
+        // Pago depois de cancelado (raro: a cobrança é cancelada no gateway quando o prazo vence). Fica registrado para devolver.
+        if (!(e instanceof ConflictException)) throw e;
+        this.log.warn(`Pagamento ${id} feito depois de o pedido ${payment.orderId} ser cancelado: devolver pelo ${label}.`);
+        const note = payment.method === 'CREDIT_CARD' ? `Cartão pago depois do prazo: estornar pelo ${label}` : `Pix pago depois do prazo: devolver ao cliente pelo ${label}`;
+        // O gateway manda mais de um aviso para o mesmo pagamento (confirmado e recebido): anota uma vez só.
+        const noted = await this.prisma.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note }, select: { id: true } });
+        if (!noted) await this.prisma.orderStatusHistory.create({ data: { orderId: payment.orderId, status: 'CANCELLED', note } });
+      }
+      return;
+    }
+    const tip = await this.prisma.tip.findUnique({ where: { provider_externalId: { provider, externalId: id } } });
+    if (tip && tip.tenantId === tenantId) {
+      await this.markTipPaid(provider, id);
+      return;
+    }
+    // Pix gerado no caixa do PDV.
+    const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider, externalId: id } } });
+    if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid(provider, id, feeCents);
+  }
+
+  /**
+   * Estorno e chargeback avisados pelo gateway (pedido do cardápio). Idempotente: o gateway reenvia avisos.
    * - Estorno total ou chargeback de pedido pago: o pagamento vira "estornado" e a Gestão lança a devolução
    *   (2.5, já paga: o dinheiro saiu da conta), para a venda não continuar como receita.
    * - Chargeback vencido pela loja (o dinheiro volta): desfaz a devolução e o pagamento volta a "pago".
    * - Estorno parcial e disputa: só anotam no pedido (o valor parcial a loja confere na Gestão).
    */
-  private async asaasReversal(tenantId: string, externalId: string, event: string) {
-    const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider: 'asaas', externalId } } });
+  private async gatewayReversal(provider: 'asaas' | 'mercadopago', tenantId: string, externalId: string, event: string) {
+    const label = GATEWAY_LABELS[provider];
+    const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider, externalId } } });
     if (!payment || payment.tenantId !== tenantId) {
       // Gorjeta e Pix do balcão: por enquanto só fica no registro.
-      this.log.warn(`Aviso ${event} do Asaas para a cobrança ${externalId}, que não é de pedido do cardápio: conferir à mão.`);
+      this.log.warn(`Aviso ${event} do ${label} para a cobrança ${externalId}, que não é de pedido do cardápio: conferir à mão.`);
       return;
     }
     const note = (text: string, status?: OrderStatus) =>
       this.prisma.$transaction(async (tx) => {
-        // O Asaas pode mandar o mesmo aviso mais de uma vez: anota uma vez só.
+        // O gateway pode mandar o mesmo aviso mais de uma vez: anota uma vez só.
         if (await tx.orderStatusHistory.findFirst({ where: { orderId: payment.orderId, note: text }, select: { id: true } })) return false;
         const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
         await tx.orderStatusHistory.create({ data: { orderId: payment.orderId, status: status ?? order.status, note: text } });
         return true;
       });
 
-    if (event === 'PAYMENT_PARTIALLY_REFUNDED') return void (await note('Estorno parcial no Asaas: confira o valor e lance na Gestão'));
-    if (event === 'PAYMENT_CHARGEBACK_DISPUTE') return void (await note('Chargeback em disputa no Asaas'));
+    if (event === 'PAYMENT_PARTIALLY_REFUNDED') return void (await note(`Estorno parcial no ${label}: confira o valor e lance na Gestão`));
+    if (event === 'PAYMENT_CHARGEBACK_DISPUTE') return void (await note(`Chargeback em disputa no ${label}`));
 
     const kind = event === 'PAYMENT_REFUNDED' ? 'REFUND' : 'CHARGEBACK';
     if (event === 'PAYMENT_AWAITING_CHARGEBACK_REVERSAL') {
@@ -1937,17 +2058,22 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // Pix pago depois do prazo (pedido já cancelado, sem venda lançada): a devolução só fica anotada.
     if (payment.status !== 'PAID') {
       if (kind === 'REFUND') await this.prisma.payment.updateMany({ where: { id: payment.id, status: { not: 'REFUNDED' } }, data: { status: 'REFUNDED' } });
-      return void (await note(kind === 'REFUND' ? 'Devolvido ao cliente pelo Asaas' : 'Chargeback no Asaas'));
+      return void (await note(kind === 'REFUND' ? `Devolvido ao cliente pelo ${label}` : `Chargeback no ${label}`));
     }
     await this.prisma.$transaction(async (tx) => {
       const done = await tx.payment.updateMany({ where: { id: payment.id, status: 'PAID' }, data: { status: 'REFUNDED' } });
       if (!done.count) return;
       const order = await tx.order.findUniqueOrThrow({ where: { id: payment.orderId }, select: { status: true } });
       await tx.orderStatusHistory.create({
-        data: { orderId: payment.orderId, status: order.status, note: kind === 'REFUND' ? 'Estornado ao cliente pelo Asaas' : 'Chargeback: o cliente contestou no cartão' },
+        data: { orderId: payment.orderId, status: order.status, note: kind === 'REFUND' ? `Estornado ao cliente pelo ${label}` : 'Chargeback: o cliente contestou no cartão' },
       });
       await this.events.publish(tenantId, 'pedido.estornado', { orderId: payment.orderId, amountCents: payment.amountCents, kind }, tx);
     });
+  }
+
+  /** A cobrança nasceu, mas não pôde ser gravada: cancela no gateway para ninguém pagar. */
+  private async dropCharge(gateway: PaymentGateway | null, externalId?: string) {
+    if (gateway && externalId) await gateway.cancelCharge(externalId).catch((e) => this.log.warn(`Cobrança ${externalId} não cancelada: ${(e as Error).message}`));
   }
 
   /** Cria a cobrança no gateway, traduzindo os erros dele para o cliente. */
@@ -1955,8 +2081,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     try {
       return await gateway.createCharge(input);
     } catch (e) {
-      if (e instanceof AsaasError) {
-        this.log.warn(`Asaas recusou a cobrança: ${e.message}`);
+      if (e instanceof GatewayError) {
+        this.log.warn(`O gateway recusou a cobrança: ${e.detail ?? e.message}`);
+        if (e.status === 401) throw new BadRequestException(PAYMENT_ACCESS_DENIED);
         throw new BadRequestException(`Não foi possível gerar ${input.method === 'CREDIT_CARD' ? 'o pagamento com cartão' : 'o Pix'}: ${e.message}`);
       }
       throw e;

@@ -19,6 +19,7 @@ import {
   usesZones,
   zonesForCity,
 } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
@@ -74,6 +75,10 @@ export interface PhoneOrderResult {
   customerName: string;
   /** Telefone digitado pelo atendente (para mandar o link no WhatsApp). */
   customerPhone?: string;
+  /** Entrega: código que o cliente diz ao motoboy. */
+  deliveryCode?: string | null;
+  /** Fiado que não entrou na conta do cliente (motivo). */
+  fiadoError?: string | null;
   payment: { status: string; pixCopyPaste: string | null; pixQrImage: string | null; pixCheckoutUrl: string | null; cardForm: boolean } | null;
 }
 
@@ -295,8 +300,7 @@ export function PhoneCheckout({
   if (!opts) return error ? <ErrorBox message={error} /> : <Spinner />;
   const set = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setAddress((a) => ({ ...a, [k]: e.target.value }));
   // Mudou a cidade: o bairro escolhido só fica se for dela.
-  const setCity = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const city = e.target.value;
+  const setCity = (city: string) => {
     setAddress((a) => ({ ...a, city, zoneId: a.zoneId && opts && zonesForCity(opts.zones, city, opts.city).some((z) => z.id === a.zoneId) ? a.zoneId : '' }));
   };
   const chooseZone = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -410,7 +414,7 @@ export function PhoneCheckout({
             </label>
             <label className="block">
               <span className="label">Cidade/UF</span>
-              <input className="input" placeholder={opts.city ?? ''} value={address.city} onChange={setCity} />
+              <CityField label="Cidade/UF" placeholder={opts.city ?? ''} near={opts.city} value={address.city} onChange={setCity} />
             </label>
             <label className="block">
               <span className="label">Complemento (opcional)</span>
@@ -447,7 +451,7 @@ export function PhoneCheckout({
                 disabled={off}
                 onClick={() => chooseMoment(m)}
                 className={`rounded-lg px-3 py-2 font-semibold ${moment === m ? 'bg-white shadow-sm' : 'text-zinc-600'} disabled:opacity-40`}
-                title={off && m === 'NOW' ? 'Ligue o Asaas da loja para cobrar online' : undefined}
+                title={off && m === 'NOW' ? 'Conecte a conta de pagamento da loja para cobrar online' : undefined}
               >
                 {m === 'NOW' ? 'Pagar agora' : type === 'DELIVERY' ? 'Pagar na entrega' : 'Pagar na retirada'}
               </button>
@@ -538,6 +542,7 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
   const text = remote
     ? `Olá, ${result.customerName.split(' ')[0]}! Seu pedido #${result.number} ficou em ${formatBRL(result.totalCents)}. Pague por este link seguro: ${link}`
     : `Olá, ${result.customerName.split(' ')[0]}! Seu pedido #${result.number} foi registrado. Acompanhe aqui: ${link}`;
+  const codeText = result.deliveryCode ? ` Código para dizer ao motoboy na entrega: ${result.deliveryCode}.` : '';
   return (
     <div className="card space-y-3 border-emerald-200 bg-emerald-50/60" role="status">
       <div className="flex items-start justify-between gap-3">
@@ -546,13 +551,23 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
             Pedido #{result.number} registrado · {result.type === 'DELIVERY' ? 'Entrega' : 'Retirada'} · {formatBRL(result.totalCents)}
           </p>
           <p className="text-sm text-zinc-600">
-            {remote ? 'Cobrança gerada: o pedido vai para a cozinha quando o pagamento for confirmado.' : result.type === 'DELIVERY' ? 'Foi para a cozinha. Cobrar na entrega.' : 'Foi para a cozinha. Cobrar na retirada.'}
+            {remote ? 'Cobrança gerada: o pedido vai para a cozinha quando o pagamento for confirmado.' : result.paymentMethod === 'FIADO' ? 'Foi para a cozinha. Não cobrar na entrega: é fiado.' : result.type === 'DELIVERY' ? 'Foi para a cozinha. Cobrar na entrega.' : 'Foi para a cozinha. Cobrar na retirada.'}
           </p>
         </div>
         <button className="text-sm text-zinc-500 underline" onClick={onClose}>
           Fechar
         </button>
       </div>
+      {result.fiadoError && (
+        <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900" role="alert">
+          O fiado ainda não entrou na conta do cliente: {result.fiadoError} Lance em <b>Pedidos por telefone</b>.
+        </p>
+      )}
+      {result.deliveryCode && (
+        <p className="rounded-lg bg-white p-3 text-sm">
+          🔑 Diga ao cliente o código de entrega: <b className="text-lg tracking-widest">{result.deliveryCode}</b>. O motoboy vai pedir na porta.
+        </p>
+      )}
       {remote && pay?.pixQrImage && (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={pay.pixQrImage.startsWith('data:') ? pay.pixQrImage : `data:image/png;base64,${pay.pixQrImage}`} alt="QR Code do Pix" className="h-40 w-40 rounded-lg bg-white p-2" />
@@ -575,7 +590,7 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <a className="btn-primary" target="_blank" rel="noreferrer" href={`https://wa.me/${result.customerPhone ? (result.customerPhone.length <= 11 ? `55${result.customerPhone}` : result.customerPhone) : ''}?text=${encodeURIComponent(text)}`}>
+        <a className="btn-primary" target="_blank" rel="noreferrer" href={`https://wa.me/${result.customerPhone ? (result.customerPhone.length <= 11 ? `55${result.customerPhone}` : result.customerPhone) : ''}?text=${encodeURIComponent(text + codeText)}`}>
           Mandar {remote ? 'link de pagamento' : 'acompanhamento'} no WhatsApp
         </a>
         <a className="btn-ghost" target="_blank" rel="noreferrer" href={link}>
@@ -595,6 +610,7 @@ interface PhoneRow {
   createdAt: string;
   customerName: string;
   customerPhone: string;
+  deliveryCode: string | null;
   totalCents: number;
   paymentMethod: PaymentMethod;
   changeForCents: number | null;
@@ -649,11 +665,14 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
                   {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })} · {statusLabel(o)}
                   {o.courierName ? ` · ${o.courierName}` : ''}
                 </p>
+                {o.type === 'DELIVERY' && o.deliveryCode && o.status !== 'COMPLETED' && o.status !== 'CANCELLED' && (
+                  <p className="text-sm text-zinc-600">🔑 Código de entrega do cliente: <b>{o.deliveryCode}</b></p>
+                )}
               </div>
               <div className="text-right">
                 <p className="font-semibold">{formatBRL(o.totalCents)}</p>
-                <p className={`text-xs font-semibold ${o.payment.paid ? 'text-emerald-700' : 'text-amber-700'}`}>
-                  {o.paymentMethod === 'FIADO' && o.payment.paid ? 'Fiado · na conta do cliente' : o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
+                <p className={`text-xs font-semibold ${o.payment.paid && !(o.paymentMethod === 'FIADO' && o.canReceive) ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {o.paymentMethod === 'FIADO' && o.payment.paid ? (o.canReceive ? 'Fiado · falta lançar na conta do cliente' : 'Fiado · na conta do cliente') : o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
                 </p>
               </div>
             </div>
@@ -662,7 +681,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
               <CopyTrackingLink code={o.trackingCode} />
               {o.canReceive && (
                 <button className="btn-primary" onClick={() => setOpen(open === o.id ? null : o.id)}>
-                  Receber {formatBRL(o.totalCents)}
+                  {o.paymentMethod === 'FIADO' ? 'Lançar no fiado ou receber' : `Receber ${formatBRL(o.totalCents)}`}
                 </button>
               )}
               {o.canSwitchToOnSite && <SwitchToOnSite row={o} onDone={load} />}
@@ -691,7 +710,7 @@ function statusLabel(o: PhoneRow) {
 }
 
 function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvailable: boolean; onDone: () => void }) {
-  const [key, setKey] = useState<PdvPayKey>(row.paymentMethod === 'CASH_ON_DELIVERY' ? 'CASH' : 'DEBIT');
+  const [key, setKey] = useState<PdvPayKey>(row.paymentMethod === 'FIADO' ? 'FIADO' : row.paymentMethod === 'CASH_ON_DELIVERY' ? 'CASH' : 'DEBIT');
   const [received, setReceived] = useState(row.changeForCents ? (row.changeForCents / 100).toFixed(2).replace('.', ',') : '');
   const [receipt, setReceipt] = useState<'NAO_FISCAL' | 'NFCE'>('NAO_FISCAL');
   const [fiadoDue, setFiadoDue] = useState('');

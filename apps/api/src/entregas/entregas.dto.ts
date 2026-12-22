@@ -1,5 +1,5 @@
 import { IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { COURIER_FEEDBACK_CODES, OUT_OF_ORDER_CODES } from '@delivery360/shared';
+import { COURIER_FEEDBACK_CODES, OUT_OF_ORDER_CODES, SETTLEMENT_PAYOUTS, type SettlementPayout } from '@delivery360/shared';
 
 export class CourierDto {
   @IsString() @MinLength(2) @MaxLength(80) name: string;
@@ -99,4 +99,15 @@ export class CourierNoticeDto {
 /** Mensagem do chat da entrega (motoboy ou cliente). O texto é limpo e cortado na regra do shared. */
 export class ChatMessageDto {
   @IsString() @MaxLength(1000) text: string;
+}
+
+/** Dar baixa no acerto do motoboy. Os valores são os que a tela mostrou: se mudaram, a API recusa e a tela recarrega. */
+export class CourierSettlementDto {
+  @IsInt() @Min(0) cashCents: number;
+  @IsInt() netCents: number;
+  @IsInt() @Min(0) deliveriesCount: number;
+  /** A tela avisou que o caixa estava aberto (o dinheiro entra na gaveta) ou fechado. */
+  @IsBoolean() cashOpen: boolean;
+  /** Quando a loja é quem paga: em dinheiro ou por Pix. */
+  @IsOptional() @IsIn(SETTLEMENT_PAYOUTS) payout?: SettlementPayout;
 }

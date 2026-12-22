@@ -7,6 +7,10 @@ import { api } from '@/lib/api';
 
 interface BotState {
   enabled: boolean;
+  /** Monta o pedido na conversa e manda o Pix. */
+  checkout: boolean;
+  /** Conta de pagamento conectada (sem ela não sai Pix). */
+  pixReady: boolean;
   suggestion: string | null;
   usage: { aiReplies: number; costMicros: number; aiLeftToday: number; aiEnabled: boolean };
 }
@@ -19,6 +23,13 @@ const INCOMING: Record<string, string> = {
   OFF: 'Desligado: o WhatsApp da loja volta a ser só com a equipe.',
 };
 
+/** Mostra *negrito* e _itálico_ como o WhatsApp. */
+function WhatsappText({ text }: { text: string }) {
+  return text.split(/(\*[^*\n]+\*|(?<!\S)_[^_\n]+_)/).map((part, i) =>
+    /^\*[^*\n]+\*$/.test(part) ? <strong key={i}>{part.slice(1, -1)}</strong> : /^_[^_\n]+_$/.test(part) ? <em key={i}>{part.slice(1, -1)}</em> : part,
+  );
+}
+
 /** Cardápio > WhatsApp: liga o robô de pedidos (desligado por padrão). */
 export function OrderBotCard() {
   const [state, setState] = useState<BotState | null>(null);
@@ -27,7 +38,7 @@ export function OrderBotCard() {
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [testing, setTesting] = useState(false);
-  const [chat, setChat] = useState<{ q: string; a: string }[]>([]);
+  const [chat, setChat] = useState<{ q: string; a: string[] }[]>([]);
 
   useEffect(() => {
     api<BotState>('/cardapio/whatsapp/robo', { tenant: true })
@@ -50,13 +61,29 @@ export function OrderBotCard() {
     }
   };
 
+  const toggleCheckout = async () => {
+    if (!state) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await api<{ checkout: boolean }>('/cardapio/whatsapp/robo', { method: 'PUT', tenant: true, body: { checkout: !state.checkout } });
+      setState({ ...state, checkout: r.checkout });
+      setNote(r.checkout ? 'Pronto: o robô monta o pedido na conversa e manda o Pix. Teste abaixo antes de divulgar.' : 'O robô volta a mandar o link do cardápio para o cliente pedir.');
+      setChat([]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const test = async (q: string) => {
     if (!q.trim() || testing) return;
     setTesting(true);
     setError(null);
     try {
-      const r = await api<{ reply: string }>('/cardapio/whatsapp/robo/teste', { method: 'POST', tenant: true, body: { text: q } });
-      setChat((c) => [...c, { q, a: r.reply }].slice(-6));
+      const r = await api<{ replies: string[] }>('/cardapio/whatsapp/robo/teste', { method: 'POST', tenant: true, body: { text: q, restart: !chat.length } });
+      setChat((c) => [...c, { q, a: r.replies }].slice(-30));
       setText('');
     } catch (e) {
       setError((e as Error).message);
@@ -73,7 +100,7 @@ export function OrderBotCard() {
           <h3 className="font-semibold">Robô de pedidos no WhatsApp</h3>
           <p className="text-sm text-zinc-600">
             Responde os clientes na hora: manda o cardápio, horário, entrega e formas de pagamento, sugere o prato que dá mais lucro e leva o cliente ao
-            cardápio digital para pedir e pagar no Pix. Quando alguém da loja responde na conversa, o robô fica quieto nela por 2 horas.
+            cardápio digital para pedir e pagar no Pix. Se você ligar a opção abaixo, ele também fecha o pedido na conversa. Quando alguém da loja responde na conversa, o robô fica quieto nela por 2 horas.
           </p>
         </div>
         <button className={state.enabled ? 'btn-ghost' : 'btn-primary'} disabled={saving} onClick={toggle}>
@@ -89,13 +116,36 @@ export function OrderBotCard() {
           {state.usage.aiEnabled ? `Respostas com IA hoje: ${ORDER_BOT_AI_DAILY_LIMIT - state.usage.aiLeftToday} de ${ORDER_BOT_AI_DAILY_LIMIT}` : 'IA desligada: só respostas prontas'}
         </span>
       </div>
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-200 p-3">
+        <input type="checkbox" className="mt-1 h-4 w-4" checked={state.checkout} disabled={saving} onChange={toggleCheckout} data-testid="order-bot-checkout" />
+        <span className="text-sm">
+          <span className="font-medium">Montar o pedido e cobrar no Pix dentro da conversa</span>
+          <span className="block text-zinc-600">
+            O cliente escreve &quot;quero 2 x-burger e uma coca&quot;, o robô pergunta o que falta (tamanho, endereço, nome), mostra o total com a entrega e manda o Pix copia
+            e cola. O pedido só vai para a cozinha depois de pago.
+          </span>
+          {state.checkout && !state.enabled && <span className="mt-1 block text-amber-700">Falta ligar o robô no botão acima para valer com os clientes.</span>}
+          {state.checkout && !state.pixReady && <span className="mt-1 block text-amber-700">Conecte a conta de pagamento da loja para o Pix sair. Até lá o robô manda o link do cardápio.</span>}
+        </span>
+      </label>
       {note && <p className="text-sm text-emerald-700">{note}</p>}
       <div className="space-y-2 rounded-lg bg-[#efeae2] p-3">
-        <p className="text-xs font-medium text-zinc-600">Testar o robô (escreva como se fosse o cliente; nada é enviado)</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs font-medium text-zinc-600">Testar o robô (escreva como se fosse o cliente; nada é enviado, criado nem cobrado)</p>
+          {chat.length > 0 && (
+            <button type="button" className="text-xs font-medium text-zinc-600 underline" onClick={() => setChat([])}>
+              Recomeçar
+            </button>
+          )}
+        </div>
         {chat.map((c, i) => (
           <div key={i} className="space-y-1">
             <div className="ml-auto w-fit max-w-[85%] rounded-lg bg-[#d9fdd3] px-3 py-1.5 text-sm">{c.q}</div>
-            <div className="w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-lg bg-white px-3 py-1.5 text-sm">{c.a}</div>
+            {c.a.map((a, j) => (
+              <div key={j} className="w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-lg bg-white px-3 py-1.5 text-sm">
+                <WhatsappText text={a} />
+              </div>
+            ))}
           </div>
         ))}
         <form
@@ -105,7 +155,7 @@ export function OrderBotCard() {
             void test(text);
           }}
         >
-          <input className="input flex-1" maxLength={500} placeholder="Ex.: boa noite, aceita pix?" value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="input flex-1" maxLength={500} placeholder={state.checkout ? 'Ex.: quero 2 x-burger e uma coca' : 'Ex.: boa noite, aceita pix?'} value={text} onChange={(e) => setText(e.target.value)} />
           <button className="btn-primary" disabled={testing || !text.trim()}>{testing ? '…' : 'Enviar'}</button>
         </form>
       </div>

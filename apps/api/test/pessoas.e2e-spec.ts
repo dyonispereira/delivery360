@@ -151,6 +151,10 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     expect(p.status).toBe('CLOSED');
     expect((await owner().patch(`/gestao/payroll/items/${p.items[0].id}`).send({ bonusCents: 100 })).status).toBe(409);
     expect((await owner().post('/gestao/absences').send({ employeeId: emp.ana, kind: 'FOLGA', startDate: '2026-10-30', endDate: '2026-10-30' })).status).toBe(409);
+    // Falta que começa antes e termina depois do mês fechado também passa por ele.
+    const across = await owner().post('/gestao/absences').send({ employeeId: emp.ana, kind: 'FALTA', startDate: '2026-09-30', endDate: '2026-11-01' });
+    expect(across.status).toBe(409);
+    expect(across.body.message).toContain('10/2026');
     expect((await owner().post(`/gestao/payroll/${M}/close`)).status).toBe(409);
 
     const salary = (await payrollEntries()).find((e) => e.description.includes('Salário 10/2026 · Ana')) as Entry & { id: string };
@@ -252,5 +256,14 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     expect((await owner().get(`/gestao/payroll/${M}/relatorio.pdf?tipo=x`)).status).toBe(400);
     expect((await staff().get(`/gestao/payroll/${M}/relatorio.xlsx`)).status).toBe(403);
     await owner().post(`/gestao/payroll/${M}/reopen`);
+  });
+
+  it('não aceita dois registros no mesmo período para o mesmo funcionário, nem com dois cliques juntos', async () => {
+    const send = (kind: string, startDate: string, endDate: string) => owner().post('/gestao/absences').send({ employeeId: emp.ana, kind, startDate, endDate });
+    const two = await Promise.all([send('FALTA', '2027-03-09', '2027-03-10'), send('FALTA', '2027-03-09', '2027-03-10')]);
+    expect(two.map((r) => r.status).sort()).toEqual([201, 409]);
+    const no = await send('FERIAS', '2027-03-10', '2027-03-20');
+    expect([no.status, no.body.message]).toEqual([409, expect.stringContaining('já tem falta de 09/03/2027 a 10/03/2027')]);
+    expect((await send('FERIAS', '2027-03-11', '2027-03-20')).status).toBe(201);
   });
 });

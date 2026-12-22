@@ -294,4 +294,41 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     void _k;
     expect((await waiter().post('/cardapio/pdv/vendas').send(old)).status).toBe(201);
   });
+
+  it('venda em dinheiro de um caixa já fechado: a devolução sai da gaveta de hoje como sangria', async () => {
+    if (!(await owner().get('/cardapio/pdv/caixa')).body.session) await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
+    const sale = await owner().post('/cardapio/pdv/vendas').send({ items: [{ productId: ids.refri, quantity: 10 }], payments: [{ key: 'CASH', amountCents: 7000 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(sale.status).toBe(201);
+    const drawer = async () => (await owner().get('/cardapio/pdv/caixa')).body.session.summary.expectedCashCents as number;
+    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: await drawer() }).expect(201);
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 }).expect(201);
+    const cancel = () => owner().post(`/cardapio/pdv/vendas/${sale.body.orderId}/cancelar`).send({ reason: 'Cliente devolveu o produto hoje' });
+
+    const no = await cancel();
+    expect([no.status, no.body.message]).toEqual([409, expect.stringContaining('suprimento')]);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: sale.body.orderId } })).status).not.toBe('CANCELLED');
+
+    await owner().post('/cardapio/pdv/caixa/movimento').send({ kind: 'SUPRIMENTO', amountCents: 3000, reason: 'Troco' }).expect(201);
+    expect((await cancel()).status).toBeLessThan(300);
+    expect(await drawer()).toBe(1000);
+    expect(await prisma.cashMovement.findFirst({ where: { tenantId, kind: 'SANGRIA', amountCents: 7000 } })).toMatchObject({ reason: `Devolução da venda #${sale.body.number} (de um caixa já fechado)` });
+
+    // Venda do próprio caixa aberto continua saindo sozinha, sem sangria.
+    const now = await owner().post('/cardapio/pdv/vendas').send({ items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CASH', amountCents: 700 }], kitchen: false, receipt: 'NAO_FISCAL' });
+    expect(await drawer()).toBe(1700);
+    await owner().post(`/cardapio/pdv/vendas/${now.body.orderId}/cancelar`).send({ reason: 'Venda lançada errada' });
+    expect(await drawer()).toBe(1000);
+  });
+
+  it('cortesia (desconto de 100%): fecha sem receber nada; NFC-e e pagamento de R$ 0 em venda normal não passam', async () => {
+    const body = { items: [{ productId: ids.refri, quantity: 1 }], discountCents: 700, payments: [{ key: 'CASH', amountCents: 0 }], kitchen: false, receipt: 'NAO_FISCAL' };
+    const free = await owner().post('/cardapio/pdv/vendas').send(body);
+    expect(free.status).toBe(201);
+    expect(await prisma.order.findUniqueOrThrow({ where: { id: free.body.orderId } })).toMatchObject({ totalCents: 0, discountCents: 700 });
+    expect((await owner().post('/cardapio/pdv/vendas').send({ ...body, receipt: 'NFCE' })).body.message).toContain('cortesia');
+    expect((await owner().post('/cardapio/pdv/vendas').send({ ...body, discountCents: 0 })).status).toBe(400);
+    await app.get(GestaoSyncService).processPending(tenantId);
+    expect(await prisma.domainEvent.count({ where: { tenantId, processedAt: null } })).toBe(0);
+    expect((await owner().get('/cardapio/pdv/caixa')).body.session.summary.expectedCashCents).toBe(1000);
+  });
 });

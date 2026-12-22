@@ -2,9 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { bpsLabel, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
+import { bpsLabel, CONTACT_SITUATIONS, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { SegmentField } from '@/components/segment-field';
 import { Wordmark } from '@/components/icons';
+import { DeadlineBadge, FollowUpForm, justReceived, LeadHistory, situationText, TransferLead, waitIsOver } from './acompanhamento';
 import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
 import { PropostaFlow } from './proposta';
@@ -15,7 +18,7 @@ import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { brDateTime, ORIGIN_LABEL, PROPOSAL_STATUS, readRoute, routeUrl, STATUS, type Lead, type LeadDetail, type LeadStatus, type Proposal, type Route, type Tab } from './tipos';
 
-const emptyLead = { restaurantName: '', contactName: '', phone: '', email: '', city: '', source: '', notes: '' };
+const emptyLead = { restaurantName: '', segment: '', contactName: '', phone: '', email: '', city: '', source: '', notes: '' };
 const TABS: { id: Tab; label: string }[] = [
   { id: 'proposta', label: 'Proposta' },
   { id: 'leads', label: 'Leads' },
@@ -85,7 +88,7 @@ export default function VendasPage() {
 
       <main className="mx-auto max-w-6xl p-4">
         {route.aba === 'proposta' && <PropostaFlow key={`${route.proposta ?? ''}|${route.visita ?? ''}|${route.lead ?? ''}`} route={route} go={go} />}
-        {route.aba === 'leads' && <LeadsTab route={route} go={go} isAdmin={isAdmin} />}
+        {route.aba === 'leads' && <LeadsTab route={route} go={go} isAdmin={isAdmin} userId={user.id} />}
         {route.aba === 'visitas' && <VisitasTab route={route} go={go} isAdmin={isAdmin} />}
         {route.aba === 'diagnostico' && <DiagnosticoTab />}
         {route.aba === 'desempenho' && <DesempenhoTab route={route} go={go} />}
@@ -94,10 +97,12 @@ export default function VendasPage() {
   );
 }
 
-function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void; isAdmin: boolean }) {
+function LeadsTab({ route, go, isAdmin, userId }: { route: Route; go: (r: Route) => void; isAdmin: boolean; userId: string }) {
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [filter, setFilter] = useState<LeadStatus | ''>('');
   const [q, setQ] = useState('');
+  /** Dentro de "Em contato": código da situação, NONE (sem registro) ou LATE (a data combinada passou). */
+  const [situation, setSituation] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState(emptyLead);
   const [saving, setSaving] = useState(false);
@@ -139,6 +144,12 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
 
   const counts = (leads ?? []).reduce<Record<string, number>>((acc, l) => ({ ...acc, [l.status]: (acc[l.status] ?? 0) + 1 }), {});
 
+  const bySituation = (l: Lead, code: string) => (code === 'LATE' ? waitIsOver(l) : (l.contactSituation ?? 'NONE') === code);
+  const chips = [...CONTACT_SITUATIONS.map((s) => ({ code: s.code as string, label: s.label })), { code: 'NONE', label: 'Sem acompanhamento' }, { code: 'LATE', label: 'Hora de cobrar' }]
+    .map((c) => ({ ...c, count: (leads ?? []).filter((l) => bySituation(l, c.code)).length }));
+  const shown = leads && filter === 'CONTACT' && situation ? leads.filter((l) => bySituation(l, situation)) : leads;
+  const received = isAdmin ? 0 : (leads ?? []).filter(justReceived).length;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -151,15 +162,31 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
         <input className="input ml-auto w-full sm:w-64" placeholder="Buscar restaurante, contato ou WhatsApp" value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn-primary" onClick={() => setShowNew((v) => !v)}>{showNew ? 'Fechar' : 'Novo lead'}</button>
       </div>
+      {filter === 'CONTACT' && !!leads?.length && (
+        <div className="flex flex-wrap gap-2 text-sm">
+          {chips.filter((c) => c.count || c.code === situation).map((c) => (
+            <button key={c.code} aria-pressed={situation === c.code} onClick={() => setSituation(situation === c.code ? '' : c.code)}
+              className={`rounded-full border px-3 py-1 ${situation === c.code ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 bg-white text-zinc-700'}`}>
+              {c.label} ({c.count})
+            </button>
+          ))}
+        </div>
+      )}
+      {received > 0 && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          {received === 1 ? 'Você recebeu 1 lead de outro vendedor.' : `Você recebeu ${received} leads de outros vendedores.`} Entre em contato e registre o resultado.
+        </p>
+      )}
       <ErrorBox message={error} />
 
       {showNew && (
-        <form onSubmit={createLead} className="card grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <form onSubmit={createLead} className="card grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <input className="input" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
+          <SegmentField id="lead-ramo" value={form.segment} onChange={(segment) => setForm((f) => ({ ...f, segment }))} />
           <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
           <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+          <CityField label="Cidade" placeholder="Cidade" value={form.city} onChange={(city) => setForm((f) => ({ ...f, city }))} />
           <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
           <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>
@@ -168,12 +195,12 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="card divide-y divide-zinc-100 p-0">
-          {leads === null ? (
+          {shown === null ? (
             <Spinner />
-          ) : leads.length === 0 ? (
+          ) : shown.length === 0 ? (
             <p className="p-4 text-sm text-zinc-500">Nenhum lead por aqui. Clique em &quot;Novo lead&quot; para começar.</p>
           ) : (
-            leads.map((l) => (
+            shown.map((l) => (
               <button key={l.id} onClick={() => go({ aba: 'leads', lead: l.id })} className={`block w-full px-4 py-3 text-left hover:bg-zinc-50 ${selected === l.id ? 'bg-zinc-50' : ''}`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-medium">{l.restaurantName}</span>
@@ -181,26 +208,41 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
                 </div>
                 <div className="mt-0.5 text-xs text-zinc-500">
                   {l.contactName} · {l.city ?? 'sem cidade'}
-                  {l.lastProposal && l.lastProposal.status !== 'CANCELLED' ? ` · ${formatBRL(l.lastProposal.monthlyCents - l.lastProposal.discountMonthlyCents)}/mês` : ''}
+                  {l.lastProposal && l.lastProposal.status !== 'CANCELLED' && l.lastProposal.monthlyCents > 0 ? ` · ${formatBRL(l.lastProposal.monthlyCents - l.lastProposal.discountMonthlyCents)}/mês` : ''}
                   {isAdmin ? ` · ${l.seller.name}` : ''}
                 </div>
+                {(l.status === 'CONTACT' || justReceived(l) || waitIsOver(l)) && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-zinc-600">
+                    {l.status === 'CONTACT' && <span>{situationText(l)}</span>}
+                    {justReceived(l) && <Badge tone="green">recebido, falta contato</Badge>}
+                    {waitIsOver(l) && <Badge tone="amber">hora de cobrar</Badge>}
+                    <DeadlineBadge deadline={l.deadline} />
+                  </div>
+                )}
               </button>
             ))
           )}
         </div>
-        {selected ? <LeadPanel key={selected} id={selected} go={go} onChanged={load} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver o histórico, as visitas e as propostas.</div>}
+        {selected ? <LeadPanel key={selected} id={selected} go={go} onChanged={load} isAdmin={isAdmin} userId={userId} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver o histórico, as visitas e as propostas.</div>}
       </div>
     </div>
   );
 }
 
-interface LeadVisit { id: string; visitedAt: string; result: string; notes: string | null; seller: { name: string } }
+interface LeadVisit { id: string; visitedAt: string; result: string; notes: string | null; seller: { id: string; name: string } }
 
-function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; onChanged: () => void }) {
+/** Dados do lead como a API espera (o PUT grava o cadastro inteiro). */
+const leadBody = (l: Lead) => ({
+  restaurantName: l.restaurantName, contactName: l.contactName, phone: l.phone, email: l.email ?? undefined,
+  city: l.city ?? undefined, source: l.source ?? undefined, notes: l.notes ?? undefined,
+});
+
+function LeadPanel({ id, go, onChanged, isAdmin, userId }: { id: string; go: (r: Route) => void; onChanged: () => void; isAdmin: boolean; userId: string }) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [visits, setVisits] = useState<LeadVisit[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [segment, setSegment] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -216,6 +258,22 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
     void load();
   }, [load]);
 
+  async function saveSegment() {
+    if (!lead || segment === null || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api(`/sales/leads/${id}`, { method: 'PUT', body: { ...leadBody(lead), segment, status: lead.status, lostReason: lead.lostReason ?? undefined } });
+      setSegment(null);
+      await load();
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function setStatus(status: LeadStatus) {
     if (!lead || saving) return;
     const lostReason = status === 'LOST' ? window.prompt('Por que perdemos este lead?') ?? '' : undefined;
@@ -224,7 +282,7 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
     try {
       await api(`/sales/leads/${id}`, {
         method: 'PUT',
-        body: { restaurantName: lead.restaurantName, contactName: lead.contactName, phone: lead.phone, email: lead.email ?? undefined, city: lead.city ?? undefined, source: lead.source ?? undefined, notes: lead.notes ?? undefined, status, lostReason },
+        body: { ...leadBody(lead), status, lostReason },
       });
       await load();
       onChanged();
@@ -273,8 +331,32 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
           {lead.contactName} · <a className="underline" href={`https://wa.me/55${lead.phone.replace(/^55/, '')}`} target="_blank" rel="noreferrer">{lead.phone}</a>
           {lead.email ? ` · ${lead.email}` : ''} {lead.city ? ` · ${lead.city}` : ''} {lead.source ? ` · origem: ${lead.source}` : ''}
         </p>
+        {segment !== null ? (
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="min-w-56 flex-1"><SegmentField id="lead-ramo-editar" value={segment} onChange={setSegment} /></div>
+            <button className="btn-primary" disabled={saving} onClick={saveSegment}>{saving ? 'Salvando...' : 'Salvar ramo'}</button>
+            <button className="btn-ghost" disabled={saving} onClick={() => setSegment(null)}>Cancelar</button>
+          </div>
+        ) : (
+          <p className="text-sm text-zinc-600">
+            Ramo: {lead.segment ?? 'não informado'}
+            {!closed && <> · <button className="underline" onClick={() => setSegment(lead.segment ?? '')}>{lead.segment ? 'trocar' : 'informar'}</button></>}
+          </p>
+        )}
         {lead.notes && <p className="whitespace-pre-line text-sm text-zinc-500">{lead.notes}</p>}
         {lead.lostReason && <p className="text-sm text-red-600">Motivo da perda: {lead.lostReason}</p>}
+        {lead.contactSituation && !closed && (
+          <p className="flex flex-wrap items-center gap-2 text-sm">
+            <span>Situação: <b className="font-medium">{situationText(lead)}</b></span>
+            {waitIsOver(lead) && <Badge tone="amber">hora de cobrar</Badge>}
+          </p>
+        )}
+        {lead.deadline && (
+          <p className="flex flex-wrap items-center gap-2 text-sm text-zinc-600">
+            <DeadlineBadge deadline={lead.deadline} />
+            <span>Fica com {isAdmin ? lead.seller.name : 'você'} até {brDateTime(lead.deadline)}. Depois passa para outro vendedor.</span>
+          </p>
+        )}
         {closed ? (
           <p className="rounded bg-emerald-50 p-2 text-sm text-emerald-800">
             Venda fechada! Acesso criado para <b>{lead.tenant?.name}</b>, {lead.tenant?.status === 'ONBOARDING' ? 'aguardando implantação pela equipe.' : 'já liberado.'}
@@ -282,18 +364,22 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
         ) : (
           <div className="flex flex-wrap gap-2 pt-1">
             <button className="btn-primary" onClick={() => go({ aba: 'proposta', lead: lead.id })}>Montar proposta</button>
-            {lead.status !== 'CONTACT' && <button className="btn-ghost" disabled={saving} onClick={() => setStatus('CONTACT')}>Marcar em contato</button>}
+            {lead.status === 'PROPOSAL' && <button className="btn-ghost" disabled={saving} onClick={() => setStatus('CONTACT')}>Voltar para em contato</button>}
             {lead.status !== 'LOST' && <button className="btn-ghost" disabled={saving} onClick={() => setStatus('LOST')}>Marcar como perdido</button>}
           </div>
         )}
         <ErrorBox message={error} />
       </div>
 
+      {!closed && <FollowUpForm lead={lead} onSaved={() => { void load(); onChanged(); }} />}
+      <LeadHistory lead={lead} />
+      {isAdmin && !closed && <TransferLead lead={lead} onSaved={() => { void load(); onChanged(); }} />}
+
       {visits.length > 0 && (
         <div className="card space-y-2 text-sm">
           <h3 className="font-semibold">Visitas</h3>
           {visits.map((v) => (
-            <button key={v.id} onClick={() => go({ aba: 'visitas', visita: v.id })} className="block w-full rounded border border-zinc-200 p-2 text-left">
+            <button key={v.id} disabled={!isAdmin && v.seller.id !== userId} onClick={() => go({ aba: 'visitas', visita: v.id })} className="block w-full rounded border border-zinc-200 p-2 text-left">
               <span className="flex items-center justify-between gap-2">
                 <span>{brDateTime(v.visitedAt)} · {v.seller.name}</span>
                 <Badge tone={visitResultTone(v.result)}>{visitResultLabel(v.result)}</Badge>
@@ -320,12 +406,12 @@ function LeadPanel({ id, go, onChanged }: { id: string; go: (r: Route) => void; 
                 <b className={p.billingMode === 'ANNUAL' ? 'text-[var(--brand)]' : ''}>{modeLabel(p.billingMode)}</b> ·{' '}
                 {p.billingMode === 'ANNUAL' && p.annual
                   ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
-                  : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
+                  : p.closingCents === 0 ? 'grátis, nada a pagar na assinatura' : `${formatBRL(p.monthlyNetCents)}/mês · fechamento ${formatBRL(p.closingCents)}`}
                 {p.discountMonthlyCents || p.discountSetupCents ? ` (desconto ${formatBRL(p.discountMonthlyCents)}/mês e ${formatBRL(p.discountSetupCents)} na implantação)` : ''}
                 {p.validUntil && ['SENT', 'DRAFT'].includes(p.status) ? ` · vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}
               </p>
               {(['SENT', 'SIGNING'].includes(p.status) || p.contract?.provider === 'in_person') && (
-                <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
+                <ContractActions free={p.closingCents === 0} key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
                   emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={() => { void load(); }}
                   defaults={{ name: lead.contactName, email: lead.email ?? '', phone: lead.phone }} />
               )}

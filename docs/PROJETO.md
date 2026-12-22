@@ -23,19 +23,27 @@ Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou de
 `cardapio`, `pdv`, `salao`, `entregas`, `gestao`, `trafego` e os serviços da equipe `redes` e `consultoria`
 (sem tela no sistema). Lista em `MODULE_CODES` (`packages/shared/src/modules.ts`).
 
-### Planos e módulos (PR #65, preços propostos ao Dyonis em 30/11/2026)
+### Planos e módulos (PR #65, preços de 30/11/2026; Cardápio Digital a R$ 99,90 desde 22/12/2026)
 - Cadastro em `/admin/planos` (só super admin): mensalidade, implantação, comissão do plano (vazio = padrão da rede),
   módulos, destaque e "à venda"; preço avulso de cada módulo na mesma tela. Seed só preenche plano/módulo novo.
-- Planos: Cardápio Digital R$ 149 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba ·
+- Planos: Cardápio Digital R$ 99,90 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba ·
   Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (consultoria mensal).
-- Avulsos: Cardápio 149 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
+- **Cardápio Digital Grátis** (22/12/2026): sem mensalidade até 30 pedidos por mês; só a comissão do online.
+  - Contam: entrega e retirada do cardápio digital (site e robô), no mês de Brasília, menos cancelados e aguardando pagamento.
+    iFood e outros apps, balcão, telefone, salão e totem não contam nem param.
+  - Aviso a partir de 20 pedidos (faixa no painel, tela Faturas e app do dono), com opção de pagar antes. Não há prazo de carência.
+  - Em 30: a cobrança sai sozinha (1 mês, R$ 99,90, Pix) e o dono pode trocar por 12 meses à vista (desconto anual padrão: R$ 779,22) ou cartão.
+    Só Pix ou cartão. Até pagar, o cardápio digital não recebe pedido novo; os já feitos seguem. Pagou, libera na hora por 1 ou 12 meses corridos.
+  - Sem pagar, a contagem recomeça no mês seguinte e a cobrança é cancelada. Se a cobrança não puder ser emitida (loja sem CNPJ, Asaas fora), a loja não para e o erro aparece em `/admin/comissao`.
+  - Limite e preço por plano em `/admin/planos`. Código: `comissao/free-plan.service.ts`, regra `shared/free-plan.ts`, fatura `CommissionInvoice.kind = FREE_LIMIT`.
+- Avulsos: Cardápio 99,90 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
   Redes sociais 1.490 · Consultoria 1.490.
 - Regra do preço (`packagePrice` em `@delivery360/shared`): plano + módulos ligados fora do plano.
 - Comissão: taxa própria do restaurante → taxa do plano → padrão da rede.
 - Cobrança: a fatura mensal da GestorPec soma mensalidade + comissão das vendas online em que o split não saiu (a partir de
   `Tenant.billingStartsAt`, ou cadastro + 7 dias grátis; proporcional no 1º mês). No financeiro do restaurante:
   comissão em 2.6 e mensalidade em 8.2 Sistemas e softwares. Implantação (`setupCents`) é cobrada pelo portal de vendas.
-- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 149"; os demais são sob consulta.
+- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só o grátis e o Cardápio Digital (R$ 99,90); os demais são sob consulta.
 
 Referências de mercado:
 - Anota AI: R$ 250 a 390.
@@ -51,7 +59,7 @@ Referências de mercado:
 | API | NestJS 11 + Prisma 6 + PostgreSQL (`apps/api`) |
 | Site e painel | Next.js 16 + Tailwind 4 (`apps/web`) |
 | Código comum | `packages/shared` (tipos e regras puras) |
-| Pagamento | Asaas (conta de cada restaurante), Pix e cartão com checkout transparente |
+| Pagamento | Asaas ou Mercado Pago (conta de cada restaurante), Pix e cartão com checkout transparente |
 | WhatsApp | Evolution API (número da loja via QR Code), Private Service `restora360-whatsapp` no Render com Postgres próprio (`docs/whatsapp-servidor.md`) |
 | NFC-e | **Focus NFe** (conta GestorPec, PR #86) ou simulado; homologação primeiro. Ver `docs/nfce-focus.md` |
 | Hospedagem | Render, serviço `delivery360` (plano grátis, auto deploy da main): sistema em app.restora360.com.br, site em restora360.com.br. Piloto exige plano Starter (o grátis dorme e para o polling do iFood) |
@@ -214,6 +222,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   Para ativar, configure `WHATSAPP_ADS_ENABLED=true`, o token `WHATSAPP_PILOT_WEBHOOK_TOKEN`, a URL pública e o evento `MESSAGES_UPSERT` para cada instância vinculada.
   Valide com um clique, uma mensagem e um pedido de teste antes da publicação. O painel destaca maior e menor ROAS e mantém os lançamentos manuais e CSV. A veiculação ocorre no gerenciador de anúncios.
   Números da Meta automáticos: a equipe informa a conta de anúncios (`act_...`) da loja e liga cada campanha do painel à campanha da Meta. O sistema puxa investimento, impressões, alcance e cliques por dia a cada 3 horas (últimos 7 dias) e no botão "Sincronizar agora"; o dia vindo da Meta substitui o lançado à mão. Precisa do token `META_ADS_ACCESS_TOKEN` (usuário do sistema do Business Manager da GestorPec, `ads_read`). Passo a passo: `docs/meta-ads.md`.
+- **Ramo do restaurante**: no cadastro (Admin → Novo restaurante, lead e proposta do portal de vendas) escolhe-se o ramo numa lista de alimentação com busca ao digitar; ramo fora da lista é cadastrado na hora e aparece para os próximos. Opcional: cadastro antigo segue sem ramo e pode ser informado depois na página do restaurante ou do lead.
+- **Carteira e acompanhamento de leads** (guia `docs/portal-vendas.md`): o vendedor registra a situação do contato e o tempo que o decisor pediu; o lead é de quem cadastrou, só o admin transfere; prazo em "Em contato" configurável em `/admin/vendas` (nasce desligado) e repasse automático ao vendedor de maior conversão.
 - **Portal de vendas** (PR #64, guia `docs/portal-vendas.md`): vendedor em `/vendas` cadastra leads (funil), monta o pacote
   (plano ou módulos avulsos, preços do cadastro de planos, desconto até o limite) e manda o link `/proposta/<token>` no WhatsApp.
   O vendedor coleta os dados, a senha e a **assinatura presencial** no celular (PDF salvo e enviado por e-mail, PR #67); o cliente paga implantação + 1ª mensalidade (Pix ou cartão, Asaas da GestorPec).
@@ -261,6 +271,10 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - chave de acesso, QR Code, cancelamento em até 30 min;
   - emissor **Focus NFe** (PR #86): emitir, consultar (nota que ficou "processando") e cancelar; token da empresa por loja (cifrado) ou token geral `FOCUS_NFE_TOKEN_HOMOLOG/PROD`; CNPJ, certificado A1 e CSC ficam no cadastro da empresa na Focus. Guia: `docs/nfce-focus.md`;
   - **emissor simulado** continua para teste sem certificado.
+- **Maquininha Point (Mercado Pago):** com a conta Mercado Pago conectada e a máquina ligada em PDV > Nota fiscal, impressoras e maquininha, débito e
+  crédito vão para a tela da máquina e a venda fecha na aprovação. Sem ela, o cartão continua só registrado. Guia: `docs/mercado-pago.md`.
+- **Maquininha Stone (Connect 2.0):** com a chave da conta Stone da loja e o número de série da máquina, o valor vai do PDV para a lista de pedidos da
+  máquina (ou direto na tela, se a Stone liberar). Aceita pagamento em partes; o estorno é feito na máquina e o PDV confere. Começa desligada. Guia: `docs/stone.md`.
 - **Financeiro:** cada pagamento do balcão entra pago na conta 1.8 Balcão (PDV).
 - **Fiado (venda a prazo):** forma "Fiado" no pagamento da venda do balcão (sozinha ou junto com outras). Pede telefone,
   nome e vencimento (padrão 30 dias); a dívida (`FiadoCharge`) fica no nome do cliente. Limite por cliente (dono/gerente).
@@ -282,6 +296,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   da loja e não agenda. Entrega exige nome, telefone, rua, número e bairro (`shared/phone-order.ts`); CPF opcional,
   conferido; cidade/UF em `Order.addressCity`; o último endereço do cliente aparece para o atendente confirmar.
   Cozinha mostra ENTREGA/RETIRADA e a etiqueta Telefone; pronto de entrega = "Aguardando motoboy" na tela Entregas.
+  Código de entrega sorteado (`randomDeliveryCode`): o atendente vê ao registrar e em Pedidos por telefone, o cliente recebe
+  no WhatsApp e na página do pedido; o app do motoboy não mostra. Pedido antigo sem código segue nos 4 últimos números.
   Motoboy vê o telefone inteiro (só no pedido por telefone), cidade, CEP, referência e "Pago" ou "Cobrar R$ X" com troco
   (`paymentSituation`). Pago no local **não baixa ao entregar**: o caixa registra em PDV > Pedidos por telefone > Receber
   (retirada ou prestação de contas do motoboy), com forma efetiva, troco e quem recebeu (`CounterPayment` no caixa
@@ -294,6 +310,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   do mais perto da loja para o mais longe; até 5 min só quem está a até 3 km (se não sobrar ninguém perto, já chama o de longe);
   depois de 5 min, todos; 10 min sem aceite = pendência, onde a loja põe acréscimo e chama de novo. O aceite é de um só
   (atômico) e vira lote travado: a loja não troca nem tira o motoboy, só o suporte da Restora360. Acréscimo entra no 6.1.
+  Pedido atribuído à mão, cancelado ou já despachado sai da chamada sozinho; sem pedido sobrando, ela é encerrada e para de tocar.
   Código: `entregas/delivery-call.service.ts`, regra `shared/delivery-call.ts`.
 - **Ordem pelo GPS (07):** sem trava. O app mostra primeiro a entrega mais perto de onde ele entregou por último (ou da loja);
   entregar outra pede motivo (cliente pediu, caminho, trânsito, endereço próximo, outro), que aparece no detalhe do pedido.
@@ -306,6 +323,18 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 - **Cadastro:** "Editar cadastro" no card do motoboy (dono e gerente): nome, celular, placa, moto, chave Pix do repasse,
   valor por entrega e observação interna (o funcionário não vê Pix nem observação). CPF e senha do app seguem em
   "App Restora360 Motoboy".
+
+### Acerto do motoboy (Entregas > Acerto, dono e gerente)
+- Mostra quanto cada motoboy recebeu em dinheiro, menos o que ganhou em entregas e gorjetas, e dá baixa em um clique
+  (`entregas/courier-settlement.service.ts`, regra `shared/courier-settlement.ts`, `GET/POST /entregas/acertos`).
+- Saldo positivo: ele devolve em dinheiro. Negativo: a loja paga, por Pix ou em dinheiro da gaveta.
+- **Sem contar duas vezes:** a venda em dinheiro do site e dos apps já está no financeiro desde a entrega, então entra na
+  gaveta como suprimento; a do telefone só vira recebida no acerto (mesmo caminho do "Receber"). O que ele ganhou sai como
+  sangria. A gaveta muda exatamente o que trocou de mão. O 6.1 já pago à mão em Contas a pagar não é pago de novo.
+- Cada pedido entra em um acerto só (`CourierSettlementItem.orderId` único). A tela manda os valores que mostrou: se mudaram,
+  a API recusa. Sem caixa aberto dá baixa fora da gaveta, menos quando há telefone em dinheiro (precisa abrir o caixa).
+- Conta a partir de `Courier.settleFrom` (a publicação desta versão ou o cadastro do motoboy) e até 60 dias. Cartão na
+  maquininha aparece só para conferir. O troco que a loja adiantou não entra. Não há desfazer pela tela.
 
 ### Chat da entrega (motoboy ↔ cliente)
 - Abre quando o motoboy confirma a retirada e fecha na entrega ou no cancelamento (regra `shared/delivery-chat.ts`,
@@ -342,7 +371,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 
 1. **O caixa e as contas a receber mostram o valor que o cliente pagou de fato**, para bater no fechamento.
    Descontos, cupons, promoções e fidelidade aparecem só como dedução na DRE (conta 2.4).
-2. **Pagamento online pelo Asaas, na conta de cada restaurante.** A Restora360 não guarda dinheiro. Pix e cartão com
+2. **Pagamento online pelo Asaas ou pelo Mercado Pago (`docs/mercado-pago.md`), na conta de cada restaurante.** A Restora360 não guarda dinheiro. Pix e cartão com
    checkout transparente (sem telas do Asaas).
    - **Comissão da Restora360 por venda online (split do Asaas):** % e/ou valor fixo, padrão da rede e taxa própria por
      restaurante (`/admin/comissao`, só super admin). O Asaas separa a comissão na hora e manda para a carteira da
@@ -447,9 +476,17 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #175 | Gerente de lucro: o dono pergunta o lucro no painel ou pelo WhatsApp da loja (celulares autorizados); respostas prontas sem IA e pergunta livre com IA barata (Haiku) e limite por loja/dia |
 | #176 | Portal de vendas: diagnóstico de lucro grátis com a planilha do iFood do restaurante (quanto o iFood leva e quanto sobra com parte dos pedidos no canal próprio) e PDF para o dono |
 | #177 | Robô de pedidos no WhatsApp da loja (liga no Cardápio > Loja): cardápio, horário, entrega, pagamento, sugestão do prato de maior margem com link que abre o prato, IA barata com limite e pausa quando a equipe responde |
+| #186 | Minhas lojas: abas Comparar (origem, cancelados, pico, mais vendidos), Resultado (DRE somada), Estoque e Clientes de todas as lojas, e Copiar cardápio (produtos e preços da loja modelo para as outras, com prévia) |
 | #178 | Várias lojas num painel: o dono ou gerente de 2+ lojas vê hoje, mês, ticket, parte de cada loja e comparação com o mesmo período do mês passado, e troca de loja com um clique (Minhas lojas) |
 | #179 | Patrocínio dos banners da rede por empresas de outros ramos (nunca alimentício; só o admin vende): "Oferecimento" na loja, vistas e toques por loja e relatório pronto para o WhatsApp do patrocinador |
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
+| case v2 | Case Lobão: linha do tempo do piloto, aviso "números reais em janeiro", quatro números prontos para preencher (período 13/12/2026 a 11/01/2027) e guia `docs/case-lobao.md`; PDF por `scripts/case-pdf.js` |
+| #184 | Preço de entrada: Cardápio Digital de R$ 149 para R$ 99,90 (plano e avulso). "Comissão só no que é pago online" com a taxa no site, no portal de vendas, na proposta do cliente e no contrato |
+| #198 | Cardápio Digital Grátis até 30 pedidos por mês, só com a comissão do online: contagem, aviso antes, cobrança automática (Pix ou cartão, 12 meses à vista em destaque), pausa do cardápio digital até pagar, venda sem cobrança no portal, contrato e site |
+| #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
+| #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
+| #218 | Maquininha Mercado Pago Point no PDV: loja, caixa e modo PDV criados pelo painel, débito/crédito na tela da máquina, venda fecha sozinha, devolução ao cancelar (`docs/mercado-pago.md`) |
+| #219 | Maquininha Stone no PDV (Connect 2.0): conta por loja, débito e crédito na máquina, pagamento em partes, conferência do estorno; desligada por padrão, falta homologar com a Stone (`docs/stone.md`) |
 
 ---
 

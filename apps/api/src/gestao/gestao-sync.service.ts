@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod, WRITE_OFF_LABELS, writeOffReasonLabel, type WriteOffKind } from '@delivery360/shared';
+import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, paymentProviderLabel, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod, WRITE_OFF_LABELS, writeOffReasonLabel, type WriteOffKind } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
 import { StockService } from '../estoque/stock.service';
 import { writeOffReclass, type WriteOffCostLine } from '../estoque/write-off-rules';
@@ -25,8 +25,10 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - pedido.status → COMPLETED → baixa do a receber (dinheiro/maquininha recebidos na entrega); pedido por telefone não
  * - pedido.recebido_no_local → pedido por telefone recebido no caixa (retirada ou prestação de contas do motoboy): baixa o a receber
  * - pedido.cancelado  → cancela o a receber e o imposto; se já estava pago, a pagar 2.5 (devolver ao cliente)
+ *                       rodada de mesa com a conta já paga: a pagar 2.5 (consumo) e 11.4 (os 10% dela, que saem do repasse à equipe)
  * - pedido.reativado  → pedido cancelado por engano voltou: o a receber, o imposto e as deduções voltam a valer
  * - entrega.concluida → a pagar 6.1 ao motoboy (valor por entrega)
+ * - acerto.motoboy → baixa as entregas (6.1) acertadas com o motoboy
  * - pdv.venda_paga   → cada pagamento do balcão: 1.8 Balcão (já recebido) + taxa 2.3; do totem: 1.9 Totem
  * - fiado.pagamento → recebimento do fiado: pedaço pago (competência da venda, caixa no dia) e o aberto diminui
  * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
@@ -437,6 +439,14 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           },
           data: { status: 'OPEN', notes: 'Pedido reativado' },
         });
+        // Parte fiada: o aberto no nome do cliente volta junto com a dívida.
+        const fiadoBack = await tx.counterPayment.findMany({ where: { orderId: String(p.orderId), method: 'FIADO' }, select: { id: true } });
+        if (fiadoBack.length) {
+          await tx.financialEntry.updateMany({
+            where: { tenantId: t, externalKey: { in: fiadoBack.map((x) => `pdvpay:${x.id}:sale`) }, status: 'CANCELLED', notes: 'Pedido cancelado' },
+            data: { status: 'OPEN', notes: 'Pedido reativado' },
+          });
+        }
         // Já recebido no caixa antes do cancelamento: a devolução ao cliente (2.5) ainda em aberto deixa de existir.
         await tx.financialEntry.updateMany({
           where: { tenantId: t, externalKey: `order:${String(p.orderId)}:refund`, status: 'OPEN' },
@@ -464,6 +474,8 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           });
           return;
         }
+        // Rodada de mesa cancelada depois de a conta ser paga (mesa liberada com a cozinha terminando).
+        if (p.tabPaid) return this.paidTabCancel(tx, t, day, String(p.orderId), Number(p.tabServiceCents ?? 0));
         // Pedido fiado (entrega/retirada): o aberto no nome do cliente sai junto (a dívida foi cancelada).
         const fiadoPays = await tx.counterPayment.findMany({ where: { orderId: String(p.orderId), method: 'FIADO' }, select: { id: true } });
         if (fiadoPays.length) {
@@ -474,7 +486,10 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         }
         const key = `order:${String(p.orderId)}:sale`;
         const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: key } } });
-        if (!sale || sale.status === 'CANCELLED') return;
+        // Pedido todo fiado: a venda já tinha saído para o fiado (cancelada lá), mas o imposto e as deduções
+        // continuavam valendo. Com o pedido cancelado, não há venda: saem também.
+        const allFiado = !!sale && sale.status === 'CANCELLED' && fiadoPays.length > 0;
+        if (!sale || (sale.status === 'CANCELLED' && !allFiado)) return;
         // Venda desfeita: o imposto não é devido; a taxa só some se ainda não foi descontada.
         await tx.financialEntry.updateMany({
           where: {
@@ -484,6 +499,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           },
           data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
         });
+        if (allFiado) return;
         // Estorno no Asaas devolve também o split: a comissão da Restora360 sai junto.
         await tx.financialEntry.updateMany({
           where: { tenantId: t, externalKey: `order:${String(p.orderId)}:platform`, status: { not: 'CANCELLED' } },
@@ -498,6 +514,8 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const chargeback = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${String(p.orderId)}:chargeback` } } });
         if (chargeback && chargeback.status !== 'CANCELLED') return;
         const paidByCustomer = sale.amountCents;
+        // Desconto de 100%: o cliente não pagou nada, não há o que devolver.
+        if (paidByCustomer <= 0) return;
         await this.upsert(tx, t, `order:${String(p.orderId)}:refund`, {
           type: 'PAYABLE',
           code: '2.5',
@@ -519,14 +537,16 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:sale` } } });
         if (!sale || sale.status === 'CANCELLED') return;
         const chargeback = p.kind === 'CHARGEBACK';
+        const payment = await tx.payment.findFirst({ where: { orderId }, select: { provider: true } });
+        const gateway = paymentProviderLabel(payment?.provider) ?? 'pagamento online';
         const pending = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:refund` } } });
         if (pending && pending.status === 'OPEN') {
-          await tx.financialEntry.update({ where: { id: pending.id }, data: { status: 'PAID', paidAt: toDbDate(day), notes: chargeback ? 'Chargeback no Asaas' : 'Devolvido pelo Asaas' } });
+          await tx.financialEntry.update({ where: { id: pending.id }, data: { status: 'PAID', paidAt: toDbDate(day), notes: chargeback ? `Chargeback no ${gateway}` : `Devolvido pelo ${gateway}` } });
         } else if (!pending) {
           await this.upsert(tx, t, `order:${orderId}:${chargeback ? 'chargeback' : 'refund'}`, {
             type: 'PAYABLE',
             code: '2.5',
-            description: `${chargeback ? 'Chargeback (contestação no cartão)' : 'Estorno ao cliente pelo Asaas'} · ${sale.description}`,
+            description: `${chargeback ? 'Chargeback (contestação no cartão)' : `Estorno ao cliente pelo ${gateway}`} · ${sale.description}`,
             counterparty: sale.counterparty,
             amountCents: Number(p.amountCents) || sale.amountCents,
             day,
@@ -557,8 +577,13 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const common = { type: 'PAYABLE' as const, counterparty: 'Restora360', day: `${inv.month}-01`, dueDay: inv.dueDate.toISOString().slice(0, 10), status: 'OPEN' as const, source: 'plataforma' };
         const commission = inv.amountCents - inv.planFeeCents;
         const parts = [
-          { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${month}` },
-          { key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents, description: `Mensalidade Restora360 · ${inv.planName ? `plano ${inv.planName} ` : ''}em ${month}` },
+          { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas do site com comissão não separada na hora, em ${month}` },
+          {
+            key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents,
+            description: inv.kind === 'FREE_LIMIT'
+              ? `Restora360 · pedidos sem limite por ${inv.coverMonths === 12 ? '12 meses (à vista)' : '1 mês'}`
+              : `Mensalidade Restora360 · ${inv.planName ? `plano ${inv.planName} ` : ''}em ${month}`,
+          },
         ];
         for (const part of parts) {
           if (part.amountCents <= 0) continue;
@@ -748,6 +773,16 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         });
         return;
       }
+      case 'acerto.motoboy': {
+        // Acerto do motoboy: baixa as entregas (6.1) que ele ganhou. Só o que ainda está em aberto: o que já foi
+        // pago à mão em Contas a pagar não muda. A venda em dinheiro e as gorjetas têm os eventos delas.
+        const ids = (p.orderIds as string[] | undefined) ?? [];
+        await tx.financialEntry.updateMany({
+          where: { tenantId: t, externalKey: { in: ids.map((id) => `delivery:${id}:${String(p.courierId)}`) }, status: 'OPEN' },
+          data: { status: 'PAID', paidAt: toDbDate(day), settleMethod: String(p.method ?? 'DINHEIRO'), paidByName: p.userName ? String(p.userName) : null },
+        });
+        return;
+      }
       case 'gorjeta.repassada': {
         const ids = (p.tipIds as string[] | undefined) ?? [];
         await tx.financialEntry.updateMany({
@@ -777,7 +812,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         totemId: true,
         viaPhone: true,
         customerName: true,
-        tableName: true,
+        tabId: true, tableName: true,
         totalCents: true,
         platformFeeCents: true,
         channelLink: { select: { externalAmounts: true } },
@@ -798,6 +833,32 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         externalCode: true,
         payments: { where: { status: 'PAID' }, select: { feeCents: true } },
       },
+    });
+  }
+
+  /**
+   * Rodada cancelada depois de a mesa pagar: a venda da mesa já entrou no caixa, então o consumo vira devolução
+   * ao cliente (2.5, em aberto) e o imposto dela sai. A taxa de serviço da rodada também volta ao cliente (11.4)
+   * e deixa de ser repassada à equipe, se o repasse ainda não foi pago.
+   */
+  private async paidTabCancel(tx: Tx, t: string, day: string, orderId: string, serviceCents: number) {
+    const order = await this.order(tx, orderId);
+    if (!order?.tabId) return;
+    await tx.financialEntry.updateMany({
+      where: { tenantId: t, externalKey: `order:${orderId}:tax`, status: 'OPEN' },
+      data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
+    });
+    const base = { type: 'PAYABLE' as const, counterparty: order.tableName, day, status: 'OPEN' as EntryStatus, source: 'cardapio' };
+    const what = `${order.tableName ?? 'Salão'} · pedido #${order.number}`;
+    await this.upsert(tx, t, `order:${orderId}:refund`, { ...base, code: '2.5', description: `Devolução ao cliente · ${what}`, amountCents: order.totalCents, channel: 'LOJA' });
+    if (serviceCents <= 0) return;
+    await this.upsert(tx, t, `order:${orderId}:service-refund`, { ...base, code: '11.4', description: `Devolução da taxa de serviço ao cliente · ${what}`, amountCents: serviceCents });
+    const payout = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `tab:${order.tabId}:service-out` } } });
+    if (payout?.status !== 'OPEN') return;
+    const left = payout.amountCents - serviceCents;
+    await tx.financialEntry.update({
+      where: { id: payout.id },
+      data: left > 0 ? { amountCents: left, notes: 'Menos a taxa devolvida ao cliente' } : { status: 'CANCELLED', notes: 'Taxa devolvida ao cliente' },
     });
   }
 

@@ -9,7 +9,7 @@ type InstallPrompt = Event & { prompt: () => Promise<{ outcome: 'accepted' | 'di
  * "Instalar app" (Android/Chrome, quando o navegador oferece) ou a instrução "Adicionar à Tela de
  * Início" (iPhone/Safari, que não tem botão de instalar). Some quando já está aberto como app.
  */
-export function InstallCourier() {
+export function InstallCourier({ sw = '/entregador/sw.js' }: { sw?: string } = {}) {
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
   const [installed, setInstalled] = useState(false);
   const [help, setHelp] = useState(false);
@@ -30,7 +30,7 @@ export function InstallCourier() {
     window.addEventListener('appinstalled', complete);
 
     if ('serviceWorker' in navigator && window.isSecureContext) {
-      void navigator.serviceWorker.register('/entregador/sw.js').catch(() => undefined);
+      void navigator.serviceWorker.register(sw).catch(() => undefined);
     }
 
     return () => {
@@ -38,7 +38,7 @@ export function InstallCourier() {
       window.removeEventListener('beforeinstallprompt', offer);
       window.removeEventListener('appinstalled', complete);
     };
-  }, []);
+  }, [sw]);
 
   if (installed) return null;
 

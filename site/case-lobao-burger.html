@@ -13,6 +13,7 @@
   <meta property="og:title" content="Case Lobão Burger | Restora360">
   <meta property="og:description" content="Restaurante piloto em Várzea Grande (MT): balcão, telefone, cardápio digital e salão num só sistema.">
   <meta property="og:url" content="https://restora360.com.br/case-lobao-burger.html">
+  <meta property="og:image" content="https://restora360.com.br/img/lobao-logo.webp">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preload" href="fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/site.css">
@@ -34,6 +35,14 @@
     .case-note { font-size: .82rem; color: var(--muted); margin-top: 16px; }
     .case-cta { background: var(--ink-2); color: #fff; border-radius: var(--radius); padding: 32px; display: grid; gap: 20px; align-items: center; }
     .case-cta .lead { color: var(--muted-dark); margin-top: 8px; }
+    .case-steps { list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 14px; }
+    .case-steps li { display: grid; grid-template-columns: 14px 1fr; gap: 14px; align-items: start; }
+    .case-steps li::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--grad); margin-top: 6px; }
+    .case-steps li.next::before { background: transparent; border: 2px solid var(--brand-2); }
+    .case-steps b { display: block; }
+    .case-steps span { color: var(--muted); }
+    .case-soon { border: 1px dashed var(--line); border-radius: var(--radius); padding: 22px; color: var(--muted); margin-top: 20px; }
+    .case-soon b { color: var(--ink); }
     [hidden] { display: none !important; }
     @media (min-width: 760px) {
       .case-hero-in { grid-template-columns: auto 1fr; }
@@ -45,22 +54,30 @@
       .nav, .wa-float, .case-cta .btn { display: none !important; }
       .case-hero { padding: 32px 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       .case-sec { padding: 20px 0; }
-      .case-card { box-shadow: none; break-inside: avoid; }
+      .case-card, .case-steps li, .case-soon { box-shadow: none; break-inside: avoid; }
     }
   </style>
   <script>
     // Números e depoimento do case. Autorizado pelo Lobão em 21/12/2026.
-    // Depoimento: frase do dono, sem inventar. Vazio = o bloco não aparece.
-    // Números: só mostrar com showNumbers: true (decisão do Dyonis); atualizar a data "asOf".
+    // Depoimento: só a frase real do dono, sem inventar. Vazio = o bloco não aparece.
+    // Números (decisão do Dyonis): só depois de 30 dias de movimento. O período
+    // começa nos primeiros pedidos (13/12/2026) e fecha em 11/01/2027.
+    // Para publicar: preencha "value" de cada número, "asOf" e mude showNumbers
+    // para true. Número com value vazio não aparece. Guia: docs/case-lobao.md.
     window.CASE = {
       quote: '',
       quoteBy: 'Lobão Burger, Várzea Grande (MT)',
       showNumbers: false,
+      resultsDate: 'janeiro de 2027',
       asOf: '',
       numbers: [
-        // { value: '25', label: 'pedidos concluídos' },
+        { key: 'pedidos', value: '', label: 'pedidos concluídos no período' },
+        { key: 'proprio', value: '', label: 'dos pedidos vieram por canal próprio (balcão, telefone, cardápio digital e salão)' },
+        { key: 'economia', value: '', label: 'deixaram de ser pagos ao iFood no período' },
+        { key: 'canais', value: '', label: 'canais de venda no mesmo caixa' },
       ],
     };
+  </script>
   </script>
 </head>
 <body>
@@ -130,6 +147,19 @@
 
   <section class="case-sec">
     <div class="wrap">
+      <p class="eyebrow">Linha do tempo do piloto</p>
+      <h2>Do cadastro ao balanço do primeiro mês</h2>
+      <ol class="case-steps">
+        <li><div><b>Dezembro de 2026 · implantação</b><span>Cardápio, caixa, impressoras e taxas de entrega configurados com a nossa equipe.</span></div></li>
+        <li><div><b>13 de dezembro de 2026 · primeiros pedidos</b><span>Balcão, telefone, cardápio digital e salão passam a vender pelo mesmo sistema.</span></div></li>
+        <li class="next" id="passo-balanco"><div><b>Janeiro de 2027 · balanço do primeiro mês</b><span>Pedidos, origem de cada venda e quanto deixou de ir para o iFood, com os dados do próprio sistema.</span></div></li>
+      </ol>
+      <div class="case-soon" id="em-breve"><b>Números reais em <span data-case="resultsDate">janeiro de 2027</span>.</b> Só publicamos resultado depois de 30 dias de movimento, tirado do próprio sistema e com autorização do restaurante.</div>
+    </div>
+  </section>
+
+  <section class="case-sec">
+    <div class="wrap">
       <p class="eyebrow">Por que importa</p>
       <h2>Cada pedido fora do aplicativo é lucro que fica na loja</h2>
       <div class="case-grid">
@@ -174,9 +204,11 @@
       q('quoteBy').textContent = c.quoteBy || '';
       document.getElementById('depoimento').hidden = false;
     }
-    if (c.showNumbers && c.numbers && c.numbers.length) {
+    if (c.resultsDate) q('resultsDate').textContent = c.resultsDate;
+    var filled = (c.numbers || []).filter(function (n) { return n && n.value; });
+    if (c.showNumbers && filled.length) {
       var box = q('numbers');
-      c.numbers.forEach(function (n) {
+      filled.forEach(function (n) {
         var card = document.createElement('div');
         card.className = 'case-card';
         var v = document.createElement('div');
@@ -190,6 +222,8 @@
       });
       if (c.asOf) q('asOf').textContent = 'Dados do sistema até ' + c.asOf + ', com autorização do restaurante.';
       document.getElementById('numeros').hidden = false;
+      document.getElementById('em-breve').hidden = true;
+      document.getElementById('passo-balanco').className = '';
     }
   })();
 </script>

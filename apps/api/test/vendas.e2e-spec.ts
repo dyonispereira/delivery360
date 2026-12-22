@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { testCnpj } from './cnpj';
 
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
@@ -15,6 +16,8 @@ const { AppModule } = require('../src/app.module');
 const { setupApp } = require('../src/setup-app');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PrismaService } = require('../src/prisma/prisma.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { CompanyLookupService } = require('../src/vendas/company-lookup.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { VendasService } = require('../src/vendas/vendas.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -34,7 +37,7 @@ describe('Portal de vendas (e2e)', () => {
     post: (url: string) => http().post(url).set('Authorization', `Bearer ${token}`),
   });
   const customer = {
-    legalName: 'Cantina Boa LTDA', cnpj: `9${String(Date.now()).slice(-13)}`, responsibleName: 'Rita Souza', responsibleCpf: '12345678909',
+    legalName: 'Cantina Boa LTDA', cnpj: testCnpj(Date.now()), responsibleName: 'Rita Souza', responsibleCpf: '12345678909',
     responsibleEmail: 'rita@cantinaboa.test', responsiblePhone: '65999991234', address: 'Rua das Flores, 10, Cuiabá-MT', password: 'senha-da-rita-1',
   };
 
@@ -65,7 +68,7 @@ describe('Portal de vendas (e2e)', () => {
   });
 
   it('lead → proposta → assinatura → pagamento → restaurante aguardando implantação', async () => {
-    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Cantina Boa', contactName: 'Rita', phone: '(65) 99999-1234', city: 'Cuiabá', source: 'Indicação' })).body;
+    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Cantina Boa', contactName: 'Rita', phone: '(65) 99999-1234', city: 'Cuiabá', segment: 'cantina ITALIANA', source: 'Indicação' })).body;
     expect(lead.status).toBe('NEW');
     // Outro vendedor não vê.
     expect((await as(otherToken).get(`/sales/leads/${lead.id}`)).status).toBe(404);
@@ -80,7 +83,8 @@ describe('Portal de vendas (e2e)', () => {
     expect(denied.status).toBe(400);
     await as(adminToken).put('/admin/sales/settings').send({ maxDiscountBps: 1000, sellerCommissionBps: 500, proposalValidDays: 7 });
 
-    const prop = await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ planId: plan.id, moduleCodes: [extra.code], discountMonthlyCents: 100, discountSetupCents: 0 });
+    const prop = await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ planId: plan.id, moduleCodes: [extra.code], discountMonthlyCents: 100, discountSetupCents: 0, paymentProvider: 'mercadopago' });
+    expect(prop.body.paymentProvider).toBe('mercadopago');
     expect(prop.status).toBe(201);
     const p = prop.body;
     expect(p.monthlyCents).toBe(plan.monthlyCents + extra.monthlyCents);
@@ -91,6 +95,9 @@ describe('Portal de vendas (e2e)', () => {
     // Cliente vê a proposta. O vendedor revisa os dados e coleta a assinatura.
     const view = (await http().get(`/public/sales/proposals/${token}`)).body;
     expect(view).toMatchObject({ restaurantName: 'Cantina Boa', status: 'SENT', closingCents: p.closingCents });
+    // A comissão (só no pago online) aparece para o cliente e para o vendedor com a mesma taxa.
+    expect(view.commission).toEqual(plan.commission);
+    expect(catalog.defaultCommission).toMatchObject({ bps: expect.any(Number), fixedCents: expect.any(Number) });
     expect((await http().post(`/public/sales/proposals/${token}/fake-pay`)).status).toBe(400); // antes de assinar
     const path = `/sales/proposals/${p.id}/contract`;
     const review = await as(sellerToken).post(`${path}/review`).send(customer);
@@ -115,7 +122,7 @@ describe('Portal de vendas (e2e)', () => {
 
     const tenants = await prisma.tenant.findMany({ where: { cnpj: customer.cnpj }, include: { modules: true } });
     expect(tenants).toHaveLength(1);
-    expect(tenants[0]).toMatchObject({ status: 'ONBOARDING', planId: plan.id, name: 'Cantina Boa' });
+    expect(tenants[0]).toMatchObject({ status: 'ONBOARDING', segment: 'Cantina italiana', planId: plan.id, preferredPaymentProvider: 'mercadopago', name: 'Cantina Boa' });
     expect(tenants[0].billingStartsAt!.getTime()).toBeGreaterThan(Date.now() + 27 * 86_400_000);
     expect(tenants[0].modules.map((m: { moduleCode: string }) => m.moduleCode).sort()).toEqual([...new Set([...plan.modules, extra.code])].sort());
     expect((await as(sellerToken).get(`/sales/leads/${lead.id}`)).body).toMatchObject({ status: 'WON', tenant: { status: 'ONBOARDING' } });
@@ -138,6 +145,31 @@ describe('Portal de vendas (e2e)', () => {
     expect((await as(login.body.accessToken).get('/cardapio/store').set('x-tenant-id', tenants[0].id)).status).toBe(200);
   });
 
+  it('ramo: lista na busca, ramo novo fica disponível, nome parecido não duplica e vai para o restaurante', async () => {
+    const list = (await as(sellerToken).get('/sales/segments')).body;
+    expect(list).toEqual(expect.arrayContaining(['Açaiteria', 'Hamburgueria', 'Pizzaria', 'Marmitaria', 'Restaurante', 'Comida japonesa']));
+    // Restaurante sem ramo continua valendo; dá para informar e tirar depois.
+    const created = await as(adminToken).post('/admin/tenants').send({ name: 'Sem Ramo' });
+    expect(created.status).toBe(201);
+    expect(created.body.segment).toBeNull();
+    const url = `/admin/tenants/${created.body.id}`;
+    expect((await as(adminToken).patch(url).send({ segment: 'ACAITERIA' })).body.segment).toBe('Açaiteria');
+    expect((await as(adminToken).patch(url).send({ phone: '65999990000' })).body.segment).toBe('Açaiteria');
+    expect((await as(adminToken).patch(url).send({ segment: '' })).body.segment).toBeNull();
+
+    // Ramo novo, cadastrado pelo vendedor, aparece para todos e não duplica.
+    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Fondue da Serra', contactName: 'Eva', phone: '65988885555', segment: 'Casa de fondue' })).body;
+    expect(lead.segment).toBe('Casa de fondue');
+    expect((await as(otherToken).get('/sales/segments')).body).toContain('Casa de fondue');
+    const store = (await as(adminToken).post('/admin/tenants').send({ name: 'Outro Fondue', segment: 'casa de FONDUE' })).body;
+    expect(store.segment).toBe('Casa de fondue');
+    expect((await as(adminToken).get('/admin/tenants?q=fondue')).body.map((t: { name: string }) => t.name)).toContain('Outro Fondue');
+    // Mudar a etapa sem mandar o ramo não apaga.
+    const put = await as(sellerToken).put(`/sales/leads/${lead.id}`).send({ restaurantName: 'Fondue da Serra', contactName: 'Eva', phone: '65988885555', status: 'CONTACT' });
+    expect(put.body.segment).toBe('Casa de fondue');
+    expect((await as(sellerToken).post('/sales/leads').send({ restaurantName: 'X1', contactName: 'Eva', phone: '65988885556', segment: 'a'.repeat(61) })).status).toBe(400);
+  });
+
   it('não fecha com CNPJ que já existe; lead ganho não volta ao funil', async () => {
     const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Outra', contactName: 'Zé', phone: '65988887777' })).body;
     const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
@@ -149,13 +181,61 @@ describe('Portal de vendas (e2e)', () => {
     expect((await http().get(`/public/sales/proposals/${token}`)).status).toBe(404);
   });
 
+  it('contrato só com CPF e CNPJ válidos, da mesma pessoa, e com e-mail e telefone', async () => {
+    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Documentos', contactName: 'Zé', phone: '65988886666' })).body;
+    const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
+    const data = { ...customer, cnpj: testCnpj(Date.now() + 5_000_000), responsibleEmail: 'ze@documentos.test' };
+    const path = `/sales/proposals/${p.id}/contract`;
+    const review = (over: object) => as(sellerToken).post(`${path}/review`).send({ ...data, ...over });
+    for (const bad of [{ cnpj: '11222333000180' }, { responsibleCpf: '12345678900' }, { responsibleEmail: '' }, { responsiblePhone: '' }, { responsiblePhone: '6512345' }]) {
+      expect((await review(bad)).status).toBe(400);
+    }
+
+    const lookup = app.get(CompanyLookupService);
+    const urls: string[] = [];
+    let qsa = [{ nome_socio: 'OUTRA PESSOA', cnpj_cpf_do_socio: '***111111**', cpf_representante_legal: '***000000**' }];
+    lookup.fetchImpl = async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ razao_social: 'DOCUMENTOS LTDA', qsa }) };
+    };
+    try {
+      const live = await as(sellerToken).post('/sales/owner-check').send({ cnpj: data.cnpj, cpf: data.responsibleCpf, name: 'Rita' });
+      expect(live.body).toMatchObject({ status: 'MISMATCH' });
+      expect((await http().post('/sales/owner-check').send({ cnpj: data.cnpj, cpf: data.responsibleCpf, name: 'Rita' })).status).toBe(401);
+      const refused = await review({});
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toContain('OUTRA PESSOA');
+      // Assinar direto, sem passar pela revisão, também trava.
+      const sign = (reviewHash: string, over: object = {}) => as(sellerToken).post(`${path}/sign`).send({ ...data, ...over, accepted: true, reviewHash, signature: [[[0.1, 0.4], [0.5, 0.2], [0.8, 0.7]]] });
+      expect((await sign('a'.repeat(64))).status).toBe(400);
+      // Uma consulta só (as outras saem da memória) e o CPF nunca vai para fora.
+      expect(urls).toHaveLength(1);
+      expect(urls[0]).not.toContain(data.responsibleCpf);
+
+      qsa = [{ ...qsa[0], cnpj_cpf_do_socio: '***456789**' }];
+      const other = { cnpj: testCnpj(Date.now() + 6_000_000) };
+      const good = await review(other);
+      expect(good.status).toBe(201);
+      expect((await sign(good.body.reviewHash, other)).status).toBe(201);
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'sales.contract_signed_in_person', entityId: p.id } });
+      expect(log.after).toEqual({ ownerCheck: 'MATCH' });
+
+      // Consulta fora do ar não trava a venda.
+      lookup.fetchImpl = async () => { throw new Error('fora do ar'); };
+      expect((await as(sellerToken).post('/sales/owner-check').send({ cnpj: testCnpj(Date.now() + 7_000_000), cpf: data.responsibleCpf, name: 'Rita' })).body.status).toBe('UNKNOWN');
+    } finally {
+      lookup.fetchImpl = null;
+    }
+  });
+
   describe('anual à vista', () => {
     const asaas: { method: string; url: string; body?: Record<string, unknown> }[] = [];
-    const payments = new Map<string, { id: string; value: number; status: string; externalReference: string; invoiceUrl: string }>();
+    const payments = new Map<string, { id: string; value: number; status: string; externalReference: string; invoiceUrl: string; deleted?: boolean }>();
+    let deleteFails = false;
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     let n = 0;
     const person = (k: string) => ({
-      ...customer, legalName: `Anual ${k} LTDA`, cnpj: `8${String(Date.now() + n++).slice(-13)}`, responsibleEmail: `anual-${k}-${Date.now()}@teste.test`,
+      ...customer, legalName: `Anual ${k} LTDA`, cnpj: testCnpj(Date.now() + 1_000_000 + n++), responsibleEmail: `anual-${k}-${Date.now()}@teste.test`,
     });
 
     beforeAll(() => {
@@ -182,6 +262,11 @@ describe('Portal de vendas (e2e)', () => {
           const pay = payments.get(path.split('/')[2])!;
           pay.status = 'CONFIRMED';
           json = pay;
+        } else if (init.method === 'DELETE') {
+          const pay = payments.get(path.split('/')[2])!;
+          if (deleteFails) return { ok: false, status: 503, text: async () => '{}' };
+          pay.deleted = true;
+          json = { deleted: true };
         } else if (path.startsWith('/payments/')) json = payments.get(path.split('/')[2]);
         return { ok: true, status: 200, text: async () => JSON.stringify(json) };
       };
@@ -326,6 +411,71 @@ describe('Portal de vendas (e2e)', () => {
       const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
       expect(p.billingMode).toBe('MONTHLY');
       expect(p.closingCents).toBe(p.monthlyCents + p.setupCents);
+    });
+
+    describe('cobrança vencida e duas propostas do mesmo cliente', () => {
+      const newLead = async (restaurantName: string, phone: string) => (await as(sellerToken).post('/sales/leads').send({ restaurantName, contactName: 'Rita', phone })).body.id as string;
+      const signedWithPix = async (leadId: string, data: typeof customer) => {
+        const { plan } = await catalogPick();
+        const p = (await as(sellerToken).post(`/sales/leads/${leadId}/proposals`).send({ planId: plan.id, moduleCodes: [], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
+        await sign(p.id, data);
+        const token = p.link.split('/proposta/')[1] as string;
+        const pix = await http().get(`/public/sales/proposals/${token}/pix`);
+        const charge = await prisma.salesCharge.findFirst({ where: { proposalId: p.id } });
+        return { id: p.id as string, token, pix, charge };
+      };
+      const cancel = (id: string) => as(sellerToken).post(`/sales/proposals/${id}/cancel`);
+      const paid = async (paymentId: string) => {
+        payments.get(paymentId)!.status = 'RECEIVED';
+        await app.get(VendasService).onAsaasPayment(paymentId);
+      };
+      const unmatched = (id: string) => prisma.auditLog.count({ where: { action: 'sales.payment_unmatched', entityId: id } });
+
+      it('cancelar proposta vencida apaga a cobrança no Asaas; se não der, a proposta fica; se já pagou, vira venda', async () => {
+        const a = await signedWithPix(await newLead('Vencida', '65999990011'), person('venc'));
+        const pay = payments.get(a.charge!.asaasPaymentId!)!;
+        pay.status = 'OVERDUE';
+        await app.get(VendasService).onAsaasPayment(pay.id);
+        deleteFails = true;
+        expect((await cancel(a.id)).status).toBe(400);
+        expect((await prisma.proposal.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('SIGNED');
+        deleteFails = false;
+        expect((await cancel(a.id)).status).toBe(200);
+        expect(pay.deleted).toBe(true);
+        // Pagamento que mesmo assim entrar numa cobrança cancelada fica registrado uma vez.
+        await paid(pay.id);
+        await paid(pay.id);
+        expect(await unmatched(a.charge!.id)).toBe(1);
+
+        const leadId = await newLead('Pagou antes', '65999990013');
+        const b = await signedWithPix(leadId, person('pagou'));
+        payments.get(b.charge!.asaasPaymentId!)!.status = 'RECEIVED';
+        expect((await cancel(b.id)).status).toBe(409);
+        expect((await prisma.proposal.findUniqueOrThrow({ where: { id: b.id } })).status).toBe('PAID');
+        expect((await prisma.lead.findUniqueOrThrow({ where: { id: leadId } })).tenantId).toBeTruthy();
+      });
+
+      it('pagou uma proposta: a cobrança da outra é apagada e não dá para pagar de novo', async () => {
+        const leadId = await newLead('Dupla', '65999990012');
+        const data = person('dupla');
+        const a = await signedWithPix(leadId, data);
+        const b = await signedWithPix(leadId, data);
+        await paid(a.charge!.asaasPaymentId!);
+        expect(payments.get(b.charge!.asaasPaymentId!)!.deleted).toBe(true);
+        expect((await prisma.salesCharge.findUniqueOrThrow({ where: { id: b.charge!.id } })).status).toBe('CANCELLED');
+        expect((await http().get(`/public/sales/proposals/${b.token}/pix`)).status).toBe(409);
+        expect(await prisma.tenant.count({ where: { cnpj: data.cnpj } })).toBe(1);
+      });
+
+      it('as duas pagas ao mesmo tempo: um restaurante só e o segundo pagamento fica para devolver', async () => {
+        const leadId = await newLead('Juntas', '65999990014');
+        const data = person('juntas');
+        const both = [await signedWithPix(leadId, data), await signedWithPix(leadId, data)];
+        for (const x of both) payments.get(x.charge!.asaasPaymentId!)!.status = 'RECEIVED';
+        await Promise.all(both.map((x) => app.get(VendasService).onAsaasPayment(x.charge!.asaasPaymentId!)));
+        expect(await prisma.tenant.count({ where: { cnpj: data.cnpj } })).toBe(1);
+        expect((await unmatched(both[0].charge!.id)) + (await unmatched(both[1].charge!.id))).toBe(1);
+      });
     });
 
     describe('visitas e montador central', () => {

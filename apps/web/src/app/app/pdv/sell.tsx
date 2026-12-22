@@ -11,10 +11,11 @@ import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, MenuPicker, type CartLine } from '../salao/menu-picker';
+import { PointPay, PointLoose, type MachinePaid, type PointState } from './point';
 import type { PdvState } from './page';
 
 type Menu = { categories: { id: string; name: string; products: PublicProduct[] }[]; topProductIds: string[] };
-interface PayLine extends PixState {
+interface PayLine extends PixState, PointState {
   id: number;
   key: PdvPayKey;
   amount: string;
@@ -38,6 +39,7 @@ interface SaleResult {
 }
 
 const ICON: Record<PdvPayKey, IconName> = { CASH: 'money', PIX: 'qr', DEBIT: 'wallet', CREDIT: 'wallet', FIADO: 'orders' };
+const isCard = (k: PdvPayKey): k is 'DEBIT' | 'CREDIT' => k === 'DEBIT' || k === 'CREDIT';
 const cents = (v: string) => parseBRL(v) ?? 0;
 const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 
@@ -85,6 +87,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
     <div className="space-y-3">
     {last && <LastSale key={last.orderId} result={last} onClose={() => setLast(null)} />}
     {phoneDone && <PhoneOrderDone key={phoneDone.orderId} result={phoneDone} onClose={() => setPhoneDone(null)} />}
+    {state.machines.length > 0 && <PointLoose key={`${last?.orderId ?? ''}${step}`} canUse={step === 'cart'} />}
     <TotemQueue
       activeId={totem?.id ?? null}
       onReceive={(o) => {
@@ -92,7 +95,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
         setStep('pay');
       }}
     />
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
       <div className={step === 'pay' ? 'hidden lg:block' : ''}>
         <MenuPicker categories={menu.categories} topIds={menu.topProductIds} cart={cart} onAdd={add} />
       </div>
@@ -175,6 +178,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
             totem={totem}
             nfce={state.nfce}
             pixQr={state.pixQr}
+            machines={state.machines}
             onBack={() => {
               setTotem(null);
               setStep('cart');
@@ -204,6 +208,7 @@ function Checkout({
   totem,
   nfce,
   pixQr,
+  machines,
   onBack,
   onDone,
 }: {
@@ -214,6 +219,8 @@ function Checkout({
   nfce: PdvState['nfce'];
   /** A loja gera Pix com QR Code no caixa (conta Asaas conectada). */
   pixQr: boolean;
+  /** Maquininhas integradas ao caixa: débito e crédito vão para a máquina. */
+  machines: PdvState['machines'];
   onBack: () => void;
   onDone: (r: SaleResult) => void;
 }) {
@@ -226,7 +233,7 @@ function Checkout({
   /** Pagamento único (padrão): uma forma, valor = total. */
   const [method, setMethod] = useState<PdvPayKey | null>(hint);
   const [received, setReceived] = useState('');
-  const [single, setSingle] = useState<PixState>({});
+  const [single, setSingle] = useState<PixState & PointState>({});
   /** Dividir: várias formas/cartões ou rateio entre clientes. Só liga quando o caixa pede. */
   const [divide, setDivide] = useState(false);
   const [pays, setPays] = useState<PayLine[]>([]);
@@ -244,7 +251,9 @@ function Checkout({
   const total = subtotal - discountCents;
   const lines: PayLine[] = divide ? pays : method ? [{ id: 0, key: method, amount: money(total), received, label: '', ...single }] : [];
   // Com QR Code, a venda só fecha quando o Pix cai (ou o caixa marca que recebeu por fora).
-  const waitingPix = pixQr && lines.some((p) => p.key === 'PIX' && !p.pixPaid && !p.pixManual);
+  const waitingPix = pixQr && total > 0 && lines.some((p) => p.key === 'PIX' && !p.pixPaid && !p.pointPaid && !p.pixManual);
+  // Com maquininha integrada, idem para débito e crédito.
+  const waitingCard = machines.length > 0 && total > 0 && lines.some((p) => isCard(p.key) && !p.pointPaid && !p.pointManual);
   const paid = lines.reduce((s, p) => s + cents(p.amount), 0);
   const left = total - paid;
   const hasFiado = lines.some((p) => p.key === 'FIADO');
@@ -256,13 +265,27 @@ function Checkout({
   const split = () => setPays(splitAmong(total, people).map((c, i) => ({ id: Date.now() + i, key: method ?? 'CREDIT', amount: money(c), received: '', label: `Cliente ${i + 1}` })));
   function startDivide() {
     // Leva o que já foi escolhido como primeira linha; o caixa completa com as outras formas.
-    setPays(method ? [{ id: Date.now(), key: method, amount: money(total), received, label: '', pixManual: single.pixManual }] : []);
+    setPays(method ? [{ id: Date.now(), key: method, amount: money(total), received, label: '', pixManual: single.pixManual, pointManual: single.pointManual }] : []);
     setDivide(true);
   }
   const setPay = (id: number, patch: Partial<PayLine>) => setPays((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)));
 
-  // Pagamento único em Pix: quando o Pix cai, a venda fecha sozinha (o caixa não precisa tocar em nada).
-  const pixPaidSingle = !divide && method === 'PIX' && !!single.pixPaid;
+  /** Uma linha por cartão que passou na máquina, com o valor e a forma de verdade. */
+  const paidLines = (paid: MachinePaid[], label = ''): PayLine[] =>
+    paid.map((x, i) => ({ id: Date.now() + i, key: x.kind, amount: money(x.amountCents), received: '', label, pointId: x.id, pointPaid: true }));
+  function singlePaid(paid: MachinePaid[]) {
+    if (paid.length === 1 && paid[0].amountCents === total) {
+      setMethod(paid[0].kind);
+      return setSingle((s) => ({ ...s, pointId: paid[0].id, pointPaid: true, pointManual: false }));
+    }
+    // Vários cartões ou só uma parte: vira pagamento dividido para o caixa completar o que falta.
+    setPays(paidLines(paid));
+    setSingle({});
+    setDivide(true);
+  }
+
+  // Pagamento único em Pix ou na maquininha: quando o dinheiro cai, a venda fecha sozinha (o caixa não precisa tocar em nada).
+  const pixPaidSingle = !divide && ((method === 'PIX' && !!single.pixPaid) || !!single.pointPaid);
   const autoFinished = useRef(false);
   useEffect(() => {
     if (pixPaidSingle && !autoFinished.current && left === 0) {
@@ -270,8 +293,10 @@ function Checkout({
       void finish();
     }
   });
-  /** Já entrou dinheiro por Pix: não pode largar a venda sem finalizar. */
-  const pixLocked = lines.some((p) => p.pixPaid);
+  /** Já entrou dinheiro por Pix ou pela maquininha: não pode largar a venda sem finalizar. */
+  const pixLocked = lines.some((p) => p.pixPaid || p.pointPaid);
+  /** Cobrança na tela da máquina: cancele antes de sair daqui. */
+  const pointWaiting = lines.some((p) => p.pointId && !p.pointPaid);
 
   // Mesma venda mandada de novo (a resposta se perdeu, duplo clique): o servidor devolve a que já existe.
   const requestKey = useRequestKey(JSON.stringify(cart.map((l) => [l.product.id, l.quantity, l.optionIds, l.notes])));
@@ -279,16 +304,20 @@ function Checkout({
     setError(null);
     if (left > 0) return setError(`Falta receber ${formatBRL(left)}.`);
     setBusy(true);
-    if (waitingPix) return setError('Espere o Pix cair para finalizar.');
+    if (waitingPix || waitingCard) {
+      setBusy(false);
+      return setError(waitingPix ? 'Espere o Pix cair para finalizar.' : 'Espere a maquininha confirmar para finalizar.');
+    }
     if (fiadoMissing) {
       setBusy(false);
       return setError('Fiado: informe o telefone (com DDD) e o nome do cliente.');
     }
     const pixChargeIds = lines.filter((p) => p.key === 'PIX' && p.pixPaid && p.pixId).map((p) => p.pixId!);
+    const pointChargeIds = lines.filter((p) => p.pointPaid && p.pointId).map((p) => p.pointId!);
     const payments = lines.map((p) => ({ key: p.key, amountCents: cents(p.amount), receivedCents: p.key === 'CASH' && p.received ? cents(p.received) : undefined, label: p.label.trim() || undefined }));
     try {
       if (totem) {
-        onDone(await api<SaleResult>(`/cardapio/pdv/totem/pedidos/${totem.id}/receber`, { method: 'POST', tenant: true, body: { payments, receipt, document: doc.trim() || undefined, pixChargeIds } }));
+        onDone(await api<SaleResult>(`/cardapio/pdv/totem/pedidos/${totem.id}/receber`, { method: 'POST', tenant: true, body: { payments, receipt, document: doc.trim() || undefined, pixChargeIds, pointChargeIds } }));
         return;
       }
       const r = await api<SaleResult>('/cardapio/pdv/vendas', {
@@ -303,6 +332,7 @@ function Checkout({
           kitchen,
           receipt,
           pixChargeIds,
+          pointChargeIds,
           requestKey,
           fiado: hasFiado ? { phone: fiado.phone, name: fiado.name.trim(), dueDate: fiado.dueDate || undefined } : undefined,
         },
@@ -318,7 +348,7 @@ function Checkout({
   return (
     <div className="card space-y-3">
       <div className="flex items-center justify-between">
-        <button className="text-sm text-zinc-500 underline disabled:no-underline disabled:opacity-40" disabled={pixLocked} title={pixLocked ? 'O Pix já foi pago: finalize a venda.' : undefined} onClick={onBack}>
+        <button className="text-sm text-zinc-500 underline disabled:no-underline disabled:opacity-40" disabled={pixLocked || pointWaiting} title={pixLocked ? 'O pagamento já entrou: finalize a venda.' : pointWaiting ? 'Cancele a cobrança na maquininha antes de voltar.' : undefined} onClick={onBack}>
           ← Itens
         </button>
         <h2 className="font-semibold">{totem ? `Totem · senha ${totem.ticket}` : 'Pagamento'}</h2>
@@ -347,7 +377,7 @@ function Checkout({
         </label>
         {!totem && <label className="block">
           <span className="label">Desconto (R$)</span>
-          <input className={`input ${discountError ? 'border-red-400' : ''}`} inputMode="decimal" value={discount} disabled={lines.some((p) => p.pixId)} onChange={(e) => setDiscount(e.target.value)} placeholder="0,00" aria-invalid={!!discountError} />
+          <input className={`input ${discountError ? 'border-red-400' : ''}`} inputMode="decimal" value={discount} disabled={lines.some((p) => p.pixId || p.pointId)} onChange={(e) => setDiscount(e.target.value)} placeholder="0,00" aria-invalid={!!discountError} />
           {discountError && <span className="mt-1 block text-xs text-red-600">{discountError}</span>}
         </label>}
       </div>
@@ -404,7 +434,7 @@ function Checkout({
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold">Pagamento dividido</p>
-            <button type="button" className="text-sm text-zinc-500 underline" onClick={() => setDivide(false)}>
+            <button type="button" className="text-sm text-zinc-500 underline disabled:opacity-40" disabled={pixLocked || pointWaiting} onClick={() => setDivide(false)}>
               Voltar para pagamento único
             </button>
           </div>
@@ -434,22 +464,26 @@ function Checkout({
                   <li key={p.id} className="rounded-xl border border-zinc-200 p-2">
                     <input className="input mb-2 py-1 text-sm" aria-label="De quem é este pagamento" placeholder="De quem? (opcional, ex.: Ana)" maxLength={40} value={p.label} onChange={(e) => setPay(p.id, { label: e.target.value })} />
                     <div className="flex items-center gap-2">
-                      <select className="input w-24 py-1.5 text-sm font-semibold" aria-label="Forma de pagamento" disabled={!!p.pixId} value={p.key} onChange={(e) => setPay(p.id, { key: e.target.value as PdvPayKey })}>
+                      <select className="input w-24 py-1.5 text-sm font-semibold" aria-label="Forma de pagamento" disabled={!!p.pixId || !!p.pointId} value={p.key} onChange={(e) => setPay(p.id, { key: e.target.value as PdvPayKey })}>
                         {PDV_PAYMENT_METHODS.filter((m) => !totem || m.key !== 'FIADO').map((m) => (
                           <option key={m.key} value={m.key}>
                             {m.label}
                           </option>
                         ))}
                       </select>
-                      <input className="input flex-1 py-1.5" inputMode="decimal" aria-label={`Valor em ${label}`} disabled={!!p.pixId} value={p.amount} onChange={(e) => setPay(p.id, { amount: e.target.value })} />
-                      <button className="h-8 w-8 rounded-full text-zinc-400 hover:bg-zinc-100 disabled:opacity-30" aria-label={`Tirar ${label}`} disabled={!!p.pixPaid} onClick={() => setPays((ps) => ps.filter((x) => x.id !== p.id))}>
+                      <input className="input flex-1 py-1.5" inputMode="decimal" aria-label={`Valor em ${label}`} disabled={!!p.pixId || !!p.pointId} value={p.amount} onChange={(e) => setPay(p.id, { amount: e.target.value })} />
+                      <button className="h-8 w-8 rounded-full text-zinc-400 hover:bg-zinc-100 disabled:opacity-30" aria-label={`Tirar ${label}`} disabled={!!p.pixPaid || !!p.pointId} onClick={() => setPays((ps) => ps.filter((x) => x.id !== p.id))}>
                         ✕
                       </button>
                     </div>
                     {p.key === 'CASH' && <CashReceived amount={cents(p.amount)} received={p.received} onChange={(v) => setPay(p.id, { received: v })} />}
-                    {p.key === 'PIX' && pixQr && cents(p.amount) > 0 && (
+                    {p.key === 'PIX' && !p.pointPaid && pixQr && cents(p.amount) > 0 && (
                       <PixQr amountCents={cents(p.amount)} document={doc} state={p} onChange={(patch) => setPay(p.id, patch)} />
                     )}
+                    {isCard(p.key) && machines.length > 0 && cents(p.amount) > 0 && (
+                      <PointPay machines={machines} kind={p.key} amountCents={cents(p.amount)} state={p} usedIds={pays.flatMap((x) => (x.pointId ? [x.pointId] : []))} onChange={(patch) => setPay(p.id, patch)} onPaid={(paid) => setPays((ps) => ps.flatMap((x) => (x.id === p.id ? paidLines(paid, x.label).map((l, i) => (i ? l : { ...l, id: x.id })) : [x])))} />
+                    )}
+                    {p.key === 'PIX' && p.pointPaid && <PaidByMachine />}
                   </li>
                 );
               })}
@@ -459,12 +493,24 @@ function Checkout({
       ) : (
         <div className="space-y-2">
           <p className="text-sm font-semibold">Forma de pagamento</p>
-          <MethodButtons selected={method} locked={!!single.pixId} onPick={setMethod} noFiado={!!totem} />
+          <MethodButtons selected={method} locked={!!single.pixId || !!single.pointId} onPick={setMethod} noFiado={!!totem} />
           {method === 'CASH' && <CashReceived amount={total} received={received} onChange={setReceived} />}
-          {method === 'PIX' && pixQr && total > 0 && (
+          {method === 'PIX' && !single.pointPaid && pixQr && total > 0 && (
             <PixQr amountCents={total} document={doc} state={single} onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))} />
           )}
-          <button type="button" className="text-sm text-zinc-600 underline disabled:opacity-40" disabled={!!single.pixId} onClick={startDivide}>
+          {method && isCard(method) && machines.length > 0 && total > 0 && (
+            <PointPay
+              machines={machines}
+              kind={method}
+              amountCents={total}
+              state={single}
+              usedIds={[]}
+              onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))}
+              onPaid={singlePaid}
+            />
+          )}
+          {method === 'PIX' && single.pointPaid && <PaidByMachine />}
+          <button type="button" className="text-sm text-zinc-600 underline disabled:opacity-40" disabled={!!single.pixId || !!single.pointId} onClick={startDivide}>
             Dividir pagamento (vários cartões ou clientes)
           </button>
         </div>
@@ -480,13 +526,17 @@ function Checkout({
       )}
       {divide && pays.length > 0 && left !== 0 && <p className={`text-sm font-medium ${left > 0 ? 'text-amber-700' : 'text-red-700'}`}>{left > 0 ? `Falta ${formatBRL(left)}` : `Passou ${formatBRL(-left)} do total`}</p>}
       {waitingPix && <p className="text-sm font-medium text-amber-700">Esperando o Pix cair para finalizar.</p>}
+      {waitingCard && <p className="text-sm font-medium text-amber-700">{pointWaiting ? 'Esperando a maquininha confirmar para finalizar.' : 'Cobre na maquininha para finalizar.'}</p>}
       <ErrorBox message={error} />
-      <button className="btn-primary sticky bottom-24 z-10 w-full md:bottom-3 py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix || !!discountError || fiadoMissing} onClick={() => void finish()}>
+      <button className="btn-primary sticky bottom-24 z-10 w-full md:bottom-3 py-3 text-base" disabled={busy || !lines.length || left !== 0 || waitingPix || waitingCard || !!discountError || fiadoMissing} onClick={() => void finish()}>
         {busy ? 'Finalizando...' : `${totem ? 'Recebido, mandar para a cozinha' : 'Finalizar venda'} · ${receipt === 'NFCE' ? 'NFC-e' : 'cupom não fiscal'}`}
       </button>
     </div>
   );
 }
+
+/** O cliente escolheu Pix na própria maquininha. */
+const PaidByMachine = () => <p className="mt-2 rounded-xl bg-emerald-50 p-3 text-center font-semibold text-emerald-700">✓ Pix recebido na maquininha</p>;
 
 /** Botões das formas de pagamento. Com `selected`, funcionam como escolha única (o escolhido fica marcado). */
 function MethodButtons({ selected, locked, onPick, noFiado }: { selected?: PdvPayKey | null; locked?: boolean; onPick: (k: PdvPayKey) => void; noFiado?: boolean }) {

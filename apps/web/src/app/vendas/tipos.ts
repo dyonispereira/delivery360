@@ -1,4 +1,4 @@
-import type { BillingMode } from '@delivery360/shared';
+import type { BillingMode, CommissionRate } from '@delivery360/shared';
 import type { Pitch } from './argumento';
 
 export type LeadStatus = 'NEW' | 'CONTACT' | 'PROPOSAL' | 'WON' | 'LOST';
@@ -11,12 +11,20 @@ export interface Lead {
   contactName: string;
   phone: string;
   email: string | null;
+  segment: string | null;
   city: string | null;
   source: string | null;
   notes: string | null;
   status: LeadStatus;
   lostReason: string | null;
   updatedAt: string;
+  /** Acompanhamento e prazo na carteira do vendedor (null = sem prazo). */
+  contactSince: string | null;
+  contactSituation: string | null;
+  contactUntil: string | null;
+  lastFollowUpAt: string | null;
+  transferredAt: string | null;
+  deadline: string | null;
   seller: { id: string; name: string };
   lastProposal?: { status: ProposalStatus; monthlyCents: number; discountMonthlyCents: number } | null;
 }
@@ -38,8 +46,9 @@ export interface Proposal {
   visitId?: string | null;
   planId: string | null;
   planName: string | null;
+  paymentProvider?: string | null;
   moduleCodes: string[];
-  items: { kind: 'plan' | 'module'; name: string; monthlyCents: number; setupCents: number }[];
+  items: { kind: 'plan' | 'module'; name: string; monthlyCents: number; setupCents: number; free?: { orders: number; monthCents: number; annualBps: number } }[];
   monthlyCents: number;
   setupCents: number;
   discountMonthlyCents: number;
@@ -56,16 +65,19 @@ export interface Proposal {
 }
 
 export interface ProposalDetail extends Proposal {
-  lead: { id: string; restaurantName: string; contactName: string; phone: string; email: string | null; city: string | null; status: LeadStatus };
+  lead: { id: string; restaurantName: string; contactName: string; phone: string; email: string | null; segment: string | null; city: string | null; status: LeadStatus };
 }
 
 export interface LeadDetail extends Lead {
   tenant: { id: string; name: string; status: string } | null;
+  history: { id: string; kind: 'FOLLOW_UP' | 'TRANSFER' | 'AUTO_TRANSFER'; at: string; situation: string | null; until: string | null; note: string | null; by: string | null; from: string | null; to: string | null }[];
   proposals: Proposal[];
 }
 
 export interface Catalog {
-  plans: { id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; modules: string[]; active: boolean; highlight: boolean; pitch?: Pitch }[];
+  /** Comissão padrão da rede (só nas vendas pagas online). */
+  defaultCommission: CommissionRate;
+  plans: { commission: CommissionRate; id: string; name: string; description: string | null; monthlyCents: number; setupCents: number; freeOrdersPerMonth: number | null; overLimitCents: number; modules: string[]; active: boolean; highlight: boolean; pitch?: Pitch }[];
   modules: { code: string; name: string; monthlyCents: number; setupCents: number; active: boolean; service: boolean; pitch?: Pitch }[];
 }
 

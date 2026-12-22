@@ -19,6 +19,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
+import { resolveSegment } from '../core/segments';
 import { activeModuleCodes } from '../access/access.rules';
 import type { AuthUser } from '../access/access.types';
 import {
@@ -75,6 +76,8 @@ export class AdminService {
           description: p.description,
           monthlyCents: p.monthlyCents,
           setupCents: p.setupCents,
+          freeOrdersPerMonth: p.freeOrdersPerMonth,
+          overLimitCents: p.overLimitCents,
           highlight: p.highlight,
           modules: p.modules,
           commissionBps: p.commissionBps,
@@ -101,6 +104,8 @@ export class AdminService {
       description: p.description,
       monthlyCents: p.monthlyCents,
       setupCents: p.setupCents,
+      freeOrdersPerMonth: p.freeOrdersPerMonth,
+      overLimitCents: p.overLimitCents,
       commissionBps: p.commissionBps,
       commissionFixedCents: p.commissionFixedCents,
       sortOrder: p.sortOrder,
@@ -112,11 +117,16 @@ export class AdminService {
   }
 
   private planData(dto: PlanDto) {
+    const free = dto.freeOrdersPerMonth ?? null;
+    if (free && dto.monthlyCents > 0) throw new BadRequestException('Plano com pedidos grátis não tem mensalidade: deixe a mensalidade em zero.');
+    if (free && (dto.overLimitCents ?? 0) < 500) throw new BadRequestException('Informe quanto a loja paga por mês depois do limite (mínimo R$ 5,00).');
     return {
       name: dto.name.trim(),
       description: dto.description?.trim() || null,
       monthlyCents: dto.monthlyCents,
       setupCents: dto.setupCents ?? 0,
+      freeOrdersPerMonth: free,
+      overLimitCents: free ? (dto.overLimitCents ?? 0) : 0,
       commissionBps: dto.commissionBps ?? null,
       commissionFixedCents: dto.commissionFixedCents ?? null,
       sortOrder: dto.sortOrder ?? 0,
@@ -178,6 +188,7 @@ export class AdminService {
       where.OR = [
         { name: { contains: q, mode: 'insensitive' } },
         { legalName: { contains: q, mode: 'insensitive' } },
+        { segment: { contains: q, mode: 'insensitive' } },
         { cnpj: { contains: q.replace(/\D/g, '') || q } },
       ];
     }
@@ -220,12 +231,14 @@ export class AdminService {
 
   async createTenant(actor: AuthUser, dto: CreateTenantDto) {
     const planModules = dto.planId ? await this.planModuleCodes(dto.planId) : [];
+    const segment = await resolveSegment(this.prisma, dto.segment);
     try {
       const tenant = await this.prisma.$transaction(async (tx) => {
         const created = await tx.tenant.create({
           data: {
             name: dto.name.trim(),
             legalName: dto.legalName?.trim() || null,
+            segment,
             cnpj: dto.cnpj || null,
             phone: dto.phone || null,
             email: dto.email || null,
@@ -253,12 +266,14 @@ export class AdminService {
       throw new ForbiddenException('Só o super admin muda o status do restaurante.');
     }
     const before = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+    const segment = await resolveSegment(this.prisma, dto.segment);
     try {
       const after = await this.prisma.tenant.update({
         where: { id: tenantId },
         data: {
           name: dto.name?.trim(),
           legalName: dto.legalName?.trim(),
+          segment,
           cnpj: dto.cnpj,
           phone: dto.phone,
           email: dto.email,
@@ -535,6 +550,7 @@ export class AdminService {
     id: string;
     name: string;
     legalName: string | null;
+    segment: string | null;
     cnpj: string | null;
     status: TenantSummary['status'];
     createdAt: Date;
@@ -545,6 +561,7 @@ export class AdminService {
       id: t.id,
       name: t.name,
       legalName: t.legalName,
+      segment: t.segment,
       cnpj: t.cnpj,
       status: t.status,
       plan: t.plan,

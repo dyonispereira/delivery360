@@ -158,4 +158,83 @@ describe('Fiado no pedido de entrega por telefone (e2e)', () => {
     expect(r.body.message).toMatch(/limite do fiado/);
     expect(await prisma.order.count({ where: { tenantId, requestKey: 'fiado-ent-003' } })).toBe(0);
   });
+  it('pedido todo fiado cancelado: o imposto e as deduções saem junto (não ficam em aberto)', async () => {
+    await owner().put('/gestao/settings').send({ salesTaxBps: 600 }).expect(200);
+    try {
+      const res = await owner().post('/cardapio/pdv/telefone/pedidos').send({
+        type: 'PICKUP', requestKey: 'fiado-ent-imposto', customer: { name: 'Seu Zé', phone: '(65) 99777-2222' },
+        items: [{ productId: ids.marmita, quantity: 2 }], paymentMethod: 'FIADO',
+      });
+      expect(res.status).toBe(201);
+      const id = res.body.orderId;
+      await sync();
+      expect(await entry(`order:${id}:tax`)).toMatchObject({ status: 'OPEN', amountCents: 240 });
+      expect((await entry(`order:${id}:sale`))?.status).toBe('CANCELLED'); // a venda foi para o fiado
+
+      await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+      await sync();
+      expect((await entry(`order:${id}:tax`))?.status).toBe('CANCELLED');
+      expect(await entry(`order:${id}:refund`)).toBeNull(); // nada foi pago: não há o que devolver
+      const charge = await prisma.fiadoCharge.findFirstOrThrow({ where: { orderId: id } });
+      expect(charge.status).toBe('CANCELLED');
+      expect((await entry(`pdvpay:${charge.counterPaymentId}:sale`))?.status).toBe('CANCELLED');
+    } finally {
+      await owner().put('/gestao/settings').send({ salesTaxBps: 0 }).expect(200);
+    }
+  });
+
+  it('pedido fiado cancelado por engano e reativado: a dívida volta para o cliente e para o financeiro', async () => {
+    // Todo fiado.
+    const full = await order({ paymentMethod: 'FIADO', requestKey: 'fiado-reativa-1', customer: { name: 'Dona Lia', phone: '(65) 99777-3333' } });
+    expect(full.status).toBe(201);
+    // Parte em dinheiro, parte fiado.
+    const mixed = await order({ paymentMethod: 'CASH_ON_DELIVERY', requestKey: 'fiado-reativa-2', customer: { name: 'Seu Ari', phone: '(65) 99777-4444' } });
+    await owner().post(`/cardapio/pdv/telefone/pedidos/${mixed.body.orderId}/receber`).send({ payments: [{ key: 'CASH', amountCents: 1500 }, { key: 'FIADO', amountCents: 3000 }] }).expect(201);
+    await sync();
+
+    for (const [id, owed] of [[full.body.orderId, 4500], [mixed.body.orderId, 3000]] as const) {
+      await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+      await sync();
+      const charge = await prisma.fiadoCharge.findFirstOrThrow({ where: { orderId: id } });
+      expect(charge.status).toBe('CANCELLED');
+
+      await owner().post(`/cardapio/orders/${id}/reactivate`).expect(200);
+      await sync();
+      expect(await prisma.fiadoCharge.findUniqueOrThrow({ where: { id: charge.id } })).toMatchObject({ status: 'OPEN', amountCents: owed });
+      expect(await entry(`pdvpay:${charge.counterPaymentId}:sale`)).toMatchObject({ status: 'OPEN', amountCents: owed });
+      const list = (await owner().get('/cardapio/pdv/fiado')).body as { customerId: string; openCents: number }[];
+      expect(list.find((c) => c.customerId === charge.customerId)?.openCents).toBe(owed);
+    }
+    // A venda toda fiada segue só no fiado (não entra em dobro) e a do dinheiro continua paga, sem devolução.
+    expect((await entry(`order:${full.body.orderId}:sale`))?.status).toBe('CANCELLED');
+    expect(await entry(`order:${mixed.body.orderId}:sale`)).toMatchObject({ status: 'PAID', amountCents: 1500 });
+    expect((await entry(`order:${mixed.body.orderId}:refund`))?.status).toBe('CANCELLED');
+
+    // Cancelar de novo tira a dívida outra vez.
+    await owner().patch(`/cardapio/orders/${full.body.orderId}/status`).send({ status: 'CANCELLED' }).expect(200);
+    await sync();
+    const again = await prisma.fiadoCharge.findFirstOrThrow({ where: { orderId: full.body.orderId } });
+    expect(again.status).toBe('CANCELLED');
+    expect((await entry(`pdvpay:${again.counterPaymentId}:sale`))?.status).toBe('CANCELLED');
+  });
+
+  it('caixa fechado: o fiado entra na conta do cliente; receber em dinheiro continua pedindo o caixa', async () => {
+    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 0 }).expect(201);
+    const customer = { name: 'Dona Eva', phone: '(65) 99777-5555' };
+    const res = await order({ paymentMethod: 'FIADO', requestKey: 'fiado-fechado-1', customer });
+    expect(res.status).toBe(201);
+    expect(res.body.fiadoError).toBeNull();
+    const charge = await prisma.fiadoCharge.findFirstOrThrow({ where: { orderId: res.body.orderId } });
+    expect(charge).toMatchObject({ status: 'OPEN', amountCents: 4500 });
+    await sync();
+    expect(await entry(`pdvpay:${charge.counterPaymentId}:sale`)).toMatchObject({ status: 'OPEN', amountCents: 4500 });
+    const row = ((await owner().get('/cardapio/pdv/telefone/pedidos')).body as { id: string; canReceive: boolean }[]).find((o) => o.id === res.body.orderId);
+    expect(row?.canReceive).toBe(false);
+
+    const cash = await order({ paymentMethod: 'CASH_ON_DELIVERY', requestKey: 'fiado-fechado-2', customer });
+    const rcv = (payments: unknown[]) => owner().post(`/cardapio/pdv/telefone/pedidos/${cash.body.orderId}/receber`).send({ payments });
+    expect((await rcv([{ key: 'CASH', amountCents: 4500 }])).status).toBe(409);
+    expect((await rcv([{ key: 'CASH', amountCents: 1500 }, { key: 'FIADO', amountCents: 3000 }])).status).toBe(409);
+    expect(await prisma.fiadoCharge.count({ where: { orderId: cash.body.orderId } })).toBe(0);
+  });
 });

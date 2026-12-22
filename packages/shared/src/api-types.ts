@@ -38,6 +38,8 @@ export interface TenantSummary {
   id: string;
   name: string;
   legalName: string | null;
+  /** Ramo (pizzaria, marmitaria...). Vazio nos cadastros antigos. */
+  segment: string | null;
   cnpj: string | null;
   status: TenantStatus;
   plan: { id: string; name: string } | null;
@@ -53,6 +55,9 @@ export interface PlanSummary {
   monthlyCents: number;
   /** Implantação, cobrada no fechamento da venda. */
   setupCents: number;
+  /** Plano grátis: pedidos do cardápio digital por mês sem mensalidade (null = sem limite) e o preço de 1 mês depois disso. */
+  freeOrdersPerMonth: number | null;
+  overLimitCents: number;
   /** Comissão própria do plano; null nos dois = usa o padrão da rede. */
   commissionBps: number | null;
   commissionFixedCents: number | null;

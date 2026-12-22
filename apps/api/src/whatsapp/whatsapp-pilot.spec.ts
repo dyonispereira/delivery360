@@ -9,6 +9,7 @@ describe('Piloto do WhatsApp', () => {
   const savedEnv = process.env;
   const sendText = jest.fn();
   const findUnique = jest.fn();
+  const findMany = async () => [{ tenantId: 'tenant-1', createdAt: new Date(0), tenant: { store: { slug: 'loja' } } }];
   const createMany = jest.fn();
   const findFirst = jest.fn();
   const update = jest.fn();
@@ -17,7 +18,7 @@ describe('Piloto do WhatsApp', () => {
   const humanReplied = jest.fn();
   const chatFind = jest.fn();
   const controller = new WhatsappPilotController(
-    { whatsappAccount: { findFirst: findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
+    { whatsappAccount: { findUnique, findMany }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
     { ask } as unknown as ProfitAssistantService,
     { answer, humanReplied } as unknown as OrderBotService,
@@ -145,9 +146,28 @@ describe('Piloto do WhatsApp', () => {
     });
     const customer = { ...event, data: { key: { ...event.data.key, remoteJid: '5565977776666@s.whatsapp.net' }, message: { conversation: 'tem pizza?' } } };
 
+    it('manda o código do Pix numa mensagem separada e na ordem', async () => {
+      findUnique.mockResolvedValue(botStore(true));
+      answer.mockResolvedValue({ replies: ['Pedido #1 anotado', '000201PIX'], usedAi: false, paused: false });
+      await controller.receive('segredo-piloto', customer);
+      expect(sendText.mock.calls.map((c) => c[2])).toEqual(['Pedido #1 anotado', '000201PIX']);
+    });
+
+    it('localização do clipe só interessa a quem fecha pedido na conversa', async () => {
+      const pin = { ...customer, data: { key: customer.data.key, message: { locationMessage: { degreesLatitude: -15.6, degreesLongitude: -56.1 } } } };
+      findUnique.mockResolvedValue(botStore(true));
+      await expect(controller.receive('segredo-piloto', pin)).resolves.toEqual({ accepted: false });
+      expect(answer).not.toHaveBeenCalled();
+      const store = botStore(true);
+      findUnique.mockResolvedValue({ ...store, tenant: { store: { ...store.tenant.store, orderBotCheckout: true } } });
+      answer.mockResolvedValue({ replies: ['Recebi'], usedAi: false, paused: false });
+      await expect(controller.receive('segredo-piloto', pin)).resolves.toEqual({ accepted: true });
+      expect(answer.mock.calls[0][2]).toBe('geo:-15.6,-56.1');
+    });
+
     it('responde o cliente quando a loja ligou o robô, uma vez por mensagem', async () => {
       findUnique.mockResolvedValue(botStore(true));
-      answer.mockResolvedValue({ reply: 'Temos sim!', usedAi: true, paused: false });
+      answer.mockResolvedValue({ replies: ['Temos sim!'], usedAi: true, paused: false });
       await expect(controller.receive('segredo-piloto', customer)).resolves.toEqual({ accepted: true });
       await expect(controller.receive('segredo-piloto', customer)).resolves.toEqual({ accepted: false });
       expect(answer).toHaveBeenCalledTimes(1);

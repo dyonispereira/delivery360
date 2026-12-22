@@ -20,6 +20,7 @@ import {
   MAX_COMMISSION_BPS,
   MAX_COMMISSION_FIXED_CENTS,
   MODULE_CODES,
+  SEGMENT_MAX,
   TENANT_ROLES,
   type ModuleCode,
   type TenantRole,
@@ -37,6 +38,11 @@ export class CreateTenantDto {
   @IsString()
   @MaxLength(160)
   legalName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEGMENT_MAX)
+  segment?: string;
 
   @IsOptional()
   @Matches(CNPJ_RE, { message: 'CNPJ deve ter 14 números, sem pontuação.' })
@@ -67,6 +73,11 @@ export class UpdateTenantDto {
   @IsString()
   @MaxLength(160)
   legalName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEGMENT_MAX)
+  segment?: string;
 
   @IsOptional()
   @Matches(CNPJ_RE, { message: 'CNPJ deve ter 14 números, sem pontuação.' })
@@ -107,6 +118,20 @@ export class PlanDto {
   @Min(0)
   @Max(10_000_000, { message: 'Mensalidade alta demais.' })
   monthlyCents: number;
+
+  /** Plano grátis: pedidos do cardápio digital por mês sem mensalidade. Vazio = sem limite. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  freeOrdersPerMonth?: number | null;
+
+  /** Preço de 1 mês sem limite depois que o grátis acaba. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000)
+  overLimitCents?: number;
 
   /** Vazio = usa o padrão da rede. */
   @IsOptional()

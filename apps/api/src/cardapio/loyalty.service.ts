@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { cashbackFor, levelFor, makeReferralCode, nextLevel, pointsFor } from './loyalty-rules';
@@ -163,6 +163,27 @@ export async function refundOrderPoints(tx: Prisma.TransactionClient, orderId: s
     update: {},
     create: { tenantId: order.tenantId, customerId: order.customerId, points: order.pointsSpent, kind: 'REFUND', orderId, note: `Pedido #${order.number} cancelado` },
   });
+}
+
+/**
+ * Pedido reativado: o que o cancelamento devolveu volta a contar como usado. Se o cliente já gastou esse saldo em
+ * outro pedido, não dá para usar de novo (ficaria negativo): o pedido não volta e a tela explica.
+ */
+export async function retakeOrderPoints(tx: Prisma.TransactionClient, orderId: string) {
+  const [points, cashback] = await Promise.all([
+    tx.loyaltyTransaction.findUnique({ where: { orderId_kind: { orderId, kind: 'REFUND' } } }),
+    tx.cashbackTransaction.findUnique({ where: { orderId_kind: { orderId, kind: 'REFUND' } } }),
+  ]);
+  const back = points ?? cashback;
+  if (!back) return;
+  const { tenantId, customerId } = back;
+  // Mesma trava do pedido novo: os dois não gastam o mesmo saldo.
+  await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customerId}::uuid FOR UPDATE`;
+  const spent = (what: string) => new ConflictException(`O cliente já usou em outro pedido ${what} que o cancelamento devolveu. Faça um pedido novo.`);
+  if (points && (await pointsBalance(tx, tenantId, customerId)) < points.points) throw spent('os pontos');
+  if (cashback && (await cashbackBalance(tx, tenantId, customerId)) < cashback.cents) throw spent('o cashback');
+  await tx.loyaltyTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
+  await tx.cashbackTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
 }
 
 /** Painel do restaurante (Cardápio > Fidelidade) e a parte pública da loja. */

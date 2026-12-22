@@ -1,5 +1,7 @@
-import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateBy, ValidateNested } from 'class-validator';
+
+import { CONTACT_SITUATION_CODES, type ContactSituation, isValidBrPhone, isValidCnpj, isValidCpf, normalizeCnpj, PAYMENT_PROVIDERS, SEGMENT_MAX, type PaymentProviderChoice } from '@delivery360/shared';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -20,6 +22,7 @@ export class LeadDto {
   @IsEmail({}, { message: 'E-mail inválido.' })
   email?: string;
 
+  @IsOptional() @IsString() @MaxLength(SEGMENT_MAX) segment?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsString() @MaxLength(80) source?: string;
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
@@ -30,6 +33,27 @@ export class UpdateLeadDto extends LeadDto {
   status: (typeof LEAD_STATUSES)[number];
 
   @IsOptional() @IsString() @MaxLength(300) lostReason?: string;
+}
+
+/** Acompanhamento do lead: o que aconteceu no contato (códigos em CONTACT_SITUATIONS). */
+export class FollowUpDto {
+  @IsIn(CONTACT_SITUATION_CODES, { message: 'Escolha a situação do contato.' }) situation: ContactSituation;
+  /** Dia (AAAA-MM-DD) até quando o decisor pediu para esperar, ou o da reunião. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Data inválida.' }) until?: string;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
+export class TransferLeadDto {
+  @IsUUID('all', { message: 'Escolha o vendedor.' }) sellerId: string;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+
+/** Prazo do lead "Em contato" e repasse automático. Sem `contactHours` = desligado. */
+export class LeadRulesDto {
+  @IsOptional() @IsInt({ message: 'Prazo inválido.' }) @Min(1, { message: 'O prazo mínimo é de 1 hora.' }) @Max(8_760, { message: 'O prazo máximo é de 365 dias.' }) contactHours?: number | null;
+  @IsInt({ message: 'Informe os dias de espera.' }) @Min(0) @Max(180, { message: 'A espera máxima é de 180 dias.' }) waitMaxDays: number;
+  @IsInt({ message: 'Informe o mínimo de leads decididos.' }) @Min(1, { message: 'O mínimo é 1 lead decidido.' }) @Max(1000) minDecided: number;
+  @IsInt({ message: 'Informe o limite de leads.' }) @Min(0) @Max(10_000) maxOpen: number;
 }
 
 export class ProposalDto {
@@ -56,18 +80,34 @@ export class ProposalDto {
   /** Chave gerada pela tela a cada confirmação: repetir o pedido devolve a mesma proposta. */
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,64}$/) requestKey?: string;
 
+  /** Por onde o restaurante quer receber as vendas online (o vendedor pergunta no fechamento). */
+  @IsOptional() @IsIn(PAYMENT_PROVIDERS, { message: 'Escolha Asaas ou Mercado Pago.' }) paymentProvider?: PaymentProviderChoice;
+
   /** Total que o vendedor viu na tela. Se o servidor calcular outro, pede nova confirmação. */
   @IsOptional() @IsInt() @Min(0) expectedClosingCents?: number;
+}
+
+const Passes = (name: string, validate: (value: string) => boolean, message: string) =>
+  ValidateBy({ name, validator: { validate: (v: unknown) => typeof v === 'string' && validate(v), defaultMessage: () => message } });
+const IsCnpj = () => Passes('isCnpj', isValidCnpj, 'CNPJ inválido. Confira os números.');
+const IsCpf = () => Passes('isCpf', isValidCpf, 'CPF inválido. Confira os números.');
+const upperCnpj = () => Transform(({ value }: { value: unknown }) => (typeof value === 'string' && value.length <= 20 ? normalizeCnpj(value) : value));
+
+/** Conferência enquanto o vendedor digita: o CPF é do dono do CNPJ? */
+export class OwnerCheckDto {
+  @upperCnpj() @IsCnpj() cnpj: string;
+  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) @IsCpf() cpf: string;
+  @IsString() @MaxLength(120) name: string;
 }
 
 /** Dados do contratante, preenchidos pelo cliente na página da proposta. */
 export class CustomerDataDto {
   @IsString() @Length(2, 160, { message: 'Informe a razão social.' }) legalName: string;
-  @IsString() @Matches(/^\d{14}$/, { message: 'CNPJ precisa ter 14 números.' }) cnpj: string;
+  @upperCnpj() @IsCnpj() cnpj: string;
   @IsString() @Length(2, 120, { message: 'Informe o nome do responsável.' }) responsibleName: string;
-  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) responsibleCpf: string;
+  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) @IsCpf() responsibleCpf: string;
   @IsEmail({}, { message: 'E-mail inválido.' }) responsibleEmail: string;
-  @IsString() @Matches(/^\d{10,13}$/, { message: 'WhatsApp inválido.' }) responsiblePhone: string;
+  @IsString() @Matches(/^\d{10,13}$/, { message: 'WhatsApp inválido.' }) @Passes('isBrPhone', isValidBrPhone, 'WhatsApp inválido. Use DDD + número.') responsiblePhone: string;
   @IsString() @Length(5, 300, { message: 'Informe o endereço.' }) address: string;
 
   /** Senha de acesso ao sistema (o login é o e-mail acima). */
@@ -88,7 +128,7 @@ export class SalesSettingsDto {
   @IsOptional() @IsInt() @Min(0) @Max(9_000) annualAdminMaxBps?: number;
 }
 
-class CardDto {
+export class CardDto {
   @IsString() @Length(2, 80) holderName: string;
   @IsString() @Matches(/^\d{13,19}$/) number: string;
   @IsString() @Matches(/^\d{2}$/) expiryMonth: string;

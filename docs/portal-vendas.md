@@ -9,12 +9,12 @@ coleta os dados do cliente, apresenta o contrato e coleta a assinatura presencia
 mas em **"aguardando implantação"** até a equipe configurar e liberar.
 
 ## Fluxo
-1. **Lead** (`/vendas`): restaurante, contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
+1. **Lead** (`/vendas`): restaurante, ramo (busca ao digitar; fora da lista, cadastra um novo), contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
    O vendedor só vê os próprios leads; o super admin vê todos.
 2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.
    Módulo que já vem no plano não cobra de novo. Desconto até o limite do admin (o super admin não tem limite).
    Proposta nova cancela a anterior do mesmo lead. Validade em dias (padrão 7).
-3. **Contrato presencial**: no lead, abra a proposta e escolha **Coletar assinatura presencial**. Preencha os dados cadastrais e deixe o cliente escolher a senha. Mostre o texto gerado para leitura e aceite, depois entregue o celular para o responsável desenhar sua assinatura.
+3. **Contrato presencial**: no lead, abra a proposta e escolha **Coletar assinatura presencial**. Preencha os dados cadastrais e deixe o cliente escolher a senha. CPF, CNPJ, e-mail e WhatsApp são conferidos enquanto digita, e o CPF precisa ser de sócio, administrador ou titular do CNPJ (ver "Conferência do CPF com o CNPJ"). Mostre o texto gerado para leitura e aceite, depois entregue o celular para o responsável desenhar sua assinatura.
 4. **Confirmação**: o servidor guarda o PDF com a assinatura e o registro do vendedor e horário. A cópia é enviada por e-mail. Se o envio falhar, o vendedor pode baixar o PDF e tentar enviar de novo. Propostas antigas ainda pendentes podem ser assinadas nesse fluxo se estiverem dentro da validade.
 5. **Pagamento**: assinado, gera a cobrança no Asaas da GestorPec = **implantação + 1ª mensalidade** (com desconto).
    Pix (QR na própria página) ou cartão (checkout transparente). Baixa pelo webhook do Asaas da GestorPec
@@ -22,6 +22,14 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 6. **Acesso**: pago → cria o restaurante com status `ONBOARDING`, plano, módulos contratados, `billingStartsAt` = 1 mês
    depois do pagamento (da 2ª mensalidade em diante vai na fatura mensal) e o dono com a senha que ele escolheu.
    O dono entra e vê "estamos configurando". A equipe libera em `/admin/vendas` (Fila de implantação → Liberar acesso).
+
+## Conferência do CPF com o CNPJ
+- Regras em `shared/documents.ts` (dígitos verificadores, aceita o CNPJ novo com letras) e `shared/company-owner.ts`; consulta em `vendas/company-lookup.service.ts` (`POST /sales/owner-check` enquanto digita; de novo na revisão e na assinatura).
+- Fonte: base pública da Receita (Minha Receita e, se falhar, BrasilAPI). Só o CNPJ sai daqui, nunca o CPF.
+- Sócios vêm com o CPF escondido (`***456789**`): comparamos os 6 números visíveis de sócio, administrador ou representante.
+- MEI não tem sócios na base: confere o CPF na razão social antiga ou o nome completo do titular na atual.
+- CPF de outra pessoa **trava**. Procurador que não está no quadro também trava.
+- Consulta fora do ar, empresa recém-aberta ou sem sócios na base: **avisa e deixa seguir**. O resultado fica no `AuditLog` da assinatura (`ownerCheck`).
 
 ## Anual à vista (PR #69)
 - Na montagem da proposta aparecem dois cards: **Anual à vista** (destaque, vem primeiro no celular) e **Mensal**.
@@ -36,6 +44,12 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 - Pago: `prepaidUntil` = `billingStartsAt` = 12 meses depois (fuso de Brasília, fim de mês sem pular).
   A fatura mensal não cobra o pacote pago até lá; módulo ligado depois e comissão sobre vendas seguem normais.
 - Recorrência automática no cartão/Pix do mensal: fica para depois (não prometer na tela).
+
+## Plano grátis (Cardápio Digital Grátis)
+- Sem anual na assinatura e sem cobrança: o restaurante nasce `ONBOARDING` quando o contrato é assinado (`openRestaurant` em `vendas.service.ts`).
+  Com módulo avulso, os avulsos são cobrados normalmente no fechamento.
+- A regra do limite (pedidos, preço de 1 mês e desconto anual) fica congelada no item da proposta (`free`) e entra no contrato e na página do cliente.
+- Cliente que já passa de 30 pedidos: venda o plano Cardápio Digital, com 12 meses à vista.
 
 ## Argumento de venda (PR #70)
 - Ao escolher o plano (ou módulos), aparece ao lado o painel **Como apresentar**: do que se trata, o que o restaurante ganha
@@ -99,6 +113,20 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 - O antigo "Comissão do vendedor (% do fechamento)" saiu da tela de Regras; o painel de vendas mostra a comissão lançada.
 - Pendente de aprovação comercial antes de ligar a regra: base do anual (total anual), taxas, se 0% vale para algum plano e a rampa.
 
+## Acompanhamento e carteira de leads
+- **Registrar contato** (no lead): conversando com o decisor, decisor não responde, ainda não falei com o decisor, decisor pediu tempo (até que dia), reunião marcada (dia) ou aguardando sócio, com observação. Lead novo ou perdido passa para "Em contato". Tudo fica no histórico do lead. No filtro "Em contato" dá para ver por situação e quem está na "Hora de cobrar" (a data combinada passou).
+- **Carteira**: o lead é de quem cadastrou. Outro vendedor não consegue cadastrar lead, proposta nem visita com o mesmo WhatsApp (com ou sem 55 e nono dígito). Lead perdido fica livre.
+- **Transferência**: só o admin, dentro do lead. Vai junto a proposta ainda não assinada. Contrato já assinado continua com a autoria (e a comissão) de quem fechou, e o novo dono consegue acompanhar o pagamento. Venda ganha não transfere.
+- **Prazo e repasse automático** (Admin → Vendas → "Prazo dos leads e repasse automático"): nasce desligado. Ligado, o lead que passar do prazo (dias ou horas) em "Em contato" vai para outro vendedor, que recebe o prazo inteiro.
+  - Ao ligar, os leads que já estavam em contato começam a contar daquele momento. Mudar o prazo depois não recomeça a contagem; a tela avisa quantos venceriam na hora.
+  - Registrar contato não renova o prazo. Se o decisor pediu tempo ou há reunião marcada, o lead espera até a data, no máximo os dias extras configurados (padrão 7).
+  - Quem recebe: vendedor ativo de maior conversão em 90 dias, ganhos ÷ (ganhos + perdidos + vencidos por prazo). Com menos leads decididos que o mínimo (padrão 5), fica depois dos outros. Quem está com a carteira cheia (padrão 20 em contato) é pulado.
+  - O lead não volta para quem já deixou vencer. Sem ninguém disponível, fica onde está e aparece para o admin.
+  - Não entram: Novo, Proposta enviada, contrato assinado e leads do próprio admin.
+
 ## Diagnóstico de lucro grátis
 
 Aba **Diagnóstico grátis**: peça ao dono a planilha de pedidos do Portal do Parceiro iFood (último mês, .xlsx ou .csv) e suba. O sistema acha as colunas (valor dos itens, comissão, taxa de pagamento, promoção da loja, data e status), pula os cancelados e preenche os totais. Confira, ajuste a mensalidade do iFood e a parte dos pedidos que pode vir pelo canal próprio, e baixe o PDF para deixar com o dono. Sem planilha, digite os totais. Nada fica gravado. É uma estimativa: não inclui custo dos produtos nem despesas fixas.
+
+## Por onde o cliente quer receber
+Na etapa Confirmar, quando o pacote tem cardápio digital, o vendedor pergunta por onde o cliente quer receber as vendas online: **Asaas** ou **Mercado Pago**. A resposta fica na proposta, aparece no detalhe dela e já vem marcada na conta de pagamento do restaurante quando a equipe vai conectar. Dá para trocar depois. Ver `docs/mercado-pago.md`.

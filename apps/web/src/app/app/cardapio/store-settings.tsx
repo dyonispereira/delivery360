@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { BR_TIMEZONES, PAYMENT_METHOD_LABELS, formatBRL, timezoneForCity, parseBRL, type PaymentMethod } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { setStoreTz } from '@/lib/timezone';
@@ -80,7 +81,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm({ ...form, [k]: v });
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
       <section className="card space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -119,7 +120,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
           </div>
           <div>
             <label className="label">Cidade e UF</label>
-            <input className="input" disabled={!canEdit} value={form.city ?? ''} onChange={(e) => set('city', e.target.value)} placeholder="Ex.: Cuiabá - MT" />
+            <CityField label="Cidade e UF" disabled={!canEdit} value={form.city ?? ''} onChange={(city) => set('city', city)} placeholder="Ex.: Cuiabá - MT" />
             <p className="mt-1 text-xs text-zinc-500">Usada na rota do motoboy e para acertar o fuso horário da loja.</p>
           </div>
           <div>
@@ -178,7 +179,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
               </label>
             ))}
           </div>
-          <p className="mt-1 text-xs text-zinc-500">Pix e cartão de crédito online só aparecem na loja depois de conectar a conta Asaas (card Pagamento online, abaixo).</p>
+          <p className="mt-1 text-xs text-zinc-500">Pix e cartão de crédito online só aparecem na loja depois de conectar a conta de pagamento (card Pagamento online, abaixo).</p>
         </div>
         <ErrorBox message={error} />
         {saved && <p className="text-sm text-emerald-700">Salvo.</p>}

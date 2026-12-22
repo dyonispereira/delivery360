@@ -38,6 +38,77 @@
     });
   }
 
+  /* ---------- Cidade: lista todas do Brasil e filtra enquanto digita ----------
+   * Se a lista não carregar, o campo continua aceitando o texto digitado. */
+  var cityInput = $('#f-cidade');
+  var cityList = $('#lista-cidades');
+  if (cityInput && cityList && window.fetch) {
+    var plain = function (s) {
+      return s.normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    };
+    var cities = null;
+    var active = -1;
+    var drawCities = function () {
+      var q = plain(cityInput.value);
+      var starts = [];
+      var inside = [];
+      (cities || []).forEach(function (c) {
+        var at = (' ' + c.key).indexOf(' ' + q);
+        if (at === 0) starts.push(c);
+        else if (at > 0) inside.push(c);
+      });
+      var shown = starts.concat(inside);
+      cityList.textContent = '';
+      shown.forEach(function (c, i) {
+        var li = document.createElement('li');
+        li.id = 'cidade-' + i;
+        li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', 'false');
+        li.textContent = c.label;
+        cityList.appendChild(li);
+      });
+      active = -1;
+      cityInput.removeAttribute('aria-activedescendant');
+      cityList.hidden = !shown.length || document.activeElement !== cityInput;
+      cityInput.setAttribute('aria-expanded', String(!cityList.hidden));
+    };
+    var closeCities = function () { cityList.hidden = true; cityInput.setAttribute('aria-expanded', 'false'); };
+    var pickCity = function (li) { cityInput.value = li.textContent; closeCities(); };
+    cityInput.addEventListener('focus', function () {
+      if (cities) return drawCities();
+      fetch('js/cidades-br.json').then(function (r) { return r.json(); }).then(function (byUf) {
+        cities = [];
+        Object.keys(byUf).forEach(function (uf) {
+          byUf[uf].forEach(function (name) { cities.push({ label: name + ' - ' + uf, key: plain(name + ' ' + uf) }); });
+        });
+        cities.sort(function (a, b) { return a.key < b.key ? -1 : 1; });
+        drawCities();
+      }).catch(function () {});
+    });
+    cityInput.addEventListener('input', drawCities);
+    cityInput.addEventListener('blur', closeCities);
+    cityList.addEventListener('mousedown', function (e) {
+      e.preventDefault();
+      if (e.target.tagName === 'LI') pickCity(e.target);
+    });
+    cityInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') return closeCities();
+      if (cityList.hidden) return;
+      var items = cityList.children;
+      if (e.key === 'Enter' && (active >= 0 || cityInput.value.trim())) {
+        e.preventDefault();
+        pickCity(items[Math.max(active, 0)]);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (items[active]) items[active].setAttribute('aria-selected', 'false');
+        active = Math.max(0, Math.min(items.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
+        items[active].setAttribute('aria-selected', 'true');
+        items[active].scrollIntoView({ block: 'nearest' });
+        cityInput.setAttribute('aria-activedescendant', items[active].id);
+      }
+    });
+  }
+
   /* ---------- Menu fica escuro ao rolar ---------- */
   var nav = $('.nav');
   function onScrollNav() { nav.classList.toggle('is-solid', window.scrollY > 24); }

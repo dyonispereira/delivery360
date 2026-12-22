@@ -6,12 +6,16 @@ import { GeocodingService } from './geocoding.service';
 import { EntregasService } from './entregas.service';
 import { DeliveryChatCourierController, DeliveryChatCustomerController, DeliveryChatStoreController } from './delivery-chat.controller';
 import { DeliveryChatService } from './delivery-chat.service';
+import { CourierSettlementController } from './courier-settlement.controller';
+import { CourierSettlementService } from './courier-settlement.service';
+import { CardapioModule } from '../cardapio/cardapio.module';
+import { GestaoModule } from '../gestao/gestao.module';
 import { WhatsappModule } from '../whatsapp/whatsapp.module';
 
 @Module({
-  imports: [WhatsappModule],
-  controllers: [EntregasManageController, CourierPublicController, DeliveryChatStoreController, DeliveryChatCourierController, DeliveryChatCustomerController],
-  providers: [EntregasService, GeocodingService, CourierNoticeService, DeliveryCallService, DeliveryChatService],
+  imports: [CardapioModule, GestaoModule, WhatsappModule],
+  controllers: [CourierSettlementController, EntregasManageController, CourierPublicController, DeliveryChatStoreController, DeliveryChatCourierController, DeliveryChatCustomerController],
+  providers: [EntregasService, GeocodingService, CourierNoticeService, DeliveryCallService, DeliveryChatService, CourierSettlementService],
   exports: [EntregasService, DeliveryCallService, DeliveryChatService],
 })
 export class EntregasModule {}

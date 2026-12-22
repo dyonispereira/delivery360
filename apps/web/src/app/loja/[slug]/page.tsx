@@ -32,7 +32,7 @@ import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
 import { BirthdayField, ConfirmAfterOrder, ConsentField, PhoneConfirm, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner, CloseX } from '@/components/ui';
-import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
+import { CardFields, cardError, emptyCard, payOrderCard, type CardState } from '@/components/card-form';
 import { setStoreTz, storeTz } from '@/lib/timezone';
 import { tzOffsetMinutes } from '@delivery360/shared';
 
@@ -861,11 +861,14 @@ function CategoryTabs({ categories }: { categories: { id: string; name: string }
     return () => io.disconnect();
   }, [categories]);
   useEffect(() => {
-    // Rola só a barra, na horizontal: scrollIntoView descia a página inteira ao abrir a loja.
-    const el = bar.current?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
-    if (!el || !bar.current) return;
-    const left = el.offsetLeft - bar.current.offsetLeft;
-    if (left < bar.current.scrollLeft || left + el.offsetWidth > bar.current.scrollLeft + bar.current.clientWidth) bar.current.scrollTo({ left: left - 16 });
+    // Rola só a barra de categorias, na horizontal. O scrollIntoView também descia a página inteira
+    // até a barra assim que a loja abria (o cliente não via o topo da loja).
+    const nav = bar.current;
+    const el = nav?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
+    if (!nav || !el) return;
+    const tab = el.getBoundingClientRect();
+    const box = nav.getBoundingClientRect();
+    if (tab.left < box.left || tab.right > box.right) nav.scrollBy({ left: tab.left - box.left - 16 });
   }, [active]);
   if (categories.length < 2) return null;
   return (
@@ -1414,10 +1417,7 @@ function Checkout({
       if (method === 'CREDIT_CARD' && order.payment?.cardForm) {
         // Checkout transparente: paga o cartão logo depois de criar o pedido, sem sair da loja.
         try {
-          await api<OrderTracking>(`/public/orders/${encodeURIComponent(order.trackingCode)}/pay-card`, {
-            method: 'POST',
-            body: cardPayload(cardData, needsDoc ? doc : undefined),
-          });
+          await payOrderCard(order.trackingCode, cardData, order.payment, needsDoc ? doc : undefined);
         } catch (e) {
           cardFailure = (e as ApiError).message;
         }

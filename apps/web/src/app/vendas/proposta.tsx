@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { bpsLabel, commercialStatus, formatBRL } from '@delivery360/shared';
+import { bpsLabel, commercialStatus, formatBRL, paymentProviderLabel, type PaymentProviderChoice } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { SegmentField } from '@/components/segment-field';
 import { api, ApiError } from '@/lib/api';
 import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
-import { emptySelection, Montador, previewOf, proposalBody, Resumo, selectionFromProposal, type Selection } from './montador';
+import { emptySelection, Montador, previewOf, proposalBody, Resumo, selectionFromProposal, sellsOnline, type Selection } from './montador';
 import { brDateTime, CHARGE_STATUS, newKey, ORIGIN_LABEL, PROPOSAL_STATUS, STATUS, type Catalog, type Lead, type ProposalDetail, type Route, type SalesRules } from './tipos';
 
 type Step = 'pacote' | 'cliente' | 'confirmar' | 'pagamento';
@@ -17,10 +19,10 @@ const STEPS: { id: Step; label: string }[] = [
   { id: 'pagamento', label: 'Assinatura e pagamento' },
 ];
 
-type LeadLite = Pick<Lead, 'id' | 'restaurantName' | 'contactName' | 'phone' | 'email' | 'city' | 'status'> & { seller?: { name: string } };
+type LeadLite = Pick<Lead, 'id' | 'restaurantName' | 'contactName' | 'phone' | 'email' | 'segment' | 'city' | 'status'> & { seller?: { name: string } };
 interface VisitLite { id: string; restaurantName: string; contactName: string; phone: string; city: string | null; visitedAt: string; leadId: string | null; lead: LeadLite | null }
 
-const emptyNew = { restaurantName: '', contactName: '', phone: '', email: '', city: '' };
+const emptyNew = { restaurantName: '', segment: '', contactName: '', phone: '', email: '', city: '' };
 
 /**
  * Tela inicial do vendedor: escolher plano e módulos → revisar valores → cliente → confirmar → assinatura e cobrança.
@@ -68,7 +70,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
     void api<VisitLite>(`/sales/visits/${route.visita}`).then((v) => {
       setVisit(v);
       if (v.lead) setLead(v.lead);
-      else setNewLead({ restaurantName: v.restaurantName, contactName: v.contactName, phone: v.phone, email: '', city: v.city ?? '' });
+      else setNewLead({ restaurantName: v.restaurantName, segment: '', contactName: v.contactName, phone: v.phone, email: '', city: v.city ?? '' });
     }).catch((e) => setError(e instanceof Error ? e.message : 'Visita não encontrada.'));
   }, [route.visita]);
 
@@ -112,8 +114,11 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
   }, [catalog, route.proposta]);
 
   const preview = previewOf(catalog, sel);
-  const annualOver = !!preview && preview.bps > (rules?.annualMaxBps ?? 4000) && sel.mode === 'ANNUAL';
+  const annualOver = !!preview && preview.bps > (rules?.annualMaxBps ?? 4000) && preview.mode === 'ANNUAL';
   const canContinue = !!preview && !preview.empty && !annualOver;
+
+  /** Com cardápio digital, o vendedor pergunta por onde o cliente quer receber antes de fechar. */
+  const askProvider = sellsOnline(catalog, sel);
 
   function changeSel(s: Selection) {
     setSel(s);
@@ -133,7 +138,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
       const p = await api<{ id: string }>('/sales/proposals', {
         method: 'POST',
         body: {
-          ...proposalBody(sel),
+          ...proposalBody(catalog, sel),
           requestKey: requestKey.current,
           expectedClosingCents: preview.closing,
           ...(visit ? { visitId: visit.id } : {}),
@@ -220,18 +225,19 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
                     <b>{lead.restaurantName}</b>
                     <Badge tone={STATUS[lead.status].tone}>{STATUS[lead.status].label}</Badge>
                   </div>
-                  <p className="text-zinc-600">{lead.contactName} · {lead.phone}{lead.city ? ` · ${lead.city}` : ''}</p>
+                  <p className="text-zinc-600">{lead.contactName} · {lead.phone}{lead.segment ? ` · ${lead.segment}` : ''}{lead.city ? ` · ${lead.city}` : ''}</p>
                   {!(visit?.leadId) && <button className="btn-ghost mt-2" onClick={() => { setLead(null); go({ aba: 'proposta', ...(visit ? { visita: visit.id } : {}) }); }}>Trocar cliente</button>}
                 </div>
               ) : (
                 <>
                   <p className="text-sm text-zinc-500">Preencha os dados. Se o cliente já estiver cadastrado, ele aparece abaixo para você usar o mesmo.</p>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid items-start gap-3 sm:grid-cols-2">
                     <input className="input" placeholder="Nome do restaurante" value={newLead.restaurantName} onChange={(e) => { setNewLead({ ...newLead, restaurantName: e.target.value }); setConfirmNew(false); }} />
+                    <SegmentField id="proposta-ramo" value={newLead.segment} onChange={(segment) => setNewLead((n) => ({ ...n, segment }))} />
                     <input className="input" placeholder="Nome do contato" value={newLead.contactName} onChange={(e) => setNewLead({ ...newLead, contactName: e.target.value })} />
                     <input className="input" inputMode="tel" placeholder="WhatsApp (DDD + número)" value={newLead.phone} onChange={(e) => { setNewLead({ ...newLead, phone: e.target.value }); setConfirmNew(false); }} />
                     <input className="input" type="email" placeholder="E-mail (opcional)" value={newLead.email} onChange={(e) => setNewLead({ ...newLead, email: e.target.value })} />
-                    <input className="input" placeholder="Cidade" value={newLead.city} onChange={(e) => setNewLead({ ...newLead, city: e.target.value })} />
+                    <CityField label="Cidade" placeholder="Cidade" value={newLead.city} onChange={(city) => setNewLead((l) => ({ ...l, city }))} />
                   </div>
                   {matches && matches.length > 0 && (
                     <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
@@ -264,11 +270,12 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
                 <p><b>{lead?.restaurantName ?? newLead.restaurantName}</b> · {lead?.contactName ?? newLead.contactName} · {lead?.phone ?? newLead.phone}</p>
                 <p className="text-zinc-500">{lead ? 'Cliente já cadastrado.' : 'Cliente novo: será cadastrado ao confirmar.'}{visit ? ' Ligado à visita.' : ''}</p>
               </div>
-              <Resumo preview={preview} mode={sel.mode} />
+              {askProvider && <ReceiveChoice value={sel.provider} onChange={(provider) => changeSel({ ...sel, provider })} />}
+              <Resumo preview={preview} />
               <p className="text-xs text-zinc-500">Os valores são conferidos de novo no servidor. Se algum preço mudou, mostramos o novo total antes de gerar.</p>
               <div className="flex flex-wrap gap-2">
                 <button className="btn-ghost" disabled={saving} onClick={() => setStep('cliente')}>Voltar</button>
-                <button className="btn-primary" disabled={saving || !canContinue || !clientOk} onClick={confirm}>
+                <button className="btn-primary" disabled={saving || !canContinue || !clientOk || (askProvider && !sel.provider)} onClick={confirm}>
                   {saving ? 'Gerando...' : notice ? `Confirmar novo total de ${formatBRL(preview.closing)}` : 'Confirmar proposta'}
                 </button>
               </div>
@@ -284,7 +291,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
         <aside className="hidden lg:block">
           <div className="card sticky top-4 space-y-3">
             <h3 className="font-semibold">Resumo</h3>
-            {preview && <Resumo preview={preview} mode={sel.mode} />}
+            {preview && <Resumo preview={preview} />}
             {step === 'pacote' && (
               <button className="btn-primary w-full" disabled={!canContinue} onClick={() => setStep('cliente')}>Continuar para cadastro</button>
             )}
@@ -297,7 +304,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200 bg-white/95 p-3 backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
             <div className="text-sm">
-              <span className="block text-xs text-zinc-500">{preview.empty ? 'Escolha um plano' : sel.mode === 'ANNUAL' ? `Anual à vista · economia ${formatBRL(preview.annual.savingsCents)}` : 'Paga hoje'}</span>
+              <span className="block text-xs text-zinc-500">{preview.empty ? 'Escolha um plano' : preview.mode === 'ANNUAL' ? `Anual à vista · economia ${formatBRL(preview.annual.savingsCents)}` : 'Paga hoje'}</span>
               <b className="text-base">{preview.empty ? '—' : formatBRL(preview.closing)}</b>
             </div>
             <button className="btn-primary" disabled={!canContinue} onClick={() => setStep('cliente')}>Continuar para cadastro</button>
@@ -305,6 +312,35 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
         </div>
       )}
     </div>
+  );
+}
+
+const RECEIVE_OPTIONS: { value: PaymentProviderChoice; title: string; text: string }[] = [
+  { value: 'asaas', title: 'Asaas', text: 'Pix e cartão no site, e Pix no caixa. A loja abre uma conta Asaas com o CNPJ dela.' },
+  { value: 'mercadopago', title: 'Mercado Pago', text: 'Pix e cartão no site, e Pix no caixa. Bom para quem já tem conta: é só autorizar a conexão.' },
+];
+
+/** Pergunta do fechamento: em qual conta o cliente quer receber as vendas online. */
+function ReceiveChoice({ value, onChange }: { value: string; onChange: (v: PaymentProviderChoice) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-2 text-sm font-semibold">Pergunte ao cliente: por onde você quer receber as vendas online?</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {RECEIVE_OPTIONS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={`rounded-xl border p-3 text-left text-sm ${value === o.value ? 'border-zinc-900 ring-1 ring-zinc-900' : 'border-zinc-200 hover:border-zinc-400'}`}
+          >
+            <b className="block">{o.title}</b>
+            <span className="text-zinc-600">{o.text}</span>
+          </button>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-zinc-500">O dinheiro cai direto na conta do restaurante. Dá para trocar depois.</p>
+    </fieldset>
   );
 }
 
@@ -320,6 +356,8 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
   const status = commercialStatus(p);
   const charge = p.charges.find((c) => c.status !== 'CANCELLED') ?? null;
   const whats = `https://wa.me/55${p.lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${p.lead.contactName}! Segue a proposta da Restora360 para o ${p.lead.restaurantName}: ${p.link}`)}`;
+  /** Plano grátis: fecha na assinatura, sem cobrança. */
+  const free = p.closingCents === 0;
   const open = !['CANCELLED', 'PAID'].includes(p.status);
 
   return (
@@ -332,11 +370,12 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         </span>
       </div>
       <p className="text-zinc-600">
-        {p.items.map((i) => i.name).join(' + ')} · <b>{modeLabel(p.billingMode)}</b> ·{' '}
-        {p.billingMode === 'ANNUAL' && p.annual
+        {p.items.map((i) => i.name).join(' + ')} · <b>{free ? 'Grátis, sem mensalidade' : modeLabel(p.billingMode)}</b> ·{' '}
+        {free ? 'nada a pagar na assinatura' : p.billingMode === 'ANNUAL' && p.annual
           ? `${formatBRL(p.annual.totalCents)} por 12 meses (${bpsLabel(p.annual.discountBps)} de desconto) · hoje ${formatBRL(p.closingCents)}`
           : `${formatBRL(p.monthlyNetCents)}/mês · hoje ${formatBRL(p.closingCents)}`}
       </p>
+      {p.paymentProvider && <p className="text-zinc-600">Vai receber as vendas online pelo <b>{paymentProviderLabel(p.paymentProvider)}</b>.</p>}
       <p className="text-xs text-zinc-500">Proposta de {brDateTime(p.createdAt)}{p.validUntil && open ? `, vale até ${p.validUntil.slice(0, 10).split('-').reverse().join('/')}` : ''}.</p>
 
       {open && (
@@ -351,12 +390,12 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         <div className="rounded-xl border border-zinc-200 p-3">
           <b className="mb-1 block">Contrato</b>
           <ContractActions key={p.contract?.signedAt ?? 'pending'} proposalId={p.id} signed={p.contract?.provider === 'in_person'}
-            emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={onReload}
+            free={free} emailSent={!!p.contract?.emailSentAt} paymentLink={p.link} onSigned={onReload}
             defaults={{ name: p.lead.contactName, email: p.lead.email ?? '', phone: p.lead.phone }} />
         </div>
       )}
 
-      {['SIGNED', 'PAID'].includes(p.status) && (
+      {!free && ['SIGNED', 'PAID'].includes(p.status) && (
         <div className="rounded-xl border border-zinc-200 p-3">
           <b className="mb-1 block">Cobrança</b>
           {charge ? (
@@ -380,7 +419,7 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         </div>
       )}
 
-      {p.status === 'PAID' && <p className="rounded bg-emerald-50 p-2 text-emerald-800">Pago! Negócio ganho. O restaurante foi criado aguardando implantação.</p>}
+      {p.status === 'PAID' && <p className="rounded bg-emerald-50 p-2 text-emerald-800">{free ? 'Contrato assinado!' : 'Pago!'} Negócio ganho. O restaurante foi criado aguardando implantação.</p>}
 
       <div className="flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
         {['SENT', 'DRAFT'].includes(p.status) && <button className="btn-ghost" onClick={onEdit}>Mudar plano ou valores</button>}

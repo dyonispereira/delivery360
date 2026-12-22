@@ -250,6 +250,19 @@
   }
 }
 
+/* Barra de rolagem sempre visível no painel lateral (o Mac esconde a padrão até rolar). */
+.panel-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+.panel-scroll::-webkit-scrollbar-thumb {
+  border: 2px solid #fff;
+  border-radius: 9999px;
+  background: #c4c4cc;
+}
+.panel-scroll::-webkit-scrollbar-thumb:hover {
+  background: #9f9fa9;
+}
+
 /* Slides do painel */
 @keyframes slide-in {
   from {

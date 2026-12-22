@@ -46,11 +46,15 @@ interface CourierOrder {
   channel?: SalesChannel;
   externalCode?: string | null;
   appCode?: boolean;
+  /** Pedido por telefone com código próprio, que a loja passou ao cliente. */
+  orderCode?: boolean;
   /** Pedido por telefone: número inteiro para contato, cidade e CEP. */
   viaPhone?: boolean;
   contactPhone?: string | null;
   addressCity?: string | null;
   addressPostalCode?: string | null;
+  /** Local marcado pela loja no mapa (vale mais que o endereço escrito). */
+  mapPoint?: { lat: number; lng: number } | null;
   /** Situação do pagamento calculada pelo servidor (pago ou quanto cobrar, com o troco). */
   payment?: { paid: boolean; label: string; toCollectCents: number; changeCents: number; methodLabel: string };
   /** Retirada confirmada no restaurante (null = ainda não saiu). */
@@ -410,8 +414,10 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         const addr = [street, o.addressComplement].filter(Boolean).join(' · ');
         const dest = encodeURIComponent([street, o.deliveryZoneName, o.addressCity || data.store?.city].filter(Boolean).join(', '));
         // Rota a partir de onde o motoboy está até o cliente (o app de mapas usa a posição atual como origem).
-        const maps = `https://www.google.com/maps/dir/?api=1&destination=${dest}&travelmode=driving`;
-        const waze = `https://waze.com/ul?q=${dest}&navigate=yes`;
+        // A loja acertou o local no mapa? Vai no ponto exato; senão, pelo endereço escrito.
+        const point = o.mapPoint ? `${o.mapPoint.lat},${o.mapPoint.lng}` : null;
+        const maps = `https://www.google.com/maps/dir/?api=1&destination=${point ? encodeURIComponent(point) : dest}&travelmode=driving`;
+        const waze = `https://waze.com/ul?${point ? `ll=${encodeURIComponent(point)}` : `q=${dest}`}&navigate=yes`;
         const collect = toCollect(o);
         return (
           <article key={o.id} className={`overflow-hidden rounded-xl bg-white ring-1 ${first ? 'ring-2 ring-zinc-900' : 'ring-zinc-300'}`}>
@@ -464,7 +470,8 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
               <div className={`flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm font-bold ${collect.tone}`}>
                 <Icon name="money" className="h-5 w-5 shrink-0" /> {collect.text}
               </div>
-              {street && <div className="grid grid-cols-[1fr_auto] gap-2">
+              {point && <p className="text-xs font-medium text-emerald-700">📍 O restaurante marcou o local certo no mapa. Os botões abaixo levam até ele.</p>}
+              {(street || point) && <div className="grid grid-cols-[1fr_auto] gap-2">
                 <a href={maps} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl border border-zinc-200 py-3.5 text-base font-bold">
                   <Icon name="map" className="h-5 w-5" /> Abrir mapa
                 </a>
@@ -691,6 +698,10 @@ function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client:
                 <p className="text-sm text-zinc-600">
                   Peça ao cliente o <b>código de entrega do {CHANNEL_LABELS[order.channel ?? 'LOJA']}</b> (4 números que aparecem no app dele).
                 </p>
+              ) : order.orderCode ? (
+                <p className="text-sm text-zinc-600">
+                  Peça ao cliente o <b>código de entrega</b> (4 números). Está no WhatsApp e na página do pedido dele. Se ele não souber, ligue para o restaurante.
+                </p>
               ) : (
                 <p className="text-sm text-zinc-600">Peça ao cliente os <b>4 últimos números do telefone</b> dele.</p>
               )}
@@ -889,7 +900,7 @@ function History({ client }: { client: CourierClient }) {
 
   const groups = new Map<string, CourierHistory['items']>();
   for (const i of data.items) {
-    const day = new Date(i.createdAt).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+    const day = new Date(i.createdAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), weekday: 'short', day: '2-digit', month: '2-digit' });
     groups.set(day, [...(groups.get(day) ?? []), i]);
   }
 
@@ -906,7 +917,7 @@ function History({ client }: { client: CourierClient }) {
         </div>
         <div className="card rounded-2xl bg-zinc-900 p-3 text-white">
           <div className="text-fire text-lg font-black">{formatBRL(data.today.feeCents)}</div>
-          <div className="text-xs text-zinc-400">a receber hoje</div>
+          <div className="text-xs text-zinc-400">ganhou hoje</div>
         </div>
       </div>
       {(data.tips.pendingCents > 0 || data.tips.paidOutCents > 0) && (

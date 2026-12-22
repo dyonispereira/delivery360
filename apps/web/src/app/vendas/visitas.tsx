@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { VISIT_NEEDS_NOTES, VISIT_RESULTS, visitFormError, visitResultLabel, visitResultTone, type CommercialStatus, type VisitResultCode } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { brDateTime, fromLocalInput, ORIGIN_LABEL, PROPOSAL_STATUS, STATUS, toLocalInput, type LeadStatus, type Origin, type ProposalStatus, type Route } from './tipos';
@@ -305,7 +306,7 @@ function VisitForm({ visit, isAdmin, sellers, onCancel, onSaved }: {
         <label><span className="label">Estabelecimento</span><input className="input" required value={form.restaurantName} onChange={(e) => set({ restaurantName: e.target.value })} /></label>
         <label><span className="label">Nome do contato</span><input className="input" required value={form.contactName} onChange={(e) => set({ contactName: e.target.value })} /></label>
         <label><span className="label">WhatsApp</span><input className="input" inputMode="tel" required placeholder="DDD + número" value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
-        <label><span className="label">Cidade</span><input className="input" value={form.city} onChange={(e) => set({ city: e.target.value })} /></label>
+        <label><span className="label">Cidade</span><CityField label="Cidade" value={form.city} onChange={(city) => set({ city })} /></label>
         <label><span className="label">Data e hora da visita</span><input className="input" type="datetime-local" required value={form.visitedAt} onChange={(e) => set({ visitedAt: e.target.value })} /></label>
         {isAdmin ? (
           <label>

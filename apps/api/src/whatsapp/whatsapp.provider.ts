@@ -50,6 +50,15 @@ export type FetchLike = (url: string, init: { method: string; headers: Record<st
 /** Tempo máximo de uma chamada ao servidor de WhatsApp (o envio de imagem do informe é o mais lento). */
 export const EVOLUTION_TIMEOUT_MS = 20_000;
 
+/** Motivo do erro em texto. Número sem WhatsApp vem como [{ exists: false, jid, number }]. */
+export function errorReason(m: unknown): string {
+  if (Array.isArray(m)) return m.map(errorReason).filter(Boolean).join(' ');
+  if (m && typeof m === 'object') {
+    return (m as { exists?: unknown }).exists === false ? 'este número não tem WhatsApp.' : JSON.stringify(m).slice(0, 200);
+  }
+  return m == null ? '' : String(m);
+}
+
 export class EvolutionProvider implements WhatsappProvider {
   readonly name = 'evolution';
   private readonly base: string;
@@ -92,7 +101,7 @@ export class EvolutionProvider implements WhatsappProvider {
     if (!res.ok && res.status !== 404) {
       const r = json as { response?: { message?: unknown }; message?: unknown };
       const m = r.response?.message ?? r.message;
-      throw new WhatsappError(`Servidor de WhatsApp: ${Array.isArray(m) ? m.join(' ') : String(m ?? res.status)}`, res.status);
+      throw new WhatsappError(`Servidor de WhatsApp: ${errorReason(m) || res.status}`, res.status);
     }
     return { status: res.status, json: json as T };
   }

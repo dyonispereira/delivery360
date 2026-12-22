@@ -9,7 +9,7 @@ import { tzOffsetMinutes } from '@delivery360/shared';
 
 export const DIGITAL_MENU_PAUSED_MESSAGE = 'Loja fechada para pedidos pelo cardápio digital.';
 
-export type DigitalMenuState = 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED';
+export type DigitalMenuState = 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT';
 
 export interface DigitalMenuStatus {
   /** A pausa manual (o que o botão grava). */
@@ -32,10 +32,15 @@ export function digitalMenuStatus(input: {
   canSchedule: boolean;
   /** Fuso da loja (vazio = Brasília). */
   timezone?: string | null;
+  /** Limite do plano grátis atingido e ainda não pago. */
+  freeLimit?: boolean;
 }): DigitalMenuStatus {
   const { paused } = input;
   if (paused) {
     return { paused, state: 'PAUSED', open: false, reason: 'Você fechou o cardápio digital. Ninguém finaliza pedido pelo site, nem agendado, até você abrir de novo.' };
+  }
+  if (input.freeLimit) {
+    return { paused, state: 'FREE_LIMIT', open: false, reason: 'Limite de pedidos do plano grátis atingido neste mês. Pague em Faturas (Pix ou cartão) para voltar a receber pedidos pelo site.' };
   }
   if (input.hoursOpen) return { paused, state: 'OPEN', open: true, reason: 'Recebendo pedidos pelo cardápio digital.' };
   const when = input.opensAt ? ` Abre ${opensLabel(input.opensAt, input.timezone)}.` : '';

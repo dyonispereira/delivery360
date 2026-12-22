@@ -1,4 +1,4 @@
-import { calcPayroll, daysInMonth, salaryDays } from './payroll';
+import { calcPayroll, daysInMonth, salaryDays, unjustifiedDays } from './payroll';
 
 const clt = { type: 'CLT' as const, salaryCents: 300_000, dailyRateCents: 0, transportCents: 30_000, mealCents: 0, admissionDate: '2025-01-10', terminationDate: null };
 const rates = { fgtsBps: 800, employerInssBps: 0 };
@@ -28,6 +28,14 @@ describe('folha gerencial', () => {
     expect(d).toMatchObject({ baseCents: 96_000, chargesCents: 0, provisionCents: 0, benefitsCents: 0, netCents: 96_000 });
     const pj = calcPayroll('2026-11', { ...clt, type: 'PJ' }, [{ kind: 'FALTA', startDate: '2026-11-03', endDate: '2026-11-03' }], {}, rates);
     expect(pj).toMatchObject({ absenceCents: 0, chargesCents: 0, provisionCents: 0, netCents: 300_000 });
+  });
+});
+
+describe('dias de falta no mês', () => {
+  it('o mesmo dia lançado duas vezes conta uma vez só', () => {
+    const f = (startDate: string, endDate: string, kind: 'FALTA' | 'FERIAS' = 'FALTA') => ({ kind, startDate, endDate });
+    expect(unjustifiedDays('2026-10', [f('2026-10-06', '2026-10-07'), f('2026-10-06', '2026-10-07'), f('2026-10-07', '2026-10-08')])).toBe(3);
+    expect(unjustifiedDays('2026-10', [f('2026-09-29', '2026-10-01'), f('2026-10-10', '2026-10-20', 'FERIAS')])).toBe(1);
   });
 });
 

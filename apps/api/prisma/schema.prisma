@@ -39,6 +39,8 @@ model Tenant {
   id                   String              @id @default(uuid()) @db.Uuid
   name                 String
   legalName            String?             @map("legal_name")
+  /// Ramo (pizzaria, marmitaria...). Lista em shared/food-segments.ts; vazio nos cadastros antigos.
+  segment              String?
   cnpj                 String?             @unique
   phone                String?
   email                String?
@@ -46,6 +48,8 @@ model Tenant {
   planId               String?             @map("plan_id") @db.Uuid
   /// Início da cobrança da mensalidade. Vazio = cadastro + dias de teste grátis (PlatformSettings.trialDays).
   billingStartsAt      DateTime?           @map("billing_starts_at")
+  /// Por onde o cliente disse, no fechamento da venda, que quer receber online: asaas | mercadopago (vazio = não perguntado).
+  preferredPaymentProvider String?         @map("preferred_payment_provider")
   /// Fim do período já pago à vista (anual). Até aqui a fatura mensal não cobra a mensalidade nem os módulos pagos.
   prepaidUntil         DateTime?           @map("prepaid_until")
   /// Módulos cobertos pelo pagamento à vista (os ligados depois entram na fatura mensal normalmente).
@@ -84,6 +88,10 @@ model Tenant {
   fiadoCharges        FiadoCharge[]
   fiadoPayments       FiadoPayment[]
   courierNotices      CourierNotice[]
+  pointTerminals      PointTerminal[]
+  pointCharges        PointCharge[]
+  stoneAccount        StoneAccount?
+  courierSettlements  CourierSettlement[]
   deliveryCalls       DeliveryCall[]
   customers           Customer[]
   orders              Order[]
@@ -154,6 +162,10 @@ model Plan {
   monthlyCents         Int      @default(0) @map("monthly_cents")
   /// Implantação, em centavos (cobrada no fechamento da venda, não na fatura mensal).
   setupCents           Int      @default(0) @map("setup_cents")
+  /// Plano grátis com limite: pedidos do cardápio digital por mês sem mensalidade. Vazio = plano sem limite.
+  freeOrdersPerMonth   Int?     @map("free_orders_per_month")
+  /// Preço de 1 mês sem limite depois que o grátis acaba, em centavos.
+  overLimitCents       Int      @default(0) @map("over_limit_cents")
   /// Comissão por venda do plano. Vazio = padrão da rede. Taxa própria do restaurante vence as duas.
   commissionBps        Int?     @map("commission_bps")
   commissionFixedCents Int?     @map("commission_fixed_cents")
@@ -367,6 +379,8 @@ model Store {
   profitAssistantPhones String[]        @default([]) @map("profit_assistant_phones")
   /// Robô de pedidos: responde os clientes no WhatsApp da loja (cardápio, horário, entrega, pagamento, sugestão). Desligado por padrão.
   orderBotEnabled       Boolean         @default(false) @map("order_bot_enabled")
+  /// O robô também monta o pedido na conversa e manda o Pix. Só vale com o robô ligado. Desligado por padrão.
+  orderBotCheckout      Boolean         @default(false) @map("order_bot_checkout")
   /// Horário automático (CFG-02): abre e fecha sozinha pelos intervalos abaixo (no fuso da loja); isOpen fica sem efeito.
   hoursEnabled          Boolean         @default(false) @map("hours_enabled")
   /// [{ weekday 0-6, opens "HH:MM", closes "HH:MM" }]; fechar antes de abrir = passa da meia-noite.
@@ -924,7 +938,7 @@ model Order {
   externalId              String?               @map("external_id")
   /// Número do pedido mostrado pelo app (ex.: "#4821" no iFood).
   externalCode            String?               @map("external_code")
-  /// Código de entrega informado pelo app (no lugar dos 4 últimos dígitos do telefone).
+  /// Código de entrega informado pelo app ou sorteado no pedido por telefone (no lugar dos 4 últimos dígitos do telefone).
   deliveryCode            String?               @map("delivery_code")
   /// Pedido agendado: dia e hora em que o cliente quer receber (ou retirar). Vazio = o quanto antes.
   /// Fica em "Agendados" no painel e só entra na cozinha perto da hora (horário − tempo de preparo).
@@ -978,6 +992,7 @@ model Order {
   customerDocument        String?               @map("customer_document")
   counterPayments         CounterPayment[]
   fiadoCharges            FiadoCharge[]
+  courierSettlementItem   CourierSettlementItem?
   fiscalDocuments         FiscalDocument[]
   /// Totem de autoatendimento: de qual totem veio (vazio = não veio do totem), comer aqui ou levar,
   /// a senha de chamada e como o cliente disse que ia pagar no caixa (só aviso).
@@ -1254,6 +1269,11 @@ model PlatformSettings {
   @@map("platform_settings")
 }
 
+enum CommissionInvoiceKind {
+  MONTHLY
+  FREE_LIMIT
+}
+
 enum CommissionInvoiceStatus {
   OPEN
   PAID
@@ -1285,12 +1305,19 @@ model CommissionInvoice {
   invoiceUrl   String?                 @map("invoice_url")
   billingError String?                 @map("billing_error")
   paidAt       DateTime?               @map("paid_at")
+  /// MONTHLY = fechamento do mês; FREE_LIMIT = limite do plano grátis atingido (libera pedidos sem limite).
+  kind         CommissionInvoiceKind   @default(MONTHLY)
+  /// FREE_LIMIT: meses liberados pelo pagamento (1 ou 12 à vista) e a forma da cobrança no Asaas (PIX ou CREDIT_CARD).
+  coverMonths  Int                     @default(0) @map("cover_months")
+  payMethod    String?                 @map("pay_method")
+  /// Trava curta enquanto a cobrança é criada, trocada ou paga no cartão (evita cobrar duas vezes).
+  lockUntil    DateTime?               @map("lock_until")
   createdAt    DateTime                @default(now()) @map("created_at")
   updatedAt    DateTime                @updatedAt @map("updated_at")
   tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   orders       Order[]
 
-  @@unique([tenantId, month])
+  @@unique([tenantId, month, kind])
   @@map("commission_invoices")
 }
 
@@ -1310,6 +1337,15 @@ model PaymentAccount {
   /// Último "split desabilitado" do Asaas: a venda saiu sem a comissão automática. Limpa quando um split passa.
   splitError      String?   @map("split_error")
   splitErrorAt    DateTime? @map("split_error_at")
+  /// Desde quando o gateway recusa o acesso (autorização retirada, vencida ou chave trocada). Limpa no primeiro acesso aceito.
+  accessErrorAt   DateTime? @map("access_error_at")
+  /// Mercado Pago (conectado por autorização do dono): renovação do acesso, conta e chave pública do cartão.
+  refreshTokenEncrypted String?   @map("refresh_token_encrypted")
+  tokenExpiresAt        DateTime? @map("token_expires_at")
+  gatewayUserId         String?   @map("gateway_user_id")
+  publicKey             String?   @map("public_key")
+  /// O Mercado Pago recusou o Pix por falta de chave Pix ou de verificação. Limpa quando um Pix sai.
+  pixBlockedAt          DateTime? @map("pix_blocked_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -1466,6 +1502,9 @@ model WhatsappBotChat {
   phone       String
   lastBotAt   DateTime? @map("last_bot_at")
   pausedUntil DateTime? @map("paused_until")
+  /// Pedido sendo montado na conversa (BotDraft). Some ao fechar, cancelar ou depois de 1 hora parado.
+  draft       Json?
+  draftAt     DateTime? @map("draft_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
   @@id([tenantId, phone])
@@ -1507,6 +1546,8 @@ model Courier {
   /// "Disponível para chamadas" ligado no app (recebe oferta de corrida se estiver livre e no mapa).
   available      Boolean             @default(false)
   availableAt    DateTime?           @map("available_at")
+  /// O acerto do motoboy conta as entregas a partir daqui (as de antes seguem só em Contas a pagar).
+  settleFrom     DateTime            @default(now()) @map("settle_from")
   /// Acesso ao app Restora360 Motoboy (CPF + senha). O mesmo CPF pode trabalhar em várias lojas.
   accountId      String?             @map("account_id") @db.Uuid
   createdAt      DateTime            @default(now()) @map("created_at")
@@ -1518,6 +1559,7 @@ model Courier {
   tips           Tip[]
   noticeReads    CourierNoticeRead[]
   callOffers     DeliveryCallOffer[]
+  settlements    CourierSettlement[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -2676,6 +2718,8 @@ model Lead {
   id             String       @id @default(uuid()) @db.Uuid
   sellerId       String       @map("seller_id") @db.Uuid
   restaurantName String       @map("restaurant_name")
+  /// Ramo (pizzaria, marmitaria...). Vai para o restaurante quando a venda fecha.
+  segment        String?
   contactName    String       @map("contact_name")
   phone          String
   email          String?
@@ -2685,6 +2729,15 @@ model Lead {
   notes          String?
   status         LeadStatus   @default(NEW)
   lostReason     String?      @map("lost_reason")
+  /// Quando entrou em "Em contato" com o vendedor atual (o prazo da carteira conta daqui).
+  contactSince     DateTime?    @map("contact_since")
+  /// Último acompanhamento registrado (códigos em @delivery360/shared, CONTACT_SITUATIONS).
+  contactSituation String?      @map("contact_situation")
+  /// Até quando o decisor pediu para esperar, ou o dia da reunião.
+  contactUntil     DateTime?    @map("contact_until")
+  lastFollowUpAt   DateTime?    @map("last_follow_up_at")
+  /// Última transferência de carteira (pelo admin ou pelo prazo).
+  transferredAt    DateTime?    @map("transferred_at")
   /// Restaurante criado quando a venda fecha.
   tenantId       String?      @unique @map("tenant_id") @db.Uuid
   createdAt      DateTime     @default(now()) @map("created_at")
@@ -2693,9 +2746,39 @@ model Lead {
   tenant         Tenant?      @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   proposals      Proposal[]
   visits         SalesVisit[]
+  events           LeadEvent[]
 
   @@index([sellerId, status])
   @@map("leads")
+}
+
+enum LeadEventKind {
+  /// Acompanhamento registrado pelo vendedor.
+  FOLLOW_UP
+  /// Transferência feita pelo admin.
+  TRANSFER
+  /// Prazo vencido: o sistema passou para outro vendedor.
+  AUTO_TRANSFER
+}
+
+/// Histórico do lead: acompanhamentos e trocas de carteira.
+model LeadEvent {
+  id           String        @id @default(uuid()) @db.Uuid
+  leadId       String        @map("lead_id") @db.Uuid
+  kind         LeadEventKind
+  /// Quem fez. Vazio = sistema.
+  userId       String?       @map("user_id") @db.Uuid
+  situation    String?
+  until        DateTime?
+  note         String?
+  fromSellerId String?       @map("from_seller_id") @db.Uuid
+  toSellerId   String?       @map("to_seller_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+  lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([kind, createdAt])
+  @@map("lead_events")
 }
 
 /// Pacote oferecido. Os preços ficam congelados aqui no momento da proposta (o cadastro de planos pode mudar depois).
@@ -2737,6 +2820,8 @@ model Proposal {
   responsibleEmail     String?           @map("responsible_email")
   responsiblePhone     String?           @map("responsible_phone")
   address              String?
+  /// Por onde o restaurante quer receber as vendas online: asaas | mercadopago. O vendedor pergunta no fechamento.
+  paymentProvider      String?           @map("payment_provider")
   /// Senha que o cliente escolheu para o acesso (hash). Apagada depois que o acesso é criado.
   ownerPasswordHash    String?           @map("owner_password_hash")
   createdAt            DateTime          @default(now()) @map("created_at")
@@ -2852,6 +2937,16 @@ model SalesSettings {
   commissionRuleApproved Boolean  @default(false) @map("commission_rule_approved")
   /// Fuso comercial (metas, virada do mês, dias úteis). Padrão Cuiabá.
   commercialTimezone     String   @default("America/Cuiaba") @map("commercial_timezone")
+  /// Prazo do lead "Em contato" com o vendedor, em horas. Vazio = repasse automático desligado.
+  leadContactHours       Int?      @map("lead_contact_hours")
+  /// Dias além do prazo que o tempo pedido pelo decisor segura o lead (0 = não segura).
+  leadWaitMaxDays        Int       @default(7) @map("lead_wait_max_days")
+  /// Leads decididos em 90 dias para o vendedor concorrer pela conversão.
+  leadMinDecided         Int       @default(5) @map("lead_min_decided")
+  /// Leads "Em contato" que o vendedor pode ter para receber mais (0 = sem limite).
+  leadMaxOpen            Int       @default(20) @map("lead_max_open")
+  /// Quando o repasse foi ligado: o prazo dos leads que já estavam parados conta daqui.
+  leadRuleSince          DateTime? @map("lead_rule_since")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
   @@map("sales_settings")
@@ -3019,6 +3114,98 @@ model PdvPixCharge {
   @@map("pdv_pix_charges")
 }
 
+/// Maquininha ligada ao caixa: Point (Mercado Pago) ou Stone. Na Stone, `terminalId` é o número de série e não há caixa a criar.
+/// Sem `terminalId` = caixa criado, esperando o dono ler o QR da máquina.
+model PointTerminal {
+  id         String        @id @default(uuid()) @db.Uuid
+  tenantId   String        @map("tenant_id") @db.Uuid
+  /// mercadopago ou stone.
+  provider   String        @default("mercadopago")
+  /// Conta do Mercado Pago em que foi criada: trocou a conta da loja, a máquina da conta antiga não vale.
+  accountId  String        @map("account_id")
+  /// Loja e caixa no Mercado Pago (um caixa por máquina).
+  storeId    String?       @map("store_id")
+  posId      String?       @map("pos_id")
+  name       String
+  terminalId String?       @map("terminal_id")
+  createdAt  DateTime      @default(now()) @map("created_at")
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  charges    PointCharge[]
+
+  @@unique([tenantId, terminalId])
+  @@map("point_terminals")
+}
+
+/// Cobrança mandada do PDV para a maquininha (Point ou Stone). Venda presencial: sem comissão da Restora360.
+model PointCharge {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  /// mercadopago ou stone.
+  provider     String         @default("mercadopago")
+  terminalId   String?        @map("terminal_id") @db.Uuid
+  amountCents  Int            @map("amount_cents")
+  /// DEBIT, CREDIT ou PIX. Depois de pago, é o que o cliente usou de fato na máquina.
+  kind         String
+  /// PENDING, PAID, FAILED, CANCELLED, REFUNDING ou REFUNDED.
+  status       String         @default("PENDING")
+  /// Situação crua do Mercado Pago (at_terminal, insufficient_amount...), para explicar na tela.
+  detail       String?
+  /// Número da order no Mercado Pago (a nossa referência lá é o id desta linha).
+  externalId   String?        @unique @map("external_id")
+  cardBrand    String?        @map("card_brand")
+  installments Int?
+  /// Stone: já recebido enquanto o pedido segue aberto na máquina (pagamento em partes).
+  receivedCents Int           @default(0) @map("received_cents")
+  /// Stone: cada passada de cartão é uma cobrança. A primeira fica na linha do pedido; as outras viram linhas filhas.
+  externalChargeId String?    @unique @map("external_charge_id")
+  parentId     String?        @map("parent_id") @db.Uuid
+  /// Para conferir no portal da Stone.
+  nsu          String?
+  authCode     String?        @map("auth_code")
+  /// Stone: quando o pedido saiu da lista da máquina. Vazio com cobrança encerrada = fechar de novo.
+  closedAt     DateTime?      @map("closed_at")
+  /// Chave da tentativa: mandar de novo (resposta perdida, duplo clique) devolve a mesma cobrança.
+  requestKey   String?        @map("request_key")
+  paidAt       DateTime?      @map("paid_at")
+  /// Venda em que a cobrança foi usada (preenchido ao finalizar).
+  orderId      String?        @map("order_id") @db.Uuid
+  createdById  String?        @map("created_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  terminal     PointTerminal? @relation(fields: [terminalId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, createdAt])
+  @@index([parentId])
+  @@index([orderId])
+  @@map("point_charges")
+}
+
+/// Conta Stone da loja (Connect 2.0, API Pagar.me) para a maquininha do PDV. Separada da conta de pagamento online.
+model StoneAccount {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @unique @map("tenant_id") @db.Uuid
+  /// Chave secreta (sk_) cifrada.
+  secretEncrypted  String    @map("secret_encrypted")
+  secretLast4      String    @map("secret_last4")
+  /// Código do estabelecimento na Stone (só para conferência).
+  stoneCode        String?   @map("stone_code")
+  /// DISABLED (padrão), TESTING (em homologação) ou ACTIVE.
+  status           String    @default("DISABLED")
+  /// LIST (o caixa escolhe na lista da máquina) ou DIRECT (abre na tela; precisa estar liberado pela Stone).
+  mode             String    @default("LIST")
+  /// Senha do aviso automático (Basic Auth), cifrada.
+  webhookEncrypted String    @map("webhook_encrypted")
+  lastWebhookAt    DateTime? @map("last_webhook_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("stone_accounts")
+}
+
 /// Avisos da loja para os motoboys (aviso, orientação ou incentivo/bônus). Aparecem no app e no link do motoboy.
 model CourierNotice {
   id           String              @id @default(uuid()) @db.Uuid
@@ -3102,4 +3289,45 @@ model DeliveryCallOffer {
   @@index([callId, round])
   @@index([courierId, response])
   @@map("delivery_call_offers")
+}
+
+/// Acerto do motoboy: dinheiro que ele devolveu, menos entregas e gorjetas, com baixa de uma vez.
+model CourierSettlement {
+  id        String                  @id @default(uuid()) @db.Uuid
+  tenantId  String                  @map("tenant_id") @db.Uuid
+  courierId String                  @map("courier_id") @db.Uuid
+  cashCents Int                     @map("cash_cents")
+  cardCents Int                     @default(0) @map("card_cents")
+  feesCents Int                     @map("fees_cents")
+  tipsCents Int                     @map("tips_cents")
+  /// cash − fees − tips. Positivo: o motoboy entregou à loja. Negativo: a loja pagou ao motoboy.
+  netCents  Int                     @map("net_cents")
+  /// Como a loja pagou a diferença (DINHEIRO ou PIX); vazio quando foi o motoboy que entregou.
+  payout    String?
+  /// Caixa em que o dinheiro entrou; vazio = não havia caixa aberto.
+  sessionId String?                 @map("session_id") @db.Uuid
+  userId    String?                 @map("user_id") @db.Uuid
+  userName  String?                 @map("user_name")
+  createdAt DateTime                @default(now()) @map("created_at")
+  tenant    Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courier   Courier                 @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  items     CourierSettlementItem[]
+
+  @@index([tenantId, createdAt])
+  @@index([courierId])
+  @@map("courier_settlements")
+}
+
+/// Entrega já acertada: cada pedido entra em um acerto só.
+model CourierSettlementItem {
+  id           String            @id @default(uuid()) @db.Uuid
+  settlementId String            @map("settlement_id") @db.Uuid
+  orderId      String            @unique @map("order_id") @db.Uuid
+  cashCents    Int               @map("cash_cents")
+  feeCents     Int               @map("fee_cents")
+  settlement   CourierSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  order        Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([settlementId])
+  @@map("courier_settlement_items")
 }

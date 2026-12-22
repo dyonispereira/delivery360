@@ -1,5 +1,7 @@
 'use client';
 
+import { commissionPitch, type CommissionRate } from '@delivery360/shared';
+
 export interface Pitch {
   pitch: string;
   results: string[];
@@ -10,7 +12,12 @@ export interface Pitch {
  * Painel ao lado do plano escolhido: do que se trata e o que o restaurante ganha,
  * para o vendedor apresentar com o cliente olhando a mesma tela.
  */
-export function PitchPanel({ plan, extras }: { plan: { name: string; pitch?: Pitch } | null; extras: { name: string; pitch?: Pitch }[] }) {
+export function PitchPanel({ plan, extras, commission }: {
+  plan: { name: string; pitch?: Pitch } | null;
+  extras: { name: string; pitch?: Pitch }[];
+  commission: CommissionRate;
+}) {
+  const fee = commissionPitch(commission);
   const main = plan?.pitch?.pitch ? plan : null;
   const mods = extras.filter((m) => m.pitch?.pitch);
   if (!main && mods.length === 0) {
@@ -60,6 +67,10 @@ export function PitchPanel({ plan, extras }: { plan: { name: string; pitch?: Pit
           </ul>
         </div>
       )}
+      <div className="rounded-xl bg-emerald-50 p-2 text-emerald-900 ring-1 ring-emerald-200">
+        <p className="font-semibold">{fee.title}</p>
+        <p>{fee.text}</p>
+      </div>
       {main?.pitch?.hook && (
         <p className="rounded-xl bg-white/80 p-2 text-zinc-700 ring-1 ring-orange-100">
           <span className="font-semibold">Pergunte ao cliente:</span> “{main.pitch.hook}”

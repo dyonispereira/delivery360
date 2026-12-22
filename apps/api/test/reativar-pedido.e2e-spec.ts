@@ -148,4 +148,60 @@ describe('Reativar pedido cancelado por engano e mandar de novo ao motoboy (e2e)
     expect(r.status).toBe(409);
     expect(r.body.message).toMatch(/não está cancelado/);
   });
+  it('pedido por telefone pago em dinheiro no caixa também reativa (não é pago online)', async () => {
+    const res = await staff().post('/cardapio/pdv/telefone/pedidos').send(delivery({ type: 'PICKUP', address: undefined, changeForCents: undefined, requestKey: 'reativa-dinheiro' }));
+    expect(res.status).toBe(201);
+    const id = res.body.orderId;
+    await staff().post(`/cardapio/pdv/telefone/pedidos/${id}/receber`).send({ payments: [{ key: 'CASH', amountCents: 5000 }] }).expect(201);
+    await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+    const r = await owner().post(`/cardapio/orders/${id}/reactivate`);
+    expect(r.status).toBe(200);
+    expect((await prisma.order.findUniqueOrThrow({ where: { id } })).status).not.toBe('CANCELLED');
+  });
+
+  it('pedido pago online (Pix/cartão) continua sem reativar', async () => {
+    const res = await staff().post('/cardapio/pdv/telefone/pedidos').send(delivery({ requestKey: 'reativa-online' }));
+    const id = res.body.orderId;
+    await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+    await prisma.payment.create({ data: { tenantId, orderId: id, provider: 'asaas', method: 'PIX', amountCents: 5700, status: 'PAID' } });
+    const r = await owner().post(`/cardapio/orders/${id}/reactivate`);
+    expect(r.status).toBe(409);
+    expect(r.body.message).toMatch(/online/);
+  });
+
+  it('pontos e cashback devolvidos no cancelamento: valem de novo, e se já foram gastos o pedido não volta', async () => {
+    const sums = async (customerId: string) => [
+      (await prisma.cashbackTransaction.aggregate({ where: { customerId }, _sum: { cents: true } }))._sum.cents,
+      (await prisma.loyaltyTransaction.aggregate({ where: { customerId }, _sum: { points: true } }))._sum.points,
+    ];
+    /** Pedido que usou todo o saldo do cliente (R$ 10 e 50 pontos) e foi cancelado: o saldo voltou. */
+    const cancelled = async (n: number) => {
+      const res = await staff().post('/cardapio/pdv/telefone/pedidos').send(delivery({ requestKey: `reativa-saldo-${n}`, customer: { name: `Saldo ${n}`, phone: `(65) 99444-000${n}` } }));
+      expect(res.status).toBe(201);
+      const id = res.body.orderId as string;
+      const { customerId } = await prisma.order.update({ where: { id }, data: { cashbackUsedCents: 1000, pointsSpent: 50 } });
+      await prisma.cashbackTransaction.createMany({ data: [{ tenantId, customerId, cents: 1000, kind: 'ADJUST' }, { tenantId, customerId, cents: -1000, kind: 'USE', orderId: id }] });
+      await prisma.loyaltyTransaction.createMany({ data: [{ tenantId, customerId, points: 50, kind: 'ADJUST' }, { tenantId, customerId, points: -50, kind: 'REDEEM', orderId: id }] });
+      await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED' }).expect(200);
+      expect(await sums(customerId)).toEqual([1000, 50]);
+      return { id, customerId };
+    };
+
+    const a = await cancelled(1);
+    await owner().post(`/cardapio/orders/${a.id}/reactivate`).expect(200);
+    expect(await sums(a.customerId)).toEqual([0, 0]);
+
+    // Gastou o cashback, ou os pontos, em outro pedido.
+    const b = await cancelled(2);
+    await prisma.cashbackTransaction.create({ data: { tenantId, customerId: b.customerId, cents: -400, kind: 'USE' } });
+    const c = await cancelled(3);
+    await prisma.loyaltyTransaction.create({ data: { tenantId, customerId: c.customerId, points: -10, kind: 'REDEEM' } });
+    for (const [o, what, saldo] of [[b, 'cashback', [600, 50]], [c, 'pontos', [1000, 40]]] as const) {
+      const r = await owner().post(`/cardapio/orders/${o.id}/reactivate`);
+      expect(r.status).toBe(409);
+      expect(r.body.message).toContain(what);
+      expect((await prisma.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('CANCELLED');
+      expect(await sums(o.customerId)).toEqual(saldo);
+    }
+  });
 });

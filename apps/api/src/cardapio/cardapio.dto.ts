@@ -18,8 +18,7 @@ import {
   MaxLength,
   Min,
   MinLength,
-  ValidateNested,
-} from 'class-validator';
+  ValidateNested, ValidateIf } from 'class-validator';
 
 /** Imagem: link completo (https://...) ou arquivo do próprio site (/vitrine/...), como as fotos da loja modelo. */
 const IsImageUrl = (opts?: ValidationOptions) =>
@@ -391,16 +390,22 @@ export class TipDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
+const withToken = (o: { cardToken?: string }) => !!o.cardToken;
+const withoutToken = (o: { cardToken?: string }) => !o.cardToken;
+
 /**
  * Cartão digitado no checkout da loja (checkout transparente). Vai direto para o gateway: nada disto é gravado.
  * As mensagens de erro não repetem o valor enviado.
  */
 export class PayCardDto {
   @IsString() @MinLength(3, { message: 'Informe o nome impresso no cartão.' }) @MaxLength(80) holderName: string;
-  @IsString() @Matches(/^[\d ]{13,23}$/, { message: 'Número do cartão inválido.' }) number: string;
-  @IsString() @Matches(/^(0?[1-9]|1[0-2])$/, { message: 'Mês de validade inválido.' }) expiryMonth: string;
-  @IsString() @Matches(/^(\d{2}|\d{4})$/, { message: 'Ano de validade inválido.' }) expiryYear: string;
-  @IsString() @Matches(/^\d{3,4}$/, { message: 'Código de segurança (CVV) inválido.' }) ccv: string;
+  /** Mercado Pago: o navegador troca o cartão por este token; número, validade e CVV não são enviados. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,100}$/, { message: 'Cartão inválido. Digite de novo.' }) cardToken?: string;
+  @ValidateIf(withToken) @IsString() @Matches(/^[a-z_]{2,30}$/, { message: 'Bandeira do cartão não reconhecida.' }) paymentMethodId?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^[\d ]{13,23}$/, { message: 'Número do cartão inválido.' }) number?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^(0?[1-9]|1[0-2])$/, { message: 'Mês de validade inválido.' }) expiryMonth?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^(\d{2}|\d{4})$/, { message: 'Ano de validade inválido.' }) expiryYear?: string;
+  @ValidateIf(withoutToken) @IsString() @Matches(/^\d{3,4}$/, { message: 'Código de segurança (CVV) inválido.' }) ccv?: string;
   /** CPF/CNPJ do titular do cartão (se vazio, usa o do pedido). */
   @IsOptional() @IsString() @MaxLength(20) document?: string;
   @IsString() @Matches(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: 'Informe um e-mail válido.' }) @MaxLength(120) email: string;
@@ -736,7 +741,8 @@ export class CloseCashDto {
 
 export class PdvPaymentDto {
   @IsIn(['CASH', 'PIX', 'DEBIT', 'CREDIT', 'FIADO']) key: 'CASH' | 'PIX' | 'DEBIT' | 'CREDIT' | 'FIADO';
-  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  /** Zero só na cortesia (desconto de 100%); nas outras vendas a conferência dos pagamentos recusa. */
+  @IsInt() @Min(0) @Max(MAX_CENTS) amountCents: number;
   @IsOptional() @IsInt() @Min(0) @Max(MAX_CENTS) receivedCents?: number;
   @IsOptional() @IsString() @MaxLength(40) label?: string;
 }
@@ -765,6 +771,8 @@ export class PdvSaleDto {
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
   /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+  /** Cobranças pagas na maquininha Point, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pointChargeIds?: string[];
   /** Venda fiada: de quem é a dívida e quando vence (obrigatório se algum pagamento for Fiado). */
   @IsOptional() @ValidateNested() @Type(() => PdvFiadoDto) fiado?: PdvFiadoDto;
 }
@@ -788,8 +796,46 @@ export class PdvPixDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
+/** Caixa da maquininha no Mercado Pago: o endereço só é usado no primeiro (cria a loja). */
+export class PointRegisterDto {
+  @IsString() @MinLength(2, { message: 'Dê um nome ao caixa.' }) @MaxLength(40) name: string;
+  @IsOptional() @IsString() @MaxLength(100) street?: string;
+  @IsOptional() @IsString() @MaxLength(10) number?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @Matches(/^[A-Z]{2}$/, { message: 'Escolha o estado.' }) uf?: string;
+  /** Link do Google Maps ou coordenadas da loja (dispensado se a loja já tem o ponto no mapa). */
+  @IsOptional() @IsString() @MaxLength(1000) location?: string;
+}
+
+export class PointLinkDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{3,80}$/, { message: 'Maquininha inválida.' }) terminalId: string;
+}
+
+export class PointChargeDto {
+  @IsUUID('4') machineId: string;
+  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  @IsIn(['DEBIT', 'CREDIT']) kind: 'DEBIT' | 'CREDIT';
+  /** Mandar de novo com a mesma chave devolve a mesma cobrança. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9-]{16,80}$/) requestKey?: string;
+}
+
+/** Conta Stone da loja (Connect). A chave só é enviada para trocar; nunca volta para a tela. */
+export class StoneSettingsDto {
+  @IsOptional() @Matches(/^\s*sk_[A-Za-z0-9_]{8,200}\s*$/, { message: 'A chave secreta da Stone começa com sk_. Confira se copiou a chave certa.' }) secretKey?: string;
+  @IsOptional() @Matches(/^\s*\d{0,20}\s*$/, { message: 'O StoneCode tem só números.' }) stoneCode?: string;
+  @IsOptional() @IsIn(['LIST', 'DIRECT']) mode?: 'LIST' | 'DIRECT';
+  @IsOptional() @IsIn(['DISABLED', 'TESTING', 'ACTIVE']) status?: 'DISABLED' | 'TESTING' | 'ACTIVE';
+}
+
+export class StoneMachineDto {
+  @IsString() @MinLength(2, { message: 'Dê um nome à maquininha.' }) @MaxLength(40) name: string;
+  @IsString() @Matches(/^\s*[A-Za-z0-9-]{5,40}\s*$/, { message: 'Número de série inválido. Ele fica na etiqueta atrás da maquininha.' }) serial: string;
+}
+
 export class CancelSaleDto {
   @IsString() @MinLength(15, { message: 'Explique o motivo com pelo menos 15 letras (vai para a SEFAZ se tiver nota).' }) @MaxLength(255) reason: string;
+  /** Devolver também, no cartão, o que foi pago na maquininha Point. */
+  @IsOptional() @IsBoolean() refundCard?: boolean;
 }
 
 export class EmitNfceDto {
@@ -853,6 +899,8 @@ export class TotemPayDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
   /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+  /** Cobranças pagas na maquininha Point, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pointChargeIds?: string[];
 }
 
 // ---------- Pedido por telefone no PDV (retirada ou entrega) ----------

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { FreePlanService } from '../comissao/free-plan.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { cleanExceptions, cleanIntervals, closeNowUntil, openState } from './opening-hours';
 import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, sameCity, storeTimezone, usesDistance, type CostItem } from '@delivery360/shared';
@@ -56,6 +57,7 @@ export class CatalogService {
     private readonly prisma: PrismaService,
     private readonly preps: PrepsService,
     private readonly audit: AuditService,
+    private readonly freePlan: FreePlanService,
   ) {}
 
   // ---------- Loja ----------
@@ -93,6 +95,7 @@ export class CatalogService {
         opensAt: hours.opensAt,
         canSchedule: scheduleSlots(store, now).length > 0,
         timezone: storeTimezone(store),
+        freeLimit: await this.freePlan.isBlocked(tenantId),
       }),
     };
   }

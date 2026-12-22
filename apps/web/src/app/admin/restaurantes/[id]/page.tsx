@@ -17,6 +17,7 @@ import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner, Toggle } from '@/c
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { CouponsEditor } from '@/app/app/cardapio/coupons-editor';
+import { SegmentField } from '@/components/segment-field';
 import { UserStoresEditor } from './user-stores-editor';
 import { PaymentAccount } from '@/app/app/cardapio/payment-account';
 
@@ -40,6 +41,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [segment, setSegment] = useState<string | null>(null);
   const [linkingUserId, setLinkingUserId] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
@@ -93,8 +95,21 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
         <div>
           <h1 className="text-xl font-semibold">{tenant.name}</h1>
           <p className="text-sm text-zinc-500">
-            {[tenant.legalName, tenant.cnpj && `CNPJ ${tenant.cnpj}`, tenant.phone, tenant.email].filter(Boolean).join(' · ') || 'Sem dados cadastrais'}
+            {[tenant.segment, tenant.legalName, tenant.cnpj && `CNPJ ${tenant.cnpj}`, tenant.phone, tenant.email].filter(Boolean).join(' · ') || 'Sem dados cadastrais'}
           </p>
+          {segment === null ? (
+            <button className="text-sm underline" onClick={() => setSegment(tenant.segment ?? '')}>{tenant.segment ? 'Trocar ramo' : 'Informar ramo'}</button>
+          ) : (
+            <div className="mt-2 flex flex-wrap items-start gap-2">
+              <div className="w-72"><SegmentField id="ramo" value={segment} onChange={setSegment} /></div>
+              <button className="btn-primary" disabled={busy} onClick={() => run(async () => {
+                const saved = await api<TenantDetail>(`/admin/tenants/${id}`, { method: 'PATCH', body: { segment } });
+                setSegment(null);
+                return saved;
+              })}>{busy ? 'Salvando...' : 'Salvar ramo'}</button>
+              <button className="btn-ghost" disabled={busy} onClick={() => setSegment(null)}>Cancelar</button>
+            </div>
+          )}
         </div>
         <Badge tone={STATUS_TONE[tenant.status]}>{STATUS_LABEL[tenant.status]}</Badge>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -226,9 +241,9 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
       {tenant.modules.some((m) => m.code === 'cardapio' && m.active) && (
         <section id="asaas" className="space-y-3">
           <div>
-            <h2 className="text-lg font-semibold">Conta Asaas do restaurante</h2>
+            <h2 className="text-lg font-semibold">Conta de pagamento do restaurante</h2>
             <p className="text-sm text-zinc-500">
-              A nossa equipe conecta aqui a conta Asaas do restaurante e entrega a loja pronta para receber Pix e cartão. A comissão da Restora360 sai
+              A nossa equipe conecta aqui a conta Asaas ou Mercado Pago do restaurante e entrega a loja pronta para receber Pix e cartão. A comissão da Restora360 sai
               pelo split, com a taxa de Admin → Comissão.
             </p>
           </div>

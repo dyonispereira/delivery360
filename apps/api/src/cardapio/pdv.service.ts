@@ -11,6 +11,7 @@ import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
 import { normalizePhone } from './order-pricing';
 import { refundOrderPoints } from './loyalty.service';
 import { attachPdvPix } from './pdv-pix.service';
+import { attachPointCharges, PdvPointService } from './pdv-point.service';
 
 /**
  * Caixa aberto num dia anterior ao de hoje, no fuso da loja. Só serve de aviso: não trava nada, porque
@@ -42,6 +43,7 @@ export class PdvService {
     private readonly events: EventsService,
     private readonly audit: AuditService,
     private readonly fiscal: FiscalService,
+    private readonly point: PdvPointService,
   ) {}
 
   private async userName(userId: string) {
@@ -75,9 +77,20 @@ export class PdvService {
    * vendendo até alguém fechar (a tela só avisa).
    */
   async lockOpen(tx: Prisma.TransactionClient, tenantId: string) {
+    const session = await this.lockOpenIfAny(tx, tenantId);
+    if (!session) throw new ConflictException('Abra o caixa antes.');
+    return session;
+  }
+
+  /** Como o `lockOpen`, mas devolve null quando não há caixa aberto. */
+  async lockOpenIfAny(tx: Prisma.TransactionClient, tenantId: string) {
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
-    if (!rows.length) throw new ConflictException('Abra o caixa antes.');
-    return tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } });
+    return rows.length ? tx.cashSession.findUniqueOrThrow({ where: { id: rows[0].id } }) : null;
+  }
+
+  /** Quanto dinheiro deveria haver na gaveta agora. */
+  async expectedCash(tx: Prisma.TransactionClient, session: CashSession) {
+    return (await this.summary(tx, session)).expectedCashCents;
   }
 
   /** Sangria (tirar dinheiro da gaveta) ou suprimento (colocar troco). */
@@ -164,7 +177,13 @@ export class PdvService {
   /** Vendas do balcão e pagamentos do salão no período do caixa, por forma de pagamento. */
   private async summary(db: Db, s: CashSession, until = new Date()): Promise<CashSummary> {
     const [pdv, tabPays, movements, cancelled, fiadoPays] = await Promise.all([
-      db.counterPayment.findMany({ where: { sessionId: s.id, order: { status: { not: 'CANCELLED' } } }, select: { orderId: true, method: true, cardKind: true, amountCents: true, changeCents: true } }),
+      // Venda de balcão cancelada: o dinheiro volta na hora, sai do caixa. Pedido por telefone recebido e depois
+      // cancelado continua na gaveta: a devolução ao cliente fica como conta a pagar (2.5), senão contaria duas vezes.
+      // Fiado de pedido cancelado não é mais "a receber".
+      db.counterPayment.findMany({
+        where: { sessionId: s.id, NOT: { AND: [{ order: { status: 'CANCELLED' } }, { OR: [{ order: { type: 'COUNTER' } }, { method: 'FIADO' }] }] } },
+        select: { orderId: true, method: true, cardKind: true, amountCents: true, changeCents: true },
+      }),
       db.tabPayment.findMany({ where: { tenantId: s.tenantId, createdAt: { gte: s.openedAt, lte: s.closedAt ?? until } }, select: { method: true, amountCents: true } }),
       db.cashMovement.findMany({ where: { sessionId: s.id }, select: { kind: true, amountCents: true } }),
       db.order.count({ where: { tenantId: s.tenantId, type: 'COUNTER', status: 'CANCELLED', counterPayments: { some: { sessionId: s.id } } } }),
@@ -231,6 +250,7 @@ export class PdvService {
     const discountCents = dto.discountCents ?? 0;
     if (discountCents > priced.subtotalCents) throw new BadRequestException('O desconto passa do valor dos itens.');
     const totalCents = priced.subtotalCents - discountCents;
+    if (totalCents === 0 && dto.receipt === 'NFCE') throw new BadRequestException('Venda sem valor (cortesia) não tem NFC-e. Use o cupom não fiscal.');
     let settled;
     try {
       settled = settlePayments(totalCents, dto.payments);
@@ -334,6 +354,7 @@ export class PdvService {
         }
       }
       await attachPdvPix(tx, tenantId, created.id, dto.pixChargeIds ?? [], settled.filter((p) => p.key === 'PIX').reduce((s, p) => s + p.amountCents, 0));
+      await attachPointCharges(tx, tenantId, created.id, dto.pointChargeIds ?? [], settled);
       await this.orders.publishReceived(tx, created.id, tenantId, totalCents, main);
       await this.events.publish(tenantId, 'pdv.venda_paga', { orderId: created.id }, tx);
       if (!dto.kitchen) await this.events.publish(tenantId, 'pedido.status', { orderId: created.id, from: 'PAID', to: 'COMPLETED', totalCents }, tx);
@@ -382,6 +403,8 @@ export class PdvService {
       take: 200,
       include: { counterPayments: true, fiscalDocuments: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
+    const machine = await this.prisma.pointCharge.groupBy({ by: ['orderId', 'provider'], where: { tenantId, status: 'PAID', orderId: { in: orders.map((o) => o.id) } }, _sum: { amountCents: true } });
+    const centsBy = (orderId: string, stone: boolean) => machine.filter((m) => m.orderId === orderId && (m.provider === 'stone') === stone).reduce((s, m) => s + (m._sum.amountCents ?? 0), 0);
     return orders.map((o) => ({
       id: o.id,
       number: o.number,
@@ -392,6 +415,8 @@ export class PdvService {
       payments: o.counterPayments.map((p) => `${pdvPayLabel(p.method, p.cardKind)}${p.label ? ` (${p.label})` : ''}`).join(' + '),
       receipt: o.fiscalDocuments[0] && o.fiscalDocuments[0].status !== 'REJECTED' ? 'NFCE' : 'NAO_FISCAL',
       fiscalStatus: o.fiscalDocuments[0]?.status ?? null,
+      machineCents: centsBy(o.id, false),
+      stoneCents: centsBy(o.id, true),
     }));
   }
 
@@ -399,7 +424,7 @@ export class PdvService {
    * Cancela a venda de balcão (o dinheiro volta ao cliente na hora): cancela a NFC-e se tiver
    * (até 30 min), tira a venda do caixa e do financeiro.
    */
-  async cancelSale(tenantId: string, userId: string, orderId: string, reason: string) {
+  async cancelSale(tenantId: string, userId: string, orderId: string, reason: string, refundCard = false) {
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId, type: 'COUNTER' } });
     if (!order) throw new NotFoundException('Venda não encontrada.');
     if (order.status === 'CANCELLED') throw new ConflictException('Esta venda já foi cancelada.');
@@ -407,9 +432,15 @@ export class PdvService {
     if (await this.prisma.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) {
       throw new ConflictException('Este fiado já tem pagamento recebido. Não dá para cancelar a venda.');
     }
+    // Confere a gaveta antes de mexer na nota: a NFC-e cancelada não volta.
+    await this.prisma.$transaction((tx) => this.oldCashRefund(tx, tenantId, order));
     // A nota primeiro: se a SEFAZ não deixar (passou de 30 min), a venda continua de pé.
     await this.fiscal.cancel(tenantId, userId, orderId, reason);
+    // Depois o cartão: se o Mercado Pago não devolver, a venda continua e o gerente tenta de novo.
+    if (refundCard) await this.point.refundOrder(tenantId, userId, orderId);
+    const name = await this.userName(userId);
     await this.prisma.$transaction(async (tx) => {
+      const refund = await this.oldCashRefund(tx, tenantId, order);
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: 'CANCELLED' } });
       if (!count) throw new ConflictException('A venda acabou de mudar em outra tela. Confira e tente de novo.');
       await tx.orderStatusHistory.create({ data: { orderId, status: 'CANCELLED', userId, note: reason.trim() } });
@@ -417,9 +448,31 @@ export class PdvService {
       await tx.fiadoCharge.updateMany({ where: { orderId, paidCents: 0, status: 'OPEN' }, data: { status: 'CANCELLED' } });
       if (await tx.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) throw new ConflictException('Este fiado acabou de receber um pagamento. Não dá para cancelar a venda.');
       await this.events.publish(tenantId, 'pedido.cancelado', { orderId, from: order.status, to: 'CANCELLED', totalCents: order.totalCents }, tx);
+      if (refund) {
+        await tx.cashMovement.create({
+          data: { tenantId, sessionId: refund.sessionId, kind: 'SANGRIA', amountCents: refund.cents, reason: `Devolução da venda #${order.number} (de um caixa já fechado)`, userId, userName: name },
+        });
+      }
       await refundOrderPoints(tx, orderId);
       await this.audit.log({ tenantId, userId, action: 'pdv.cancel', entity: 'order', entityId: orderId, before: { status: order.status }, after: { reason } }, tx);
     });
     return { ok: true };
+  }
+
+  /**
+   * Venda em dinheiro de um caixa que já fechou: o resumo antigo está congelado, então a devolução sai da gaveta
+   * de hoje como sangria. Venda do caixa aberto não precisa (sai sozinha do resumo dele). null = nada a tirar.
+   */
+  private async oldCashRefund(tx: Prisma.TransactionClient, tenantId: string, order: { id: string; number: number }) {
+    const session = await this.lockOpenIfAny(tx, tenantId);
+    if (!session) return null;
+    const { _sum } = await tx.counterPayment.aggregate({ where: { orderId: order.id, method: CASH, sessionId: { not: session.id } }, _sum: { amountCents: true } });
+    const cents = _sum.amountCents ?? 0;
+    if (cents <= 0) return null;
+    const drawer = await this.expectedCash(tx, session);
+    if (cents > drawer) {
+      throw new ConflictException(`A venda #${order.number} foi paga em dinheiro num caixa já fechado, e a gaveta de hoje deveria ter só ${brl(drawer)}. Coloque dinheiro no caixa (suprimento) antes de devolver ${brl(cents)}.`);
+    }
+    return { sessionId: session.id, cents };
   }
 }

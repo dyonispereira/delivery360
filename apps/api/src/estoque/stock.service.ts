@@ -426,11 +426,15 @@ export class StockService implements OnApplicationBootstrap {
       const lines = (p.items as unknown as { itemId: string; qtyMilli: number }[]) ?? [];
       // Parte da compra já foi usada (venda, produção): cancelar deixaria o estoque negativo e tiraria
       // do financeiro um custo que já virou produto. Nesse caso o caminho é a contagem/perda.
-      for (const l of lines) {
-        const item = await tx.stockItem.findUnique({ where: { id: l.itemId }, select: { name: true, unit: true, qtyMilli: true } });
-        if (item && item.qtyMilli < l.qtyMilli) {
+      // O mesmo item pode vir em mais de uma linha: confere a soma, com o item travado.
+      const bought = new Map<string, number>();
+      for (const l of lines) bought.set(l.itemId, (bought.get(l.itemId) ?? 0) + l.qtyMilli);
+      for (const [itemId, qtyMilli] of [...bought].sort(([a], [b]) => a.localeCompare(b))) {
+        await tx.$queryRaw`SELECT id FROM stock_items WHERE id = ${itemId}::uuid FOR UPDATE`;
+        const item = await tx.stockItem.findUnique({ where: { id: itemId }, select: { name: true, unit: true, qtyMilli: true } });
+        if (item && item.qtyMilli < qtyMilli) {
           throw new ConflictException(
-            `Não dá para cancelar: parte do item "${item.name}" desta compra já foi usada (hoje há ${fmtQty(item.qtyMilli, item.unit)} e a compra trouxe ${fmtQty(l.qtyMilli, item.unit)}). ` +
+            `Não dá para cancelar: parte do item "${item.name}" desta compra já foi usada (hoje há ${fmtQty(item.qtyMilli, item.unit)} e a compra trouxe ${fmtQty(qtyMilli, item.unit)}). ` +
               'Corrija pela contagem do estoque ou registre a perda, para o saldo e o custo ficarem certos.',
           );
         }
