@@ -76,6 +76,8 @@ export interface PhoneOrderResult {
   customerPhone?: string;
   /** Entrega: código que o cliente diz ao motoboy. */
   deliveryCode?: string | null;
+  /** Fiado que não entrou na conta do cliente (motivo). */
+  fiadoError?: string | null;
   payment: { status: string; pixCopyPaste: string | null; pixQrImage: string | null; pixCheckoutUrl: string | null; cardForm: boolean } | null;
 }
 
@@ -549,13 +551,18 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
             Pedido #{result.number} registrado · {result.type === 'DELIVERY' ? 'Entrega' : 'Retirada'} · {formatBRL(result.totalCents)}
           </p>
           <p className="text-sm text-zinc-600">
-            {remote ? 'Cobrança gerada: o pedido vai para a cozinha quando o pagamento for confirmado.' : result.type === 'DELIVERY' ? 'Foi para a cozinha. Cobrar na entrega.' : 'Foi para a cozinha. Cobrar na retirada.'}
+            {remote ? 'Cobrança gerada: o pedido vai para a cozinha quando o pagamento for confirmado.' : result.paymentMethod === 'FIADO' ? 'Foi para a cozinha. Não cobrar na entrega: é fiado.' : result.type === 'DELIVERY' ? 'Foi para a cozinha. Cobrar na entrega.' : 'Foi para a cozinha. Cobrar na retirada.'}
           </p>
         </div>
         <button className="text-sm text-zinc-500 underline" onClick={onClose}>
           Fechar
         </button>
       </div>
+      {result.fiadoError && (
+        <p className="rounded-lg bg-amber-100 p-3 text-sm text-amber-900" role="alert">
+          O fiado ainda não entrou na conta do cliente: {result.fiadoError} Lance em <b>Pedidos por telefone</b>.
+        </p>
+      )}
       {result.deliveryCode && (
         <p className="rounded-lg bg-white p-3 text-sm">
           🔑 Diga ao cliente o código de entrega: <b className="text-lg tracking-widest">{result.deliveryCode}</b>. O motoboy vai pedir na porta.
@@ -664,8 +671,8 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
               </div>
               <div className="text-right">
                 <p className="font-semibold">{formatBRL(o.totalCents)}</p>
-                <p className={`text-xs font-semibold ${o.payment.paid ? 'text-emerald-700' : 'text-amber-700'}`}>
-                  {o.paymentMethod === 'FIADO' && o.payment.paid ? 'Fiado · na conta do cliente' : o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
+                <p className={`text-xs font-semibold ${o.payment.paid && !(o.paymentMethod === 'FIADO' && o.canReceive) ? 'text-emerald-700' : 'text-amber-700'}`}>
+                  {o.paymentMethod === 'FIADO' && o.payment.paid ? (o.canReceive ? 'Fiado · falta lançar na conta do cliente' : 'Fiado · na conta do cliente') : o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
                 </p>
               </div>
             </div>
@@ -674,7 +681,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
               <CopyTrackingLink code={o.trackingCode} />
               {o.canReceive && (
                 <button className="btn-primary" onClick={() => setOpen(open === o.id ? null : o.id)}>
-                  Receber {formatBRL(o.totalCents)}
+                  {o.paymentMethod === 'FIADO' ? 'Lançar no fiado ou receber' : `Receber ${formatBRL(o.totalCents)}`}
                 </button>
               )}
               {o.canSwitchToOnSite && <SwitchToOnSite row={o} onDone={load} />}
@@ -703,7 +710,7 @@ function statusLabel(o: PhoneRow) {
 }
 
 function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvailable: boolean; onDone: () => void }) {
-  const [key, setKey] = useState<PdvPayKey>(row.paymentMethod === 'CASH_ON_DELIVERY' ? 'CASH' : 'DEBIT');
+  const [key, setKey] = useState<PdvPayKey>(row.paymentMethod === 'FIADO' ? 'FIADO' : row.paymentMethod === 'CASH_ON_DELIVERY' ? 'CASH' : 'DEBIT');
   const [received, setReceived] = useState(row.changeForCents ? (row.changeForCents / 100).toFixed(2).replace('.', ',') : '');
   const [receipt, setReceipt] = useState<'NAO_FISCAL' | 'NFCE'>('NAO_FISCAL');
   const [fiadoDue, setFiadoDue] = useState('');
