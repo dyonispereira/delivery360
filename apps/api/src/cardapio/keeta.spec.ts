@@ -1,9 +1,28 @@
 import { createHmac } from 'node:crypto';
-import { KeetaApiClient, keetaSign, keetaSignatureBase } from './keeta-api';
+import { KEETA_TIMEOUT_MS, KeetaApiClient, keetaSign, keetaSignatureBase } from './keeta-api';
 import { keetaEventCode, keetaOrderToDto } from './keeta';
 import type { FetchLike } from './ifood-api';
 
 const BRL = (value: number) => ({ value, currency: 'BRL' });
+
+describe('Keeta: tempo limite', () => {
+  it('toda chamada leva tempo limite; Keeta parada vira erro claro em vez de travar a busca', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const fetcher: FetchLike = (_url, init) => {
+      signals.push(init?.signal);
+      // Simula a Keeta sem responder: só termina quando o tempo limite corta.
+      return new Promise((_resolve, reject) => {
+        const err = new Error('The operation was aborted due to timeout');
+        err.name = 'TimeoutError';
+        reject(err);
+      });
+    };
+    const api = new KeetaApiClient({ clientId: 'app', clientSecret: 'sec' }, fetcher);
+    await expect(api.poll(['loja-1'])).rejects.toMatchObject({ status: 504, message: expect.stringContaining('não respondeu') });
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(KEETA_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
+  });
+});
 
 describe('Keeta: assinatura', () => {
   it('monta o texto como nos exemplos da Keeta', () => {

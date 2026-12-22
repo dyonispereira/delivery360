@@ -70,6 +70,9 @@ function explain(status: number, text: string) {
   return `A Keeta respondeu com erro ${status}${detail ? `: ${detail}` : ''}.`;
 }
 
+/** Tempo máximo de uma chamada à Keeta: a busca a cada 30 s não pode ficar presa esperando resposta. */
+export const KEETA_TIMEOUT_MS = 15_000;
+
 export class KeetaApiClient {
   private token?: { value: string; expiresAt: number };
   private readonly baseUrl: string;
@@ -93,7 +96,16 @@ export class KeetaApiClient {
       ...(opts.auth === false ? {} : { Authorization: `Bearer ${await this.accessToken()}` }),
       ...opts.headers,
     };
-    const res = await this.fetcher(`${url}${qs}`, { method, headers, body });
+    let res: Awaited<ReturnType<FetchLike>>;
+    try {
+      res = await this.fetcher(`${url}${qs}`, { method, headers, body, signal: AbortSignal.timeout(KEETA_TIMEOUT_MS) });
+    } catch (e) {
+      const name = (e as Error)?.name;
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        throw new IfoodApiError(`A Keeta não respondeu em ${KEETA_TIMEOUT_MS / 1000} segundos. Tentamos de novo na próxima busca.`, 504);
+      }
+      throw e;
+    }
     const text = await res.text();
     if (!res.ok) throw new IfoodApiError(explain(res.status, text), res.status);
     return { status: res.status, data: text ? (JSON.parse(text) as unknown) : null };
