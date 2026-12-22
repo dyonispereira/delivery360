@@ -196,6 +196,10 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect((await pay({ method: 'PIX', amountCents: 9_000 })).status).toBe(400);
     const wrong = await pay({ method: 'CASH_ON_DELIVERY', amountCents: 100 });
     const wrongId = wrong.body.payments.find((x: { amountCents: number }) => x.amountCents === 100).id;
+    // O garçom (WAITER) não apaga pagamento: só caixa, gerente ou dono.
+    const byWaiter = await as(ids.biaToken).delete(`/cardapio/salao/tabs/${ids.tab}/payments/${wrongId}`);
+    expect(byWaiter.status).toBe(403);
+    expect(byWaiter.body.message).toContain('apagar um pagamento');
     res = await waiter().delete(`/cardapio/salao/tabs/${ids.tab}/payments/${wrongId}`);
     expect(res.body.paidCents).toBe(5_000);
 
@@ -308,7 +312,9 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect(r.tab.lastPaymentAt).toBeTruthy();
 
     // Recebimento externo (maquininha por fora): registra o que falta, não trava com a cozinha ativa e libera a mesa (PR #99).
-    const closed = await as(ids.biaToken).post(`/cardapio/salao/tabs/${tabId}/close`).send({ external: true });
+    // O garçom (WAITER) não fecha como recebimento externo; o funcionário do caixa fecha.
+    expect((await as(ids.biaToken).post(`/cardapio/salao/tabs/${tabId}/close`).send({ external: true })).status).toBe(403);
+    const closed = await waiter().post(`/cardapio/salao/tabs/${tabId}/close`).send({ external: true });
     expect(closed.status).toBe(201);
     expect(closed.body).toMatchObject({ status: 'CLOSED', paidCents: 2_310, remainingCents: 0 });
     expect(closed.body.payments.map((p: { method: string; amountCents: number; label: string | null }) => [p.method, p.amountCents, p.label])).toEqual([

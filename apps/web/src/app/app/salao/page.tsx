@@ -860,6 +860,8 @@ const methodLabel = (m: PaymentMethod) => TAB_PAYMENT_METHODS.find((x) => x.meth
  */
 function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: number; onBack: () => void; onClosed: (total: number) => void }) {
   const { tab, error: loadError, reload } = useTab(table.id);
+  // Garçom não apaga pagamento nem fecha como "Recebimento externo": isso fica com o caixa, o gerente e o dono.
+  const isWaiter = useCurrentTenant().role === 'WAITER';
   const [current, setCurrent] = useState<TabDetail | null>(null);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [amount, setAmount] = useState('');
@@ -1001,7 +1003,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
                   {p.label && <span className="text-zinc-500"> · {p.label}</span>}
                 </span>
                 <b>{formatBRL(p.amountCents)}</b>
-                <button
+                {!isWaiter && <button
                   className="rounded-full px-2 py-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
                   disabled={busy}
                   onClick={() => void call(`/cardapio/salao/tabs/${t.id}/payments/${p.id}`, { method: 'DELETE' })}
@@ -1009,14 +1011,20 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
                   title="Estornar (lançado errado)"
                 >
                   ✕
-                </button>
+                </button>}
               </li>
             ))}
           </ul>
         )}
       </div>
 
-      {remaining > 0 && (
+      {remaining > 0 && isWaiter && (
+        <p className="card mb-4 border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-600">
+          Recebeu fora do sistema (maquininha avulsa)? Peça ao caixa ou ao gerente para concluir esta conta.
+        </p>
+      )}
+
+      {remaining > 0 && !isWaiter && (
         <div className="card mb-4 space-y-2 border-emerald-200 bg-emerald-50 p-4">
           <button className="btn w-full bg-emerald-600 py-4 text-base text-white" disabled={busy} onClick={() => void external()}>
             {busy ? 'Concluindo...' : `Recebimento externo · concluir ${formatBRL(remaining)}`}

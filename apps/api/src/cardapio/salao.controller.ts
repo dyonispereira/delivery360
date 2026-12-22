@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles, WaiterAllowed } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,6 +7,12 @@ import { OrdersService } from './orders.service';
 import { SalaoService } from './salao.service';
 
 const UUID = new ParseUUIDPipe();
+
+/**
+ * Garçom (sem ser da equipe Restora360). Ele lança pedidos e pagamentos, mas não apaga pagamento
+ * nem fecha a conta como "Recebimento externo": sem isso, dava para liberar a mesa sem o dinheiro entrar.
+ */
+const isWaiter = (t: TenantContext, u: AuthUser) => t.role === 'WAITER' && !u.staffRole;
 
 /**
  * Salão (garçom e caixa): qualquer pessoa do restaurante lança pedidos e fecha a conta da mesa.
@@ -151,11 +157,13 @@ export class SalaoController {
 
   @Delete('tabs/:id/payments/:paymentId')
   removePayment(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Param('paymentId', UUID) paymentId: string) {
+    if (isWaiter(t, u)) throw new ForbiddenException('Só o caixa, o gerente ou o dono podem apagar um pagamento.');
     return this.salao.removePayment(t.tenantId, u.id, id, paymentId);
   }
 
   @Post('tabs/:id/close')
   close(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: CloseTabDto) {
+    if (dto.external && isWaiter(t, u)) throw new ForbiddenException('Recebimento externo só pelo caixa, gerente ou dono.');
     return this.salao.closeTab(t.tenantId, u.id, id, dto);
   }
 }
