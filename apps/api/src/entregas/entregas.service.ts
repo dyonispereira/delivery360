@@ -10,6 +10,7 @@ import { isModuleActive } from '../access/access.rules';
 import { dispatchPriority, inRouteOrder, planRoute, readyAt } from './route-order';
 import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } from './delivery-map';
 import { configuredGeocoder } from './address-geocoding';
+import { CourierPushService } from './courier-push.service';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
 import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder, localAt, localDay, storeTimezone } from '@delivery360/shared';
@@ -110,6 +111,7 @@ export class EntregasService {
     private readonly audit: AuditService,
     private readonly events: EventsService,
     private readonly whatsapp: WhatsappService,
+    private readonly push: CourierPushService,
   ) {}
 
   // ---------- Motoboys ----------
@@ -159,6 +161,8 @@ export class EntregasService {
     const after = await this.prisma.courier.update({
       where: { id },
       data: { accessToken: token() } });
+    // O celular que ligou os avisos pelo link antigo para de receber.
+    await this.prisma.courierPushDevice.deleteMany({ where: { courierId: id, sessionId: null } });
     await this.audit.log({ tenantId, userId, action: 'courier.rotate_link', entity: 'courier', entityId: id });
     return after;
   }
@@ -278,11 +282,12 @@ export class EntregasService {
     return { ...batch, courierNotice: await this.sendCourierLink(tenantId, courier, batch.routeOrderIds) };
   }
 
-  /** Manda o link do app ao WhatsApp do motoboy, depois de gravar. Se não sair, a atribuição continua valendo. */
-  private async sendCourierLink(tenantId: string, courier: { name: string; phone: string; accessToken: string }, orderIds: string[]) {
+  /** Avisa no celular (app fechado) e manda o link do app ao WhatsApp do motoboy, depois de gravar. Se não sair, a atribuição continua valendo. */
+  private async sendCourierLink(tenantId: string, courier: { id: string; name: string; phone: string; accessToken: string }, orderIds: string[]) {
     try {
       const orders = await this.prisma.order.findMany({ where: { tenantId, id: { in: orderIds } }, select: { id: true, number: true } });
       const numbers = orderIds.map((id) => orders.find((o) => o.id === id)?.number).filter((n): n is number => n != null);
+      void this.push.assigned(tenantId, courier.id, numbers).catch(() => 0);
       return await this.whatsapp.notifyCourier(tenantId, courier, numbers);
     } catch {
       return 'FAILED' as const;

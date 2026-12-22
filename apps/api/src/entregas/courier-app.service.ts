@@ -263,11 +263,16 @@ export class CourierAppService {
    * Confere a sessão, o vínculo com o CPF e a troca da senha provisória; nunca vai para o celular.
    */
   async courierKey(token: string | undefined, courierId: string, now = new Date()) {
+    return (await this.courierSession(token, courierId, now)).courier.accessToken;
+  }
+
+  /** O motoboy desta loja e a sessão aberta no celular. */
+  async courierSession(token: string | undefined, courierId: string, now = new Date()) {
     const s = await this.session(token, now);
     if (s.account.mustChangePin) throw new ForbiddenException('Troque a senha provisória antes de continuar.');
-    const courier = await this.prisma.courier.findFirst({ where: { id: courierId, accountId: s.accountId }, select: { accessToken: true } });
+    const courier = await this.prisma.courier.findFirst({ where: { id: courierId, accountId: s.accountId }, select: { id: true, phone: true, accessToken: true } });
     if (!courier) throw new NotFoundException('Loja não encontrada no seu acesso.');
-    return courier.accessToken;
+    return { courier, sessionId: s.id };
   }
 
   // ---------- Auxiliares ----------

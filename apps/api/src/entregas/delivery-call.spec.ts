@@ -2,7 +2,7 @@ import { callPhase, CALL_NEAR_MS, CALL_PENDING_MS, gpsDeliveryOrder, nextCallCou
 
 const now = new Date('2026-12-17T20:00:00Z');
 const store = { lat: -15.6, lng: -56.1 };
-const c = (id: string, lat: number, extra: Partial<{ available: boolean; busy: boolean; locationAt: Date }> = {}) => ({
+const c = (id: string, lat: number, extra: Partial<{ available: boolean; busy: boolean; locationAt: Date; push: boolean }> = {}) => ({
   id, active: true, available: true, busy: false, lat, lng: -56.1, locationAt: now, ...extra,
 });
 
@@ -26,6 +26,24 @@ describe('chamada de motoboy (itens 05/06)', () => {
     const old = new Date(now.getTime() - 10 * 60_000);
     const couriers = [c('off', -15.591, { available: false }), c('ocupado', -15.592, { busy: true }), c('velho', -15.593, { locationAt: old }), c('ok', -15.58)];
     expect(nextCallCourier({ ageMs: 0, now, store, couriers, tried: [] })?.courierId).toBe('ok');
+  });
+
+  it('app fechado com avisos ligados: só depois de quem está no mapa, do visto há menos tempo, até 4 h', () => {
+    const ago = (min: number) => new Date(now.getTime() - min * 60_000);
+    const couriers = [
+      c('sem-aviso', -15.591, { locationAt: ago(10) }),
+      c('ha-1h', -15.591, { locationAt: ago(60), push: true }),
+      c('ha-10min', -15.591, { locationAt: ago(10), push: true }),
+      c('ontem', -15.591, { locationAt: ago(5 * 60), push: true }),
+      c('ocupado', -15.591, { locationAt: ago(10), push: true, busy: true }),
+      c('desligou', -15.591, { locationAt: ago(10), push: true, available: false }),
+      c('no-mapa', -15.5),
+    ];
+    const next = (tried: string[]) => nextCallCourier({ ageMs: 0, now, store, couriers, tried });
+    expect(next([])).toMatchObject({ courierId: 'no-mapa', closedApp: false });
+    expect(next(['no-mapa'])).toEqual({ courierId: 'ha-10min', distanceM: null, closedApp: true });
+    expect(next(['no-mapa', 'ha-10min'])?.courierId).toBe('ha-1h');
+    expect(next(['no-mapa', 'ha-10min', 'ha-1h'])).toBeNull();
   });
 
   it('divide o acréscimo entre os pedidos sem perder centavos', () => {

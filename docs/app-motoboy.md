@@ -39,6 +39,18 @@ botão **Mostrar**. Depois de entrar, o app abre direto em **Minhas entregas**. 
   cadeado do Chrome no Android) e o botão **Tentar de novo**.
 - Antes da retirada, o app só confere que o GPS funciona; a posição só vai para o servidor com entrega na rua.
 
+### Avisos com o app fechado
+
+- Em **Minhas entregas**, o motoboy toca em **Ligar avisos** e em **Permitir**. O celular avisa quando chega uma corrida,
+  um pedido atribuído a ele ou um aviso da loja, mesmo com o app fechado. **Testar** manda um aviso na hora.
+- **iPhone:** só funciona com o app instalado na Tela de Início e aberto pelo ícone (iOS 16.4 ou mais novo).
+- A chamada toca primeiro para quem está com o app aberto e o GPS recente. Sem ninguém assim, vai para quem está
+  **Disponível**, com os avisos ligados e abriu o app nas últimas 4 horas. Esse motoboy tem 90 segundos para aceitar.
+- O aviso mostra só valor e bairro, porque aparece na tela bloqueada. Tocar nele abre a corrida no app.
+- **Sair** do app, trocar a senha, gerar link novo ou desativar o motoboy corta os avisos naquele celular.
+- Código: `apps/api/src/entregas/courier-push.service.ts`, `packages/shared/src/courier-push.ts`,
+  `apps/web/src/app/entregador/push-card.tsx` e `apps/web/public/entregador/sw.js`. Não precisa de variável nova.
+
 ## 3. No dia a dia
 
 | Etapa | O que o motoboy vê |

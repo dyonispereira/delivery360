@@ -7,6 +7,7 @@ import { ErrorBox, Spinner } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
 import { CourierScreen, OFFLINE_TEXT, type CourierClient } from '../courier-screen';
 import { InstallCourier } from '../install-courier';
+import { forgetPush } from '../push-card';
 
 interface Link { courierId: string; courierName: string; storeName: string; logoUrl: string | null }
 interface LoginResult { session: string; mustChangePin: boolean; links: Link[] }
@@ -49,7 +50,9 @@ export default function MotoboyAppPage() {
     setSession(s);
     setLinks(r.links);
     if (r.mustChangePin) return setStage({ name: 'change', tempPin });
-    const last = store.get(STORE_KEY);
+    // Tocou no aviso de uma loja: abre direto nela.
+    const last = new URLSearchParams(window.location.search).get('loja') ?? store.get(STORE_KEY);
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
     const pick = r.links.find((l) => l.courierId === last) ?? (r.links.length === 1 ? r.links[0] : null);
     setStage(pick ? { name: 'work', courierId: pick.courierId } : { name: 'choose' });
   }, []);
@@ -80,6 +83,7 @@ export default function MotoboyAppPage() {
   async function logout() {
     const s = session;
     leave();
+    void forgetPush();
     if (s) await call('/logout', s, { method: 'POST' }).catch(() => undefined);
   }
 

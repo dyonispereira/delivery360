@@ -3,6 +3,7 @@ import { courierNoticeMessage, type CourierNoticeAdminView, type CourierNoticeKi
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { WhatsappService } from '../whatsapp/whatsapp.service';
+import { CourierPushService } from './courier-push.service';
 import type { CourierNoticeDto } from './entregas.dto';
 
 type Db = Pick<PrismaService, 'courierNotice' | 'courierNoticeRead'>;
@@ -52,6 +53,7 @@ export class CourierNoticeService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly whatsapp: WhatsappService,
+    private readonly push: CourierPushService,
   ) {}
 
   async list(tenantId: string): Promise<CourierNoticeAdminView[]> {
@@ -98,6 +100,7 @@ export class CourierNoticeService {
       data: { tenantId, kind: dto.kind, title: dto.title.trim(), body: dto.body.trim(), courierId: dto.courierId ?? null, expiresAt, userId, userName: user?.name ?? null },
     });
     await this.audit.log({ tenantId, userId, action: 'courier.notice', entity: 'courier_notice', entityId: notice.id, after: { kind: dto.kind, title: notice.title, courierId: notice.courierId, whatsapp: !!dto.whatsapp } });
+    void this.push.notice(tenantId, couriers.map((c) => c.id), notice.title).catch(() => 0);
     let whatsappSent: number | null = null;
     if (dto.whatsapp && couriers.length) {
       const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { displayName: true } });
