@@ -451,6 +451,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #179 | Patrocínio dos banners da rede por empresas de outros ramos (nunca alimentício; só o admin vende): "Oferecimento" na loja, vistas e toques por loja e relatório pronto para o WhatsApp do patrocinador |
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
 | #181 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
+| #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 
 ---
 

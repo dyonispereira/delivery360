@@ -3,8 +3,11 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import type { LoginResponse, MeResponse, MeTenant } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
-import { activeModuleCodes } from '../access/access.rules';
+import { activeModuleCodes, passwordStamp } from '../access/access.rules';
 import type { JwtPayload } from '../access/access.types';
+
+/** Quanto dura a sessão do app do dono. */
+const OWNER_APP_SESSION = '30d';
 
 const tenantSelect = {
   id: true,
@@ -20,14 +23,17 @@ export class AuthService {
     private readonly jwt: JwtService,
   ) {}
 
-  async login(email: string, password: string): Promise<LoginResponse> {
+  async login(email: string, password: string, app = false): Promise<LoginResponse> {
     const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
     // Mesma mensagem para e-mail e senha errados, para não revelar quem tem conta.
     const ok = user && user.active && (await bcrypt.compare(password, user.passwordHash));
     if (!ok || !user) throw new UnauthorizedException('E-mail ou senha incorretos.');
 
     const payload: JwtPayload = { sub: user.id, staffRole: user.staffRole };
-    const accessToken = await this.jwt.signAsync(payload);
+    // App do dono: sessão longa, presa à senha (trocar a senha derruba o celular). A nossa equipe segue com a sessão curta.
+    const accessToken = app && !user.staffRole
+      ? await this.jwt.signAsync({ ...payload, pw: passwordStamp(user.passwordHash) }, { expiresIn: OWNER_APP_SESSION })
+      : await this.jwt.signAsync(payload);
     return { accessToken, user: await this.me(user.id) };
   }
 
