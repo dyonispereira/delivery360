@@ -1756,7 +1756,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             await this.events.publish(
               tenantId,
               'entrega.concluida',
-              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents + (order.courierBonusCents ?? 0), manual: true },
               tx,
             );
           }

@@ -159,6 +159,34 @@ describe('Chamada de motoboy com aceite e ordem pelo GPS (e2e)', () => {
     await http().post(`/public/courier/${tok.perto}/orders/${ids.a}/deliver`).send({ code: '0001', receiverName: 'Ana Cliente' }).expect(200);
     const ev = await prisma.domainEvent.findFirstOrThrow({ where: { tenantId, type: 'entrega.concluida' } });
     expect(ev.payload).toMatchObject({ courierFeeCents: 1000 });
+    // O "a receber hoje" do app mostra o mesmo valor do financeiro, com o acréscimo.
+    expect((await http().get(`/public/courier/${tok.perto}/history`)).body.today).toMatchObject({ delivered: 1, feeCents: 1000 });
+  });
+
+  it('finalizada pelo painel: o acréscimo também vai para o motoboy; mudar o cadastro não muda o que já foi feito', async () => {
+    const o = await readyOrder('(65) 98888-0021');
+    const c = (await owner().post('/entregas/chamadas').send({ orderIds: [o], bonusCents: 250 }).expect(201)).body;
+    const offer = (await courier('perto').view()).body.callOffer;
+    expect(offer).toMatchObject({ callId: c.id, feeCents: 950 });
+    await courier('perto').accept(offer.offerId).expect(200);
+    await owner().patch(`/cardapio/orders/${o}/status`).send({ status: 'OUT_FOR_DELIVERY' }).expect(200);
+    await owner().patch(`/cardapio/orders/${o}/status`).send({ status: 'COMPLETED' }).expect(200);
+    const evs = await prisma.domainEvent.findMany({ where: { tenantId, type: 'entrega.concluida', payload: { path: ['orderId'], equals: o } } });
+    expect(evs.map((e: { payload: unknown }) => e.payload)).toEqual([expect.objectContaining({ courierId: ids.perto, courierFeeCents: 950, manual: true })]);
+    await owner().patch(`/entregas/couriers/${ids.perto}`).send({ feeCents: 5000 }).expect(200);
+    expect((await http().get(`/public/courier/${tok.perto}/history`)).body.today).toMatchObject({ delivered: 2, feeCents: 1950 });
+    await owner().patch(`/entregas/couriers/${ids.perto}`).send({ feeCents: 700 }).expect(200);
+  });
+
+  it('"hoje" no app é o dia da loja (Mato Grosso), não o do servidor', async () => {
+    await prisma.store.update({ where: { tenantId }, data: { city: 'Cuiabá - MT' } });
+    const { localAt, localDay } = await import('@delivery360/shared');
+    const midnight = localAt(localDay(new Date(), 'America/Cuiaba'), 0, 'America/Cuiaba').getTime();
+    const evs = await prisma.domainEvent.findMany({ where: { tenantId, type: 'entrega.concluida', payload: { path: ['courierId'], equals: ids.perto } }, orderBy: { createdAt: 'asc' } });
+    // Uma entrega ontem às 23:59 e outra hoje às 00:01, no horário da loja.
+    await prisma.domainEvent.update({ where: { id: evs[0].id }, data: { createdAt: new Date(midnight - 60_000) } });
+    await prisma.domainEvent.update({ where: { id: evs[1].id }, data: { createdAt: new Date(midnight + 1_000) } });
+    expect((await http().get(`/public/courier/${tok.perto}/history`)).body.today).toMatchObject({ delivered: 1, feeCents: 950 });
   });
 
   it('desligar "disponível" com a oferta tocando conta como recusa', async () => {
