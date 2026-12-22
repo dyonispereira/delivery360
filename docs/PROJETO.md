@@ -484,6 +484,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 | #218 | Maquininha Mercado Pago Point no PDV: loja, caixa e modo PDV criados pelo painel, débito/crédito na tela da máquina, venda fecha sozinha, devolução ao cancelar (`docs/mercado-pago.md`) |
+| #219 | Maquininha Stone no PDV (Connect 2.0): conta por loja, débito e crédito na máquina, pagamento em partes, conferência do estorno; desligada por padrão, falta homologar com a Stone (`docs/stone.md`) |
 
 ---
 
