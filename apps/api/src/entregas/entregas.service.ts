@@ -289,7 +289,10 @@ export class EntregasService {
     if (order.batch?.courierId === courier.id) return { ok: true, already: true };
     const batch = await this.withBatchNumber(async (tx) => {
       if (order.batchId) await this.unassignInTx(tx, tenantId, userId, orderId, order.batchId, `Trocado para ${courier.name}`);
+      const { courierBonusCents } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { courierBonusCents: true } });
       const created = await this.assignInTx(tx, tenantId, userId, courier, [orderId]);
+      // Troca antes da retirada: é a mesma corrida, então o acréscimo combinado vai para quem assumiu.
+      if (courierBonusCents) await tx.order.update({ where: { id: orderId }, data: { courierBonusCents } });
       await this.audit.log({ tenantId, userId, action: 'batch.reassign', entity: 'order', entityId: orderId, before: { batchId: order.batchId }, after: { batchId: created.id, courierId: courier.id } }, tx);
       return created;
     });
@@ -319,8 +322,9 @@ export class EntregasService {
     // Condicional: se outro lote pegou o pedido no meio do caminho, ninguém fica com dois motoboys.
     const { count } = await tx.order.updateMany({
       where: { tenantId, id: { in: ids }, type: 'DELIVERY', status: { in: DISPATCHABLE }, batchId: null },
-      // Pedido que voltou com ocorrência pode sair de novo: a ocorrência fica só no histórico.
-      data: { batchId: batch.id, deliveryIssue: null, deliveryIssueAt: null, deliveryCodeFails: 0, pickedUpAt: null, pickedUpCourierId: null },
+      // Pedido que voltou com ocorrência pode sair de novo: a ocorrência fica só no histórico. O acréscimo da corrida
+      // anterior também não vale para esta (a chamada com aceite grava o dela logo depois).
+      data: { batchId: batch.id, courierBonusCents: 0, deliveryIssue: null, deliveryIssueAt: null, deliveryCodeFails: 0, pickedUpAt: null, pickedUpCourierId: null },
     });
     if (count !== ids.length) {
       throw new ConflictException('Algum pedido já está com outro motoboy, foi cancelado ou não é de entrega. Atualize a tela.');
