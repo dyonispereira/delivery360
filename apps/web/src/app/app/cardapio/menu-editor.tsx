@@ -379,6 +379,7 @@ function ProductEditor({
   return (
     <SidePanel
       title={isNew ? 'Novo produto' : 'Editar produto'}
+      subtitle={form.name.trim() || product.name}
       onClose={onClose}
       footer={
         canEdit && (
