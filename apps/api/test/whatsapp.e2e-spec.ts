@@ -297,6 +297,22 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     const lent = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId: other } });
     expect(lent.instanceName).toBe(mine.instanceName);
 
+    // Loja de teste com o número emprestado: não manda mensagem para qualquer telefone digitado num pedido.
+    const before = sent().length;
+    expect(await wa.sendStoreText(other, '(11) 97777-1111', 'Seu pedido saiu')).toBe('NO_WHATSAPP');
+    await expect(wa.sendFromStore(other, '5511977771111', 'código 1234')).rejects.toThrow('não consegue mandar');
+    expect(sent().length).toBe(before);
+    // Só para os números de teste liberados.
+    process.env.WHATSAPP_SHARED_TEST_PHONES = '(11) 97777-1111, 11 96666-2222';
+    try {
+      expect(await wa.sendStoreText(other, '(11) 97777-1111', 'Seu pedido saiu')).toBe('SENT');
+      expect(await wa.sendStoreText(other, '(11) 95555-0000', 'Seu pedido saiu')).toBe('NO_WHATSAPP');
+    } finally {
+      delete process.env.WHATSAPP_SHARED_TEST_PHONES;
+    }
+    // A loja dona do número continua mandando para qualquer cliente.
+    expect(await wa.sendStoreText(tenantId, '(11) 95555-0000', 'Seu pedido saiu')).toBe('SENT');
+
     // Desconectar na loja que usa só solta ela; a dona continua conectada no servidor.
     await otherAs('delete', '/cardapio/whatsapp');
     expect(FakeWhatsapp.instances.get(mine.instanceName)).toBe('open');

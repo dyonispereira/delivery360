@@ -14,6 +14,8 @@ export interface TenantContext {
 export interface JwtPayload {
   sub: string;
   staffRole: StaffRole | null;
+  /** Só na sessão longa do app do dono: marca da senha usada no login. Senha trocada = sessão encerrada. */
+  pw?: string;
 }
 
 export const TENANT_HEADER = 'x-tenant-id';

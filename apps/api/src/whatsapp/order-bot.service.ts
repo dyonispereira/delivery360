@@ -1,16 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   ORDER_BOT_AI_DAILY_LIMIT,
+  ORDER_BOT_DRAFT_MINUTES,
   ORDER_BOT_PAUSE_MINUTES,
   PAYMENT_METHOD_LABELS,
   activePromoPrice,
   botFactsText,
   botIntent,
   botReply,
+  maskBotNumbers,
   pickSuggestion,
   profitAiCostMicros,
   storeTimezone,
   unitCost,
+  type BotDraft,
   type BotFacts,
   type CostItem,
 } from '@delivery360/shared';
@@ -18,6 +22,7 @@ import { openState } from '../cardapio/opening-hours';
 import { localDate } from '../gestao/chart';
 import { anthropicAi, type ProfitAi } from '../gestao/profit-assistant.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { OrderBotCheckoutService } from './order-bot-checkout.service';
 
 const SYSTEM = [
   'Você é o atendente automático de um restaurante no WhatsApp. Responda o cliente em português do Brasil simples e simpático,',
@@ -28,21 +33,28 @@ const SYSTEM = [
   'Nunca peça dados de cartão, senha ou documento.',
 ].join(' ');
 
-export type BotOutcome = { reply: string; usedAi: boolean; paused: boolean } | null;
+/** `replies` = mensagens na ordem em que saem (o código do Pix vai sozinho para o cliente copiar). */
+export type BotOutcome = { replies: string[]; usedAi: boolean; paused: boolean } | null;
 
-/** Robô de pedidos no WhatsApp da loja (versão 1). O webhook da Evolution chama `answer` e `humanReplied`. */
+/** Robô de pedidos no WhatsApp da loja . O webhook da Evolution chama `answer` e `humanReplied`. */
 @Injectable()
 export class OrderBotService {
   private readonly log = new Logger('RoboPedidos');
   /** Os testes trocam para não chamar a API de verdade. */
-  ai: ProfitAi | null = process.env.ANTHROPIC_API_KEY ? anthropicAi(300) : null;
+  ai: ProfitAi | null = process.env.ANTHROPIC_API_KEY ? anthropicAi(400) : null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  /** Uma mensagem por vez em cada conversa: o cliente que manda duas seguidas não perde item. */
+  private readonly queue = new Map<string, Promise<unknown>>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly checkout: OrderBotCheckoutService,
+  ) {}
 
   /** Alguém da loja escreveu na conversa: o robô fica quieto nela por um tempo. */
   async humanReplied(tenantId: string, phone: string, now = new Date()) {
     const pausedUntil = new Date(now.getTime() + ORDER_BOT_PAUSE_MINUTES * 60_000);
-    await this.prisma.whatsappBotChat.upsert({ where: { tenantId_phone: { tenantId, phone } }, create: { tenantId, phone, pausedUntil }, update: { pausedUntil } });
+    await this.prisma.whatsappBotChat.upsert({ where: { tenantId_phone: { tenantId, phone } }, create: { tenantId, phone, pausedUntil }, update: { pausedUntil, draft: Prisma.DbNull, draftAt: null } });
   }
 
   async facts(tenantId: string, menuUrl: string, now = new Date()): Promise<BotFacts> {
@@ -89,51 +101,84 @@ export class OrderBotService {
     return Math.max(0, ORDER_BOT_AI_DAILY_LIMIT - used);
   }
 
-  /** Monta a resposta (pronta ou pela IA) e registra o gasto da IA. Não mexe no estado da conversa. */
-  private async compose(tenantId: string, rawText: string, menuUrl: string, now: Date) {
+  /** IA com limite por loja e dia. Registra só o gasto (a mensagem do cliente não fica guardada). null = sem resposta. */
+  private async ask(tenantId: string, system: string, user: string): Promise<string | null> {
+    if (!this.ai || (await this.aiLeft(tenantId)) <= 0) return null;
+    const r = await this.ai(system, user).catch((e: unknown) => {
+      this.log.warn(`IA indisponível: ${e instanceof Error ? e.message : String(e)}`);
+      return null;
+    });
+    if (!r) return null;
+    await this.prisma.profitAssistantQuestion.create({
+      data: { tenantId, source: 'ROBO', question: '-', answer: '-', usedAi: true, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costMicros: profitAiCostMicros(r.inputTokens, r.outputTokens) },
+    });
+    return r.text || null;
+  }
+
+  /** Monta a resposta: pedido na conversa (se a loja ligou), resposta pronta ou IA. Não mexe no estado da conversa. */
+  private async compose(tenantId: string, phone: string | null, rawText: string, menuUrl: string, draft: BotDraft | null, now: Date) {
     const text = rawText.trim().slice(0, 500);
     const intent = botIntent(text);
     const f = await this.facts(tenantId, menuUrl, now);
-    let reply: string;
-    let usage = { usedAi: false, inputTokens: 0, outputTokens: 0 };
-    if (intent) reply = botReply(f, intent);
-    else if (this.ai && (await this.aiLeft(tenantId)) > 0) {
-      const r = await this.ai(SYSTEM, `Informações da loja:\n${botFactsText(f)}\n\nMensagem do cliente: ${text}`).catch((e: unknown) => {
-        this.log.warn(`IA indisponível: ${e instanceof Error ? e.message : String(e)}`);
-        return null;
-      });
-      if (r?.text) {
-        reply = r.text;
-        usage = { usedAi: true, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
-      } else reply = botReply(f, 'cardapio');
-    } else reply = `${botReply(f, 'cardapio')}\nSe preferir, alguém da equipe responde por aqui em instantes.`;
-    // Registra só o gasto (a mensagem do cliente não fica guardada).
-    if (usage.usedAi)
-      await this.prisma.profitAssistantQuestion.create({
-        data: { tenantId, source: 'ROBO', question: '-', answer: '-', ...usage, costMicros: profitAiCostMicros(usage.inputTokens, usage.outputTokens) },
-      });
-    return { reply, usedAi: usage.usedAi, intent };
+    let usedAi = false;
+    const ask = async (system: string, user: string) => {
+      const answer = await this.ask(tenantId, system, user);
+      usedAi ||= !!answer;
+      return answer;
+    };
+    const store = await this.prisma.store.findUniqueOrThrow({ where: { tenantId }, select: { slug: true, orderBotCheckout: true } });
+    if (store.orderBotCheckout && intent !== 'humano') {
+      const out = await this.checkout.handle({ tenantId, slug: store.slug, phone, text, facts: f, draft, ask });
+      if (out) return { ...out, usedAi, intent };
+    }
+    if (intent) return { replies: [botReply(f, intent)], draft: null, usedAi, intent };
+    const answer = await ask(SYSTEM, `Informações da loja:\n${botFactsText(f)}\n\nMensagem do cliente: ${maskBotNumbers(text)}`);
+    const canned = this.ai && (await this.aiLeft(tenantId)) > 0 ? botReply(f, 'cardapio') : `${botReply(f, 'cardapio')}\nSe preferir, alguém da equipe responde por aqui em instantes.`;
+    return { replies: [answer ?? canned], draft: null, usedAi, intent };
   }
 
   /** Resposta para a mensagem do cliente, ou null quando o robô deve ficar quieto (conversa pausada). */
-  async answer(tenantId: string, phone: string, rawText: string, menuUrl: string, now = new Date()): Promise<BotOutcome> {
-    const chat = await this.prisma.whatsappBotChat.findUnique({ where: { tenantId_phone: { tenantId, phone } } });
-    if (chat?.pausedUntil && chat.pausedUntil > now) return null;
-    const { reply, usedAi, intent } = await this.compose(tenantId, rawText, menuUrl, now);
-    const paused = intent === 'humano';
-    const pausedUntil = paused ? new Date(now.getTime() + ORDER_BOT_PAUSE_MINUTES * 60_000) : undefined;
-    await this.prisma.whatsappBotChat.upsert({
-      where: { tenantId_phone: { tenantId, phone } },
-      create: { tenantId, phone, lastBotAt: now, pausedUntil },
-      update: { lastBotAt: now, ...(pausedUntil && { pausedUntil }) },
-    });
-    return { reply, usedAi, paused };
+  answer(tenantId: string, phone: string, rawText: string, menuUrl: string, now = new Date()): Promise<BotOutcome> {
+    return this.inOrder(`${tenantId}:${phone}`, () => this.reply(tenantId, phone, phone, rawText, menuUrl, now));
   }
 
-  /** Teste no painel: o dono escreve como se fosse o cliente e vê a resposta (sem conversa de verdade). */
-  async preview(tenantId: string, text: string, menuUrl: string) {
-    const { reply, usedAi } = await this.compose(tenantId, text, menuUrl, new Date());
-    return { reply, usedAi };
+  /** Teste no painel: o dono escreve como se fosse o cliente. Guarda a conversa de teste, sem criar pedido nem cobrança. */
+  async preview(tenantId: string, userId: string, text: string, menuUrl: string, restart = false) {
+    const key = `teste:${userId}`;
+    if (restart) await this.prisma.whatsappBotChat.deleteMany({ where: { tenantId, phone: key } });
+    const out = await this.inOrder(`${tenantId}:${key}`, () => this.reply(tenantId, key, null, text, menuUrl, new Date()));
+    return { replies: out?.replies ?? [], usedAi: !!out?.usedAi };
+  }
+
+  private async inOrder<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.queue.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
+    this.queue.set(key, run);
+    try {
+      return await run;
+    } finally {
+      if (this.queue.get(key) === run) this.queue.delete(key);
+    }
+  }
+
+  /** `phone` null = teste do painel. */
+  private async reply(tenantId: string, key: string, phone: string | null, rawText: string, menuUrl: string, now: Date): Promise<BotOutcome> {
+    const oldest = new Date(now.getTime() - ORDER_BOT_DRAFT_MINUTES * 60_000);
+    // Pedidos esquecidos da loja somem (guardam nome, endereço e CPF até fechar).
+    await this.prisma.whatsappBotChat.updateMany({ where: { tenantId, draftAt: { lt: oldest } }, data: { draft: Prisma.DbNull, draftAt: null } });
+    const chat = await this.prisma.whatsappBotChat.findUnique({ where: { tenantId_phone: { tenantId, phone: key } } });
+    if (phone && chat?.pausedUntil && chat.pausedUntil > now) return null;
+    const { replies, draft, usedAi, intent } = await this.compose(tenantId, phone, rawText, menuUrl, (chat?.draft as unknown as BotDraft | null) ?? null, now);
+    if (!replies.length) return null;
+    const paused = !!phone && intent === 'humano';
+    const data = {
+      // Hora do fim: gerar o Pix leva alguns segundos e a própria mensagem do robô não pode parecer da equipe.
+      lastBotAt: new Date(Math.max(now.getTime(), Date.now())),
+      draft: draft ? (draft as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+      draftAt: draft ? now : null,
+      ...(paused && { pausedUntil: new Date(now.getTime() + ORDER_BOT_PAUSE_MINUTES * 60_000) }),
+    };
+    await this.prisma.whatsappBotChat.upsert({ where: { tenantId_phone: { tenantId, phone: key } }, create: { tenantId, phone: key, ...data }, update: data });
+    return { replies, usedAi, paused };
   }
 
   async usage(tenantId: string) {

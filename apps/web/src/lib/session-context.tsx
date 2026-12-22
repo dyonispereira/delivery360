@@ -7,7 +7,8 @@ import { api, session } from './api';
 interface SessionState {
   user: MeResponse | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<MeResponse>;
+  /** `app` = entrou pelo app do dono: a sessão dura 30 dias. */
+  login: (email: string, password: string, app?: boolean) => Promise<MeResponse>;
   logout: () => void;
   refresh: () => Promise<void>;
 }
@@ -37,8 +38,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api<LoginResponse>('/auth/login', { method: 'POST', body: { email, password } });
+  const login = useCallback(async (email: string, password: string, app?: boolean) => {
+    const res = await api<LoginResponse>('/auth/login', { method: 'POST', body: { email, password, ...(app ? { app } : {}) } });
     session.setToken(res.accessToken);
     // Usuário de restaurante com um só restaurante já entra nele.
     if (!res.user.staffRole && res.user.tenants.length > 0) session.setTenantId(res.user.tenants[0].id);

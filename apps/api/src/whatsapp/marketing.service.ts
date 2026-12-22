@@ -6,6 +6,7 @@ import { WhatsappService } from './whatsapp.service';
 import { applyConsent, PROMO_SOURCES } from '../cardapio/customer-consent';
 import { promotionAllowed } from '@delivery360/shared';
 import { publicWebUrl, whatsappNumber } from './order-messages';
+import { SHARED_BLOCKED_NOTE, sharedBlocks } from './shared-connection';
 import {
   AUTOMATIONS,
   DAILY_LIMIT,
@@ -400,6 +401,12 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
       // Oferta (campanha, aniversário, cliente sumido): confere a autorização de novo na hora de mandar.
       if ((PROMO_SOURCES as readonly string[]).includes(next.source) && !promotionAllowed(next.customer)) {
         await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: 'Cliente não autorizou ofertas' } });
+        if (next.campaignId) await this.finishCampaign(next.campaignId);
+        continue;
+      }
+      // WhatsApp emprestado de outra loja: oferta não sai para fora dos números de teste.
+      if (await sharedBlocks(this.prisma, account, whatsappNumber(next.phone) ?? next.phone)) {
+        await this.prisma.whatsappOutbox.update({ where: { id: next.id }, data: { status: 'SKIPPED', error: SHARED_BLOCKED_NOTE } });
         if (next.campaignId) await this.finishCampaign(next.campaignId);
         continue;
       }
