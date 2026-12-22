@@ -31,7 +31,7 @@ import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
 import { BirthdayField, ConfirmAfterOrder, ConsentField, PhoneConfirm, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
 import { ErrorBox, Spinner } from '@/components/ui';
-import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
+import { CardFields, cardError, emptyCard, payOrderCard, type CardState } from '@/components/card-form';
 import { setStoreTz, storeTz } from '@/lib/timezone';
 import { tzOffsetMinutes } from '@delivery360/shared';
 
@@ -1377,10 +1377,7 @@ function Checkout({
       if (method === 'CREDIT_CARD' && order.payment?.cardForm) {
         // Checkout transparente: paga o cartão logo depois de criar o pedido, sem sair da loja.
         try {
-          await api<OrderTracking>(`/public/orders/${encodeURIComponent(order.trackingCode)}/pay-card`, {
-            method: 'POST',
-            body: cardPayload(cardData, needsDoc ? doc : undefined),
-          });
+          await payOrderCard(order.trackingCode, cardData, order.payment, needsDoc ? doc : undefined);
         } catch (e) {
           cardFailure = (e as ApiError).message;
         }

@@ -8,6 +8,9 @@ import { open, seal } from './secret-box';
 import { CommissionService, platformWalletId } from './commission.service';
 import { commissionLabel } from '@delivery360/shared';
 import { backgroundJobsEnabled } from '../config/background-jobs';
+import { MercadoPagoClient, MercadoPagoError, type MpPayment, type MpToken } from './mercadopago.client';
+import { MercadoPagoGateway } from './mercadopago-gateway';
+import { authorizeUrl, connectState, mercadoPagoApp, mercadoPagoRedirectUrl, mercadoPagoWebhookUrl, readConnectState } from './mercadopago-connect';
 
 /** Sem chave Pix ativa o Asaas não gera o QR Code: o cliente só veria o link da fatura. */
 export const PIX_KEY_MISSING =
@@ -20,7 +23,7 @@ export const asaasWebhookUrl = (tenantId: string) => {
 };
 
 /**
- * Conta de pagamento de cada restaurante. Hoje: Asaas, com o dinheiro caindo direto na conta do restaurante
+ * Conta de pagamento de cada restaurante: Asaas ou Mercado Pago, com o dinheiro caindo direto na conta do restaurante
  * (a Restora360 não toca no dinheiro). Sem conta conectada, só o Pix de teste (PAYMENTS_FAKE_ENABLED).
  */
 /** A chave guardada é a mesma? Se não der para abrir, trata como outra. */
@@ -31,6 +34,12 @@ const sameKey = (sealed: string, apiKey: string) => {
     return false;
   }
 };
+
+/** O acesso do Mercado Pago vale 180 dias; renova quando faltam menos de 60. */
+const RENEW_BEFORE_MS = 60 * 86_400_000;
+const RENEW_EVERY_MS = 12 * 3_600_000;
+/** Campos só do Mercado Pago, limpos quando a loja troca para o Asaas. */
+const NO_MERCADOPAGO = { refreshTokenEncrypted: null, tokenExpiresAt: null, gatewayUserId: null, publicKey: null };
 
 @Injectable()
 export class PaymentAccountsService implements OnApplicationBootstrap {
@@ -56,35 +65,51 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
   async gatewayFor(tenantId: string): Promise<PaymentGateway | null> {
     const account = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
     if (account) {
+      const { onSplitError, onSplitOk } = this.splitWatch(tenantId, account.provider === 'mercadopago' ? 'Mercado Pago' : 'Asaas', !!account.splitErrorAt);
+      if (account.provider === 'mercadopago') {
+        return new MercadoPagoGateway(new MercadoPagoClient(open(account.apiKeyEncrypted), this.fetchImpl), mercadoPagoWebhookUrl(tenantId), onSplitError, onSplitOk);
+      }
       return new AsaasGateway(
         this.client(open(account.apiKeyEncrypted), account.sandbox),
         platformWalletId(account.sandbox),
-        (msg) => {
-          this.logger.error(`Asaas recusou o split da comissão (loja ${tenantId}); cobrança criada sem comissão: ${msg}`);
-          // Guarda para a equipe e o dono verem na conta Asaas (a venda segue; a comissão vai para a fatura mensal).
-          void this.prisma.paymentAccount
-            .update({ where: { tenantId }, data: { splitError: msg.slice(0, 500), splitErrorAt: new Date() } })
-            .catch(() => undefined);
-        },
-        () => {
-          if (account.splitErrorAt) {
-            void this.prisma.paymentAccount.update({ where: { tenantId }, data: { splitError: null, splitErrorAt: null } }).catch(() => undefined);
-          }
-        },
+        onSplitError,
+        onSplitOk,
       );
     }
     return this.fakeEnabled() ? new FakePaymentGateway() : null;
   }
 
+  /** Comissão recusada pelo gateway: guarda para a equipe e o dono verem (a venda segue; a comissão vai para a fatura mensal). */
+  private splitWatch(tenantId: string, label: string, hadError: boolean) {
+    return {
+      onSplitError: (msg: string) => {
+        this.logger.error(`${label} recusou o split da comissão (loja ${tenantId}); cobrança criada sem comissão: ${msg}`);
+        void this.prisma.paymentAccount
+          .update({ where: { tenantId }, data: { splitError: msg.slice(0, 500), splitErrorAt: new Date() } })
+          .catch(() => undefined);
+      },
+      onSplitOk: () => {
+        if (hadError) void this.prisma.paymentAccount.update({ where: { tenantId }, data: { splitError: null, splitErrorAt: null } }).catch(() => undefined);
+      },
+    };
+  }
+
   async status(tenantId: string) {
-    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
+    const [a, tenant] = await Promise.all([
+      this.prisma.paymentAccount.findUnique({ where: { tenantId } }),
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { preferredPaymentProvider: true } }),
+    ]);
     return {
       connected: !!a,
+      /** O que o cliente escolheu no fechamento da venda (vazio = não perguntado). */
+      preferredProvider: tenant?.preferredPaymentProvider ?? null,
+      /** A aplicação da GestorPec no Mercado Pago está configurada: dá para conectar lojas por ela. */
+      mercadoPagoAvailable: !!mercadoPagoApp() && !!mercadoPagoRedirectUrl(),
       provider: a?.provider ?? null,
       sandbox: a?.sandbox ?? false,
       apiKeyLast4: a?.apiKeyLast4 ?? null,
       accountName: a?.accountName ?? null,
-      webhookActive: !!a?.webhookId,
+      webhookActive: !!a && (a.provider === 'mercadopago' ? !!mercadoPagoWebhookUrl(tenantId) : !!a.webhookId),
       connectedAt: a?.updatedAt ?? null,
       /** Asaas recusou o split na última tentativa: a comissão não sai sozinha até habilitar o split na conta. */
       splitBlocked: a?.splitErrorAt ? { at: a.splitErrorAt, message: a.splitError } : null,
@@ -92,13 +117,13 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
       testPixAvailable: this.fakeEnabled(),
       webhookUrlConfigured: !!asaasWebhookUrl(tenantId),
       /** Comissão da Restora360 por venda online (o Asaas separa na hora). Mostrada ao dono com transparência. */
-      commission: await this.commissionInfo(tenantId, a?.sandbox ?? false),
+      commission: await this.commissionInfo(tenantId, a?.sandbox ?? false, a?.provider),
     };
   }
 
-  private async commissionInfo(tenantId: string, sandbox: boolean) {
+  private async commissionInfo(tenantId: string, sandbox: boolean, provider?: string) {
     const rate = await this.commission.rateFor(tenantId);
-    const active = (rate.bps > 0 || rate.fixedCents > 0) && !!platformWalletId(sandbox);
+    const active = (rate.bps > 0 || rate.fixedCents > 0) && (provider === 'mercadopago' || !!platformWalletId(sandbox));
     return { active, label: commissionLabel(rate) };
   }
 
@@ -128,6 +153,7 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
         webhookId,
         splitError: null,
         splitErrorAt: null,
+        ...NO_MERCADOPAGO,
       };
       await this.prisma.paymentAccount.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
       // Outra conta (ou sandbox x produção): os códigos de cliente da conta antiga não valem na nova.
@@ -142,8 +168,122 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     return this.status(tenantId);
   }
 
+  // ---------- Mercado Pago ----------
+
+  /** O link de autorização só vale para a situação atual da conta: conectou, o link antigo morre. */
+  private async connectVersion(tenantId: string) {
+    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId }, select: { updatedAt: true } });
+    return a ? String(a.updatedAt.getTime()) : 'nova';
+  }
+
+  /** Link em que o dono entra no Mercado Pago dele e autoriza a conexão (24 horas, uma vez). */
+  async mercadoPagoLink(tenantId: string, userId: string) {
+    const app = mercadoPagoApp();
+    const redirect = mercadoPagoRedirectUrl();
+    if (!app || !redirect) throw new BadRequestException('O Mercado Pago ainda não está disponível. Fale com a Restora360.');
+    return { url: authorizeUrl(app.clientId, connectState(tenantId, userId, await this.connectVersion(tenantId)), redirect) };
+  }
+
+  /** Volta da autorização: troca o código pelo acesso e guarda tudo cifrado. Devolve o nome da loja. */
+  async mercadoPagoReturn(state: string | undefined, code: string | undefined) {
+    const app = mercadoPagoApp();
+    const redirectUri = mercadoPagoRedirectUrl();
+    const s = readConnectState(state);
+    if (!app || !redirectUri || !s || !code) throw new BadRequestException('Este link de conexão não vale mais. Peça um novo.');
+    const { tenantId, userId } = s;
+    if (s.version !== (await this.connectVersion(tenantId))) throw new BadRequestException('Este link já foi usado. Peça um novo.');
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true } });
+    if (!tenant) throw new BadRequestException('Este link de conexão não vale mais. Peça um novo.');
+    const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
+    try {
+      const token = await MercadoPagoClient.oauthToken(app, { code, redirectUri, test: app.test }, this.fetchImpl);
+      const me = await new MercadoPagoClient(token.access_token, this.fetchImpl).me();
+      const data = {
+        provider: 'mercadopago',
+        sandbox: app.test,
+        ...this.tokenData(token),
+        accountName: me.company?.brand_name || me.nickname || [me.first_name, me.last_name].filter(Boolean).join(' ') || null,
+        webhookToken: randomBytes(32).toString('base64url'),
+        webhookId: null,
+        splitError: null,
+        splitErrorAt: null,
+      };
+      await this.prisma.paymentAccount.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
+    } catch (e) {
+      if (e instanceof MercadoPagoError) throw new BadRequestException(e.message);
+      throw e;
+    }
+    if (before?.webhookId) await this.dropWebhook(before.apiKeyEncrypted, before.sandbox, before.webhookId);
+    await this.prisma.customer.updateMany({ where: { tenantId, gatewayCustomerId: { not: null } }, data: { gatewayCustomerId: null } });
+    await this.audit.log({ tenantId, userId, action: 'payments.connect', entity: 'payment_account', after: { provider: 'mercadopago', sandbox: app.test } });
+    return tenant.name;
+  }
+
+  private tokenData(t: MpToken) {
+    return {
+      apiKeyEncrypted: seal(t.access_token),
+      apiKeyLast4: t.access_token.slice(-4),
+      refreshTokenEncrypted: t.refresh_token ? seal(t.refresh_token) : null,
+      tokenExpiresAt: new Date(Date.now() + (t.expires_in ?? 15_552_000) * 1000),
+      gatewayUserId: t.user_id != null ? String(t.user_id) : null,
+      publicKey: t.public_key ?? null,
+    };
+  }
+
+  /** Renova os acessos perto de vencer. A renovação só vale uma vez: a linha fica travada para duas instâncias não usarem a mesma. */
+  async renewMercadoPago(now = new Date()) {
+    const app = mercadoPagoApp();
+    if (!app) return 0;
+    const due = await this.prisma.paymentAccount.findMany({
+      where: { provider: 'mercadopago', refreshTokenEncrypted: { not: null }, tokenExpiresAt: { lt: new Date(now.getTime() + RENEW_BEFORE_MS) } },
+      select: { tenantId: true, tokenExpiresAt: true },
+    });
+    let done = 0;
+    for (const { tenantId, tokenExpiresAt } of due) {
+      try {
+        await this.prisma.$transaction(
+          async (tx) => {
+            const locked = await tx.$queryRaw<unknown[]>`SELECT id FROM payment_accounts WHERE tenant_id = ${tenantId}::uuid FOR UPDATE SKIP LOCKED`;
+            if (!locked.length) return;
+            const a = await tx.paymentAccount.findUniqueOrThrow({ where: { tenantId } });
+            if (a.provider !== 'mercadopago' || !a.refreshTokenEncrypted || a.tokenExpiresAt?.getTime() !== tokenExpiresAt?.getTime()) return;
+            const token = await MercadoPagoClient.oauthToken(app, { refreshToken: open(a.refreshTokenEncrypted) }, this.fetchImpl);
+            await tx.paymentAccount.update({ where: { tenantId }, data: this.tokenData(token) });
+            done++;
+          },
+          { timeout: 30_000 },
+        );
+      } catch (e) {
+        this.logger.error(`Não consegui renovar o Mercado Pago da loja ${tenantId} (vence em ${tokenExpiresAt?.toISOString()}): ${(e as Error).message}`);
+      }
+    }
+    return done;
+  }
+
+  /** Busca o pagamento avisado direto na conta da loja: o aviso só diz "olhe este pagamento", quem manda é a consulta. */
+  async mercadoPagoPayment(tenantId: string, id: string): Promise<MpPayment | null> {
+    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
+    if (a?.provider !== 'mercadopago') return null;
+    try {
+      return await new MercadoPagoClient(open(a.apiKeyEncrypted), this.fetchImpl).getPayment(id);
+    } catch (e) {
+      // Pagamento de outra conta (ou aviso falso): ignora. Outros erros sobem, para o Mercado Pago avisar de novo.
+      if (e instanceof MercadoPagoError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  /** Chave pública usada pela página da loja para gerar o token do cartão. */
+  async cardPublicKey(tenantId: string) {
+    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId }, select: { provider: true, publicKey: true } });
+    return a?.provider === 'mercadopago' ? (mercadoPagoApp()?.publicKey ?? a.publicKey) : null;
+  }
+
   onApplicationBootstrap() {
     if (!backgroundJobsEnabled()) return;
+    const renew = () => void this.renewMercadoPago().catch((e) => this.logger.error(e));
+    setTimeout(renew, 60_000).unref();
+    setInterval(renew, RENEW_EVERY_MS).unref();
     // Sem segurar a subida da API.
     setTimeout(() => void this.upgradeWebhooks().catch((e) => this.logger.error(e)), 30_000).unref();
   }

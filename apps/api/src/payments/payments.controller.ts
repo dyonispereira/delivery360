@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Post, Put } from '@nestjs/common';
 import { IsBoolean, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
@@ -25,6 +25,13 @@ export class PaymentsController {
   @Put('account/asaas')
   connect(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: ConnectAsaasDto) {
     return this.accounts.connect(t.tenantId, u.id, dto);
+  }
+
+  /** Link para o dono autorizar a conexão com o Mercado Pago dele. */
+  @TenantRoles('OWNER')
+  @Post('account/mercadopago/link')
+  mercadoPagoLink(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser) {
+    return this.accounts.mercadoPagoLink(t.tenantId, u.id);
   }
 
   @TenantRoles('OWNER')

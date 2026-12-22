@@ -80,7 +80,8 @@ describe('Portal de vendas (e2e)', () => {
     expect(denied.status).toBe(400);
     await as(adminToken).put('/admin/sales/settings').send({ maxDiscountBps: 1000, sellerCommissionBps: 500, proposalValidDays: 7 });
 
-    const prop = await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ planId: plan.id, moduleCodes: [extra.code], discountMonthlyCents: 100, discountSetupCents: 0 });
+    const prop = await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ planId: plan.id, moduleCodes: [extra.code], discountMonthlyCents: 100, discountSetupCents: 0, paymentProvider: 'mercadopago' });
+    expect(prop.body.paymentProvider).toBe('mercadopago');
     expect(prop.status).toBe(201);
     const p = prop.body;
     expect(p.monthlyCents).toBe(plan.monthlyCents + extra.monthlyCents);
@@ -118,7 +119,7 @@ describe('Portal de vendas (e2e)', () => {
 
     const tenants = await prisma.tenant.findMany({ where: { cnpj: customer.cnpj }, include: { modules: true } });
     expect(tenants).toHaveLength(1);
-    expect(tenants[0]).toMatchObject({ status: 'ONBOARDING', planId: plan.id, name: 'Cantina Boa' });
+    expect(tenants[0]).toMatchObject({ status: 'ONBOARDING', planId: plan.id, preferredPaymentProvider: 'mercadopago', name: 'Cantina Boa' });
     expect(tenants[0].billingStartsAt!.getTime()).toBeGreaterThan(Date.now() + 27 * 86_400_000);
     expect(tenants[0].modules.map((m: { moduleCode: string }) => m.moduleCode).sort()).toEqual([...new Set([...plan.modules, extra.code])].sort());
     expect((await as(sellerToken).get(`/sales/leads/${lead.id}`)).body).toMatchObject({ status: 'WON', tenant: { status: 'ONBOARDING' } });

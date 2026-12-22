@@ -75,6 +75,9 @@ describe('Asaas', () => {
       card: { holderName: 'ANA', number: '4539656048392220', expiryMonth: '12', expiryYear: '2035', ccv: '123' },
       holder: { name: 'ANA', email: 'a@b.com', cpfCnpj: '52998224725', postalCode: '01310100', addressNumber: '10', mobilePhone: '11987654321' },
       remoteIp: '200.1.2.3',
+      amountCents: 5000,
+      description: 'Pedido #1',
+      platformFeeCents: 0,
     };
     let reply: [number, unknown] = [200, { id: 'pay_c', status: 'CONFIRMED', value: 50, netValue: 48.02, billingType: 'CREDIT_CARD' }];
     const asaas = fakeAsaas({

@@ -226,9 +226,9 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
       {tenant.modules.some((m) => m.code === 'cardapio' && m.active) && (
         <section id="asaas" className="space-y-3">
           <div>
-            <h2 className="text-lg font-semibold">Conta Asaas do restaurante</h2>
+            <h2 className="text-lg font-semibold">Conta de pagamento do restaurante</h2>
             <p className="text-sm text-zinc-500">
-              A nossa equipe conecta aqui a conta Asaas do restaurante e entrega a loja pronta para receber Pix e cartão. A comissão da Restora360 sai
+              A nossa equipe conecta aqui a conta Asaas ou Mercado Pago do restaurante e entrega a loja pronta para receber Pix e cartão. A comissão da Restora360 sai
               pelo split, com a taxa de Admin → Comissão.
             </p>
           </div>
