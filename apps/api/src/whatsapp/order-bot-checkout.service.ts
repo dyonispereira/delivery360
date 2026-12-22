@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   ORDER_BOT_MAX_OPEN_PIX,
   addBotItem,
+  askedBotProducts,
   botAddressText,
   botCartLines,
   botIntent,
@@ -63,6 +64,8 @@ export interface CheckoutOutput {
 
 const AI_MENU_LIMIT = 150;
 const LIST_LIMIT = 30;
+/** Produtos mostrados numa lista. Os outros o cliente pede pelo nome. */
+const SHOW_LIMIT = 12;
 const HOUR_MS = 3_600_000;
 
 const AI_SYSTEM = [
@@ -70,7 +73,7 @@ const AI_SYSTEM = [
   'Responda só com um JSON, sem mais nada:',
   '{"itens":[{"n":1,"q":2,"extras":["bacon"],"obs":"sem cebola"}],"tipo":"entrega","nao_achei":["..."],"resposta":""}.',
   '"itens": só o que o cliente pediu agora, com "n" igual ao número da lista do cardápio e "q" a quantidade; "extras" são tamanho, sabor ou adicionais citados; "obs" são pedidos como "sem cebola".',
-  'Corrija erros de digitação. Se houver mais de um produto possível, não escolha: ponha em "nao_achei". O que não está na lista também vai em "nao_achei".',
+  'Pizza meio a meio vai em "nao_achei". Corrija erros de digitação. Se houver mais de um produto possível, não escolha: ponha em "nao_achei". O que não está na lista também vai em "nao_achei".',
   '"tipo": "entrega", "retirada" ou "". Pergunta não é pedido: deixe "itens" vazio e responda em "resposta", em português simples, até 4 linhas curtas, só com as informações enviadas.',
   'Não invente pratos, preços, promoções, prazos nem taxas. Se não souber, diga que a equipe responde em instantes. Nunca peça cartão, senha ou documento.',
 ].join(' ');
@@ -221,11 +224,12 @@ const trackingLink = (code: string) => `${publicWebUrl() ?? 'https://app.restora
 /** Só o que dá para pedir agora: produto disponível e com opções suficientes nas escolhas obrigatórias. */
 function botMenu(menu: PublicMenu): BotMenuProduct[] {
   return menu.categories
-    .flatMap((c) => c.products)
+    .flatMap((c) => c.products.map((p) => ({ ...p, category: c.name })))
     .filter((p) => p.available)
     .map((p) => ({
       id: p.id,
       name: (p as typeof p & { name: string }).name,
+      category: p.category,
       priceCents: p.priceCents,
       optionGroups: p.optionGroups.map((g) => ({ id: g.id, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, options: g.options.filter((o) => o.available).map((o) => ({ id: o.id, name: o.name, priceCents: o.priceCents })) })),
     }))
@@ -270,6 +274,10 @@ class Conversation {
       this.notes.push(botReply(this.input.facts, intent));
       return this.next();
     }
+    if (intent === 'saudacao') {
+      this.notes.push('Oi! Vamos continuar seu pedido (ou escreva *cancelar* para começar de novo).');
+      return this.next();
+    }
     // Mudar de ideia vale em qualquer etapa.
     const t = botPlain(this.text);
     if (/^(?:mudar|trocar|alterar|corrigir) (?:o )?endereco$|^outro endereco$/.test(t) && this.d.type === 'DELIVERY') {
@@ -283,7 +291,12 @@ class Conversation {
       this.readType(t);
       return this.next();
     }
-    if (!['QUAL', 'OPCAO', 'ENDERECO'].includes(step)) {
+    const wholeOrder = () => {
+      const p = parseBotOrder(this.text, this.products);
+      return looksLikeBotOrder(this.text) && p.items.length > 0 && !p.missing.length;
+    };
+    // No endereço, só conta como item o que bate inteiro com o cardápio ("mais um guaraná").
+    if (!['QUAL', 'OPCAO'].includes(step) && (step !== 'ENDERECO' || wholeOrder())) {
       const cut = removeBotItem(this.text, this.d.items, this.products);
       if (cut) {
         this.d.items = cut.items;
@@ -292,7 +305,10 @@ class Conversation {
         return this.next();
       }
       if (step !== 'MAIS' && looksLikeBotOrder(this.text)) {
-        await this.readItems();
+        const before = JSON.stringify(this.d.items);
+        const answer = await this.readItems();
+        if (answer) this.notes.push(answer);
+        if (step !== 'CONFIRMAR' && JSON.stringify(this.d.items) !== before) this.notes.push(`📝 *Seu pedido até agora:*\n${botCartLines(this.d.items, this.products)}`);
         return this.next();
       }
     }
@@ -316,6 +332,8 @@ class Conversation {
         draft: this.d,
       };
     }
+    const price = this.priceAnswer();
+    if (price) return { replies: [`${price}\nPara pedir, me diga o item e a quantidade.`], draft: this.d };
     const answer = await this.readItems(parsed);
     if (this.d.items.length || this.d.choices.length) return this.next();
     // Ninguém entendeu item nenhum: resposta da IA ou, sem ela, as respostas de sempre.
@@ -349,6 +367,13 @@ class Conversation {
     }
     this.take(parsed.items, parsed.missing, parsed.type);
     return null;
+  }
+
+  /** "Quanto custa a portuguesa?": responde com o preço do cardápio, sem IA. */
+  private priceAnswer(): string | null {
+    const list = askedBotProducts(this.text, this.products).map((id) => this.products.find((p) => p.id === id)!);
+    if (!list.length) return null;
+    return [...list.slice(0, SHOW_LIMIT).map((p) => `• ${p.name}: *${formatBRL(p.priceCents)}*`), list.length > SHOW_LIMIT && `E mais ${list.length - SHOW_LIMIT} no cardápio: ${this.input.facts.menuUrl}`].filter(Boolean).join('\n');
   }
 
   private take(items: BotParsedItem[], missing: string[], type: BotDraft['type']) {
@@ -421,7 +446,7 @@ class Conversation {
           d.choices.shift();
           this.put(c, c.productIds[pick[0]]);
         } else if (isBotNo(text) || /^nenhum/.test(botPlain(text))) d.choices.shift();
-        else this.notes.push('Não entendi. Responda só com o número.');
+        else this.notes.push('Não entendi. Responda só com o número (ou *cancelar* para começar de novo).');
         break;
       }
       case 'OPCAO': {
@@ -431,7 +456,7 @@ class Conversation {
           const ids = m.group.options.map((o) => o.id);
           const item = d.items[m.index];
           d.items[m.index] = { ...item, optionIds: [...item.optionIds.filter((o) => !ids.includes(o)), ...pick.map((i) => ids[i])] };
-        } else this.notes.push(m.group.minSelect > 1 ? `Preciso de ${m.group.minSelect} opções, por exemplo: *1 e 2*.` : 'Não entendi. Responda só com o número.');
+        } else this.notes.push(m.group.minSelect > 1 ? `Preciso de ${m.group.minSelect} opções, por exemplo: *1 e 2*.` : 'Não entendi. Responda só com o número (ou *cancelar* para começar de novo).');
         break;
       }
       case 'MAIS': {
@@ -461,7 +486,7 @@ class Conversation {
           }
           break;
         }
-        const answer = await this.readItems();
+        const answer = this.priceAnswer() ?? (await this.readItems());
         if (answer) this.notes.push(answer);
         break;
       }
@@ -478,7 +503,7 @@ class Conversation {
         const pick = pickBotOptions(text, zones.map((z) => z.name));
         if (pick) this.useZone(zones[pick[0]]);
         else if (isBotNo(text) || /^nenhum/.test(botPlain(text))) d.zoneChoices = [];
-        else this.notes.push('Não entendi. Responda só com o número.');
+        else this.notes.push('Não entendi. Responda só com o número (ou *cancelar* para começar de novo).');
         break;
       }
       case 'NUMERO': {
@@ -538,7 +563,9 @@ class Conversation {
       if (!a.street) this.notes.push('Recebi sua localização 📍');
     } else if (step === 'ENDERECO' || /\D\d/.test(this.text.trim())) {
       const read = parseBotAddress(this.text);
-      if (!read.street) {
+      // "pode fechar" não é rua: precisa ter número, vírgula ou o tipo da rua.
+      const looksLike = /[\d,\n]|\b(?:rua|av|avenida|travessa|alameda|rodovia|estrada|quadra|praca|beco|condominio|chacara|sitio)\b/.test(`${this.text.replace(/[^\d,\n]/g, '')} ${botPlain(this.text)}`);
+      if (!read.street || !looksLike) {
         this.notes.push('Não consegui ler o endereço.');
         return;
       }
@@ -590,12 +617,12 @@ class Conversation {
       case 'QUAL': {
         const c = d.choices[0];
         const list = c.productIds.map((id) => this.products.find((p) => p.id === id)!);
-        return say(`Qual destes você quer${c.quantity > 1 ? ` (${c.quantity} unidades)` : ''}? Responda com o número:`, botNumbered(list.map((p) => `${p.name}: ${formatBRL(p.priceCents)}`)));
+        return say(`Qual destes você quer${c.quantity > 1 ? ` (${c.quantity} unidades)` : ''}? Responda com o número${list.length > SHOW_LIMIT ? ' ou com o nome' : ''}:`, botNumbered(list.slice(0, SHOW_LIMIT).map((p) => `${p.name}: ${formatBRL(p.priceCents)}`)), list.length > SHOW_LIMIT && `Todas as opções com foto: ${this.input.facts.menuUrl}`);
       }
       case 'OPCAO': {
         const m = missingBotGroup(d.items, this.products)!;
         const max = m.group.maxSelect > 1 ? ` (de ${m.group.minSelect} a ${m.group.maxSelect})` : '';
-        return say(`*${m.product.name}*: escolha ${m.group.name}${max}:`, botNumbered(m.group.options.map((o) => (o.priceCents ? `${o.name}: + ${formatBRL(o.priceCents)}` : o.name))));
+        return say(`*${m.product.name}*: ${/^escolh/i.test(m.group.name) ? '' : 'escolha '}${m.group.name}${max}:`, botNumbered(m.group.options.map((o) => (o.priceCents ? `${o.name}: + ${formatBRL(o.priceCents)}` : o.name))));
       }
       case 'MAIS': {
         if (!d.items.length) return say('Qual item você quer? Escreva o nome e a quantidade.', `Cardápio com fotos: ${this.input.facts.menuUrl}`);
@@ -632,10 +659,10 @@ class Conversation {
     }
   }
 
-  /** Sugestão da casa, oferecida só enquanto o pedido tem um item. */
+  /** "Peça também" do carrinho (maior margem, sem escolha obrigatória), oferecido só enquanto o pedido tem um item. */
   private offer() {
-    const s = this.input.facts.suggestion;
-    return s && this.d.items.length === 1 && this.d.items[0].productId !== s.id && this.products.some((p) => p.id === s.id) ? s : null;
+    if (this.d.items.length !== 1) return null;
+    return this.menu.upsellProductIds.map((id) => this.products.find((p) => p.id === id)).find((p) => p && p.id !== this.d.items[0].productId) ?? null;
   }
 
   /** Endereço salvo só serve se ainda dá para calcular a taxa dele. */

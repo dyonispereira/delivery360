@@ -1,5 +1,5 @@
 import {
-  addBotItem, botCartLines, botItemFor, isBotDone, isBotYes, looksLikeBotOrder, maskBotNumbers, matchBotProducts, matchBotZones,
+  addBotItem, askedBotProducts, botCartLines, botItemFor, isBotDone, isBotYes, looksLikeBotOrder, maskBotNumbers, matchBotProducts, matchBotZones,
   missingBotGroup, parseBotAddress, parseBotName, parseBotOrder, pickBotOptions, readBotAi, removeBotItem, type BotMenuProduct,
 } from '@delivery360/shared';
 
@@ -19,6 +19,14 @@ describe('Robô monta o pedido (regras)', () => {
     expect(matchBotProducts('x burger duplo', menu).ids).toEqual(['xbd']);
     expect(matchBotProducts('coca', menu).ids).toEqual(['c350', 'c2']);
     expect(matchBotProducts('pizza calabresa grande', menu)).toEqual({ ids: ['cal'], extras: ['grande'] });
+    const sabores = [{ ...p('a', 'Calabresa'), category: 'Pizzas tradicionais' }, { ...p('b', 'Calabresa com Cheddar'), category: 'Pizzas especiais' }, { ...p('c', 'Pizza Grande no Precinho'), category: 'Promoções' }];
+    expect(matchBotProducts('pizza de calabresa', sabores).ids).toEqual(['a']);
+    expect(matchBotProducts('pizzas', sabores).ids).toEqual(['a', 'b', 'c']);
+    expect(parseBotOrder('1 calabresa com cheddar sem cebola', sabores).items).toEqual([{ quantity: 1, productIds: ['b'], extras: [], notes: 'sem cebola' }]);
+    expect(askedBotProducts('quanto custa a calabresa?', sabores)).toEqual(['a']);
+    expect(askedBotProducts('tem coca?', menu)).toEqual(['c350', 'c2']);
+    expect(askedBotProducts('vocês entregam hoje?', menu)).toEqual([]);
+    expect(botItemFor({ ...menu[2], optionGroups: [{ ...size, name: 'Borda', options: [{ id: 'cat', name: 'Recheada de catupiry', priceCents: 900 }] }] }, { quantity: 1, productIds: ['cal'], extras: ['borda de catupiry'], notes: null }).notFound).toEqual([]);
     expect(matchBotProducts('sushi', menu).ids).toEqual([]);
   });
 
@@ -36,6 +44,7 @@ describe('Robô monta o pedido (regras)', () => {
     expect(one('2 x-burger')).toMatchObject({ quantity: 2, productIds: ['xb'] });
     expect(one('me vê três sucos de abacaxi com hortelã')).toMatchObject({ quantity: 3, productIds: ['suco'] });
     expect(one('um pão com queijo e presunto')).toMatchObject({ productIds: ['qp'] });
+    expect(parseBotOrder('quero mais uma coca 2 litros', menu)).toEqual({ items: [{ quantity: 1, productIds: ['c2'], extras: [], notes: null }], missing: [], type: null });
     expect(parseBotOrder('x-burger, sem picles', menu).items).toEqual([{ quantity: 1, productIds: ['xb'], extras: [], notes: 'sem picles' }]);
   });
 
@@ -70,6 +79,7 @@ describe('Robô monta o pedido (regras)', () => {
     expect(parseBotAddress('Rua das Flores, 123, Centro')).toMatchObject({ street: 'Rua das Flores', number: '123', neighborhood: 'Centro' });
     expect(parseBotAddress('Rua 15 de Novembro 300 Centro')).toMatchObject({ street: 'Rua 15 de Novembro', number: '300', neighborhood: 'Centro' });
     expect(parseBotAddress('Av. Brasil 500 apto 12, Jardim Glória, perto do mercado')).toMatchObject({ street: 'Av. Brasil', number: '500', complement: 'apto 12', neighborhood: 'Jardim Glória', reference: 'perto do mercado' });
+    expect(parseBotAddress('Rua A 10 apto 3, Irajá')).toMatchObject({ street: 'Rua A', number: '10', complement: 'apto 3', neighborhood: 'Irajá' });
     expect(parseBotAddress('Rua 7')).toMatchObject({ street: 'Rua 7', number: null });
     const zones = [{ id: '1', name: 'Centro' }, { id: '2', name: 'Jardim Glória' }, { id: '3', name: 'Jardim Glória 2' }];
     expect(matchBotZones('Rua A, 10, jd gloria', zones).map((z) => z.id)).toEqual(['2']);

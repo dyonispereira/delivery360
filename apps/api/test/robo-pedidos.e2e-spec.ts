@@ -137,6 +137,8 @@ describe('Robô de pedidos (e2e)', () => {
       const side = (await say('aceita pix?'))[0];
       expect(side).toContain('Aceitamos');
       expect(side).toContain('Qual o endereço');
+      expect((await say('oi'))[0]).toContain('continuar seu pedido');
+      expect((await say('pode fechar'))[0]).toContain('Não consegui ler');
       expect((await say('Rua das Flores 123, Marte'))[0]).toContain('Não achei *Marte*');
       expect((await say('centro'))[0]).toContain('Qual o seu nome');
       const resume = (await say('me chamo Ana Souza'))[0];
@@ -159,6 +161,11 @@ describe('Robô de pedidos (e2e)', () => {
     });
 
     it('quem já pediu não repete nome nem endereço, e pode mudar para retirada', async () => {
+      expect((await say('1 pizza da casa'))[0]).toContain('⭐ Que tal também');
+      expect((await say('sim'))[0]).toContain('Subtotal');
+      expect((await draftOf()).items).toHaveLength(2);
+      await say('cancelar');
+      expect((await say('quanto custa o x-burger?'))[0]).toContain('X-Burger: *R$ 25,00*');
       await say('1 x-burger');
       await say('fechar');
       expect((await say('1'))[0]).toContain('Entregar neste endereço?\n📍 Rua das Flores, 123, Centro');

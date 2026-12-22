@@ -22,6 +22,8 @@ export interface BotMenuGroup {
 export interface BotMenuProduct {
   id: string;
   name: string;
+  /** "Pizzas": quem pede "pizza de calabresa" quer a Calabresa. */
+  category?: string;
   /** Preço de hoje (com promoção). */
   priceCents: number;
   optionGroups: BotMenuGroup[];
@@ -90,7 +92,7 @@ export function botPlain(text: string): string {
 const NUMBERS: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10 };
 const QTY = `(?:\\d{1,2}|${Object.keys(NUMBERS).join('|')})`;
 const LINK_WORDS = new Set(['de', 'da', 'do', 'das', 'dos', 'o', 'a', 'os', 'as', 'no', 'na', 'e', 'com']);
-const START = /^(?:oi+|ola|opa|bom dia|boa tarde|boa noite|eu|quero|queria|gostaria de|gostaria|vou querer|vou de|pedir|me ve|me manda|manda|adicionar?|coloca|colocar|acrescenta|acrescentar|bota|mais|tambem|por favor|pf|pfv|e)\s+/;
+const START = /^(?:oi+|ola|opa|bom dia|boa tarde|boa noite|eu|quero|queria|gostaria de|gostaria|vou querer|vou de|pedir|me ve|me manda|manda|adicionar?|coloca|colocar|acrescenta|acrescentar|bota|mais|tambem|por favor|pf|pfv|e)(?:\s+|$)/;
 const END = /\s+(?:por favor|por gentileza|pf|pfv|pfvr|pra mim|para mim|ai|obrigad[oa]|tambem|so isso|so)$/;
 const PICKUP = /\b(?:(?:para|pra|p)\s+)?(?:retirar|retirada|viagem|buscar|busco ai|vou buscar)(?:\s+(?:ai|no local|na loja|no balcao))?\b/;
 const DELIVERY = /\b(?:(?:para|pra|p)\s+)?(?:entregar|entrega|delivery)(?:\s+em casa)?\b/;
@@ -128,9 +130,10 @@ const optionsOf = (p: BotMenuProduct) => p.optionGroups.flatMap((g) => g.options
 function optionFor(p: BotMenuProduct, text: string) {
   const want = words(botPlain(text));
   if (!want.length) return null;
-  const all = optionsOf(p).map((o) => ({ o, w: words(botPlain(o.name)) }));
+  // "borda de catupiry": o nome da escolha (Borda) pode vir junto com o da opção.
+  const all = p.optionGroups.flatMap((g) => g.options.map((o) => ({ o, w: words(botPlain(o.name)), g: words(botPlain(g.name)) })));
   const exact = all.filter((x) => x.w.length === want.length && want.every((w) => x.w.includes(w)));
-  const list = exact.length ? exact : all.filter((x) => want.every((w) => x.w.includes(w)));
+  const list = exact.length ? exact : all.filter((x) => want.some((w) => x.w.includes(w)) && want.every((w) => x.w.includes(w) || x.g.includes(w)));
   return list.length === 1 ? list[0].o : null;
 }
 
@@ -146,11 +149,16 @@ export function matchBotProducts(text: string, menu: BotMenuProduct[]): { ids: s
       found.push({ id: p.id, size: 99, full: true, extra: null });
       continue;
     }
+    const category = words(botPlain(p.category ?? ''));
     const hit = want.filter((w) => name.includes(w));
-    if (!hit.length) continue;
+    if (!hit.length) {
+      // "2 pizzas", "pizza doce": serve qualquer produto da categoria, o cliente escolhe na lista.
+      if (want.every((w) => category.includes(w))) found.push({ id: p.id, size: want.length, full: false, extra: null });
+      continue;
+    }
     const full = name.every((w) => want.includes(w));
     if (!full && !hit.some((w) => w.length >= 3)) continue;
-    const left = want.filter((w) => !name.includes(w)).join(' ');
+    const left = want.filter((w) => !name.includes(w) && !category.includes(w)).join(' ');
     // Sobrou palavra: só vale se for uma opção do próprio produto ("pizza calabresa grande").
     if (left && !optionFor(p, left)) continue;
     found.push({ id: p.id, size: hit.length, full, extra: left || null });
@@ -161,6 +169,12 @@ export function matchBotProducts(text: string, menu: BotMenuProduct[]): { ids: s
   return { ids: best.map((b) => b.id), extras };
 }
 
+/** "quanto custa a portuguesa?", "tem coca?": os produtos perguntados. Vazio = não é essa pergunta. */
+export function askedBotProducts(text: string, menu: BotMenuProduct[]): string[] {
+  const m = /^(?:(?:oi+|ola|boa noite|boa tarde|bom dia) )?(?:quanto (?:custa|que custa|esta|ta|fica|sai|e)|qual (?:e )?(?:o )?(?:preco|valor)|(?:voces |vcs |vc |ai )?tem)\s+(.+)$/.exec(botPlain(text));
+  return m ? matchBotProducts(m[1].replace(/^(?:um|uma) /, ''), menu).ids : [];
+}
+
 function parseSegment(seg: string, menu: BotMenuProduct[]): BotParsedItem | null {
   const clean = strip(seg);
   if (!clean) return null;
@@ -168,21 +182,20 @@ function parseSegment(seg: string, menu: BotMenuProduct[]): BotParsedItem | null
   if (q.quantity < 1 || q.quantity > 50) return null;
   for (const rest of [...new Set([q.rest, q.restNoX])]) {
     const whole = matchBotProducts(rest, menu);
-    // "x burger com bacon": o que vem depois do primeiro com/sem é adicional ou observação.
     if (whole.ids.length) return { quantity: q.quantity, productIds: whole.ids, extras: whole.extras, notes: null };
-    const cut = /^(.+?)\s+(com|sem)\s+(.+)$/.exec(rest);
-    if (!cut) continue;
-    const head = matchBotProducts(cut[1], menu);
-    if (!head.ids.length) continue;
-    const extras = [...head.extras];
-    const notes: string[] = [];
-    let mode = cut[2];
-    for (const piece of cut[3].split(/\s+(com|sem)\s+/)) {
-      if (piece === 'com' || piece === 'sem') mode = piece;
-      else if (mode === 'sem') notes.push(`sem ${piece}`);
-      else extras.push(...piece.split(' e ').filter(Boolean));
+    // "frango com catupiry sem cebola": o nome mais comprido que existe no cardápio; o resto é adicional ou observação.
+    const parts = rest.split(/\s+(com|sem)\s+/);
+    for (let k = parts.length - 2; k >= 1; k -= 2) {
+      const head = matchBotProducts(parts.slice(0, k).join(' '), menu);
+      if (!head.ids.length) continue;
+      const extras = [...head.extras];
+      const notes: string[] = [];
+      for (let n = k; n < parts.length; n += 2) {
+        if (parts[n] === 'sem') notes.push(`sem ${parts[n + 1]}`);
+        else extras.push(...parts[n + 1].split(' e ').filter(Boolean));
+      }
+      return { quantity: q.quantity, productIds: head.ids, extras, notes: notes.join(', ') || null };
     }
-    return { quantity: q.quantity, productIds: head.ids, extras, notes: notes.join(', ') || null };
   }
   return null;
 }
@@ -322,7 +335,7 @@ export function parseBotAddress(text: string): Pick<BotAddress, 'street' | 'numb
   } else {
     // "Rua 15 de Novembro 300 Centro": o último número é o da casa; o que vem depois é o bairro.
     const m = /^(.*\D)\s(?:n[º°o.]*\s*|n[uú]mero\s*)?(\d{1,6}[a-z]?|s\/n)(?:\s+(\D+))?$/i.exec(first);
-    if (m && words(botPlain(m[1])).length >= 2) {
+    if (m && botPlain(m[1]).split(' ').length >= 2) {
       first = m[1].trim();
       out.number = m[2];
       if (m[3]) out.neighborhood = m[3].trim();
