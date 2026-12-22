@@ -108,6 +108,20 @@ export class PlanDto {
   @Max(10_000_000, { message: 'Mensalidade alta demais.' })
   monthlyCents: number;
 
+  /** Plano grátis: pedidos do cardápio digital por mês sem mensalidade. Vazio = sem limite. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100_000)
+  freeOrdersPerMonth?: number | null;
+
+  /** Preço de 1 mês sem limite depois que o grátis acaba. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000)
+  overLimitCents?: number;
+
   /** Vazio = usa o padrão da rede. */
   @IsOptional()
   @IsInt()

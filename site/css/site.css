@@ -288,6 +288,7 @@ td.us .yes { color: #fff; background: var(--grad); border-radius: 50%; padding: 
 .plans { display: grid; gap: 16px; }
 @media (min-width: 680px) { .plans { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 1100px) { .plans { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1100px) { .plans-4 { grid-template-columns: repeat(4, 1fr); gap: 14px; } .plans-4 .plan { padding: 26px 20px; } }
 .price-ask { font-size: 1.35rem; }
 .price-ask small { display: block; margin: 4px 0 0; }
 .price .from { display: block; margin: 0 0 2px; font-size: .8rem; }

@@ -562,7 +562,12 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const commission = inv.amountCents - inv.planFeeCents;
         const parts = [
           { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${month}` },
-          { key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents, description: `Mensalidade Restora360 · ${inv.planName ? `plano ${inv.planName} ` : ''}em ${month}` },
+          {
+            key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents,
+            description: inv.kind === 'FREE_LIMIT'
+              ? `Restora360 · pedidos sem limite por ${inv.coverMonths === 12 ? '12 meses (à vista)' : '1 mês'}`
+              : `Mensalidade Restora360 · ${inv.planName ? `plano ${inv.planName} ` : ''}em ${month}`,
+          },
         ];
         for (const part of parts) {
           if (part.amountCents <= 0) continue;

@@ -6,6 +6,9 @@ import { storeTz } from '@/lib/timezone';
 export interface Invoice {
   id: string;
   tenantName: string;
+  /** FREE_LIMIT = pagamento para passar do limite do plano grátis (1 ou 12 meses). */
+  kind: 'MONTHLY' | 'FREE_LIMIT';
+  coverMonths: number;
   month: string;
   salesCount: number;
   salesCents: number;
@@ -32,6 +35,7 @@ export const INVOICE_STATUS: Record<Invoice['status'], { label: string; tone: 'z
   CANCELLED: { label: 'Cancelada', tone: 'zinc' },
 };
 export const monthLabel = (m: string) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
+export const invoiceTitle = (i: Invoice) => (i.kind === 'FREE_LIMIT' ? `Pedidos sem limite · ${i.coverMonths === 12 ? '12 meses à vista' : '1 mês'}` : `Restora360 · ${monthLabel(i.month)}`);
 export const dayLabel = (d: string) => d.slice(0, 10).split('-').reverse().join('/');
 
 /** Vendas consideradas na fatura (com a origem do pedido). */

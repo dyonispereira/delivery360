@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
-import { MODULES, MODULE_CODES, type ModuleCode } from '@delivery360/shared';
+import { FREE_PLAN_NAME, FREE_PLAN_ORDERS, MODULES, MODULE_CODES, type ModuleCode } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, GROUPS } from '../src/gestao/chart';
 import { seedShowcase } from './showcase';
 import { seedLobaoBurger } from './lobao-burger';
@@ -29,7 +29,9 @@ const MODULE_PRICES: Record<ModuleCode, number> = {
 const SORT: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao', 'trafego', 'redes', 'consultoria'];
 
 const ALL_SYSTEM: ModuleCode[] = ['cardapio', 'pdv', 'salao', 'entregas', 'gestao'];
-const PLANS: { name: string; description: string; monthlyCents: number; highlight?: boolean; modules: ModuleCode[] }[] = [
+const PLANS: { name: string; description: string; monthlyCents: number; highlight?: boolean; free?: { orders: number; overLimitCents: number }; modules: ModuleCode[] }[] = [
+  // Entrada grátis (decisão do Dyonis, 22/12/2026): só a comissão do online até o limite; depois, R$ 99,90 por mês ou 12 meses à vista.
+  { name: FREE_PLAN_NAME, description: `Sem mensalidade até ${FREE_PLAN_ORDERS} pedidos por mês.`, monthlyCents: 0, free: { orders: FREE_PLAN_ORDERS, overLimitCents: 9990 }, modules: ['cardapio'] },
   { name: 'Cardápio Digital', description: 'Para vender online com a sua cara.', monthlyCents: 9990, modules: ['cardapio'] },
   { name: 'Essencial', description: 'A operação inteira num lugar.', monthlyCents: 28900, modules: ['cardapio', 'pdv', 'salao', 'entregas'] },
   { name: 'Gestão 360', description: 'Para quem quer enxergar o lucro.', monthlyCents: 48900, highlight: true, modules: ALL_SYSTEM },
@@ -67,7 +69,7 @@ async function main() {
   for (const [i, p] of PLANS.entries()) {
     const found = await prisma.plan.findUnique({ where: { name: p.name } });
     if (found?.description) continue;
-    const data = { description: p.description, monthlyCents: p.monthlyCents, highlight: !!p.highlight, sortOrder: i + 1 };
+    const data = { description: p.description, monthlyCents: p.monthlyCents, highlight: !!p.highlight, sortOrder: i, freeOrdersPerMonth: p.free?.orders ?? null, overLimitCents: p.free?.overLimitCents ?? 0 };
     const plan = found
       ? await prisma.plan.update({ where: { id: found.id }, data })
       : await prisma.plan.create({ data: { name: p.name, ...data } });

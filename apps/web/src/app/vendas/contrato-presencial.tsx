@@ -11,11 +11,13 @@ const fields = [
   ['responsibleEmail', 'E-mail do cliente'], ['responsiblePhone', 'WhatsApp'], ['password', 'Senha de acesso do cliente'],
 ] as const;
 
-export function ContractActions({ proposalId, signed, emailSent: initialEmailSent, paymentLink, onSigned, defaults }: {
+export function ContractActions({ proposalId, signed, emailSent: initialEmailSent, paymentLink, free, onSigned, defaults }: {
   proposalId: string;
   signed: boolean;
   emailSent: boolean;
   paymentLink: string;
+  /** Plano grátis: não há pagamento depois da assinatura. */
+  free: boolean;
   onSigned: () => void;
   defaults: { name: string; email: string; phone: string };
 }) {
@@ -96,7 +98,7 @@ export function ContractActions({ proposalId, signed, emailSent: initialEmailSen
               if (!result.emailSent) throw new Error(result.emailError ?? 'O serviço de e-mail não enviou o PDF. Tente novamente.');
               setEmailSent(true);
             })}>Tentar enviar por e-mail</button>}
-            <a className="btn-primary" href={paymentLink} target="_blank" rel="noreferrer">Abrir proposta para pagamento</a>
+            <a className="btn-primary" href={paymentLink} target="_blank" rel="noreferrer">{free ? 'Abrir página do cliente' : 'Abrir proposta para pagamento'}</a>
           </div>
         </>
       ) : !open ? (

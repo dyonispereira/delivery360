@@ -1,3 +1,4 @@
+import { freePlanNotice, type FreePlanStatus } from './free-plan';
 import { formatBRL, type OrderStatus, type OrderType } from './orders';
 
 /**
@@ -47,6 +48,8 @@ export interface OwnerAlertFacts {
   payables: { overdueCount: number; overdueCents: number; todayCount: number; todayCents: number };
   /** Fatura da Restora360 vencida. */
   platformInvoiceOverdue: boolean;
+  /** Plano grátis com limite de pedidos (null = o plano da loja não tem limite). */
+  freePlan?: Pick<FreePlanStatus, 'state' | 'blocked' | 'used' | 'limit' | 'remaining'> | null;
   /** Pratos vendidos hoje sem ficha técnica (o lucro fica maior que o real). */
   missingCost: number;
 }
@@ -81,6 +84,8 @@ const numbers = (list: number[]) => listOf(list.map((n) => `#${n}`));
 export function ownerAlerts(f: OwnerAlertFacts): OwnerAlert[] {
   const out: OwnerAlert[] = [];
   const stuck = f.openOrders.filter((o) => isStuckOrder(o, f.prepMinutes)).sort((a, b) => b.minutes - a.minutes);
+  const limit = f.freePlan ? freePlanNotice(f.freePlan) : null;
+  if (limit) out.push({ key: 'plano-gratis', level: f.freePlan!.state === 'LIMIT' ? 'URGENTE' : 'ATENCAO', ...limit, href: '/app/faturas' });
   const stage = (key: string, status: OrderStatus, level: OwnerAlertLevel, title: (n: number) => string) => {
     const list = stuck.filter((o) => o.status === status);
     if (!list.length) return;
