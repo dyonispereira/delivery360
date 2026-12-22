@@ -160,6 +160,19 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       <Shell
         home="/app"
         groups={groups}
+        shortcuts={
+          waiter
+            ? []
+            : [
+                ...(has('pdv') ? [{ href: '/app/pdv?aba=telefone', label: 'Pedido por telefone', icon: 'chat' as const }, { href: '/app/pdv?aba=caixa', label: 'Caixa', icon: 'money' as const }] : []),
+                ...(has('cardapio') ? [item('/app/cozinha', 'Cozinha')] : []),
+                ...(has('entregas') ? [item('/app/motoboy', 'Saída dos motoboys')] : []),
+                ...(has('cardapio') ? [item('/app/cardapio', 'Cardápio e loja')] : []),
+                ...(has('cardapio') && ownerOrManager ? [item('/app/clientes', 'Clientes')] : []),
+                ...(has('gestao') && tenant.role !== 'STAFF' ? [{ href: '/app/gestao?aba=pagar', label: 'Contas a pagar', icon: 'orders' as const }] : []),
+                ...(has('entregas') ? [item('/app/entregas', 'Mapa')] : []),
+              ]
+        }
         quick={waiter ? ['/app/salao'] : ['/app', '/app/pedidos', '/app/pdv', '/app/salao', '/app/gestao']}
         active={(href) => (href === '/app' ? pathname === '/app' : pathname.startsWith(href))}
         user={user.name}
@@ -169,7 +182,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
           user.tenants.length > 1 ? (
             <select
               aria-label="Trocar de loja"
-              className="min-h-10 w-full rounded-lg border border-white/25 bg-[var(--lousa-2)] px-2.5 text-sm font-medium text-white [&>option]:text-zinc-900"
+              className="min-h-10 w-full rounded-xl border border-white/15 bg-white/8 px-2.5 md:min-h-9 text-sm font-medium text-white [&>option]:text-zinc-900"
               value={tenant.id}
               onChange={(e) => switchTenant(e.target.value)}
             >
@@ -188,7 +201,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
               <Link href="/admin" className="ml-auto font-semibold underline">Voltar ao admin</Link>
             </div>
           )}
-          <main className="p-4 md:p-8">
+          <main className="px-3 py-3 md:px-5 md:py-4">
             {ownerOrManager && <OverdueBanner tenantId={tenant.id} />}
             {children}
           </main>

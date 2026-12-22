@@ -76,7 +76,7 @@ export function AvailableCard({ client, available, gpsOk, onChange }: { client: 
           aria-label="Disponível para chamadas"
           disabled={busy}
           onClick={toggle}
-          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${available ? 'bg-emerald-500' : 'bg-zinc-300'}`}
+          className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${available ? 'bg-orange-600' : 'bg-zinc-300'}`}
         >
           <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${available ? 'left-7' : 'left-1'}`} />
         </button>
@@ -123,7 +123,7 @@ export function CallOfferModal({ client, offer, offset, onDone }: { client: Cour
   const km = offer.distanceM == null ? null : offer.distanceM < 1000 ? `${offer.distanceM} m` : `${(offer.distanceM / 1000).toFixed(1).replace('.', ',')} km`;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center">
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
       <div role="alertdialog" aria-label="Nova corrida" className="w-full max-w-md space-y-4 rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         <div className="flex items-center justify-between">
           <p className="text-2xl font-black text-[var(--brand)]">Nova corrida!</p>

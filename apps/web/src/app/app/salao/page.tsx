@@ -26,7 +26,7 @@ import {
   type TabDetail,
   type TabRound,
 } from '@delivery360/shared';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner, CloseX, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { useSession } from '@/lib/session-context';
@@ -131,12 +131,6 @@ export default function SalaoPage() {
     return () => clearInterval(t);
   }, [loadTables]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
-
   if (!tenant.activeModules.includes('salao')) {
     return <ErrorBox message={`O módulo Salão e garçom não está contratado para ${tenant.name}.`} />;
   }
@@ -147,12 +141,8 @@ export default function SalaoPage() {
   };
 
   return (
-    <div className={view.kind === 'tables' ? 'pb-10' : view.kind === 'add' ? 'mx-auto max-w-5xl pb-28' : 'mx-auto max-w-3xl pb-28'}>
-      {toast && (
-        <div className="fixed inset-x-4 top-4 z-50 mx-auto max-w-md rounded-2xl bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-white shadow-lg" role="status">
-          {toast}
-        </div>
-      )}
+    <div className={view.kind === 'tables' ? 'pb-10' : view.kind === 'add' ? 'pb-28' : view.kind === 'close' ? 'max-w-5xl pb-6' : 'max-w-3xl pb-28'}>
+      {toast && <Notice onClose={() => setToast(null)}>{toast}</Notice>}
       {view.kind === 'tables' && (
         <TablesGrid
           scope={scope}
@@ -225,8 +215,8 @@ const FILTERS: { key: SalaoFilter; label: string }[] = [
 ];
 const SORT_KEY = 'salao.sort';
 const SIGNAL_TONE: Record<SalaoSignal['kind'], string> = {
-  READY: 'bg-emerald-600 text-white',
-  PAID: 'bg-sky-600 text-white',
+  READY: 'bg-[image:var(--grad-ember)] text-white',
+  PAID: 'bg-zinc-900 text-white',
   KITCHEN: 'bg-amber-100 text-amber-900',
 };
 
@@ -305,7 +295,7 @@ function TablesGrid({
 
   return (
     <>
-      <div className="mb-5">
+      <div className="mb-3">
         <PageHeader
           title="Salão"
           note={tables && tables.length > 0 ? `${summary.busy} de ${summary.active} mesas ocupadas, ${formatBRL(summary.toReceiveCents)} a receber.` : 'Toque na mesa para abrir o atendimento.'}
@@ -323,19 +313,19 @@ function TablesGrid({
           <Icon name="bell" className="h-4 w-4" /> Ativar o som dos avisos de prato pronto
         </button>
       )}
-      <div className="gap-6 xl:grid xl:grid-cols-[minmax(0,1fr)_21rem]">
+      <div className="gap-3 xl:grid xl:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="xl:order-2">
         <ReadyPanel ready={shownReady} showWaiter={scope === 'all'} onServed={onServed} />
       </div>
       <div className="min-w-0">
-      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="-mx-4 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0" role="tablist" aria-label="Filtrar mesas">
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="-mx-3 flex gap-1 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:px-0" role="tablist" aria-label="Filtrar mesas">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               role="tab"
               aria-selected={filter === f.key}
-              className={`min-h-10 shrink-0 rounded-lg px-3 text-sm font-medium ${filter === f.key ? 'bg-[var(--lousa)] text-white' : 'text-zinc-700 hover:bg-zinc-200'}`}
+              className={`min-h-10 shrink-0 rounded-full px-3.5 text-sm font-medium transition md:min-h-8 ${filter === f.key ? 'bg-[var(--noite)] text-white' : 'text-zinc-700 hover:bg-zinc-200'}`}
               onClick={() => setFilter(f.key)}
             >
               {f.label} <span className="num ml-0.5">{counts[f.key]}</span>
@@ -379,7 +369,7 @@ function TablesGrid({
       ) : shown.length === 0 ? (
         <p className="rounded-xl border border-zinc-200 bg-white px-3 py-6 text-center text-sm text-zinc-500">Nenhuma mesa neste filtro.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(9.75rem,1fr))]">
           {shown.map((t) => (
             <TableCard key={t.id} t={t} now={now} showWaiter={scope === 'all'} onOpen={onOpen} onAdd={onAdd} onCloseTab={onCloseTab} />
           ))}
@@ -421,7 +411,7 @@ function TableCard({
   const run = () => (action.kind === 'close' ? onCloseTab(t) : onAdd(t));
   return (
     <article
-      className={`flex flex-col overflow-hidden rounded-xl border ${free ? 'border-dashed border-zinc-400' : 'border-zinc-300 bg-white'}`}
+      className={`flex flex-col overflow-hidden rounded-2xl border transition ${free ? 'border-dashed border-zinc-300 hover:border-orange-400 hover:bg-white' : 'border-zinc-200/70 bg-white shadow-soft hover:-translate-y-0.5 hover:shadow-lift'}`}
       aria-label={`${t.name}${free ? ', livre' : ', em atendimento'}`}
     >
       {signals.map((sg) => (
@@ -431,7 +421,7 @@ function TableCard({
           {sg.since && <span className="shrink-0 tabular-nums">{elapsedLabel(sg.since, now)}</span>}
         </p>
       ))}
-      <button className="flex-1 p-3 text-left" onClick={() => onOpen(t)}>
+      <button className="flex-1 px-3 pb-2 pt-2.5 text-left" onClick={() => onOpen(t)}>
         <span className="flex items-baseline justify-between gap-2">
           <span className={`num text-2xl leading-none ${free ? 'text-zinc-600' : ''}`}>{t.name}</span>
           {tab && <span className="shrink-0 text-xs text-zinc-600">{elapsedLabel(tab.openedAt, now)}</span>}
@@ -440,7 +430,7 @@ function TableCard({
           <span className="mt-1 block text-sm text-zinc-600">Livre{t.capacity ? `, ${t.capacity} lugares` : ''}</span>
         ) : (
           <>
-            <span className="figure mt-2 block text-lg leading-tight">{formatBRL(tableRemainingCents(t))}</span>
+            <span className="figure mt-1 block text-lg leading-tight">{formatBRL(tableRemainingCents(t))}</span>
             <span className="block text-xs text-zinc-600">{tab.paidCents > 0 ? `a receber, ${formatBRL(tab.paidCents)} já pago` : 'a receber'}</span>
             <span className="mt-1 block truncate text-xs text-zinc-600">
               {tab.people ? `${tab.people} ${tab.people === 1 ? 'pessoa' : 'pessoas'}` : 'Pessoas não informadas'}
@@ -468,13 +458,13 @@ function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; show
   const [all, setAll] = useState(false);
   const LIMIT = 3;
   if (ready.length === 0) {
-    return <p className="mb-4 rounded-xl border border-zinc-200 bg-white p-4 text-sm text-zinc-600">Nenhum prato esperando. Quando ficar pronto, aparece aqui com aviso.</p>;
+    return <p className="mb-3 rounded-2xl border border-zinc-200/70 bg-white p-3 text-sm text-zinc-600">Nenhum prato esperando. Quando ficar pronto, aparece aqui com aviso.</p>;
   }
   const sorted = [...ready].sort((a, b) => a.readyAt.localeCompare(b.readyAt));
   const list = all ? sorted : sorted.slice(0, LIMIT);
   return (
-    <section className="mb-5 overflow-hidden rounded-xl border border-emerald-600 bg-white">
-      <h2 className="flex items-center justify-between gap-2 bg-emerald-600 px-4 py-2.5 font-semibold text-white">
+    <section className="mb-3 overflow-hidden rounded-2xl border border-orange-200 bg-white shadow-soft">
+      <h2 className="flex items-center justify-between gap-2 bg-[image:var(--grad-ember)] px-3.5 py-2 text-sm font-semibold text-white">
         Prontos para servir
         <span className="num text-xl leading-none">{ready.length}</span>
       </h2>
@@ -523,7 +513,7 @@ function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; show
         })}
       </ul>
       {sorted.length > LIMIT && (
-        <button className="w-full border-t border-zinc-100 py-2 text-sm font-semibold text-emerald-700" onClick={() => setAll(!all)}>
+        <button className="w-full border-t border-zinc-100 py-2 text-sm font-semibold text-[var(--brand)]" onClick={() => setAll(!all)}>
           {all ? 'Mostrar menos' : `Ver mais ${sorted.length - LIMIT}`}
         </button>
       )}
@@ -533,8 +523,8 @@ function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; show
 
 function Header({ title, subtitle, onBack }: { title: string; subtitle?: string; onBack: () => void }) {
   return (
-    <div className="mb-4 flex items-center gap-3">
-      <button className="btn-ghost px-3" onClick={onBack} aria-label="Voltar">
+    <div className="mb-3 flex items-center gap-3">
+      <button className="btn-ghost px-2.5" onClick={onBack} aria-label="Voltar">
         <Icon name="chevronLeft" />
       </button>
       <div className="min-w-0">
@@ -680,15 +670,15 @@ function TableView({ table, me, onBack, onAdd, onClose }: { table: SalaoTable; m
               ))}
             </ul>
             {r.status === 'READY' && (
-              <button className="btn mt-3 w-full bg-emerald-600 py-3 text-white" disabled={busy === r.id} onClick={() => void served(r.id)}>
+              <button className="btn-primary mt-2 w-full" disabled={busy === r.id} onClick={() => void served(r.id)}>
                 Levei à mesa (servido)
               </button>
             )}
           </article>
         ))}
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white/95 p-3 backdrop-blur md:left-64">
-        <div className="mx-auto flex max-w-3xl items-center gap-3">
+      <div className="fixed inset-x-2.5 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-zinc-200 bg-white/95 p-2.5 shadow-lift backdrop-blur md:inset-x-0 md:bottom-0 md:left-56 md:rounded-none md:border-x-0 md:border-b-0 md:px-5">
+        <div className="flex max-w-3xl items-center gap-3">
           <div className="mr-auto">
             <div className="text-xs text-zinc-500">{tab.paidCents > 0 ? `Total · ${formatBRL(tab.paidCents)} pago` : 'Consumo'}</div>
             <div className="figure text-2xl">{formatBRL(tab.paidCents > 0 ? tab.remainingCents : tab.subtotalCents)}{tab.paidCents > 0 && <span className="ml-1 text-sm font-medium text-zinc-500">falta</span>}</div>
@@ -775,8 +765,8 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
       )}
 
       {count > 0 && !review && (
-        <div className="fixed inset-x-0 bottom-0 z-30 p-3 md:left-64">
-          <button className="btn-primary mx-auto flex w-full max-w-3xl justify-between py-4 text-base" onClick={() => setReview(true)}>
+        <div className="fixed inset-x-2.5 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 md:inset-x-0 md:bottom-0 md:left-56 md:px-5 md:pb-3">
+          <button className="btn-primary flex w-full max-w-3xl justify-between py-3 text-base max-md:py-3.5" onClick={() => setReview(true)}>
             <span>Ver pedido · {count} {count > 1 ? 'itens' : 'item'}</span>
             <span>{formatBRL(total)}</span>
           </button>
@@ -784,9 +774,12 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
       )}
 
       {review && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40" onClick={() => setReview(false)}>
-          <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Conferir pedido">
-            <h3 className="mb-3 text-lg font-bold">Conferir e enviar · {table.name}</h3>
+        <div className="veil fixed inset-0 z-40 flex items-end justify-center">
+          <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5" role="dialog" aria-label="Conferir pedido">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h3 className="text-lg font-bold">Conferir e enviar, {table.name}</h3>
+              <CloseX onClick={() => setReview(false)} />
+            </div>
             <ul className="mb-4 divide-y divide-zinc-100">
               {cart.map((l) => (
                 <li key={l.key} className="flex items-center gap-3 py-3">
@@ -911,7 +904,9 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
     <>
       <Header title={`Conta · ${table.name}`} subtitle={`Aberta há ${sinceLabel(t.openedAt)}`} onBack={onBack} />
       <ErrorBox message={loadError} />
-      <div className="card mb-4 p-4">
+      <div className="grid items-start gap-3 lg:grid-cols-2">
+      <div className="space-y-3">
+      <div className="card">
         <ul className="mb-3 space-y-1 text-sm">
           {[...lines.values()].map((l) => (
             <li key={l.name} className="flex justify-between gap-3">
@@ -949,7 +944,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
         </div>
       </div>
 
-      <div className="card mb-4 p-4">
+      <div className="card">
         <div className="mb-2 flex items-end justify-between">
           <div>
             <div className="text-xs text-zinc-500">Pago</div>
@@ -988,17 +983,19 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
         )}
       </div>
 
+      </div>
+      <div className="space-y-3">
       {remaining > 0 && (
-        <div className="card mb-4 space-y-2 border-emerald-200 bg-emerald-50 p-4">
-          <button className="btn w-full bg-emerald-600 py-4 text-base text-white" disabled={busy} onClick={() => void external()}>
+        <div className="card space-y-2">
+          <button className="btn-dark w-full py-3 text-base" disabled={busy} onClick={() => void external()}>
             {busy ? 'Concluindo...' : `Recebimento externo · concluir ${formatBRL(remaining)}`}
           </button>
-          <p className="text-xs text-emerald-900">Recebeu na maquininha (ou outra forma) por fora do sistema? Toque aqui: a conta fecha e a mesa fica livre.</p>
+          <p className="text-xs text-zinc-600">Recebeu na maquininha (ou outra forma) por fora do sistema? Toque aqui: a conta fecha e a mesa fica livre.</p>
         </div>
       )}
 
       {remaining > 0 && (
-        <div className="card mb-4 space-y-3 p-4">
+        <div className="card space-y-3">
           <div className="flex items-center justify-between">
             <span className="font-semibold">Receber pagamento</span>
             <div className="flex items-center gap-2 text-sm text-zinc-500">
@@ -1015,7 +1012,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
               <button
                 key={m.method}
                 onClick={() => setMethod(m.method)}
-                className={`rounded-2xl border px-2 py-3 text-sm font-semibold transition ${method === m.method ? 'border-zinc-900 bg-zinc-50 text-[var(--brand)]' : 'border-zinc-200 bg-white'}`}
+                className={`rounded-2xl border px-2 py-2.5 text-sm font-semibold transition active:scale-95 ${method === m.method ? 'border-orange-600 bg-orange-50 text-[var(--brand)] ring-1 ring-orange-600' : 'border-zinc-200 bg-white'}`}
               >
                 {m.label}
               </button>
@@ -1059,7 +1056,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
       {remaining < 0 && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">Pagaram {formatBRL(-remaining)} a mais (um item foi cancelado ou a taxa foi tirada). Estorne um pagamento para acertar.</p>}
       {inKitchen.length > 0 && remaining === 0 ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          <button className="btn w-full bg-emerald-600 py-4 text-base text-white" disabled={busy} onClick={() => void release('KEEP')}>
+          <button className="btn-primary w-full py-3 text-base" disabled={busy} onClick={() => void release('KEEP')}>
             Liberar mesa · cozinha termina
           </button>
           <button className="btn-ghost w-full py-4 text-base" disabled={busy} onClick={() => void release('FINISH')}>
@@ -1067,10 +1064,12 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
           </button>
         </div>
       ) : (
-        <button className="btn mt-2 w-full bg-emerald-600 py-4 text-base text-white" disabled={busy || remaining !== 0} onClick={() => void release()}>
+        <button className="btn-primary w-full py-3 text-base" disabled={busy || remaining !== 0} onClick={() => void release()}>
           {remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
         </button>
       )}
+      </div>
+      </div>
     </>
   );
 }

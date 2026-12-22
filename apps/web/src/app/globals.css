@@ -1,119 +1,114 @@
 @import "tailwindcss";
 
 /*
- * Identidade Restora360: a lousa do cardápio e a comanda no passa-pratos.
- * - Lousa (verde-escuro) segura a navegação; papel e azulejo seguram o conteúdo.
- * - Brasa (laranja queimado) aparece só onde alguém precisa agir agora.
- * - Uma família só (Archivo): larga nos títulos, estreita nos números de pedido.
+ * Identidade Restora360: o calor de sempre (laranja e vermelho sobre preto quente, fundo creme),
+ * com cantos macios, espaços curtos e movimento só para mostrar o que mudou.
+ * - Brasa em degradê: onde a pessoa está e a ação principal da tela.
+ * - Verde só em sinal pequeno (aberto, pago, pronto), nunca em área grande.
  * As escalas do Tailwind são trocadas aqui para o sistema inteiro mudar junto.
  */
 @theme {
-  --font-sans: var(--font-archivo), 'Archivo', system-ui, sans-serif;
+  --color-zinc-50: #fbf8f5;
+  --color-zinc-100: #f4efea;
+  --color-zinc-200: #eae3dc;
+  --color-zinc-300: #d8cec5;
+  --color-zinc-400: #776b62;
+  --color-zinc-500: #6b6059;
+  --color-zinc-600: #544b45;
+  --color-zinc-700: #3f3732;
+  --color-zinc-800: #2b2420;
+  --color-zinc-900: #1b1411;
+  --color-zinc-950: #0d0b0a;
 
-  --color-zinc-50: #f4f7f5;
-  --color-zinc-100: #e8edea;
-  --color-zinc-200: #d5ddd9;
-  --color-zinc-300: #b4c0ba;
-  --color-zinc-400: #64736c;
-  --color-zinc-500: #52605a;
-  --color-zinc-600: #414e48;
-  --color-zinc-700: #2f3b36;
-  --color-zinc-800: #20302a;
-  --color-zinc-900: #14211d;
-  --color-zinc-950: #0c1512;
+  --color-orange-50: #fff5ee;
+  --color-orange-100: #ffe6d5;
+  --color-orange-200: #ffcfae;
+  --color-orange-300: #ffab75;
+  --color-orange-400: #ff8a3d;
+  --color-orange-500: #f2581d;
+  --color-orange-600: #cc4007;
+  --color-orange-700: #a93508;
+  --color-orange-800: #842b0c;
+  --color-orange-900: #5f210d;
 
-  --color-orange-50: #fdf2ed;
-  --color-orange-100: #fae0d6;
-  --color-orange-200: #f4c4b2;
-  --color-orange-300: #ec9c80;
-  --color-orange-400: #e2693f;
-  --color-orange-500: #cf4315;
-  --color-orange-600: #c43a0e;
-  --color-orange-700: #a02f0b;
-  --color-orange-800: #7f270d;
-  --color-orange-900: #5e1f0c;
+  --color-red-50: #fff1f0;
+  --color-red-100: #ffdfdd;
+  --color-red-200: #fbc0bd;
+  --color-red-300: #f39590;
+  --color-red-400: #ea5e5b;
+  --color-red-500: #dc3236;
+  --color-red-600: #c71f27;
+  --color-red-700: #a81820;
+  --color-red-800: #86161c;
+  --color-red-900: #661418;
 
-  --color-red-50: #fcf0f1;
-  --color-red-100: #f8dade;
-  --color-red-200: #efb9c0;
-  --color-red-300: #e28c98;
-  --color-red-400: #cf5567;
-  --color-red-500: #bb2a42;
-  --color-red-600: #aa1833;
-  --color-red-700: #8d122a;
-  --color-red-800: #701024;
-  --color-red-900: #570e1e;
+  --color-amber-50: #fff9ea;
+  --color-amber-100: #ffefc7;
+  --color-amber-200: #ffdf94;
+  --color-amber-300: #ffcc57;
+  --color-amber-400: #ffb81c;
+  --color-amber-500: #eda10a;
+  --color-amber-600: #b47207;
+  --color-amber-700: #8a5606;
+  --color-amber-800: #6c4408;
+  --color-amber-900: #523509;
+  --color-amber-950: #38240a;
 
-  --color-amber-50: #fdf7e6;
-  --color-amber-100: #faebc2;
-  --color-amber-200: #f3d88d;
-  --color-amber-300: #ebc257;
-  --color-amber-400: #e5b135;
-  --color-amber-500: #dba11c;
-  --color-amber-600: #a87409;
-  --color-amber-700: #855a06;
-  --color-amber-800: #6a4808;
-  --color-amber-900: #523908;
-  --color-amber-950: #3a2805;
+  --color-emerald-50: #f3f7f4;
+  --color-emerald-100: #e4ede7;
+  --color-emerald-200: #c8dacf;
+  --color-emerald-300: #a0c0ad;
+  --color-emerald-400: #74a287;
+  --color-emerald-500: #4f8567;
+  --color-emerald-600: #3d7053;
+  --color-emerald-700: #335f46;
+  --color-emerald-800: #294c39;
+  --color-emerald-900: #20392c;
 
-  --color-emerald-50: #edf6f0;
-  --color-emerald-100: #d3e9da;
-  --color-emerald-200: #abd4b9;
-  --color-emerald-300: #7cb992;
-  --color-emerald-400: #479c68;
-  --color-emerald-500: #23804c;
-  --color-emerald-600: #1a7041;
-  --color-emerald-700: #155d36;
-  --color-emerald-800: #114b2c;
-  --color-emerald-900: #0d3a23;
+  --text-xs: 0.78125rem;
+  --text-xs--line-height: 1.4;
 
-  --color-sky-50: #eef4f8;
-  --color-sky-100: #d6e5ef;
-  --color-sky-500: #2d6f9e;
-  --color-sky-600: #235f8a;
-  --color-sky-700: #1c4f74;
-  --color-sky-800: #173f5d;
-  --color-sky-900: #133349;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.25rem;
 
-  --text-xs: 0.8125rem;
-  --text-xs--line-height: 1.45;
-  --text-sm: 0.90625rem;
-  --text-sm--line-height: 1.5;
+  --shadow-soft: 0 1px 2px rgb(27 20 17 / 0.04), 0 6px 20px -12px rgb(27 20 17 / 0.16);
+  --shadow-lift: 0 2px 4px rgb(27 20 17 / 0.05), 0 14px 30px -14px rgb(27 20 17 / 0.26);
 
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.5rem;
-  --radius-2xl: 0.625rem;
-  --radius-3xl: 0.75rem;
-
-  --font-weight-black: 800;
+  /* Mola curta: passa um pouco do ponto e volta. */
+  --ease-spring: linear(0, 0.36 14%, 0.78 28%, 1.03 42%, 1.07 52%, 1.03 66%, 0.995 82%, 1);
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 220ms;
 }
 
 :root {
-  --brand: #c43a0e;
-  --brand-orange: #c43a0e;
-  --brand-yellow: #e5b135;
-  --brand-red: #aa1833;
-  --brand-ink: #14211d;
-  --lousa: #17352c;
-  --lousa-2: #21463b;
-  --lousa-text: #c7d6cf;
-  /* Os degradês antigos viraram cor chapada: o nome ficou para não mexer em cada tela. */
-  --grad-fire: linear-gradient(#c43a0e, #c43a0e);
-  --grad-ember: linear-gradient(#c43a0e, #c43a0e);
-  --grad-night: linear-gradient(#17352c, #17352c);
+  --brand: #cc4007;
+  --brand-orange: #ff7a1a;
+  --brand-yellow: #ffb81c;
+  --brand-red: #e5252a;
+  --brand-ink: #1b1411;
+  --noite: #1b1411;
+  --noite-2: #2e231d;
+  --noite-text: #cfc3ba;
+  /* Decorativo (logo, barras). Para texto branco em cima, use o ember, que passa no contraste. */
+  --grad-fire: linear-gradient(135deg, #ffb81c 0%, #ff7a1a 45%, #e5252a 100%);
+  --grad-ember: linear-gradient(120deg, #d0430a 0%, #cf1f28 100%);
+  --grad-night: radial-gradient(120% 90% at 0% 0%, #43200f 0%, #1f1612 48%, #120d0b 100%);
 }
 
 @layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
   body {
-    @apply bg-[#eef2f0] font-sans text-zinc-900 antialiased;
+    @apply bg-[#faf6f1] text-zinc-900 antialiased;
   }
-  h1 {
-    font-stretch: 112%;
-    letter-spacing: -0.012em;
-  }
+  h1,
   h2 {
-    font-stretch: 104%;
+    letter-spacing: -0.018em;
   }
   table {
     font-variant-numeric: tabular-nums;
@@ -123,61 +118,136 @@
     outline-offset: 2px;
   }
   input[type='checkbox'],
-  input[type='radio'] {
-    accent-color: var(--color-emerald-600);
+  input[type='radio'],
+  input[type='range'] {
+    accent-color: var(--brand);
+  }
+  /* Janela aberta: a página de trás não rola. */
+  html:has(.veil) {
+    overflow: hidden;
   }
 }
 
 @utility btn {
-  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 md:min-h-9;
 }
 /* Uma por região da tela: é a ação que a pessoa veio fazer. */
 @utility btn-primary {
-  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-500;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[image:var(--grad-ember)] px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_8px_18px_-10px_rgb(207_31_40/0.8)] transition hover:brightness-110 active:scale-[0.97] disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:bg-none disabled:text-zinc-500 disabled:shadow-none disabled:active:scale-100 md:min-h-9;
 }
 /* Ação esperada no fluxo, sem urgência. */
 @utility btn-dark {
-  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-[var(--lousa)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--lousa-2)] disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[var(--noite)] px-3.5 py-1.5 text-sm font-semibold text-white transition hover:bg-[var(--noite-2)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 md:min-h-9;
 }
 @utility btn-ghost {
-  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 transition-colors hover:border-zinc-400 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-3.5 py-1.5 text-sm font-medium text-zinc-800 transition hover:border-orange-300 hover:bg-orange-50 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 md:min-h-9;
 }
 @utility input {
-  @apply min-h-10 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none transition-colors placeholder:text-zinc-400 focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/15;
+  @apply min-h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-sm outline-none transition placeholder:text-zinc-400 focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand)]/12 md:min-h-9;
 }
 @utility label {
   @apply mb-1 block text-sm font-medium text-zinc-700;
 }
 @utility card {
-  @apply rounded-2xl border border-zinc-200 bg-white p-5;
+  @apply rounded-2xl border border-zinc-200/70 bg-white p-4 shadow-soft;
 }
 @utility text-fire {
-  color: var(--brand);
+  @apply bg-[image:var(--grad-fire)] bg-clip-text text-transparent;
 }
-/* Número de pedido, senha e mesa: estreito e pesado, para ler de longe. */
+/* Número de pedido, senha e mesa: pesado e junto, para ler de longe. */
 @utility num {
-  font-stretch: 78%;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.005em;
+  letter-spacing: -0.03em;
 }
 /* Valor de destaque (faturamento, total). */
 @utility figure {
-  font-stretch: 92%;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.03em;
 }
-/* Comanda: papel com a borda de baixo picotada. Só para pedido; o resto é cartão comum. */
+/* Cartão de pedido: aparece crescendo e levanta de leve sob o ponteiro. */
 @utility comanda {
-  --dente: 6px;
-  position: relative;
-  background: #fff;
-  border-radius: 4px 4px 0 0;
-  padding-bottom: calc(var(--dente) + 2px);
-  mask:
-    linear-gradient(#000 0 0) top / 100% calc(100% - var(--dente)) no-repeat,
-    conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--dente) * 2) var(--dente) repeat-x;
+  @apply relative overflow-hidden rounded-2xl border border-zinc-200/70 bg-white pb-2 shadow-soft transition motion-safe:animate-rise hover:shadow-lift;
+}
+
+/* Janela por cima da tela: só o X (ou o botão de dentro) fecha. Tocar fora não faz nada. */
+@utility veil {
+  background: rgb(18 13 11 / 0.55);
+  backdrop-filter: blur(3px);
+  animation: fade 0.2s ease-out both;
+  overscroll-behavior: contain;
+  & > * {
+    animation: sheet 0.38s var(--ease-spring) both;
+  }
+}
+/* O que abre crescendo e empurra o resto (menu do celular, atalhos). */
+@utility unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.38s var(--ease-fluid);
+  & > * {
+    min-height: 0;
+    overflow: hidden;
+  }
+  &[data-open='true'] {
+    grid-template-rows: 1fr;
+  }
+}
+/* Confirmou: o botão, o contador ou o número pulsa uma vez. */
+@utility pulse-ok {
+  animation: pulse-ok 0.38s var(--ease-spring);
+}
+@keyframes pulse-ok {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* Ícone que troca (abrir/fechar): um some desfocando enquanto o outro ganha foco. */
+@utility icon-swap {
+  display: grid;
+  & > * {
+    grid-area: 1 / 1;
+    transition: opacity 0.24s, filter 0.24s, transform 0.3s var(--ease-spring);
+  }
+  & > [data-off='true'] {
+    opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.5);
+  }
+}
+/* Conteúdo que aparece por trás de uma máscara, de cima para baixo. */
+@utility reveal {
+  animation: reveal 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(0 0 100% 0 round 1rem);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 1rem);
+  }
+}
+/* A tela nova entra de baixo, curta e rápida. */
+@utility enter {
+  animation: rise 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sheet {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.985);
+  }
 }
 
 /* Slides do painel */
@@ -224,7 +294,7 @@
   }
 }
 @utility animate-slide-in {
-  animation: slide-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: slide-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @utility animate-float {
   animation: float-y 4s ease-in-out infinite;
@@ -233,7 +303,7 @@
   animation: spin-slow 40s linear infinite;
 }
 @utility animate-rise {
-  animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: rise 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -241,6 +311,8 @@
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
 }

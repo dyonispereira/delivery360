@@ -54,16 +54,17 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
   );
 }
 
-/** Marca Restora360: a chama na cor brasa. */
+/** Marca Restora360: chama estilizada dentro de um quadrado com degradê quente. */
 export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center rounded-lg bg-[var(--brand)] text-white ${className}`}>
-      <svg viewBox="0 0 24 24" className="h-[64%] w-[64%]" aria-hidden="true">
+    <span className={`relative inline-flex shrink-0 items-center justify-center rounded-xl bg-[image:var(--grad-fire)] text-white shadow-[0_6px_16px_-6px_rgba(255,122,26,0.8)] ${className}`}>
+      <svg viewBox="0 0 24 24" className="h-[60%] w-[60%]" aria-hidden="true">
         <path
           fill="currentColor"
-          d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.3-5.6 4-7.2.2 2 1.3 3.2 2.4 3.8C11 8.2 12.3 5 15.5 2.8c-.4 3.4 3.8 5.9 4.200 9.600.6 5-2.900 9.600-7.700 9.600z"
+          d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.3-5.6 4-7.2.2 2 1.3 3.2 2.4 3.8C11 8.2 12.3 5 15.5 2.8c-.4 3.4 3.8 5.9 4.2 9.6.6 5-2.9 9.6-7.7 9.6z"
+          opacity=".95"
         />
-        <path fill="#c43a0e" d="M12 22c-1.900 0-3.300-1.300-3.300-3.200 0-1.600 1-2.700 2.100-3.700.2 1 .8 1.600 1.600 1.600.3-1.100.8-2.100 1.600-2.700.4 1.300 1.100 2.200 1.100 3.800 0 2.400-1.400 4.200-3.100 4.200z" opacity=".55" />
+        <path fill="#14110f" opacity=".35" d="M12 22c-1.9 0-3.3-1.3-3.3-3.2 0-1.6 1-2.7 2.1-3.7.2 1 .8 1.6 1.6 1.6.3-1.1.8-2.1 1.6-2.7.4 1.3 1.1 2.2 1.1 3.8 0 2.4-1.4 4.2-3.1 4.2z" />
       </svg>
     </span>
   );
@@ -73,7 +74,9 @@ export function Wordmark({ dark = false }: { dark?: boolean }) {
   return (
     <span className="flex items-center gap-2">
       <BrandMark className="h-8 w-8" />
-      <span className={`text-lg font-bold [font-stretch:108%] ${dark ? 'text-white' : 'text-zinc-900'}`}>Restora360</span>
+      <span className={`text-lg font-extrabold tracking-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
+        Restora<span className="text-fire">360</span>
+      </span>
     </span>
   );
 }

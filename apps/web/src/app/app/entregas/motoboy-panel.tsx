@@ -257,7 +257,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
   };
 
   const column = (title: string, count: number, hint: string, body: React.ReactNode) => (
-    <section className="flex min-w-0 flex-col gap-2 rounded-xl bg-[#dfe6e2] p-3">
+    <section className="flex min-w-0 flex-col gap-2 rounded-2xl bg-zinc-200/45 p-2">
       <header>
         <h2 className="font-semibold">
           {title} <span className="num ml-1 text-lg">{count}</span>

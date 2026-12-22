@@ -128,7 +128,7 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
           })}
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-6 md:col-span-2">
+      <div className="flex flex-wrap items-center gap-3 md:col-span-2">
         <label className="flex items-center gap-2 text-sm">
           <Toggle checked={f.highlight} onChange={(v) => setF({ ...f, highlight: v })} /> Destaque
         </label>
@@ -186,7 +186,7 @@ export default function PlanosPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Planos</h1>

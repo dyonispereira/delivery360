@@ -176,7 +176,7 @@ export function PrepsEditor() {
 }
 
 /** Cores das fatias do blend (repete depois da sexta). */
-const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-[var(--lousa)]', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600'];
+const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-[var(--noite)]', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600'];
 
 function PrepForm({
   stock,

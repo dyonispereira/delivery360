@@ -113,7 +113,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
 
   const p = parsePoint(point);
   return (
-    <form onSubmit={save} className="card max-w-2xl space-y-4">
+    <form onSubmit={save} className="card max-w-5xl space-y-3">
       <div>
         <h2 className="font-semibold">Como cobrar a entrega</h2>
         <p className="text-sm text-zinc-500">Por bairro (lista abaixo), pela distância da loja até o cliente (raio) ou pelos dois.</p>

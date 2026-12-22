@@ -78,13 +78,13 @@ export function DigitalMenuCard() {
         <button className="btn-ghost shrink-0" onClick={load}>Tentar de novo</button>
       </div>
     ) : (
-      <div className="h-14 w-72 rounded-xl bg-zinc-200/70" aria-busy="true" />
+      <div className="h-12 w-72 rounded-xl bg-zinc-200/70" aria-busy="true" />
     );
   }
 
   const open = data.open;
   return (
-    <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-zinc-200 bg-white py-2 pl-4 pr-2 sm:w-auto" data-testid="digital-menu-card">
+    <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 rounded-2xl border border-zinc-200/70 bg-white py-1.5 pl-3.5 pr-1.5 shadow-soft sm:w-auto" data-testid="digital-menu-card">
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 text-sm font-semibold" role="status">
           <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${open ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden="true" />
@@ -94,7 +94,7 @@ export function DigitalMenuCard() {
         {error && <p className="mt-1 max-w-xs text-xs font-semibold text-red-700" role="alert">{error}</p>}
       </div>
       {canChange && (
-        <button className={data.paused ? 'btn-dark' : 'btn-ghost'} onClick={toggle} disabled={saving}>
+        <button className={data.paused ? 'btn-primary' : 'btn-ghost'} onClick={toggle} disabled={saving}>
           {saving ? 'Salvando…' : data.paused ? 'Abrir' : 'Fechar'}
         </button>
       )}

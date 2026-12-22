@@ -56,7 +56,7 @@ export default function VendedorPage() {
   if (error) return <ErrorBox message={error} />;
   if (!seller) return <Spinner />;
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href="/admin/vendedores" className="text-xs text-zinc-500 hover:underline">← Vendedores</Link>

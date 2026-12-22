@@ -83,7 +83,7 @@ export function TableQrSettings({ refreshKey }: { refreshKey: number }) {
             aria-checked={info.enabled}
             aria-label="Ligar pedido pelo QR Code"
             disabled={saving}
-            className={`relative h-7 w-12 shrink-0 rounded-full transition ${info.enabled ? 'bg-emerald-600' : 'bg-zinc-300'}`}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition ${info.enabled ? 'bg-orange-600' : 'bg-zinc-300'}`}
             onClick={() => void call(() => api<QrInfo>('/cardapio/salao/qr', { method: 'PUT', tenant: true, body: { enabled: !info.enabled } }), info.enabled ? 'Pedido pelo QR desligado. O QR mostra só o aviso para chamar o garçom.' : 'Pedido pelo QR ligado.')}
           >
             <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${info.enabled ? 'left-6' : 'left-1'}`} />

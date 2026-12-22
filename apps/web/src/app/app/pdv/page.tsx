@@ -1,7 +1,8 @@
 'use client';
 
 import { PageHeader, Tabs } from '@/components/shell';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatBRL, type CashSessionView, type ReceiptKind } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
@@ -25,15 +26,28 @@ export interface PdvState {
 
 type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
 
+export default function PdvPage() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Pdv />
+    </Suspense>
+  );
+}
+
 /**
  * PDV de balcão: o caixa abre com o fundo de troco, lança a venda, recebe (dividido, com troco)
  * e imprime o cupom não fiscal ou a NFC-e. No fim do turno, fecha o caixa contando a gaveta.
  */
-export default function PdvPage() {
+function Pdv() {
   const tenant = useCurrentTenant();
   const canManage = tenant.role === 'OWNER' || tenant.role === 'MANAGER' || tenant.role === null;
   const [state, setState] = useState<PdvState | null>(null);
+  // Atalhos do celular abrem direto na aba (?aba=caixa).
+  const wanted = useSearchParams().get('aba');
   const [tab, setTab] = useState<Tab>('vender');
+  useEffect(() => {
+    if (wanted && ['vender', 'telefone', 'caixa', 'vendas', 'fiado'].includes(wanted)) setTab(wanted as Tab);
+  }, [wanted]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {

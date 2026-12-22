@@ -414,7 +414,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
       )}
 
       {idleLeft !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
+        <div className="veil fixed inset-0 z-50 flex items-center justify-center p-6">
           <div className="w-full max-w-xl rounded-3xl bg-white p-8 text-center">
             <p className="text-4xl font-black">Você ainda está aí?</p>
             <p className="mt-4 text-2xl text-zinc-600">O pedido será cancelado em {idleLeft} s.</p>
@@ -545,7 +545,7 @@ function ProductSheet({
   const unit = unitPrice(product, picked);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 landscape:items-center">
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center landscape:items-center">
       <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white landscape:rounded-3xl">
         <div className="min-h-0 flex-1 overflow-auto">
           <Photo url={product.imageUrl} name={product.name} className="aspect-[16/7] w-full" />
@@ -563,7 +563,7 @@ function ProductSheet({
                   <div className="mb-3 flex flex-wrap items-center gap-3">
                     <h3 className="text-2xl font-black">{g.name}</h3>
                     {g.minSelect > 0 ? (
-                      <span className={`rounded-xl px-3 py-1 text-lg font-bold ${missing ? 'bg-red-700 text-white' : 'bg-emerald-700 text-white'}`}>
+                      <span className={`rounded-xl px-3 py-1 text-lg font-bold ${missing ? 'bg-red-700 text-white' : 'bg-zinc-900 text-white'}`}>
                         {missing ? 'Obrigatório' : 'OK'}
                       </span>
                     ) : (

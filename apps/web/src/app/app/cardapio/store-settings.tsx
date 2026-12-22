@@ -155,7 +155,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
             <input className="input" type="number" min={5} max={240} disabled={!canEdit} value={form.estimatedMinutes} onChange={(e) => set('estimatedMinutes', Number(e.target.value))} />
           </div>
         </div>
-        <div className="flex flex-wrap gap-6 text-sm">
+        <div className="flex flex-wrap gap-3 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" disabled={!canEdit} checked={form.acceptsDelivery} onChange={(e) => set('acceptsDelivery', e.target.checked)} /> Faz entrega
           </label>

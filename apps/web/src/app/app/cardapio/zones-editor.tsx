@@ -79,7 +79,7 @@ export function ZonesEditor({ canEdit }: { canEdit: boolean }) {
   ];
 
   return (
-    <div className="card max-w-2xl space-y-4">
+    <div className="card max-w-5xl space-y-3">
       <div>
         <h2 className="font-semibold">Bairros e taxas</h2>
         <p className="text-sm text-zinc-500">

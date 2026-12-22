@@ -83,12 +83,12 @@ export function LocationGate({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#eef2f0]">
-      <header className="bg-[var(--lousa)] px-4 py-5 text-white">
+    <div className="min-h-dvh bg-[#faf6f1]">
+      <header className="bg-[var(--noite)] px-4 py-5 text-white">
         <div className="mx-auto flex max-w-md items-center gap-3">
           <BrandMark className="h-12 w-12" />
           <div>
-            <p className="text-xs font-medium text-[var(--lousa-text)]">Restora360</p>
+            <p className="text-xs font-medium text-[var(--noite-text)]">Restora360</p>
             <h1 className="text-2xl font-black tracking-tight">Motoboy</h1>
           </div>
         </div>

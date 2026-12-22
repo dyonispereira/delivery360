@@ -1,5 +1,6 @@
 'use client';
 
+import { CloseX } from '@/components/ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ARRIVED_MESSAGE, COURIER_QUICK_MESSAGES } from '@delivery360/shared';
 import { ChatThread, type ChatView } from '@/components/delivery-chat';
@@ -55,7 +56,7 @@ export function CourierChatButtons({
       {chat.near && !arrivedSent && (
         <div className="space-y-2 rounded-2xl bg-emerald-50 p-3 ring-1 ring-emerald-200">
           <p className="text-sm font-bold text-emerald-900">Você está na frente do endereço.</p>
-          <button className="btn-primary w-full rounded-2xl bg-emerald-600 py-3 text-base" disabled={busy} onClick={arrived}>
+          <button className="btn-primary w-full rounded-2xl py-3 text-base" disabled={busy} onClick={arrived}>
             {busy ? 'Avisando...' : 'Cheguei, avisar o cliente'}
           </button>
           {error && <p className="text-xs text-red-600">{error}</p>}
@@ -108,16 +109,14 @@ function CourierChatSheet({ client, orderId, customerName, onClose }: { client: 
   }, [load]);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <section role="dialog" aria-label="Chat com o cliente" onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
+    <div className="veil fixed inset-0 z-30 flex items-end justify-center sm:items-center">
+      <section role="dialog" aria-label="Chat com o cliente" className="max-h-[92vh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         <header className="flex items-start justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold">Chat com {customerName.split(' ')[0]}</h2>
             <p className="text-xs text-zinc-500">O cliente vê na página do pedido e recebe aviso no WhatsApp.</p>
           </div>
-          <button className="btn-ghost rounded-xl px-3 py-1.5 text-sm" onClick={onClose}>
-            Fechar
-          </button>
+          <CloseX onClick={onClose} />
         </header>
         {offline && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">Sem conexão. A conversa atualiza quando a internet voltar.</p>}
         {view ? (

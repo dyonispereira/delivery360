@@ -27,7 +27,7 @@ import { useCurrentTenant } from '../tenant-context';
 import { OrderDetailModal } from '../pedidos/order-detail';
 
 const BAND_TONE: Record<ScoreBand, 'green' | 'zinc' | 'amber' | 'red'> = { OTIMO: 'green', BOM: 'zinc', ATENCAO: 'amber', RISCO: 'red' };
-const BAND_BG: Record<ScoreBand, string> = { OTIMO: 'bg-emerald-500', BOM: 'bg-sky-500', ATENCAO: 'bg-amber-500', RISCO: 'bg-red-500' };
+const BAND_BG: Record<ScoreBand, string> = { OTIMO: 'bg-emerald-500', BOM: 'bg-orange-400', ATENCAO: 'bg-amber-400', RISCO: 'bg-red-500' };
 const STATUS: Record<string, string> = {
   AWAITING_PAYMENT: 'Aguardando pagamento',
   PAID: 'Novo',
@@ -468,7 +468,7 @@ function Summary({ days, setDays, onLapsed, onProduct }: { days: number; setDays
               {shown.map((h) => (
                 <div key={h} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
                   <span className="text-xs text-zinc-500">{s.hours[h] || ''}</span>
-                  <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-zinc-900' : 'bg-zinc-300'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
+                  <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-orange-500' : 'bg-orange-200'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
                   <span className="text-xs text-zinc-500">{h}h</span>
                 </div>
               ))}

@@ -85,10 +85,10 @@ export function ChatThread({
         {messages.length === 0 && <p className="py-4 text-center text-sm text-zinc-500">{emptyText}</p>}
         {messages.map((m) => (
           <div key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.mine ? 'rounded-br-md bg-[var(--lousa)] text-white' : 'rounded-bl-md bg-white text-zinc-900 ring-1 ring-zinc-200'}`}>
+            <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm shadow-sm ${m.mine ? 'rounded-br-md bg-[var(--noite)] text-white' : 'rounded-bl-md bg-white text-zinc-900 ring-1 ring-zinc-200'}`}>
               {!m.mine && <div className="text-xs font-bold text-zinc-700">{m.senderName}</div>}
               <div className="whitespace-pre-wrap break-words">{m.body}</div>
-              <div className={`mt-0.5 text-right text-xs ${m.mine ? 'text-[var(--lousa-text)]' : 'text-zinc-400'}`}>
+              <div className={`mt-0.5 text-right text-xs ${m.mine ? 'text-[var(--noite-text)]' : 'text-zinc-400'}`}>
                 {time(m.createdAt)}
                 {m.mine && (m.readAt ? ' · visto' : ' · enviado')}
               </div>

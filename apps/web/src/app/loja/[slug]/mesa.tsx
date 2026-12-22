@@ -1,5 +1,6 @@
 'use client';
 
+import { CloseX } from '@/components/ui';
 import { useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
 import { api, type ApiError } from '@/lib/api';
@@ -30,11 +31,11 @@ export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: M
   const [open, setOpen] = useState(false);
 
   return (
-    <section className="sticky top-0 z-30 bg-[var(--lousa)] px-4 py-3 text-white" aria-label="Sua mesa">
+    <section className="sticky top-0 z-30 bg-[var(--noite)] px-4 py-3 text-white" aria-label="Sua mesa">
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm">
           <b className="num text-xl leading-none">{info.tableName}</b>
-          <span className="block text-xs text-[var(--lousa-text)]">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
+          <span className="block text-xs text-[var(--noite-text)]">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
         </p>
         {info.tab && (
           <button className="min-h-10 text-sm font-medium text-white underline underline-offset-4" onClick={() => setOpen(!open)}>
@@ -107,11 +108,11 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40" role="dialog" aria-label="Pedido da mesa">
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center" role="dialog" aria-label="Pedido da mesa">
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-lg font-bold">Pedido da {info.tableName}</h2>
-          <button className="text-2xl text-zinc-400" aria-label="Fechar" onClick={onClose}>×</button>
+          <CloseX onClick={onClose} />
         </div>
         <ul className="divide-y divide-zinc-100">
           {cart.map((i) => (

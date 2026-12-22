@@ -68,7 +68,7 @@ export default function VendedoresPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Vendedores</h1>
         <MonthPicker month={month} onChange={setMonth} />

@@ -38,7 +38,7 @@ export default function TenantsPage() {
   const modulesOn = tenants?.reduce((n, t) => n + t.activeModules.length, 0) ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <PageHeader title="Restaurantes" note={tenants ? `${tenants.length} clientes, ${active} ativos, ${modulesOn} módulos ligados.` : undefined}>
         {isSuper && (
           <button className="btn-primary" onClick={() => setShowForm((v) => !v)}>

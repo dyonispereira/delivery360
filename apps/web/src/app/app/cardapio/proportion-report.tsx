@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
 
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: storeTz() });
-const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-[var(--lousa)]', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600'];
+const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-[var(--noite)]', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600'];
 const pct = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('pt-BR')}%`);
 const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}`;
 const qty = (v: number, unit: string) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${STOCK_UNIT_SHORT[unit as StockUnit] ?? unit}`;

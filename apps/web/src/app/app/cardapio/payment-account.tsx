@@ -57,7 +57,7 @@ export function PaymentAccount({ canConnect, tenantId, team = false }: { canConn
   const showForm = canConnect && (!status.connected || editing);
 
   return (
-    <div className="card max-w-3xl space-y-4">
+    <div className="card max-w-5xl space-y-3">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1">
           <h2 className="font-semibold">Pagamento online (Pix e cartão)</h2>

@@ -4,6 +4,7 @@
  * Cadastro do cliente no cardápio digital: convite discreto ("Agora não"), confirmação do WhatsApp por
  * código, aniversário e autorização de ofertas. Navegar e pedir nunca dependem do cadastro.
  */
+import { CloseX } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { MARKETING_CONSENT_TEXT, maskCustomerPhone, parseBirthday } from '@delivery360/shared';
@@ -174,11 +175,11 @@ export function PhoneConfirm({ slug, phone, onConfirmed }: { slug: string; phone
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-label={title} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
+      <div role="dialog" aria-label={title} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <button className="rounded p-1 text-zinc-500 hover:bg-zinc-100" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
+          <CloseX onClick={onClose} />
         </div>
         <div className="p-4">{children}</div>
       </div>

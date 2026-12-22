@@ -55,7 +55,7 @@ export default function MyStoresPage() {
   const { rows, total } = data;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div>
         <h1 className="text-2xl font-bold">Minhas lojas</h1>
         <p className="text-sm text-zinc-600">Vendas de todas as suas lojas juntas. Não conta pedido cancelado nem Pix não pago. Atualiza a cada minuto.</p>

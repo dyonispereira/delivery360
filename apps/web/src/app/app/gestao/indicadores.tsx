@@ -259,12 +259,12 @@ export const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 export function Toggle<T extends string>({ options, value, onChange, strong }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; strong?: boolean }) {
   return (
-    <nav className={`flex gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-900/90' : 'bg-zinc-100'}`}>
+    <nav className={`flex gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-200/55' : 'bg-zinc-100'}`}>
       {options.map((o) => (
         <button
           key={o.key}
           onClick={() => onChange(o.key)}
-          className={`rounded-md px-3 py-1.5 text-sm ${value === o.key ? 'bg-white font-medium shadow-sm' : strong ? 'text-zinc-200' : 'text-zinc-600'}`}
+          className={`rounded-md px-3 py-1.5 text-sm ${value === o.key ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}
         >
           {o.label}
         </button>
@@ -365,7 +365,7 @@ export function Bar({ value, max, label }: { value: number; max: number; label: 
   return (
     <div className="flex items-center gap-2">
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-100">
-        <div className="h-full rounded-full bg-[var(--lousa)]" style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
+        <div className="h-full rounded-full bg-orange-500" style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
       </div>
       {label && <span className="w-12 text-right text-xs text-zinc-600">{label}</span>}
     </div>
@@ -380,7 +380,7 @@ export function Columns({ rows }: { rows: { key: string; label: string; value: n
     <div className="flex h-36 items-end gap-0.5">
       {rows.map((r, i) => (
         <div key={r.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={r.title}>
-          <div className="w-full rounded-t bg-[var(--lousa)]" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
+          <div className="w-full rounded-t bg-orange-500" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
           <span className="truncate text-xs text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
         </div>
       ))}

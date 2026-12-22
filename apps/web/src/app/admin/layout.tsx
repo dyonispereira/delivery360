@@ -42,7 +42,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       onLogout={logout}
       place={<p className="text-sm font-medium text-white">Equipe Restora360</p>}
     >
-      <main className="mx-auto max-w-6xl p-4 md:p-8">{children}</main>
+      <main className="px-3 py-3 md:px-5 md:py-4">{children}</main>
     </Shell>
   );
 }

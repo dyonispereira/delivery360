@@ -31,7 +31,7 @@ import { useRequestKey } from '@/lib/request-key';
 import { MesaBar, MesaCheckout, type MesaInfo } from './mesa';
 import { BirthdayField, ConfirmAfterOrder, ConsentField, PhoneConfirm, SignupInvite, digits, fetchProfile, loadCustomerSession, type CustomerProfile } from './cadastro';
 import { loadTracking, trackEvent } from '@/lib/store-tracking';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner, CloseX } from '@/components/ui';
 import { CardFields, cardError, cardPayload, emptyCard, type CardState } from '@/components/card-form';
 import { setStoreTz, storeTz } from '@/lib/timezone';
 import { tzOffsetMinutes } from '@delivery360/shared';
@@ -365,7 +365,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
                         <span className="font-bold">{formatBRL(p.priceCents)}</span>
                         {p.comboSeparateCents != null && <span className="text-xs text-zinc-400 line-through">{formatBRL(p.comboSeparateCents)}</span>}
                         {p.comboSeparateCents != null && (
-                          <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-white">−{discountPct(p.comboSeparateCents, p.priceCents)}%</span>
+                          <span className="rounded-md bg-[var(--brand)] px-1.5 py-0.5 text-xs font-bold text-white">−{discountPct(p.comboSeparateCents, p.priceCents)}%</span>
                         )}
                       </p>
                     </div>
@@ -691,7 +691,7 @@ function Price({ product, className = '' }: { product: PublicProduct; className?
 /** Desconto especial automático deste produto (o carrinho já desconta). */
 function OfferTag({ offer }: { offer: PublicOffer | undefined }) {
   if (!offer) return null;
-  return <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-xs font-bold text-white">{offer.label.replace(/ em .*/, '')} no carrinho</span>;
+  return <span className="rounded-md bg-[var(--brand)] px-1.5 py-0.5 text-xs font-bold text-white">{offer.label.replace(/ em .*/, '')} no carrinho</span>;
 }
 
 /** Combo: preço dos itens separados, riscado, e quanto o cliente economiza. */
@@ -784,7 +784,7 @@ function StoreHeader({ store, paused }: { store: PublicStore['store']; paused: b
     <header>
       <div
         className={`relative bg-cover bg-center ${store.coverUrl ? 'h-36 sm:h-44 lg:h-60' : 'h-20 lg:h-28'}`}
-        style={store.coverUrl ? { backgroundImage: `url("${store.coverUrl}")` } : { background: 'var(--lousa)' }}
+        style={store.coverUrl ? { backgroundImage: `url("${store.coverUrl}")` } : { background: 'var(--noite)' }}
       >
         <button
           onClick={share}
@@ -805,7 +805,7 @@ function StoreHeader({ store, paused }: { store: PublicStore['store']; paused: b
           // eslint-disable-next-line @next/next/no-img-element
           <img src={store.logoUrl} alt="" className="h-20 w-20 rounded-2xl border-4 border-white bg-white object-cover" />
         ) : (
-          <div className="flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white bg-[var(--lousa)] text-3xl font-bold text-white">
+          <div className="flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white bg-[var(--noite)] text-3xl font-bold text-white">
             {store.displayName.charAt(0)}
           </div>
         )}
@@ -946,12 +946,11 @@ function MyOrders({
 
 function Sheet({ title, onClose, children, footer, cover }: { title: string; onClose: () => void; children: React.ReactNode; footer: React.ReactNode; cover?: string | null }) {
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+    <div className="veil fixed inset-0 z-30 flex items-end justify-center sm:items-center">
       <div
         role="dialog"
         aria-label={title}
         className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
       >
         {cover ? (
           <div className="relative">
@@ -964,9 +963,7 @@ function Sheet({ title, onClose, children, footer, cover }: { title: string; onC
         ) : (
           <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
             <h2 className="font-semibold">{title}</h2>
-            <button className="rounded p-1 text-zinc-500 hover:bg-zinc-100" onClick={onClose} aria-label="Fechar">
-              <Icon name="x" />
-            </button>
+            <CloseX onClick={onClose} />
           </div>
         )}
         <div className="flex-1 overflow-y-auto p-4">{children}</div>
@@ -1837,7 +1834,7 @@ function CouponStrip({ coupons, applied, onPick }: { coupons: PublicCoupon[]; ap
           const fine = couponFinePrint(c);
           return (
             <div key={c.code} className="relative flex w-64 shrink-0 overflow-hidden rounded-2xl border border-zinc-300 bg-white">
-              <div className="flex w-14 shrink-0 items-center justify-center bg-[var(--lousa)] text-white" aria-hidden>
+              <div className="flex w-14 shrink-0 items-center justify-center bg-[var(--noite)] text-white" aria-hidden>
                 {c.type === 'FREE_DELIVERY' ? <Icon name="bike" /> : <Icon name="tag" />}
               </div>
               <div className="min-w-0 flex-1 border-l-2 border-dashed border-white p-3">
@@ -1846,7 +1843,7 @@ function CouponStrip({ coupons, applied, onPick }: { coupons: PublicCoupon[]; ap
                 <div className="mt-2 flex items-center justify-between gap-2">
                   <span className="num text-sm text-zinc-900">{c.code}</span>
                   <button
-                    className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${on ? 'bg-emerald-600 text-white' : 'bg-zinc-900 text-white'}`}
+                    className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${on ? 'bg-zinc-200 text-zinc-800' : 'bg-zinc-900 text-white'}`}
                     onClick={() => onPick(c.code)}
                     aria-pressed={on}
                   >

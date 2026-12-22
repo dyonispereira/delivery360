@@ -218,7 +218,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
   const totals = coupons.reduce((s, c) => ({ uses: s.uses + c.uses, discount: s.discount + c.discountGivenCents, sales: s.sales + c.salesCents }), { uses: 0, discount: 0, sales: 0 });
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="max-w-5xl space-y-3">
       <div className="card space-y-3">
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex-1">

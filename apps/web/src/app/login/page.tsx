@@ -30,13 +30,13 @@ export default function LoginPage() {
 
   return (
     <main className="grid min-h-screen lg:grid-cols-[minmax(0,1.15fr)_minmax(26rem,1fr)]">
-      {/* A lousa com a comanda: o mesmo que a pessoa vai encontrar do lado de dentro. */}
-      <section className="flex flex-col justify-between gap-10 bg-[var(--lousa)] px-6 py-6 text-white lg:p-12">
+      {/* Os pedidos do dia: o mesmo que a pessoa vai encontrar do lado de dentro. */}
+      <section className="flex flex-col justify-between gap-10 bg-[image:var(--grad-night)] px-6 py-6 text-white lg:p-12">
         <Wordmark dark />
         <div className="hidden lg:block">
-          <div aria-hidden className="mb-12 flex max-w-xl gap-4 border-t-[10px] border-[var(--lousa-2)] text-zinc-900">
+          <div aria-hidden className="mb-12 flex max-w-xl gap-4 text-zinc-900">
             {[
-              ['718', 'Retirada', ['1 Frango com Catupiry', '2 Suco natural'], 'bg-emerald-600 text-white', 'Pronto'],
+              ['718', 'Retirada', ['1 Frango com Catupiry', '2 Suco natural'], 'bg-zinc-200 text-zinc-900', 'Pronto'],
               ['719', 'Mesa 4', ['1 Quatro Queijos', '4 Cerveja'], 'bg-amber-400', 'Em preparo'],
               ['720', 'Entrega', ['1 Calabresa', '1 Refrigerante 2L'], 'bg-[var(--brand)] text-white', 'Novo'],
             ].map(([n, where, items, tone, label]) => (
@@ -54,10 +54,10 @@ export default function LoginPage() {
               </div>
             ))}
           </div>
-          <p className="max-w-lg text-4xl font-bold leading-tight [font-stretch:112%]">Seu restaurante inteiro, num lugar só.</p>
-          <p className="mt-4 max-w-md text-lg text-[var(--lousa-text)]">Do pedido que entra ao dinheiro que sobra no fim do mês.</p>
+          <p className="max-w-lg text-4xl font-bold leading-tight">Seu restaurante inteiro, num lugar só.</p>
+          <p className="mt-4 max-w-md text-lg text-[var(--noite-text)]">Do pedido que entra ao dinheiro que sobra no fim do mês.</p>
         </div>
-        <p className="hidden text-sm text-[var(--lousa-text)] lg:block">
+        <p className="hidden text-sm text-[var(--noite-text)] lg:block">
           Precisa de ajuda?{' '}
           <a className="text-white underline underline-offset-4" href="mailto:contato@restora360.com.br">contato@restora360.com.br</a>
         </p>

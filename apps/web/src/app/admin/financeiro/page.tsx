@@ -67,7 +67,7 @@ const PRESETS = [
   { key: 'ano', label: 'Este ano', range: () => [`${today().slice(0, 4)}-01-01`, today()] },
 ] as const;
 
-const COLORS = { split: '#1a7041', invoice: '#e5b135' };
+const COLORS = { split: '#f2581d', invoice: '#ffb81c' };
 const br = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 const bucketLabel = (key: string, by: 'day' | 'month') => (by === 'day' ? br(key) : `${key.slice(5, 7)}/${key.slice(2, 4)}`);
 const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : '0%');
@@ -112,17 +112,17 @@ function RevenueBars({ rows }: { rows: FinanceRow[] }) {
         <div key={r.tenantId} className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 text-sm">
           <span className="truncate" title={r.name}>{r.name}</span>
           <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100" style={{ width: `${(r.revenueCents / max) * 100}%` }} title={`Asaas ${formatBRL(r.onlineCents)} · fora do Asaas ${formatBRL(r.offlineCents)} · apps ${formatBRL(r.appsCents)}`}>
-            <div style={{ background: '#1a7041', flexGrow: r.onlineCents }} />
-            <div style={{ background: '#e5b135', flexGrow: r.offlineCents }} />
-            <div style={{ background: '#9db0a7', flexGrow: r.appsCents }} />
+            <div style={{ background: '#f2581d', flexGrow: r.onlineCents }} />
+            <div style={{ background: '#ffb81c', flexGrow: r.offlineCents }} />
+            <div style={{ background: '#c9bdb3', flexGrow: r.appsCents }} />
           </div>
           <span className="w-28 text-right tabular-nums">{formatBRL(r.revenueCents)}</span>
         </div>
       ))}
       <div className="flex flex-wrap gap-4 pt-1 text-xs text-zinc-600">
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#1a7041]" /> Pago no site (Asaas)</span>
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#e5b135]" /> Fora do Asaas (balcão, dinheiro, maquininha, salão)</span>
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#9db0a7]" /> iFood, 99Food, Keeta (sem comissão)</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#f2581d]" /> Pago no site (Asaas)</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#ffb81c]" /> Fora do Asaas (balcão, dinheiro, maquininha, salão)</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-[#c9bdb3]" /> iFood, 99Food, Keeta (sem comissão)</span>
       </div>
     </div>
   );

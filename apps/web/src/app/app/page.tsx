@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { CHANNEL_LABELS, MODULES, MODULE_CODES, ORDER_STATUS_LABELS, formatBRL, type OrderStatus, type SalesChannel } from '@delivery360/shared';
+import { Icon, type IconName } from '@/components/icons';
 import { PageHeader } from '@/components/shell';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from './tenant-context';
@@ -30,11 +31,11 @@ interface Campaign {
 
 const ACTIVE: OrderStatus[] = ['PAID', 'IN_PREPARATION', 'READY', 'OUT_FOR_DELIVERY'];
 /** O caminho do pedido, na ordem em que ele anda pela loja. */
-const STAGES: { status: OrderStatus; label: string; empty: string }[] = [
-  { status: 'PAID', label: 'Novos', empty: 'Nada esperando' },
-  { status: 'IN_PREPARATION', label: 'Em preparo', empty: 'Fogão livre' },
-  { status: 'READY', label: 'Prontos', empty: 'Balcão vazio' },
-  { status: 'OUT_FOR_DELIVERY', label: 'Na rua', empty: 'Ninguém na rua' },
+const STAGES: { status: OrderStatus; label: string; empty: string; icon: IconName }[] = [
+  { status: 'PAID', label: 'Novos', empty: 'Nada esperando', icon: 'bell' },
+  { status: 'IN_PREPARATION', label: 'Em preparo', empty: 'Fogão livre', icon: 'flame' },
+  { status: 'READY', label: 'Prontos', empty: 'Balcão vazio', icon: 'check' },
+  { status: 'OUT_FOR_DELIVERY', label: 'Na rua', empty: 'Ninguém na rua', icon: 'bike' },
 ];
 const LATE_MIN = 30;
 
@@ -98,106 +99,102 @@ export default function RestaurantHome() {
 
   const inactiveNames = inactive.map((m) => MODULES[m].name).join(', ');
 
+  const week = stats?.week.reduce((s, w) => s + w.cents, 0) ?? 0;
+
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
+    <div className="space-y-3">
       <PageHeader title={tenant.name} note={`${greeting()}. ${stats ? (stats.live ? `${stats.live} ${stats.live === 1 ? 'pedido em andamento' : 'pedidos em andamento'}.` : 'Nenhum pedido em andamento.') : ''}`}>
         {hasMenu && <DigitalMenuCard key={tenant.id} />}
       </PageHeader>
 
       {hasMenu && (
-        <section aria-label="Pedidos em andamento">
-          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-200 lg:grid-cols-4">
+        <div className={`grid gap-3 ${canMoney ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.9fr)]' : ''}`}>
+          {canMoney && (
+            <section className="relative overflow-hidden rounded-2xl bg-[image:var(--grad-ember)] p-4 text-white shadow-[0_18px_34px_-20px_rgb(207_31_40/0.9)]">
+              <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-amber-400/35 blur-3xl" />
+              <h2 className="relative text-sm font-medium">Vendido hoje</h2>
+              <p key={stats?.revenue} className="figure relative animate-rise text-4xl leading-tight">{stats ? formatBRL(stats.revenue) : 'R$ …'}</p>
+              <p className="relative mt-1 text-sm">
+                <b className="tabular-nums">{stats?.count ?? 0}</b> {stats?.count === 1 ? 'pedido' : 'pedidos'}, ticket médio de <b className="tabular-nums">{formatBRL(stats?.ticket ?? 0)}</b>
+              </p>
+            </section>
+          )}
+          <section aria-label="Pedidos em andamento" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {(stats?.stages ?? STAGES.map((st) => ({ ...st, count: 0, oldest: 0 }))).map((st) => {
               const call = st.status === 'PAID' && st.count > 0;
               const late = st.count > 0 && st.oldest >= LATE_MIN;
               return (
-                <Link key={st.status} href={st.status === 'OUT_FOR_DELIVERY' && tenant.activeModules.includes('entregas') ? '/app/motoboy' : '/app/pedidos'} className={`group p-4 transition-colors sm:p-5 ${call ? 'bg-[var(--brand)] text-white hover:bg-orange-700' : 'bg-white hover:bg-zinc-50'}`}>
-                  <span className={`text-sm font-medium ${call ? 'text-white' : 'text-zinc-600'}`}>{st.label}</span>
-                  <span className={`num block text-5xl leading-none sm:text-6xl ${stats ? '' : 'opacity-20'} mt-2`}>{stats ? st.count : '0'}</span>
-                  <span className={`mt-3 block text-sm ${call ? 'text-white' : late ? 'font-semibold text-red-700' : 'text-zinc-500'}`}>
-                    {st.count ? `O mais antigo tem ${st.oldest} min` : st.empty}
+                <Link key={st.status} href={st.status === 'OUT_FOR_DELIVERY' && tenant.activeModules.includes('entregas') ? '/app/motoboy' : '/app/pedidos'} className={`group flex flex-col rounded-2xl border p-3.5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${call ? 'border-orange-300 bg-orange-50' : 'border-zinc-200/70 bg-white'}`}>
+                  <span className="flex items-center justify-between gap-2 text-sm font-medium text-zinc-600">
+                    {st.label}
+                    <Icon name={st.icon} className={`h-5 w-5 transition ease-spring group-hover:scale-125 ${call ? 'text-[var(--brand)]' : 'text-zinc-400'}`} />
                   </span>
+                  <span key={st.count} className={`num pulse-ok block w-fit origin-left text-4xl leading-tight ${call ? 'text-[var(--brand)]' : ''} ${stats ? '' : 'opacity-20'}`}>{stats ? st.count : '0'}</span>
+                  <span className={`text-xs ${late ? 'font-semibold text-red-700' : 'text-zinc-500'}`}>{st.count ? `Mais antigo: ${st.oldest} min` : st.empty}</span>
                 </Link>
               );
             })}
-          </div>
-        </section>
+          </section>
+        </div>
       )}
 
       {hasMenu && stats && (
-        <div className="grid items-start gap-6 lg:grid-cols-[1.55fr_1fr]">
-          <div className="space-y-6">
-            {canMoney && (
-              <section className="card">
-                <div className="flex flex-wrap gap-x-10 gap-y-4">
-                  <div>
-                    <h2 className="text-sm font-medium text-zinc-600">Vendido hoje</h2>
-                    <p className="figure text-4xl">{formatBRL(stats.revenue)}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-zinc-600">Pedidos</p>
-                    <p className="figure mt-1.5 text-2xl">{stats.count}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-medium text-zinc-600">Ticket médio</p>
-                    <p className="figure mt-1.5 text-2xl">{formatBRL(stats.ticket)}</p>
-                  </div>
-                </div>
-                <div className="mt-6 flex items-baseline justify-between border-t border-zinc-200 pt-4">
-                  <h3 className="text-sm font-semibold">Últimos sete dias</h3>
-                  <span className="text-sm text-zinc-600">{formatBRL(stats.week.reduce((s, w) => s + w.cents, 0))} no total</span>
-                </div>
-                <div className="mt-4 flex h-44 items-end gap-2 sm:gap-4">
-                  {stats.week.map((w, k) => (
-                    <div key={k} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5" title={`${formatBRL(w.cents)}, ${w.count} pedidos`}>
-                      <span className={`text-xs tabular-nums [font-stretch:88%] ${k === 6 ? 'font-semibold text-zinc-900' : 'text-zinc-500'}`}>{Math.round(w.cents / 100).toLocaleString('pt-BR')}</span>
-                      <div className={`w-full max-w-16 rounded-t-[4px] ${k === 6 ? 'bg-zinc-900' : 'bg-zinc-300'}`} style={{ height: `${Math.max(1.5, (w.cents / stats.max) * 76)}%` }} />
-                      <span className={`text-xs ${k === 6 ? 'font-semibold text-zinc-900' : 'text-zinc-500'}`}>{k === 6 ? 'hoje' : w.label}</span>
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-zinc-500">Em reais, pelo valor que o cliente pagou. Loja e apps, sem os cancelados.</p>
-              </section>
-            )}
-            {(tenant.role === 'OWNER' || tenant.role === 'MANAGER') && <IfoodSavingsCard />}
-          </div>
-
-          <div className="space-y-6">
-            <section className="card">
-              <div className="flex items-baseline justify-between">
-                <h2 className="font-semibold">Últimos pedidos</h2>
-                <Link href="/app/pedidos" className="text-sm font-medium underline underline-offset-4">Ver todos</Link>
+        <div className={`grid gap-3 md:grid-cols-2 ${canMoney ? 'xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.95fr)]' : ''}`}>
+          {canMoney && (
+            <section className="card flex flex-col">
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="font-semibold">Últimos sete dias</h2>
+                <span className="figure text-lg text-[var(--brand)]">{formatBRL(week)}</span>
               </div>
-              {stats.recent.length === 0 ? (
-                <p className="mt-4 text-sm text-zinc-600">Os pedidos aparecem aqui assim que chegarem. Divulgue o link do seu cardápio para receber o primeiro.</p>
-              ) : (
-                <ul className="mt-2 divide-y divide-zinc-200">
-                  {stats.recent.map((o) => (
-                    <li key={o.id} className="flex items-center gap-4 py-3">
-                      <span className="num w-10 text-xl">{o.number}</span>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium">{o.customerName}</div>
-                        <div className="text-xs text-zinc-500">
-                          {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}
-                          {o.channel && o.channel !== 'LOJA' ? ` pelo ${CHANNEL_LABELS[o.channel]}` : ''}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        {canMoney && <div className="text-sm font-semibold tabular-nums">{formatBRL(o.totalCents)}</div>}
-                        <div className={`text-xs ${o.status === 'PAID' ? 'font-semibold text-[var(--brand)]' : 'text-zinc-500'}`}>{ORDER_STATUS_LABELS[o.status]}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <div className="mt-3 flex h-48 items-end gap-2 xl:h-auto xl:min-h-48 xl:flex-1">
+                {stats.week.map((w, k) => (
+                  <div key={k} className="group flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${formatBRL(w.cents)}, ${w.count} pedidos`}>
+                    <span className={`text-xs tabular-nums ${k === 6 ? 'font-semibold text-zinc-900' : 'text-zinc-500'}`}>{Math.round(w.cents / 100).toLocaleString('pt-BR')}</span>
+                    <div className={`w-full origin-bottom rounded-lg transition-[height,background-color] duration-[380ms] ease-fluid ${k === 6 ? 'bg-orange-500' : 'bg-orange-200 group-hover:bg-orange-300'}`} style={{ height: `${Math.max(3, (w.cents / stats.max) * 76)}%` }} />
+                    <span className={`text-xs ${k === 6 ? 'font-semibold text-zinc-900' : 'text-zinc-500'}`}>{k === 6 ? 'hoje' : w.label}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-zinc-500">Em reais, pelo valor pago. Sem os cancelados.</p>
             </section>
+          )}
+          <section className="card">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-semibold">Últimos pedidos</h2>
+              <Link href="/app/pedidos" className="text-sm font-semibold text-[var(--brand)] underline-offset-4 hover:underline">Ver todos</Link>
+            </div>
+            {stats.recent.length === 0 ? (
+              <p className="mt-2 text-sm text-zinc-600">Os pedidos aparecem aqui assim que chegarem. Divulgue o link do seu cardápio para receber o primeiro.</p>
+            ) : (
+              <ul className="mt-1 divide-y divide-zinc-100">
+                {stats.recent.map((o) => (
+                  <li key={o.id} className="flex items-center gap-3 py-1.5">
+                    <span className="num w-9 text-base">{o.number}</span>
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="truncate text-sm font-medium">{o.customerName}</div>
+                      <div className="text-xs text-zinc-500">
+                        {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}
+                        {o.channel && o.channel !== 'LOJA' ? ` pelo ${CHANNEL_LABELS[o.channel]}` : ''}
+                      </div>
+                    </div>
+                    <div className="text-right leading-tight">
+                      {canMoney && <div className="text-sm font-semibold tabular-nums">{formatBRL(o.totalCents)}</div>}
+                      <div className={`text-xs ${o.status === 'PAID' ? 'font-semibold text-[var(--brand)]' : 'text-zinc-500'}`}>{ORDER_STATUS_LABELS[o.status]}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <div className="space-y-3 md:max-xl:col-span-2">
+            {(tenant.role === 'OWNER' || tenant.role === 'MANAGER') && <IfoodSavingsCard />}
             {campaigns.length > 0 && (
               <section className="card">
                 <div className="flex items-baseline justify-between">
-                  <h2 className="font-semibold">Campanhas ativas na sua loja</h2>
-                  <Link href="/app/cardapio?aba=cupons" className="text-sm font-medium underline underline-offset-4">Ver</Link>
+                  <h2 className="font-semibold">Campanhas na sua loja</h2>
+                  <Link href="/app/cardapio?aba=cupons" className="text-sm font-semibold text-[var(--brand)] underline-offset-4 hover:underline">Ver</Link>
                 </div>
-                <ul className="mt-2 space-y-2 text-sm">
+                <ul className="mt-1.5 space-y-1.5 text-sm">
                   {campaigns.slice(0, 3).map((c) => (
                     <li key={c.id}>
                       <span className="font-medium">{c.title}</span>
@@ -212,7 +209,7 @@ export default function RestaurantHome() {
       )}
 
       {(services.length > 0 || inactive.length > 0) && (
-        <p className="border-t border-zinc-300 pt-4 text-sm text-zinc-600">
+        <p className="px-1 text-xs text-zinc-500">
           {services.length > 0 && <>Nossa equipe cuida de: {services.map((m) => MODULES[m].name).join(', ')}. </>}
           {inactive.length > 0 && <>Fora do seu plano: {inactiveNames}. Para ativar, fale com o seu gestor de conta.</>}
         </p>

@@ -57,15 +57,15 @@ export default function VendasPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="bg-[var(--lousa)] text-white">
+      <header className="bg-[var(--noite)] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-3">
             <Wordmark dark />
-            <span className="hidden text-sm font-medium text-[var(--lousa-text)] sm:inline">Portal de vendas</span>
+            <span className="hidden text-sm font-medium text-[var(--noite-text)] sm:inline">Portal de vendas</span>
           </div>
           <div className="flex items-center gap-2 text-sm">
             {isAdmin && <a className="btn-ghost" href="/admin/vendas">Painel de vendas</a>}
-            <span className="hidden text-[var(--lousa-text)] md:inline">{user.name}</span>
+            <span className="hidden text-[var(--noite-text)] md:inline">{user.name}</span>
             <button className="btn-ghost" onClick={logout}>Sair</button>
           </div>
         </div>
@@ -75,7 +75,7 @@ export default function VendasPage() {
               key={t.id}
               onClick={() => go({ aba: t.id })}
               aria-current={route.aba === t.id ? 'page' : undefined}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium min-h-11 whitespace-nowrap ${route.aba === t.id ? 'border-white text-white' : 'border-transparent text-[var(--lousa-text)] hover:text-white'}`}
+              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium min-h-11 whitespace-nowrap ${route.aba === t.id ? 'border-white text-white' : 'border-transparent text-[var(--noite-text)] hover:text-white'}`}
             >
               {t.label}
             </button>

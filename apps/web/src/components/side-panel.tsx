@@ -1,5 +1,6 @@
 "use client";
 
+import { CloseX } from '@/components/ui';
 import { useEffect, useRef } from "react";
 
 /**
@@ -48,13 +49,7 @@ export function SidePanel({
     >
       <header className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3">
         <h2 className="font-semibold">{title}</h2>
-        <button
-          type="button"
-          className="ml-auto text-sm text-zinc-500 hover:text-zinc-800"
-          onClick={onClose}
-        >
-          Fechar
-        </button>
+        <div className="ml-auto"><CloseX onClick={onClose} /></div>
       </header>
       <div
         ref={body}

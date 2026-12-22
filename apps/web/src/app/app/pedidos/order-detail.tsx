@@ -16,7 +16,7 @@ import {
   type OrderStatus,
 } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner, CloseX } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import type { Receipt } from '@delivery360/shared';
 import type { BoardOrder } from './board';
@@ -69,22 +69,18 @@ export function OrderDetailModal({ orderId, canEdit, onClose }: { orderId: strin
   }, [orderId]);
   useEffect(load, [load]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
       <div
         role="dialog"
         aria-label="Detalhes do pedido"
         className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
       >
         {!order ? (
-          error ? <ErrorBox message={error} /> : <Spinner />
+          <div className="space-y-3">
+            <div className="flex justify-end"><CloseX onClick={onClose} /></div>
+            {error ? <ErrorBox message={error} /> : <Spinner />}
+          </div>
         ) : (
           <Body order={order} canEdit={canEdit} reload={load} onClose={onClose} />
         )}
@@ -109,7 +105,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
             {(o.type === 'PICKUP' || o.type === 'COUNTER') && o.status === 'COMPLETED' ? 'Retirado' : o.type === 'DINE_IN' && o.status === 'COMPLETED' ? 'Servido' : ORDER_STATUS_LABELS[o.status]}
           </p>
         </div>
-        <button className="btn-ghost py-1" onClick={onClose} aria-label="Fechar"><Icon name="x" /></button>
+        <CloseX onClick={onClose} />
       </header>
 
       {o.type === 'DELIVERY' && (

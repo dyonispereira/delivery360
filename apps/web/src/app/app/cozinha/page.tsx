@@ -162,7 +162,7 @@ export default function CozinhaPage() {
   };
 
   return (
-    <div className="-m-4 min-h-screen bg-[#0f1b17] p-4 text-white md:-m-8 md:p-6">
+    <div className="-mx-3 -my-3 min-h-screen bg-[#17110e] p-4 text-white md:-mx-5 md:-my-4 md:p-4">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-bold">{station ? STATION_LABELS[station] : split ? 'Todas as estações' : 'Cozinha'}</h1>
         <span className="text-lg text-zinc-300"><b className="num text-2xl text-white">{list.length}</b> na fila</span>
@@ -230,7 +230,7 @@ export default function CozinhaPage() {
       {list.length === 0 ? (
         <p className="py-24 text-center text-2xl text-zinc-300">Fila zerada. O próximo pedido aparece aqui.</p>
       ) : (
-        <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {list.map((o) =>
             station ? (
               <StationCard key={o.id} order={o} station={station} now={now} onAction={(a) => void stationAction(o, station, a)} onReprint={() => void print(o, station, true)} printer={usesPrinter(output(station))} />
@@ -332,7 +332,7 @@ function StationCard(props: {
           <span className={`text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{mins} min</span>
         </span>
       </header>
-      <div className="flex-1 space-y-2 px-4 py-3">
+      <div className="flex-1 space-y-2 px-3.5 py-2.5">
         <Who o={o} />
         <Lines o={o} station={station} />
         {o.notes && <p className="rounded bg-amber-100 px-2 py-1 font-semibold text-amber-950">{o.notes}</p>}
@@ -353,7 +353,7 @@ function StationCard(props: {
         )}
       </div>
       <button
-        className="m-3 min-h-14 rounded-lg bg-[var(--lousa)] text-lg font-semibold text-white hover:bg-[var(--lousa-2)]"
+        className="m-3 min-h-14 rounded-xl transition active:scale-[0.97] bg-[var(--noite)] text-lg font-semibold text-white hover:bg-[var(--noite-2)]"
         onClick={() => props.onAction(started ? 'pronto' : 'iniciar')}
       >
         {started ? `Pronto no ${STATION_LABELS[station].toLowerCase()}` : 'Iniciar preparo'}
@@ -379,7 +379,7 @@ function KitchenCard(props: {
   // Com duas estações, "Pronto" só sai quando as duas terminarem (cada uma marca a sua).
   const action = multi && o.status === 'IN_PREPARATION' ? null : primaryAction(o, withCouriers);
   const header =
-    o.status === 'PAID' ? 'bg-[var(--brand)] text-white' : o.status === 'IN_PREPARATION' ? 'bg-amber-400 text-zinc-950' : 'bg-emerald-600 text-white';
+    o.status === 'PAID' ? 'bg-[image:var(--grad-ember)] text-white' : o.status === 'IN_PREPARATION' ? 'bg-amber-300 text-zinc-950' : 'bg-zinc-200 text-zinc-900';
   const label = o.status === 'PAID' ? 'Novo' : o.status === 'IN_PREPARATION' ? 'Em preparo' : 'Pronto';
 
   return (
@@ -394,7 +394,7 @@ function KitchenCard(props: {
           <span className={`text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{mins} min</span>
         </span>
       </header>
-      <div className="flex-1 space-y-2 px-4 py-3">
+      <div className="flex-1 space-y-2 px-3.5 py-2.5">
         <Who o={o} />
         {split ? (
           parts.map((p) => (
@@ -409,7 +409,7 @@ function KitchenCard(props: {
                   </button>
                 )}
                 {multi && !p.readyAt && o.status === 'IN_PREPARATION' && (
-                  <button className="rounded bg-[var(--lousa)] px-2 py-1 text-white" onClick={() => props.onStation(p.station, 'pronto')}>
+                  <button className="rounded bg-[var(--noite)] px-2 py-1 text-white" onClick={() => props.onStation(p.station, 'pronto')}>
                     Pronto
                   </button>
                 )}
@@ -437,7 +437,7 @@ function KitchenCard(props: {
         <p className="m-3 rounded-lg bg-zinc-100 py-3.5 text-center font-medium text-zinc-700">Pronto quando todas as estações terminarem</p>
       )}
       {action && (
-        <button className="m-3 min-h-14 rounded-lg bg-[var(--lousa)] text-lg font-semibold text-white hover:bg-[var(--lousa-2)]" onClick={() => onMove(action.to)}>
+        <button className="m-3 min-h-14 rounded-xl transition active:scale-[0.97] bg-[var(--noite)] text-lg font-semibold text-white hover:bg-[var(--noite-2)]" onClick={() => onMove(action.to)}>
           {action.label}
         </button>
       )}

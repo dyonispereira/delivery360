@@ -130,7 +130,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
   return (
     <main className="mx-auto max-w-lg space-y-4 p-4 pb-10">
       {/* A resposta que a pessoa veio buscar, em letra grande: onde está o meu pedido. */}
-      <header className="-mx-4 -mt-4 bg-[var(--lousa)] px-5 pb-6 pt-4 text-white sm:mx-0 sm:mt-0 sm:rounded-2xl">
+      <header className="-mx-4 -mt-4 bg-[image:var(--grad-night)] px-5 pb-6 pt-4 text-white sm:mx-0 sm:mt-0 sm:rounded-2xl">
         <div className="flex items-center justify-between gap-3 text-sm">
           {order.store ? (
             <Link href={`/loja/${order.store.slug}`} className="inline-flex min-h-10 items-center gap-1 underline underline-offset-4">
@@ -141,7 +141,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           )}
           <span className="num text-xl">{order.number}</span>
         </div>
-        <p className="mt-4 text-sm text-[var(--lousa-text)]">{order.customerName.split(' ')[0]}, seu pedido está assim:</p>
+        <p className="mt-4 text-sm text-[var(--noite-text)]">{order.customerName.split(' ')[0]}, seu pedido está assim:</p>
         <h1 className="mt-1 text-3xl font-bold leading-tight">{expired ? 'Pagamento expirado' : stepLabel(order.status, order.type)}</h1>
         {current >= 0 && order.status !== 'CANCELLED' && (
           <div className="mt-4 flex gap-1" aria-hidden>

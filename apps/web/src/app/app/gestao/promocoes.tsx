@@ -54,7 +54,7 @@ const money = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFraction
 /** Promoções nos apps: o que já vendeu com prejuízo no mês e o simulador para a próxima promoção. */
 export function Promocoes() {
   return (
-    <div className="space-y-8">
+    <div className="space-y-3">
       <PrejuizoDoMes />
       <Simulador />
     </div>

@@ -101,10 +101,10 @@ export default function PropostaPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="bg-[var(--lousa)] px-4 py-4 text-white">
+      <header className="bg-[var(--noite)] px-4 py-4 text-white">
         <div className="mx-auto flex max-w-2xl items-center justify-between">
           <Wordmark dark />
-          <span className="text-sm text-[var(--lousa-text)]">Vendedor: {view.seller}</span>
+          <span className="text-sm text-[var(--noite-text)]">Vendedor: {view.seller}</span>
         </div>
       </header>
       <main className="mx-auto max-w-2xl space-y-4 p-4">

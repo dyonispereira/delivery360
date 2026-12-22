@@ -113,7 +113,7 @@ export default function AdminVendasPage() {
   const mrr = data.closed.reduce((s, c) => s + c.monthlyNetCents, 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Vendas</h1>

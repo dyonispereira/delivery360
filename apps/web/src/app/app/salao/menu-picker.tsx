@@ -1,5 +1,6 @@
 'use client';
 
+import { CloseX } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { formatBRL, type PublicProduct } from '@delivery360/shared';
@@ -42,7 +43,8 @@ export function MenuPicker({
   const list = q.trim()
     ? all.filter((p) => norm(p.name).includes(norm(q.trim())))
     : cat === 'top' && top.length
-      ? top
+      ? // Os mais pedidos primeiro e o resto logo depois: dá para vender sem trocar de categoria.
+        [...top, ...all.filter((p) => !top.includes(p))].slice(0, 40)
       : (categories.find((c) => c.id === cat)?.products ?? categories[0]?.products ?? []);
   const inCart = (id: string) => cart.filter((l) => l.product.id === id).reduce((s, l) => s + l.quantity, 0);
 
@@ -56,10 +58,10 @@ export function MenuPicker({
     <div>
       <div className="relative mb-3">
         <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-500" />
-        <input className="input min-h-12 pl-10 text-base" placeholder="Buscar no cardápio..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar no cardápio" />
+        <input className="input min-h-11 pl-10 md:min-h-10" placeholder="Buscar no cardápio..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar no cardápio" />
       </div>
       {!q.trim() && (
-        <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1">
+        <div className="-mx-3 mb-3 flex gap-2 overflow-x-auto px-3 pb-1">
           {top.length > 0 && (
             <Chip active={cat === 'top'} onClick={() => setCat('top')}>
               Mais pedidos
@@ -74,7 +76,7 @@ export function MenuPicker({
       )}
       {list.length === 0 && <p className="py-8 text-center text-sm text-zinc-500">Nada encontrado.</p>}
       {/* No celular do garçom, lista; na tela do balcão, quadro de toque com a foto. */}
-      <ul className="overflow-hidden rounded-2xl border border-zinc-200 bg-white max-md:divide-y max-md:divide-zinc-200 md:grid md:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] md:gap-3 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent">
+      <ul className="overflow-hidden rounded-2xl border border-zinc-200 bg-white max-md:divide-y max-md:divide-zinc-200 md:grid md:grid-cols-[repeat(auto-fill,minmax(8.75rem,1fr))] md:gap-2.5 md:overflow-visible md:rounded-none md:border-0 md:bg-transparent">
         {list.map((p) => {
           const n = inCart(p.id);
           return (
@@ -83,27 +85,27 @@ export function MenuPicker({
                 type="button"
                 disabled={!p.available}
                 onClick={() => tap(p)}
-                className={`relative flex w-full items-center gap-3 bg-white px-3 py-3 text-left transition-colors active:bg-zinc-100 disabled:opacity-50 md:flex-col md:items-stretch md:gap-0 md:overflow-hidden md:rounded-xl md:border md:p-0 ${
-                  n > 0 ? 'md:border-zinc-900 md:ring-1 md:ring-zinc-900' : 'md:border-zinc-200 md:hover:border-zinc-400'
+                className={`relative flex w-full items-center gap-3 bg-white px-3 py-3 text-left transition active:scale-[0.97] disabled:opacity-50 md:flex-col md:items-stretch md:gap-0 md:overflow-hidden md:rounded-2xl md:border md:p-0 md:shadow-soft md:hover:-translate-y-0.5 md:hover:shadow-lift ${
+                  n > 0 ? 'md:border-orange-600 md:ring-1 md:ring-orange-600' : 'md:border-zinc-200/70 md:hover:border-orange-300'
                 }`}
               >
                 {p.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover md:h-24 md:w-full md:rounded-none" />
+                  <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover md:h-[5.5rem] md:w-full md:rounded-none" />
                 ) : (
-                  <span aria-hidden className="num flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xl text-zinc-500 md:h-24 md:w-full md:rounded-none md:text-3xl">
+                  <span aria-hidden className="num flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-xl text-zinc-500 md:h-[5.5rem] md:w-full md:rounded-none md:text-3xl">
                     {p.name.trim().slice(0, 1).toUpperCase()}
                   </span>
                 )}
-                <span className="min-w-0 flex-1 md:flex md:flex-col md:justify-between md:gap-1 md:p-3">
-                  <span className="block font-medium leading-snug max-md:truncate md:line-clamp-2">{p.name}</span>
+                <span className="min-w-0 flex-1 md:px-2.5 md:pb-2 md:pt-1.5">
+                  <span className="block text-sm font-medium leading-snug max-md:truncate md:line-clamp-2">{p.name}</span>
                   <span className="block text-sm text-zinc-600">
                     {p.available ? formatBRL(p.priceCents) : 'Esgotado'}
-                    {p.optionGroups.some((g) => g.minSelect > 0) && <span className="block text-xs text-zinc-500">com escolhas</span>}
+                    {p.optionGroups.some((g) => g.minSelect > 0) && <span className="text-xs text-zinc-500"> +escolhas</span>}
                   </span>
                 </span>
                 {n > 0 ? (
-                  <span className="num flex h-8 min-w-8 items-center justify-center rounded-lg bg-zinc-900 px-2 text-base text-white md:absolute md:right-2 md:top-2">{n}</span>
+                  <span key={n} className="num pulse-ok flex h-8 min-w-8 items-center justify-center rounded-full bg-[image:var(--grad-ember)] px-2 text-base text-white md:absolute md:right-1.5 md:top-1.5">{n}</span>
                 ) : (
                   <span aria-hidden className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-300 text-zinc-700 md:hidden">
                     <Icon name="plus" className="h-4 w-4" />
@@ -133,7 +135,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 min-h-10 rounded-lg px-4 py-2 text-sm font-medium transition-colors ${active ? 'bg-zinc-900 text-white' : 'border border-zinc-200 bg-white text-zinc-700'}`}
+      className={`min-h-10 shrink-0 rounded-full border px-3.5 text-sm font-medium transition active:scale-95 md:min-h-8 ${active ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-700 hover:border-orange-300'}`}
     >
       {children}
     </button>
@@ -158,16 +160,14 @@ function OptionsSheet({ product: p, onClose, onAdd }: { product: PublicProduct; 
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40" onClick={onClose}>
-      <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-6" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={p.name}>
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center">
+      <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-6" role="dialog" aria-label={p.name}>
         <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold">{p.name}</h3>
             <p className="text-sm text-zinc-500">{formatBRL(p.priceCents)}</p>
           </div>
-          <button className="rounded-full p-2 text-zinc-500" onClick={onClose} aria-label="Fechar">
-            <Icon name="x" />
-          </button>
+          <CloseX onClick={onClose} />
         </div>
         {p.optionGroups.map((g) => {
           const count = picked.filter((id) => g.options.some((o) => o.id === id)).length;

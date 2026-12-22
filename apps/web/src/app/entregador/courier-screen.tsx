@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel, COURIER_FEEDBACK_TAGS, type CourierFeedbackTag } from '@delivery360/shared';
 import { ApiError } from '@/lib/api';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner, CloseX, Notice } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
 import { InstallCourier } from './install-courier';
 import { CourierChatButtons, type CourierChatInfo } from './courier-chat';
@@ -303,14 +303,14 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
   const notices = tab === 'agora' && !!data.notices?.length && <Notices client={client} notices={data.notices} onRead={load} />;
 
   return (
-    <div className="min-h-dvh bg-[#eef2f0]">
-    <header className="bg-[var(--lousa)] px-4 pt-4 text-white">
+    <div className="min-h-dvh bg-[#faf6f1]">
+    <header className="bg-[image:var(--grad-night)] px-4 pt-4 text-white">
       <div className="relative mx-auto max-w-md space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BrandMark className="h-11 w-11" />
             <div>
-              <p className="text-xs text-[var(--lousa-text)]">{data.store?.displayName}</p>
+              <p className="text-xs text-[var(--noite-text)]">{data.store?.displayName}</p>
               <h1 className="text-xl font-black tracking-tight">Olá, {data.courier.name.split(' ')[0]}!</h1>
             </div>
           </div>
@@ -326,12 +326,12 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         {actions}
         <div className="flex items-center justify-between">
           <div>
-            <div className="text-sm text-[var(--lousa-text)]">Entregas agora</div>
+            <div className="text-sm text-[var(--noite-text)]">Entregas agora</div>
             <div className="num text-5xl leading-none">
               <span>{pending.length}</span>
             </div>
           </div>
-          <Icon name="bike" className="h-9 w-9 text-[var(--lousa-text)]" strokeWidth={1.4} />
+          <Icon name="bike" className="h-9 w-9 text-[var(--noite-text)]" strokeWidth={1.4} />
         </div>
         <div className="-mx-4 grid grid-cols-2 text-sm">
           {(['agora', 'historico'] as const).map((t) => (
@@ -339,7 +339,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
               key={t}
               onClick={() => setTab(t)}
               className={`flex min-h-12 items-center justify-center gap-2 border-b-4 transition-colors ${
-                tab === t ? 'border-white font-bold text-white' : 'border-transparent text-[var(--lousa-text)]'
+                tab === t ? 'border-white font-bold text-white' : 'border-transparent text-[var(--noite-text)]'
               }`}
             >
               <Icon name={t === 'agora' ? 'pin' : 'history'} className="h-4 w-4" />
@@ -660,7 +660,6 @@ function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client:
     try {
       await client.call(`/orders/${order.id}/deliver`, { method: 'POST', body: { code, receiverName: receiver.trim(), ...feedbackBody(feedback), ...(outOfOrder && outReason ? { outOfOrderReason: outReason, outOfOrderNote: outNote.trim() || undefined } : {}) } });
       setOk(true);
-      setTimeout(onDone, 1200);
     } catch (err) {
       const e = err as ApiError;
       // Sem internet: guarda o código para tentar de novo; repetir a confirmação não duplica a entrega.
@@ -671,19 +670,23 @@ function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client:
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <form role="dialog" aria-label="Confirmar entrega" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
+    <div className="veil fixed inset-0 z-30 flex items-end justify-center sm:items-center">
+      <form role="dialog" aria-label="Confirmar entrega" onSubmit={submit} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         {ok ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <span className="flex h-16 w-16 animate-rise items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg">
               <Icon name="check" className="h-9 w-9" strokeWidth={3} />
             </span>
             <p className="text-xl font-black text-emerald-700">Entrega confirmada!</p>
+            <button type="button" className="btn-primary min-h-12 w-full" onClick={onDone}>Continuar</button>
           </div>
         ) : (
           <>
             <div>
-              <h2 className="text-lg font-bold">Pedido #{order.number}</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold">Pedido #{order.number}</h2>
+                <CloseX onClick={onClose} />
+              </div>
               {order.appCode ? (
                 <p className="text-sm text-zinc-600">
                   Peça ao cliente o <b>código de entrega do {CHANNEL_LABELS[order.channel ?? 'LOJA']}</b> (4 números que aparecem no app dele).
@@ -815,7 +818,6 @@ function FailDialog({ client, order, onClose, onDone }: { client: CourierClient;
     try {
       await client.call(`/orders/${order.id}/fail`, { method: 'POST', body: { reason, note: note.trim() || undefined, ...feedbackBody(feedback) } });
       setOk(true);
-      setTimeout(onDone, 2000);
     } catch (err) {
       const e = err as ApiError;
       setError(e.status ? e.message : `${OFFLINE_TEXT} O problema NÃO foi registrado.`);
@@ -824,17 +826,21 @@ function FailDialog({ client, order, onClose, onDone }: { client: CourierClient;
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <form role="dialog" aria-label="Tive um problema" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
+    <div className="veil fixed inset-0 z-30 flex items-end justify-center sm:items-center">
+      <form role="dialog" aria-label="Tive um problema" onSubmit={submit} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         {ok ? (
           <div className="space-y-2 py-6 text-center">
             <p className="text-xl font-bold text-zinc-800">Ocorrência registrada</p>
             <p className="text-sm text-zinc-600">Volte com o pedido para o restaurante. Eles decidem se reenviam ou cancelam.</p>
+            <button type="button" className="btn-primary min-h-12 w-full" onClick={onDone}>Continuar</button>
           </div>
         ) : (
           <>
             <div>
-              <h2 className="text-lg font-bold">Tive um problema com o #{order.number}</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold">Tive um problema com o #{order.number}</h2>
+                <CloseX onClick={onClose} />
+              </div>
               <p className="text-sm text-zinc-600">Escolha o que aconteceu. O restaurante é avisado na hora.</p>
             </div>
             <div className="space-y-2">

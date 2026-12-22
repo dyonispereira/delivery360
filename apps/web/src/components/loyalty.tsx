@@ -32,7 +32,7 @@ export function LoyaltyCard({ data, referral }: { data: PublicLoyalty; referral:
   return (
     <section className="px-4 pt-4" aria-label="Fidelidade">
       {referral && p.referral && (
-        <div className="mb-3 rounded-2xl bg-emerald-600 p-4 text-white">
+        <div className="mb-3 rounded-2xl bg-[image:var(--grad-ember)] p-4 text-white">
           <p className="text-lg font-bold">Você ganhou {formatBRL(p.referral.friendCents)} de desconto!</p>
           <p className="text-sm text-emerald-50">
             Um amigo te indicou. O desconto entra sozinho no seu primeiro pedido

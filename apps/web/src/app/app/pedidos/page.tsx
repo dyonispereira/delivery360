@@ -85,7 +85,7 @@ export default function PainelPedidosPage() {
   const needsUnlock = sound && !soundUnlocked();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <PageHeader title="Pedidos">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <label className="flex items-center gap-2">
@@ -116,17 +116,17 @@ export default function PainelPedidosPage() {
       )}
       <ErrorBox message={error} />
 
-      <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-        <div className={`grid gap-x-4 gap-y-8 ${columns.length === 5 ? 'xl:min-w-[78rem] xl:grid-cols-5' : 'xl:grid-cols-4'} sm:grid-cols-2`}>
+      <div className="-mx-3 overflow-x-auto px-3 md:mx-0 md:px-0">
+        <div className={`grid gap-3 ${columns.length === 5 ? 'xl:min-w-[78rem] xl:grid-cols-5' : 'xl:grid-cols-4'} sm:grid-cols-2`}>
           {columns.map((col) => (
-            <section key={col.title}>
-              {/* O trilho: as comandas ficam penduradas nele. */}
-              <h2 className="flex items-baseline justify-between border-b-4 border-zinc-900 pb-2">
-                <span className="text-base font-semibold">{col.title}</span>
-                <span className={`num text-2xl leading-none ${col.title === 'Novos' && col.list.length ? 'text-[var(--brand)]' : ''}`}>{col.list.length}</span>
+            <section key={col.title} className="rounded-2xl bg-zinc-200/45 p-2">
+              
+              <h2 className="flex items-center justify-between px-1.5 pb-2 pt-0.5">
+                <span className="text-sm font-semibold">{col.title}</span>
+                <span key={col.list.length} className={`num pulse-ok flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm ${col.title === 'Novos' && col.list.length ? 'bg-[image:var(--grad-ember)] text-white' : 'bg-white text-zinc-700'}`}>{col.list.length}</span>
               </h2>
-              <div className="space-y-3 pt-0.5">
-                {col.list.length === 0 && <p className="py-6 text-sm text-zinc-500">{col.empty}</p>}
+              <div className="space-y-2">
+                {col.list.length === 0 && <p className="px-1.5 pb-3 pt-1 text-sm text-zinc-500">{col.empty}</p>}
                 {col.list.map((o) => (
                   <OrderCard
                     key={o.id}
@@ -216,6 +216,8 @@ function OrderCard({
   /** Cancelando: pede o motivo e quem causou (conta no score da carteira de clientes). */
   const [canceling, setCanceling] = useState(false);
   const [cancelNote, setCancelNote] = useState('');
+  /** Novo e em preparo mostram os itens; pronto e na rua ficam curtos e abrem no toque. */
+  const [expanded, setExpanded] = useState(o.status === 'PAID' || o.status === 'IN_PREPARATION' || o.held);
 
   const where =
     o.type === 'DELIVERY'
@@ -232,19 +234,19 @@ function OrderCard({
     <article
       onMouseEnter={highlight ? onSeen : undefined}
       onClick={highlight ? onSeen : undefined}
-      className={`comanda px-3.5 pt-3 ${highlight ? 'motion-safe:animate-pulse shadow-[inset_0_0_0_3px_var(--brand)]' : ''}`}
+      className={`comanda px-3 pt-2.5 ${highlight ? 'motion-safe:animate-pulse shadow-[inset_0_0_0_3px_var(--brand)]' : ''}`}
     >
-      <header className="mb-2">
+      <header className="mb-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-2">
-            <span className="num text-3xl leading-none">{o.number}</span>
+            <span className="num text-2xl leading-none">{o.number}</span>
             <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} />
           </span>
           {!o.held && (
-            <span className={`shrink-0 text-sm tabular-nums ${late ? 'rounded bg-red-600 px-1.5 font-semibold text-white' : 'text-zinc-600'}`}>{mins} min</span>
+            <span className={`shrink-0 text-sm tabular-nums ${late ? 'rounded-full bg-red-600 px-2 font-semibold text-white' : 'text-zinc-600'}`}>{mins} min</span>
           )}
         </div>
-        <p className="mt-1.5 text-sm font-semibold">
+        <p className="mt-1 text-sm font-semibold">
           {o.customerName}
           {o.ticket && <span className="ml-2 rounded bg-zinc-900 px-1.5 text-white">Senha {o.ticket}</span>}
         </p>
@@ -264,7 +266,15 @@ function OrderCard({
         </div>
       )}
 
-      <ul className="my-2 space-y-1 border-t border-dashed border-zinc-300 pt-2 text-sm">
+      <button type="button" className="flex min-h-9 w-full items-center justify-between gap-2 text-left text-sm text-zinc-600" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+        <span className="tabular-nums">
+          {o.items.reduce((s, i) => s + i.quantity, 0)} {o.items.reduce((s, i) => s + i.quantity, 0) === 1 ? 'item' : 'itens'}, <b className="text-zinc-900">{formatBRL(o.totalCents)}</b>
+        </span>
+        <Icon name="chevronRight" className={`h-4 w-4 shrink-0 transition ease-spring ${expanded ? '-rotate-90' : 'rotate-90'}`} />
+      </button>
+      <div className="unfold" data-open={expanded} inert={!expanded}>
+      <div>
+      <ul className="mb-2 space-y-0.5 border-t border-zinc-200 pt-2 text-sm">
         {o.items.map((i) => (
           <li key={i.id}>
             <b className="tabular-nums">{i.quantity}</b> {i.name}
@@ -275,15 +285,16 @@ function OrderCard({
       </ul>
       {o.notes && <p className="mb-2 text-xs font-medium text-amber-700">Obs. do pedido: {o.notes}</p>}
 
-      <div className="flex items-baseline justify-between gap-2 border-t border-dashed border-zinc-300 pt-2 text-xs text-zinc-600">
+      <div className="border-t border-zinc-200 pt-1.5 text-xs text-zinc-600">
         <span>
           {o.type === 'DINE_IN' ? 'Conta da mesa' : o.type === 'COUNTER' ? 'Pago no balcão' : PAYMENT_METHOD_LABELS[o.paymentMethod]}
           {o.changeForCents ? ` com troco para ${formatBRL(o.changeForCents)}` : ''}
         </span>
-        <b className="text-sm tabular-nums text-zinc-900">{formatBRL(o.totalCents)}</b>
+      </div>
+      </div>
       </div>
 
-      <div className="mt-2.5 space-y-1">
+      <div className="mt-2 space-y-0.5">
         {action && (
           <button className={`w-full ${o.held ? 'btn-ghost' : o.status === 'PAID' ? 'btn-primary' : 'btn-dark'}`} onClick={() => onMove(action.to)}>
             {o.held ? 'Começar agora' : action.label}
@@ -298,12 +309,12 @@ function OrderCard({
           </button>
         )}
         <div className="-mx-2 flex justify-between text-sm">
-          <button className="min-h-10 rounded-md px-2 text-zinc-700 hover:bg-zinc-100" onClick={onDetails}>Detalhes</button>
-          <button className="min-h-10 rounded-md px-2 text-zinc-700 hover:bg-zinc-100" onClick={onPrint} title={o.printedAt ? 'Já impresso; imprimir de novo' : 'Imprimir comanda'}>
+          <button className="min-h-10 rounded-lg px-2 transition md:min-h-8 text-zinc-700 hover:bg-zinc-100" onClick={onDetails}>Detalhes</button>
+          <button className="min-h-10 rounded-lg px-2 transition md:min-h-8 text-zinc-700 hover:bg-zinc-100" onClick={onPrint} title={o.printedAt ? 'Já impresso; imprimir de novo' : 'Imprimir comanda'}>
             {o.printedAt ? 'Reimprimir' : 'Imprimir'}
           </button>
           {canCancel && (
-            <button className="min-h-10 rounded-md px-2 text-red-700 hover:bg-red-50" onClick={() => setCanceling((v) => !v)} aria-expanded={canceling}>
+            <button className="min-h-10 rounded-lg px-2 transition md:min-h-8 text-red-700 hover:bg-red-50" onClick={() => setCanceling((v) => !v)} aria-expanded={canceling}>
               Cancelar
             </button>
           )}
