@@ -64,6 +64,8 @@ export interface PhoneStaff {
 
 /** Cobrança vencida que não deu para conferir no gateway: depois deste tempo, o pedido é cancelado mesmo assim. */
 const EXPIRE_GRACE_MS = 24 * 3_600_000;
+/** O pedido não vence antes disto depois que o cliente manda pagar com cartão (o gateway pode tentar duas vezes, 20 s cada). */
+const CARD_HOLD_MS = 3 * 60_000;
 
 /** Até quantos dias depois de receber o cliente ainda pode avaliar e dar gorjeta. */
 const FEEDBACK_DAYS = 7;
@@ -1546,6 +1548,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       card = { holderName: dto.holderName.trim(), number: dto.number!.replace(/\D/g, ''), expiryMonth: month, expiryYear: year, ccv: dto.ccv! };
     }
 
+    // Segura o vencimento enquanto o cartão é cobrado: sem isso a rotina cancelava o pedido com o pagamento em curso.
+    const { count: held } = await this.prisma.payment.updateMany({
+      where: { id: payment.id, status: 'PENDING', order: { status: 'AWAITING_PAYMENT' } },
+      data: { expiresAt: new Date(Math.max(payment.expiresAt?.getTime() ?? 0, Date.now() + CARD_HOLD_MS)) },
+    });
+    if (!held) throw new ConflictException('O prazo para pagar este pedido acabou. Faça o pedido de novo.');
+
     let result;
     try {
       result = await gateway.payCard(payment.externalId, {
@@ -1619,10 +1628,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     let expired = 0;
     for (const p of stale) {
       if ((await this.gatewayVerdict(p, now)) !== 'expire') continue;
-      expired++;
       await this.prisma.$transaction(async (tx) => {
-        const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+        // Mesmo prazo de quando foi conferido: se o cliente começou a pagar com cartão agora, o prazo mudou e o pedido fica.
+        const res = await tx.payment.updateMany({ where: { id: p.id, status: 'PENDING', expiresAt: p.expiresAt }, data: { status: 'EXPIRED' } });
         if (res.count === 0) return;
+        expired++;
         await tx.order.updateMany({ where: { id: p.orderId, status: 'AWAITING_PAYMENT' }, data: { status: 'CANCELLED', cancelCause: 'PAYMENT' } });
         await refundOrderPoints(tx, p.orderId);
         await tx.orderStatusHistory.create({ data: { orderId: p.orderId, status: 'CANCELLED', note: p.method === 'CREDIT_CARD' ? 'Cartão não pago no prazo' : 'PIX não pago no prazo' } });
