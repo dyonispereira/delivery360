@@ -5,7 +5,8 @@ const order = (o: Partial<Parameters<typeof cashWithCourier>[0]> = {}) => ({ sta
 describe('acerto do motoboy', () => {
   it('dinheiro na mão: só entrega concluída e paga em dinheiro', () => {
     expect(cashWithCourier(order())).toBe(5000);
-    expect(cashWithCourier(order({ status: 'CANCELLED' }))).toBe(0);
+    // Cancelado pelo app depois de entregue: o cliente já pagou ao motoboy.
+    expect(cashWithCourier(order({ status: 'CANCELLED' }))).toBe(5000);
     expect(cashWithCourier(order({ status: 'OUT_FOR_DELIVERY' }))).toBe(0);
     for (const paymentMethod of ['PIX', 'CREDIT_CARD', 'CARD_ON_DELIVERY', 'FIADO', 'APP_ONLINE']) expect(cashWithCourier(order({ paymentMethod }))).toBe(0);
     expect(cardWithCourier(order({ paymentMethod: 'CARD_ON_DELIVERY' }))).toBe(5000);

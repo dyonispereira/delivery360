@@ -73,13 +73,15 @@ const formatPhone = (p: string) => {
 
 export default function EntregasPage() {
   const tenant = useCurrentTenant();
-  const [tab, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'acerto' | 'avisos' | 'gorjetas'>(() => {
+  const [chosen, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'acerto' | 'avisos' | 'gorjetas'>(() => {
     const aba = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('aba') : null;
     return aba === 'motoboys' || aba === 'acerto' ? aba : 'painel';
   });
   const [couriers, setCouriers] = useState<Courier[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canManage = tenant.role === null || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
+  // O acerto é só do dono e do gerente: pelo endereço direto, o funcionário cai no painel.
+  const tab = chosen === 'acerto' && !canManage ? 'painel' : chosen;
 
   const loadCouriers = useCallback(() => api<Courier[]>('/entregas/couriers', { tenant: true }).then(setCouriers).catch((e) => setError(e.message)), []);
   useEffect(() => {
@@ -110,8 +112,8 @@ export default function EntregasPage() {
       <ErrorBox message={error} />
       {tab === 'mapa' ? (
         <DeliveryMap key={tenant.id} tenantId={tenant.id} canManage={canManage} />
-      ) : tab === 'acerto' && canManage ? (
-        <CourierSettlements key={tenant.id} />
+      ) : tab === 'acerto' ? (
+        <CourierSettlements key={tenant.id} hasPdv={tenant.activeModules.includes('pdv')} />
       ) : !couriers ? (
         <Spinner />
       ) : tab === 'painel' ? (

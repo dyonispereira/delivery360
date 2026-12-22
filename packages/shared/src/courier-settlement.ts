@@ -19,8 +19,12 @@ export interface SettlementOrder {
   paymentPending: boolean;
 }
 
-/** O pedido foi entregue e ninguém prestou conta dele no caixa ainda. */
-const stillWithCourier = (o: SettlementOrder) => o.status === 'COMPLETED' && (!o.viaPhone || o.paymentPending);
+/**
+ * O pedido foi entregue e ninguém prestou conta dele no caixa ainda. Só entram aqui pedidos com entrega concluída:
+ * cancelado, então, é o que o iFood (ou outro app) cancelou depois de entregue. O cliente já tinha pago, e o dinheiro
+ * continua com o motoboy (a devolução ao cliente fica em Contas a pagar).
+ */
+const stillWithCourier = (o: SettlementOrder) => (o.status === 'COMPLETED' || o.status === 'CANCELLED') && (!o.viaPhone || o.paymentPending);
 
 /** Dinheiro deste pedido que está com o motoboy: o total pago pelo cliente (o troco já saiu dele). */
 export function cashWithCourier(o: SettlementOrder): number {

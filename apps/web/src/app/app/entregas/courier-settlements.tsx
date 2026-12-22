@@ -10,7 +10,7 @@ const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 
 const isEmpty = (r: CourierSettlementRow) => r.cashCents === 0 && r.feesCents === 0 && r.tipsCents === 0;
 
 /** Acerto do motoboy: o dinheiro que ele tem para devolver, menos o que ganhou, com baixa de uma vez. */
-export function CourierSettlements() {
+export function CourierSettlements({ hasPdv }: { hasPdv: boolean }) {
   const [view, setView] = useState<CourierSettlementView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -56,10 +56,10 @@ export function CourierSettlements() {
   return (
     <div className="space-y-4">
       <p className="max-w-3xl text-sm text-zinc-600">
-        O dinheiro que o motoboy recebeu dos clientes, menos o que ele ganhou em entregas e gorjetas. Ao dar baixa, as entregas saem de Contas a pagar e o
-        dinheiro entra no caixa aberto. O troco que ele levou da loja não entra na conta: confira à parte.
+        O dinheiro que o motoboy recebeu dos clientes, menos o que ele ganhou em entregas e gorjetas. Ao dar baixa, as entregas saem de Contas a
+        pagar{hasPdv ? ' e o dinheiro entra no caixa aberto' : ''}. O troco que ele levou da loja não entra na conta: confira à parte.
       </p>
-      {!view.cashOpen && (
+      {hasPdv && !view.cashOpen && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           O caixa está fechado. Dá para fazer o acerto, mas o dinheiro não entra na conferência do caixa. Pedido por telefone pago em dinheiro só acerta com o caixa aberto.
         </div>
@@ -87,7 +87,7 @@ export function CourierSettlements() {
                   <div className="text-xs text-zinc-500">
                     {s.deliveriesCount} entrega(s) · dinheiro {formatBRL(s.cashCents)} · entregas {formatBRL(s.feesCents)}
                     {s.tipsCents > 0 ? ` · gorjetas ${formatBRL(s.tipsCents)}` : ''}
-                    {s.inCashSession ? '' : ' · fora do caixa'}
+                    {s.inCashSession || !hasPdv ? '' : ' · fora do caixa'}
                   </div>
                 </div>
                 <span className="font-medium">

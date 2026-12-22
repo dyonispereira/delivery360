@@ -908,7 +908,7 @@ function History({ client }: { client: CourierClient }) {
         </div>
         <div className="card rounded-2xl bg-zinc-900 p-3 text-white">
           <div className="text-fire text-lg font-black">{formatBRL(data.today.feeCents)}</div>
-          <div className="text-xs text-zinc-400">a receber hoje</div>
+          <div className="text-xs text-zinc-400">ganhou hoje</div>
         </div>
       </div>
       {(data.tips.pendingCents > 0 || data.tips.paidOutCents > 0) && (
