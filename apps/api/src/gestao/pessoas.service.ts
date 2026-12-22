@@ -9,6 +9,7 @@ import { calcPayroll, monthDays } from './payroll';
 import type { PayrollDocData } from './payroll-docs';
 import { wouldCycle } from '@delivery360/shared';
 
+const ABSENCE_LABEL = { FOLGA: 'folga', FERIAS: 'férias', ATESTADO: 'atestado', FALTA: 'falta' } as const;
 const TYPE_LABEL = { CLT: 'CLT', PJ: 'PJ', DIARISTA: 'diarista', ESTAGIO: 'estágio' } as const;
 
 const employeeView = <T extends { admissionDate: Date; terminationDate: Date | null }>(e: T) => ({
@@ -138,8 +139,21 @@ export class PessoasService {
     await this.employee(tenantId, dto.employeeId);
     if (dto.endDate < dto.startDate) throw new BadRequestException('A data final é antes da inicial.');
     await this.assertMonthsOpen(tenantId, dto.startDate, dto.endDate);
-    const a = await this.prisma.absence.create({
-      data: { tenantId, employeeId: dto.employeeId, kind: dto.kind, startDate: toDbDate(dto.startDate), endDate: toDbDate(dto.endDate), notes: dto.notes?.trim() || null },
+    const a = await this.prisma.$transaction(async (tx) => {
+      // Trava o funcionário: dois cliques juntos não lançam o mesmo período duas vezes.
+      await tx.$queryRaw`SELECT id FROM employees WHERE id = ${dto.employeeId}::uuid FOR UPDATE`;
+      const taken = await tx.absence.findFirst({
+        where: { tenantId, employeeId: dto.employeeId, startDate: { lte: toDbDate(dto.endDate) }, endDate: { gte: toDbDate(dto.startDate) } },
+        orderBy: { startDate: 'asc' },
+      });
+      if (taken) {
+        const br = (d: Date) => fromDbDate(d).split('-').reverse().join('/');
+        const period = taken.startDate.getTime() === taken.endDate.getTime() ? `em ${br(taken.startDate)}` : `de ${br(taken.startDate)} a ${br(taken.endDate)}`;
+        throw new ConflictException(`Este funcionário já tem ${ABSENCE_LABEL[taken.kind]} ${period}. Apague o registro antigo antes de lançar outro no mesmo período.`);
+      }
+      return tx.absence.create({
+        data: { tenantId, employeeId: dto.employeeId, kind: dto.kind, startDate: toDbDate(dto.startDate), endDate: toDbDate(dto.endDate), notes: dto.notes?.trim() || null },
+      });
     });
     await this.audit.log({ tenantId, userId, action: 'absence.create', entity: 'absence', entityId: a.id, after: dto });
     return { ...a, startDate: dto.startDate, endDate: dto.endDate };
