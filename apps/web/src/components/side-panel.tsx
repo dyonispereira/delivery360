@@ -9,11 +9,13 @@ import { useEffect, useRef } from "react";
  */
 export function SidePanel({
   title,
+  subtitle,
   onClose,
   footer,
   children,
 }: {
   title: string;
+  subtitle?: string;
   onClose: () => void;
   footer?: React.ReactNode;
   children: React.ReactNode;
@@ -47,10 +49,13 @@ export function SidePanel({
       className="fixed inset-0 z-40 flex flex-col bg-white lg:sticky lg:inset-auto lg:top-4 lg:z-auto lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:rounded-2xl lg:border lg:border-zinc-200/70 lg:shadow-[0_1px_2px_rgba(20,17,15,0.04),0_8px_24px_-12px_rgba(20,17,15,0.12)]"
     >
       <header className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3">
-        <h2 className="font-semibold">{title}</h2>
+        <div className="min-w-0">
+          <h2 className="font-semibold">{title}</h2>
+          {subtitle && <p className="truncate text-sm text-zinc-600" title={subtitle}>{subtitle}</p>}
+        </div>
         <button
           type="button"
-          className="ml-auto text-sm text-zinc-500 hover:text-zinc-800"
+          className="ml-auto shrink-0 text-sm text-zinc-500 hover:text-zinc-800"
           onClick={onClose}
         >
           Fechar
