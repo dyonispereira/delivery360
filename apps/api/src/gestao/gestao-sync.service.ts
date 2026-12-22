@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { DomainEvent, EntryStatus, EntryType, Prisma, SalesChannel } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod, WRITE_OFF_LABELS, writeOffReasonLabel, type WriteOffKind } from '@delivery360/shared';
+import { allocateServiceFee, CHANNEL_LABELS, CHANNEL_REVENUE_ACCOUNT, paymentFeeBps, PAYMENT_METHOD_LABELS, paymentProviderLabel, pdvPayLabel, TAB_PAYMENT_METHODS, type PaymentMethod, WRITE_OFF_LABELS, writeOffReasonLabel, type WriteOffKind } from '@delivery360/shared';
 import { DEFAULT_ACCOUNTS, fromDbDate, GROUPS, localDate, toDbDate } from './chart';
 import { StockService } from '../estoque/stock.service';
 import { writeOffReclass, type WriteOffCostLine } from '../estoque/write-off-rules';
@@ -537,14 +537,16 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:sale` } } });
         if (!sale || sale.status === 'CANCELLED') return;
         const chargeback = p.kind === 'CHARGEBACK';
+        const payment = await tx.payment.findFirst({ where: { orderId }, select: { provider: true } });
+        const gateway = paymentProviderLabel(payment?.provider) ?? 'pagamento online';
         const pending = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${orderId}:refund` } } });
         if (pending && pending.status === 'OPEN') {
-          await tx.financialEntry.update({ where: { id: pending.id }, data: { status: 'PAID', paidAt: toDbDate(day), notes: chargeback ? 'Chargeback no Asaas' : 'Devolvido pelo Asaas' } });
+          await tx.financialEntry.update({ where: { id: pending.id }, data: { status: 'PAID', paidAt: toDbDate(day), notes: chargeback ? `Chargeback no ${gateway}` : `Devolvido pelo ${gateway}` } });
         } else if (!pending) {
           await this.upsert(tx, t, `order:${orderId}:${chargeback ? 'chargeback' : 'refund'}`, {
             type: 'PAYABLE',
             code: '2.5',
-            description: `${chargeback ? 'Chargeback (contestação no cartão)' : 'Estorno ao cliente pelo Asaas'} · ${sale.description}`,
+            description: `${chargeback ? 'Chargeback (contestação no cartão)' : `Estorno ao cliente pelo ${gateway}`} · ${sale.description}`,
             counterparty: sale.counterparty,
             amountCents: Number(p.amountCents) || sale.amountCents,
             day,
@@ -575,7 +577,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const common = { type: 'PAYABLE' as const, counterparty: 'Restora360', day: `${inv.month}-01`, dueDay: inv.dueDate.toISOString().slice(0, 10), status: 'OPEN' as const, source: 'plataforma' };
         const commission = inv.amountCents - inv.planFeeCents;
         const parts = [
-          { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas fora do Asaas em ${month}` },
+          { key: `cominv:${inv.id}:platform`, code: '2.6', amountCents: commission, description: `Comissão Restora360 · ${inv.salesCount} vendas do site com comissão não separada na hora, em ${month}` },
           {
             key: `cominv:${inv.id}:plan`, code: '8.2', amountCents: inv.planFeeCents,
             description: inv.kind === 'FREE_LIMIT'

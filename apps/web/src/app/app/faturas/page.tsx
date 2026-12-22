@@ -35,7 +35,7 @@ export default function InvoicesPage() {
       <div>
         <h1 className="text-xl font-semibold">Faturas Restora360</h1>
         <p className="text-sm text-zinc-500">
-          Mensalidade do plano e, quando houver, a comissão das vendas pagas pelo site em que o Asaas não separou a comissão na hora. Balcão, salão,
+          Mensalidade do plano e, quando houver, a comissão das vendas pagas pelo site em que a comissão não foi separada na hora. Balcão, salão,
           totem, dinheiro e maquininha não pagam comissão. Pague a fatura mensal pelo link dela. No financeiro, ela aparece em contas a pagar.
         </p>
       </div>
