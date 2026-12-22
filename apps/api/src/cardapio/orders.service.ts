@@ -42,6 +42,7 @@ import { weekSales, weekStart } from './week-sales';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
+import { randomDeliveryCode } from '../entregas/delivery-code';
 import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 import { backgroundJobsEnabled } from '../config/background-jobs';
 
@@ -1095,6 +1096,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           // Sem cidade digitada: a do bairro escolhido (ou a da loja).
           addressCity: dto.type === 'DELIVERY' ? dto.address!.city?.trim() || (priced.zone ? zoneCity(priced.zone, store.city) || null : null) : null,
           viaPhone: !!staff,
+          // O motoboy vê o telefone inteiro neste pedido: o código de entrega é sorteado.
+          deliveryCode: staff && dto.type === 'DELIVERY' ? randomDeliveryCode(phone) : null,
           customerDocument: staff ? document : null,
           waiterName: staff?.name ?? null,
           deliveryZoneId: priced.zone?.id ?? null,
@@ -1238,6 +1241,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       number: order.number,
       status: order.status,
       type: order.type,
+      // Só no pedido por telefone (código sorteado). Vazio = os 4 últimos números do telefone.
+      deliveryCode: order.viaPhone ? order.deliveryCode : null,
       createdAt: order.createdAt,
       scheduledFor: order.scheduledFor,
       customerName: order.customerName,
@@ -1762,7 +1767,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
             await this.events.publish(
               tenantId,
               'entrega.concluida',
-              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents, manual: true },
+              { orderId, courierId: batch.courierId, batchId: order.batchId, courierFeeCents: batch.courier.feeCents + (order.courierBonusCents ?? 0), manual: true },
               tx,
             );
           }

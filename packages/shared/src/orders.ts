@@ -249,6 +249,8 @@ export interface PublicLoyalty {
 
 export interface OrderTracking {
   trackingCode: string;
+  /** Pedido por telefone: código de entrega sorteado (vazio = 4 últimos números do telefone). */
+  deliveryCode?: string | null;
   /** Só na criação: o número já tinha cadastro e o aniversário/ofertas só salvam depois de confirmar o WhatsApp. */
   preferencesPending?: boolean;
   number: number;

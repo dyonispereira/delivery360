@@ -335,6 +335,8 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
               customerPhone: true,
               trackingCode: true,
               scheduledFor: true,
+              viaPhone: true,
+              deliveryCode: true,
               batch: { select: { courier: { select: { name: true } } } },
               tenant: { select: { whatsappAccount: true, store: { select: { displayName: true, estimatedMinutes: true, timezone: true, city: true } } } },
             },
@@ -371,6 +373,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           trackingUrl: web ? `${web}/pedido/${o.trackingCode}` : null,
           courierName: o.batch?.courier.name,
           estimatedMinutes: o.tenant.store?.estimatedMinutes,
+          deliveryCode: o.viaPhone ? o.deliveryCode : null,
           scheduledLabel: o.scheduledFor ? scheduleLabel(o.scheduledFor, storeTimezone(o.tenant.store)) : null,
         });
         const skip = text

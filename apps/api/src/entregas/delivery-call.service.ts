@@ -80,7 +80,7 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
-      const tenants = await this.prisma.deliveryCall.findMany({ where: { status: 'OPEN' }, distinct: ['tenantId'], select: { tenantId: true } });
+      const tenants = await this.prisma.deliveryCall.findMany({ where: { status: { in: ['OPEN', 'PENDING'] } }, distinct: ['tenantId'], select: { tenantId: true } });
       for (const t of tenants) await this.advance(t.tenantId);
     } finally {
       this.running = false;
@@ -170,17 +170,19 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Faz a fila andar: vence ofertas sem resposta, manda a próxima e põe na pendência com 10 min.
+   * Faz a fila andar: tira o que a loja já resolveu, vence ofertas sem resposta, manda a próxima e põe na pendência com 10 min.
    * Trava a chamada (FOR UPDATE) para dois servidores não oferecerem a mesma corrida ao mesmo tempo.
    */
   async advance(tenantId: string, now = new Date()) {
-    const open = await this.prisma.deliveryCall.findMany({ where: { tenantId, status: 'OPEN' }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+    const open = await this.prisma.deliveryCall.findMany({ where: { tenantId, status: { in: ['OPEN', 'PENDING'] } }, orderBy: { createdAt: 'asc' }, select: { id: true } });
     for (const { id } of open) {
       await this.prisma.$transaction(async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM delivery_calls WHERE id = ${id}::uuid AND status = 'OPEN' FOR UPDATE SKIP LOCKED`;
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM delivery_calls WHERE id = ${id}::uuid AND status IN ('OPEN', 'PENDING') FOR UPDATE SKIP LOCKED`;
         if (!locked.length) return;
+        if (!(await this.dropSettledOrders(tx, tenantId, id, now))) return;
         await tx.deliveryCallOffer.updateMany({ where: { callId: id, response: null, expiresAt: { lte: now } }, data: { response: 'EXPIRED', respondedAt: now } });
         const call = await tx.deliveryCall.findUniqueOrThrow({ where: { id }, include: { offers: true } });
+        if (call.status !== 'OPEN') return;
         if (call.offers.some((o) => o.response === null)) return;
         const age = now.getTime() - call.roundStartedAt.getTime();
         if (callPhase(age) === 'PENDING') {
@@ -192,6 +194,30 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
         await tx.deliveryCallOffer.create({ data: { callId: id, courierId: next.courierId, round: call.round, distanceM: next.distanceM, offeredAt: now, expiresAt: new Date(now.getTime() + CALL_OFFER_MS) } });
       });
     }
+  }
+
+  /**
+   * Pedido que não espera mais motoboy (atribuído à mão, cancelado, saiu ou foi entregue pelo painel) sai da chamada.
+   * Sem nenhum pedido sobrando, a chamada é encerrada e para de tocar. Vale para qualquer caminho, porque a fila confere
+   * a situação do pedido, e não quem mexeu nele. Só roda com a chamada travada; devolve false se ela foi encerrada.
+   */
+  private async dropSettledOrders(tx: Tx, tenantId: string, callId: string, now: Date) {
+    const { orderIds } = await tx.deliveryCall.findUniqueOrThrow({ where: { id: callId }, select: { orderIds: true } });
+    const waiting = await tx.order.findMany({
+      where: { tenantId, id: { in: orderIds }, type: 'DELIVERY', status: { in: ['IN_PREPARATION', 'READY'] }, batchId: null },
+      select: { id: true },
+    });
+    const left = orderIds.filter((id) => waiting.some((o) => o.id === id));
+    if (left.length === orderIds.length) return true;
+    const removed = orderIds.filter((id) => !left.includes(id));
+    if (left.length) await tx.deliveryCall.update({ where: { id: callId }, data: { orderIds: left } });
+    else {
+      // Guarda os pedidos da chamada encerrada para o histórico.
+      await tx.deliveryCall.update({ where: { id: callId }, data: { status: 'CANCELLED' } });
+      await tx.deliveryCallOffer.updateMany({ where: { callId, response: null }, data: { response: 'CLOSED', respondedAt: now } });
+    }
+    await this.audit.log({ tenantId, action: left.length ? 'delivery_call.drop_orders' : 'delivery_call.auto_cancel', entity: 'delivery_call', entityId: callId, before: { orderIds }, after: { removed } }, tx);
+    return left.length > 0;
   }
 
   private async pickCourier(tx: Tx, tenantId: string, call: { round: number; offers: { courierId: string; round: number }[] }, ageMs: number, now: Date) {
@@ -269,6 +295,9 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
       if (!offer) throw new NotFoundException('Chamada não encontrada.');
       if (offer.response === 'ACCEPTED') return { batchId: offer.call.batchId, already: true };
       if (offer.response !== null || offer.expiresAt <= now) throw new ConflictException('O tempo para aceitar esta chamada acabou.');
+      // Trava a chamada antes de ler os pedidos: a fila pode ter tirado algum deles agora há pouco.
+      await tx.$queryRaw`SELECT id FROM delivery_calls WHERE id = ${offer.callId}::uuid FOR UPDATE`;
+      const { orderIds } = await tx.deliveryCall.findUniqueOrThrow({ where: { id: offer.callId }, select: { orderIds: true } });
       const { count } = await tx.deliveryCall.updateMany({ where: { id: offer.callId, status: 'OPEN' }, data: { status: 'ACCEPTED', courierId: courier.id, acceptedAt: now } });
       if (!count) {
         // Dois toques no "Aceitar" do mesmo motoboy: o segundo devolve o que o primeiro já fez.
@@ -278,13 +307,12 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
       }
       await tx.deliveryCallOffer.update({ where: { id: offer.id }, data: { response: 'ACCEPTED', respondedAt: now } });
       await tx.deliveryCallOffer.updateMany({ where: { callId: offer.callId, response: null }, data: { response: 'CLOSED', respondedAt: now } });
-      const batch = await this.entregas.assignInTx(tx, courier.tenantId, offer.call.userId ?? courier.id, courier, offer.call.orderIds);
+      const batch = await this.entregas.assignInTx(tx, courier.tenantId, offer.call.userId ?? courier.id, courier, orderIds);
       await tx.deliveryBatch.update({ where: { id: batch.id }, data: { callId: offer.callId } });
       await tx.deliveryCall.update({ where: { id: offer.callId }, data: { batchId: batch.id } });
-      if (offer.call.bonusCents > 0) {
-        const parts = splitBonus(offer.call.bonusCents, offer.call.orderIds.length);
-        for (const [i, id] of offer.call.orderIds.entries()) await tx.order.update({ where: { id }, data: { courierBonusCents: parts[i] } });
-      }
+      // Grava sempre (até zero): o acréscimo de uma chamada anterior do mesmo pedido não vale para esta.
+      const parts = splitBonus(offer.call.bonusCents, orderIds.length);
+      for (const [i, id] of orderIds.entries()) await tx.order.update({ where: { id }, data: { courierBonusCents: parts[i] } });
       await this.audit.log({ tenantId: courier.tenantId, action: 'delivery_call.accept', entity: 'delivery_call', entityId: offer.callId, after: { courierId: courier.id, batchId: batch.id } }, tx);
       return { batchId: batch.id, already: false };
     });

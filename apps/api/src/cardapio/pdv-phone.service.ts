@@ -193,6 +193,8 @@ export class PdvPhoneService {
         createdAt: o.createdAt,
         customerName: o.customerName,
         customerPhone: o.customerPhone,
+        /** Código que o cliente diz ao motoboy (o atendente informa se ele não souber). */
+        deliveryCode: o.deliveryCode,
         totalCents: o.totalCents,
         deliveryFeeCents: o.deliveryFeeCents,
         paymentMethod: o.paymentMethod,

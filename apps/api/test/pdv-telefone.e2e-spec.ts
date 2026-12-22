@@ -195,7 +195,20 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
     // CPF fica no caixa e na nota, não vai para o motoboy.
     expect(JSON.stringify(view)).not.toContain('52998224725');
 
-    await http().post(`/public/courier/${ids.courierToken}/orders/${ids.delivery}/deliver`).send({ code: '5432', receiverName: 'Maria' }).expect(200);
+    // O motoboy vê o telefone: o código é outro, sorteado. Ele aparece para o atendente e para o cliente, nunca para o motoboy.
+    const code = o.deliveryCode as string;
+    expect(code).toMatch(/^\d{4}$/);
+    expect(code).not.toBe('5432');
+    expect(res.body.deliveryCode).toBe(code);
+    expect((await http().get(`/public/orders/${o.trackingCode}`)).body.deliveryCode).toBe(code);
+    const row = (await staff().get('/cardapio/pdv/telefone/pedidos')).body.find((r: { id: string }) => r.id === ids.delivery);
+    expect(row.deliveryCode).toBe(code);
+    expect(mine).toMatchObject({ orderCode: true, appCode: false });
+    expect(mine).not.toHaveProperty('deliveryCode');
+    expect(mine).not.toHaveProperty('trackingCode');
+    const deliver = (c: string) => http().post(`/public/courier/${ids.courierToken}/orders/${ids.delivery}/deliver`).send({ code: c, receiverName: 'Maria' });
+    expect((await deliver('5432')).status).toBe(400);
+    await deliver(code).expect(200);
     await sync();
     expect((await sale(ids.delivery))?.status).toBe('OPEN');
 
