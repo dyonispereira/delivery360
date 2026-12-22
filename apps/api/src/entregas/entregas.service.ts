@@ -447,7 +447,7 @@ export class EntregasService {
           orders: {
             where: { status: { not: 'CANCELLED' } },
             select: {
-              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true,
+              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true, destinationLookupResult: true,
               payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
               items: pickupItems,
               statusHistory: { where: { status: { in: ['IN_PREPARATION', 'READY'] } }, orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
@@ -474,8 +474,11 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, destinationLookupResult, ...o }) => ({
           ...o,
+          // Local que a loja marcou no mapa: o Google Maps e o Waze vão direto nele. Ponto achado sozinho pelo
+          // endereço não vai (pode errar o número): nesse caso o app de mapas procura o endereço escrito.
+          mapPoint: destinationLookupResult === 'MANUAL' && destinationLat !== null && destinationLng !== null ? { lat: destinationLat, lng: destinationLng } : null,
           // Chat com o cliente: abre na retirada; "near" destaca o "Cheguei" quando o GPS está na porta.
           chat: {
             open: chatOpen(o.status),
