@@ -250,9 +250,9 @@ function Checkout({
   const total = subtotal - discountCents;
   const lines: PayLine[] = divide ? pays : method ? [{ id: 0, key: method, amount: money(total), received, label: '', ...single }] : [];
   // Com QR Code, a venda só fecha quando o Pix cai (ou o caixa marca que recebeu por fora).
-  const waitingPix = pixQr && lines.some((p) => p.key === 'PIX' && !p.pixPaid && !p.pointPaid && !p.pixManual);
+  const waitingPix = pixQr && total > 0 && lines.some((p) => p.key === 'PIX' && !p.pixPaid && !p.pointPaid && !p.pixManual);
   // Com maquininha integrada, idem para débito e crédito.
-  const waitingCard = machines.length > 0 && lines.some((p) => isCard(p.key) && !p.pointPaid && !p.pointManual);
+  const waitingCard = machines.length > 0 && total > 0 && lines.some((p) => isCard(p.key) && !p.pointPaid && !p.pointManual);
   const paid = lines.reduce((s, p) => s + cents(p.amount), 0);
   const left = total - paid;
   const hasFiado = lines.some((p) => p.key === 'FIADO');
