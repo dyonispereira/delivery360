@@ -130,6 +130,8 @@ export interface PdvSaleRow {
   payments: string;
   receipt: ReceiptKind;
   fiscalStatus: string | null;
+  /** Pago na maquininha integrada: dá para devolver no cartão pelo sistema ao cancelar. */
+  machineCents: number;
 }
 
 /** Cupom pronto para imprimir (térmica) ou virar PDF: o mesmo conteúdo nos dois. */

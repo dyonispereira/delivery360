@@ -10,6 +10,7 @@ import { SalaoService } from '../cardapio/salao.service';
 import { CampaignsService } from '../cardapio/campaigns.service';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
+import { PdvPointService } from '../cardapio/pdv-point.service';
 import { LoyaltyService } from '../cardapio/loyalty.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { normalizePhone } from '../cardapio/order-pricing';
@@ -24,6 +25,7 @@ export class PublicController {
     private readonly loyalty: LoyaltyService,
     private readonly totem: TotemService,
     private readonly billing: CommissionBillingService,
+    private readonly point: PdvPointService,
     private readonly salao: SalaoService,
     private readonly campaigns: CampaignsService,
     private readonly accounts: PaymentAccountsService,
@@ -191,6 +193,27 @@ export class PublicController {
     const key = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
     if (key && !validSignature(key, signature, requestId, id)) throw new UnauthorizedException('Assinatura do aviso inválida.');
     return this.orders.mercadoPagoWebhook(tenantId, id);
+  }
+
+  /**
+   * Avisos da maquininha Point (evento Order). O Mercado Pago só aceita um endereço por aplicação, sem a loja:
+   * a cobrança diz de quem é, e a situação é sempre consultada na conta dela.
+   */
+  @SkipThrottle()
+  @Post('webhooks/mercadopago')
+  @HttpCode(200)
+  async mercadoPagoOrderWebhook(
+    @Headers('x-signature') signature: string | undefined,
+    @Headers('x-request-id') requestId: string | undefined,
+    @Query() query: Record<string, string>,
+    @Body() body: { type?: string; data?: { id?: string; external_reference?: string } },
+  ) {
+    const id = String(query['data.id'] ?? body?.data?.id ?? '');
+    if ((body?.type ?? query.type) !== 'order' || !/^[A-Za-z0-9]{5,64}$/.test(id)) return { received: true };
+    const key = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+    if (key && !validSignature(key, signature, requestId, id)) throw new UnauthorizedException('Assinatura do aviso inválida.');
+    await this.point.webhook(id, body?.data?.external_reference);
+    return { received: true };
   }
 
   /** Volta do dono depois de autorizar a conexão no Mercado Pago: mostra o resultado numa página do site. */

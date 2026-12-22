@@ -770,6 +770,8 @@ export class PdvSaleDto {
   @IsIn(['NAO_FISCAL', 'NFCE']) receipt: 'NAO_FISCAL' | 'NFCE';
   /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+  /** Cobranças pagas na maquininha Point, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pointChargeIds?: string[];
   /** Venda fiada: de quem é a dívida e quando vence (obrigatório se algum pagamento for Fiado). */
   @IsOptional() @ValidateNested() @Type(() => PdvFiadoDto) fiado?: PdvFiadoDto;
 }
@@ -793,8 +795,31 @@ export class PdvPixDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
 }
 
+/** Caixa da maquininha no Mercado Pago: o endereço só é usado no primeiro (cria a loja). */
+export class PointRegisterDto {
+  @IsString() @MinLength(2, { message: 'Dê um nome ao caixa.' }) @MaxLength(40) name: string;
+  @IsOptional() @IsString() @MaxLength(100) street?: string;
+  @IsOptional() @IsString() @MaxLength(10) number?: string;
+  @IsOptional() @IsString() @MaxLength(80) city?: string;
+  @IsOptional() @Matches(/^[A-Z]{2}$/, { message: 'Escolha o estado.' }) uf?: string;
+  /** Link do Google Maps ou coordenadas da loja (dispensado se a loja já tem o ponto no mapa). */
+  @IsOptional() @IsString() @MaxLength(1000) location?: string;
+}
+
+export class PointLinkDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{3,80}$/, { message: 'Maquininha inválida.' }) terminalId: string;
+}
+
+export class PointChargeDto {
+  @IsUUID('4') machineId: string;
+  @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
+  @IsIn(['DEBIT', 'CREDIT']) kind: 'DEBIT' | 'CREDIT';
+}
+
 export class CancelSaleDto {
   @IsString() @MinLength(15, { message: 'Explique o motivo com pelo menos 15 letras (vai para a SEFAZ se tiver nota).' }) @MaxLength(255) reason: string;
+  /** Devolver também, no cartão, o que foi pago na maquininha Point. */
+  @IsOptional() @IsBoolean() refundCard?: boolean;
 }
 
 export class EmitNfceDto {
@@ -858,6 +883,8 @@ export class TotemPayDto {
   @IsOptional() @IsString() @MaxLength(20) document?: string;
   /** Pix gerados na tela do caixa (QR Code) e já pagos, para prender a esta venda. */
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pixChargeIds?: string[];
+  /** Cobranças pagas na maquininha Point, para prender a esta venda. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @IsUUID('4', { each: true }) pointChargeIds?: string[];
 }
 
 // ---------- Pedido por telefone no PDV (retirada ou entrega) ----------

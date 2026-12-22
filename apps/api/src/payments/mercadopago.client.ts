@@ -19,6 +19,29 @@ export interface MpPayment {
   point_of_interaction?: { transaction_data?: { qr_code?: string; qr_code_base64?: string } };
 }
 
+/** Cobrança presencial na maquininha Point (API de Orders). */
+export interface MpOrder {
+  id: string;
+  status: string;
+  status_detail?: string;
+  external_reference?: string;
+  transactions?: { payments?: { id?: string; status?: string; status_detail?: string; payment_method?: { id?: string; type?: string; installments?: number } }[] };
+}
+
+export interface MpTerminal {
+  id: string;
+  pos_id?: number | string | null;
+  store_id?: number | string | null;
+  external_pos_id?: string | null;
+  operating_mode?: 'PDV' | 'STANDALONE' | 'UNDEFINED' | string;
+}
+
+export interface MpStoreInput {
+  name: string;
+  external_id: string;
+  location: { street_name: string; street_number: string; city_name: string; state_name: string; latitude: number; longitude: number };
+}
+
 export interface MpToken {
   access_token: string;
   refresh_token?: string;
@@ -68,9 +91,9 @@ export class MercadoPagoClient {
       /* resposta que não é JSON: cai na mensagem geral */
     }
     if (!res.ok) {
-      const e = json as { message?: string; cause?: { code?: string | number; description?: string }[] } | null;
+      const e = json as { message?: string; cause?: { code?: string | number; description?: string }[]; errors?: { code?: string; message?: string }[] } | null;
       if (res.status === 401) throw new MercadoPagoError('A conexão com o Mercado Pago não vale mais. Conecte a conta da loja de novo.', 401);
-      throw new MercadoPagoError(e?.cause?.find((c) => c.description)?.description || e?.message || 'O Mercado Pago recusou o pedido.', res.status, text.slice(0, 500));
+      throw new MercadoPagoError(e?.cause?.find((c) => c.description)?.description || e?.message || e?.errors?.[0]?.message || 'O Mercado Pago recusou o pedido.', res.status, text.slice(0, 500));
     }
     return json as T;
   }
@@ -94,12 +117,12 @@ export class MercadoPagoClient {
     return t.user_id != null ? String(t.user_id) : null;
   }
 
-  private call<T>(method: string, path: string, body?: unknown, idempotencyKey?: string) {
+  private call<T>(method: string, path: string, body?: unknown, idempotencyKey?: string, headers: Record<string, string> = {}) {
     return MercadoPagoClient.request<T>(
       this.fetchImpl,
       method,
       path,
-      { authorization: `Bearer ${this.accessToken}`, ...(idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : {}) },
+      { authorization: `Bearer ${this.accessToken}`, ...(idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : {}), ...headers },
       body,
     );
   }
@@ -124,5 +147,42 @@ export class MercadoPagoClient {
 
   cancelPayment(id: string) {
     return this.call<MpPayment>('PUT', `/v1/payments/${encodeURIComponent(id)}`, { status: 'cancelled' });
+  }
+
+  // ---------- Maquininha Point ----------
+
+  createStore(accountId: string, body: MpStoreInput) {
+    return this.call<{ id: number | string }>('POST', `/users/${encodeURIComponent(accountId)}/stores`, body);
+  }
+
+  createPos(body: { store_id: string; name: string; external_id: string }, idempotencyKey: string) {
+    return this.call<{ id: number | string }>('POST', '/v2/pos', body, idempotencyKey);
+  }
+
+  async terminals() {
+    const r = await this.call<{ data?: { terminals?: MpTerminal[] } }>('GET', '/terminals/v1/list?limit=50');
+    return r?.data?.terminals ?? [];
+  }
+
+  setTerminalMode(id: string, mode: 'PDV' | 'STANDALONE') {
+    return this.call<unknown>('PATCH', '/terminals/v1/setup', { terminals: [{ id, operating_mode: mode }] });
+  }
+
+  createOrder(body: Record<string, unknown>, idempotencyKey: string) {
+    return this.call<MpOrder>('POST', '/v1/orders', body, idempotencyKey);
+  }
+
+  getOrder(id: string) {
+    return this.call<MpOrder>('GET', `/v1/orders/${encodeURIComponent(id)}`);
+  }
+
+  /** O cabeçalho deixa cancelar também a cobrança que já apareceu na tela da máquina (a resposta final vem depois). */
+  cancelOrder(id: string, idempotencyKey: string) {
+    return this.call<MpOrder | null>('POST', `/v1/orders/${encodeURIComponent(id)}/cancel`, undefined, idempotencyKey, { 'x-allow-cancelable-status': 'at_terminal' });
+  }
+
+  /** Devolve o valor total ao cartão do cliente (até 90 dias). */
+  refundOrder(id: string, idempotencyKey: string) {
+    return this.call<MpOrder>('POST', `/v1/orders/${encodeURIComponent(id)}/refund`, undefined, idempotencyKey);
   }
 }

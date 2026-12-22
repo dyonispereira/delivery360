@@ -309,6 +309,13 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     }
   }
 
+  /** Acesso à conta Mercado Pago da loja (maquininha Point), ou null se ela não usa o Mercado Pago. */
+  async mercadoPagoClient(tenantId: string) {
+    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
+    if (a?.provider !== 'mercadopago' || !a.gatewayUserId) return null;
+    return { client: new MercadoPagoClient(open(a.apiKeyEncrypted), this.fetchImpl), accountId: a.gatewayUserId, accountName: a.accountName };
+  }
+
   /** Chave pública usada pela página da loja para gerar o token do cartão. */
   async cardPublicKey(tenantId: string) {
     const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId }, select: { provider: true, publicKey: true } });
