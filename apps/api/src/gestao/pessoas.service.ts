@@ -435,10 +435,12 @@ export class PessoasService {
     };
   }
 
-  /** Folga/falta mexe na folha: não deixa alterar mês com folha fechada. */
+  /** Folga/falta mexe na folha: não deixa alterar mês com folha fechada (do primeiro ao último, com os do meio). */
   private async assertMonthsOpen(tenantId: string, start: string, end: string) {
-    const months = new Set([start.slice(0, 7), end.slice(0, 7)]);
-    const closed = await this.prisma.payroll.findFirst({ where: { tenantId, month: { in: [...months] }, status: 'CLOSED' } });
+    const closed = await this.prisma.payroll.findFirst({
+      where: { tenantId, month: { gte: start.slice(0, 7), lte: end.slice(0, 7) }, status: 'CLOSED' },
+      orderBy: { month: 'asc' },
+    });
     if (closed) throw new ConflictException(`A folha de ${monthLabel(closed.month)} está fechada. Reabra para mudar folgas e faltas desse mês.`);
   }
 

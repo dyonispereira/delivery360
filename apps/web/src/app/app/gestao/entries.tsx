@@ -19,7 +19,8 @@ export function Entries({ type }: { type: EntryType }) {
   const [filter, setFilter] = useState<Filter>('OPEN');
   const [month, setMonth] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [data, setData] = useState<{ items: Entry[]; totals: { openCents: number; overdueCents: number; paidCents: number } } | null>(null);
+  const [data, setData] = useState<{ items: Entry[]; totals: { openCents: number; overdueCents: number; paidCents: number }; count: number; page: number; pageSize: number } | null>(null);
+  const [page, setPage] = useState(1);
   const [groups, setGroups] = useState<AccountGroup[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -35,13 +36,14 @@ export function Entries({ type }: { type: EntryType }) {
       q.set('to', monthEnd(month));
     }
     if (search.trim()) q.set('search', search.trim());
+    if (page > 1) q.set('page', String(page));
     try {
       setData(await api(`/gestao/entries?${q}`, { tenant: true }));
       setSelected(new Set());
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [type, filter, month, search]);
+  }, [type, filter, month, search, page]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), search ? 300 : 0);
@@ -50,6 +52,11 @@ export function Entries({ type }: { type: EntryType }) {
   useEffect(() => {
     api<AccountGroup[]>('/gestao/accounts', { tenant: true }).then(setGroups).catch(() => undefined);
   }, []);
+
+  function chooseMonth(m: string | null) {
+    setPage(1);
+    setMonth(m);
+  }
 
   async function act(fn: () => Promise<unknown>) {
     setError(null);
@@ -69,7 +76,7 @@ export function Entries({ type }: { type: EntryType }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
           {FILTERS.map((f) => (
-            <button key={f.key} onClick={() => setFilter(f.key)} className={`rounded-md px-3 py-1.5 text-sm ${filter === f.key ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
+            <button key={f.key} onClick={() => { setPage(1); setFilter(f.key); }} className={`rounded-md px-3 py-1.5 text-sm ${filter === f.key ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
               {f.label}
             </button>
           ))}
@@ -77,16 +84,16 @@ export function Entries({ type }: { type: EntryType }) {
         <div className="flex items-center gap-1 text-sm">
           {month ? (
             <>
-              <button className="btn-ghost px-2 py-1" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">‹</button>
+              <button className="btn-ghost px-2 py-1" onClick={() => chooseMonth(shiftMonth(month, -1))} aria-label="Mês anterior">‹</button>
               <span className="min-w-36 text-center">Vencimento: {monthLabel(month)}</span>
-              <button className="btn-ghost px-2 py-1" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">›</button>
-              <button className="text-xs text-zinc-500 underline" onClick={() => setMonth(null)}>todos os meses</button>
+              <button className="btn-ghost px-2 py-1" onClick={() => chooseMonth(shiftMonth(month, 1))} aria-label="Próximo mês">›</button>
+              <button className="text-xs text-zinc-500 underline" onClick={() => chooseMonth(null)}>todos os meses</button>
             </>
           ) : (
-            <button className="btn-ghost py-1" onClick={() => setMonth(monthStart())}>Filtrar por mês</button>
+            <button className="btn-ghost py-1" onClick={() => chooseMonth(monthStart())}>Filtrar por mês</button>
           )}
         </div>
-        <input className="input max-w-56 py-1.5" placeholder="Buscar descrição ou fornecedor" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar" />
+        <input className="input max-w-56 py-1.5" placeholder="Buscar descrição ou fornecedor" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} aria-label="Buscar" />
         <button className="btn-primary ml-auto" onClick={() => setForm(true)}>
           + {payable ? 'Nova conta a pagar' : 'Nova conta a receber'}
         </button>
@@ -208,6 +215,15 @@ export function Entries({ type }: { type: EntryType }) {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+          {data.count > data.pageSize && (
+            <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+              <button className="btn-ghost py-1" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>‹ Anterior</button>
+              <span className="text-zinc-600">
+                {(data.page - 1) * data.pageSize + 1} a {Math.min(data.page * data.pageSize, data.count)} de {data.count} (os totais acima somam todos)
+              </span>
+              <button className="btn-ghost py-1" disabled={data.page * data.pageSize >= data.count} onClick={() => setPage(data.page + 1)}>Próxima ›</button>
             </div>
           )}
         </>

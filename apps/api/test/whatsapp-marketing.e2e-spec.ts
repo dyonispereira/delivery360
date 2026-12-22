@@ -186,4 +186,53 @@ describe('WhatsApp marketing: campanhas, automações e sair da lista (e2e)', ()
     const autos = (await owner().get('/cardapio/whatsapp/marketing/automations')).body;
     expect(autos.find((a: { kind: string }) => a.kind === 'WINBACK').sent30d).toBe(1);
   });
+
+  describe('campanha que leva mais de 3 dias', () => {
+    const big = async (name: string, extra: Record<string, unknown> = {}) => {
+      const c = await owner().post('/cardapio/whatsapp/marketing/campaigns').send({ name, message: 'Oi {nome}', audience: 'ALL', ...extra });
+      const r = await owner().post(`/cardapio/whatsapp/marketing/campaigns/${c.body.id}/send`);
+      expect(r.body.pending).toBeGreaterThanOrEqual(2);
+      return c.body.id as string;
+    };
+    const age = (id: string, days: number) => prisma.whatsappOutbox.updateMany({ where: { campaignId: id }, data: { createdAt: new Date(noonBrt().getTime() - days * DAY) } });
+    const find = async (id: string) => (await owner().get('/cardapio/whatsapp/marketing/campaigns')).body.find((c: { id: string }) => c.id === id);
+
+    it('a fila andando continua até o fim; a mensagem automática passa na frente', async () => {
+      const id = await big('Grande');
+      await age(id, 5);
+      // Ontem saíram mensagens desta loja: o WhatsApp está funcionando.
+      await prisma.whatsappOutbox.updateMany({ where: { tenantId, status: 'SENT' }, data: { sentAt: new Date(noonBrt().getTime() - DAY) } });
+      const customer = await prisma.customer.findFirstOrThrow({ where: { tenantId, marketingConsent: 'GRANTED', marketingOptOut: false } });
+      await prisma.whatsappOutbox.create({ data: { tenantId, customerId: customer.id, phone: '5511911110002', text: 'Parabéns!', source: 'BIRTHDAY', dedupeKey: 'teste:aniversario' } });
+      const before = sent().length;
+      const total = (await find(id)).pending;
+      expect(await drain()).toBe(total + 1);
+      expect(sent()[before].text).toBe('Parabéns!');
+      expect(await find(id)).toMatchObject({ status: 'DONE', sent: total, skipped: 0 });
+    });
+
+    it('loja 3 dias sem mandar nada: o resto não sai e a campanha termina', async () => {
+      const id = await big('Parada');
+      await age(id, 5);
+      await prisma.whatsappOutbox.updateMany({ where: { tenantId, status: 'SENT' }, data: { sentAt: new Date(noonBrt().getTime() - 4 * DAY) } });
+      expect(await drain()).toBe(0);
+      const c = await find(id);
+      expect(c).toMatchObject({ status: 'DONE', sent: 0, pending: 0 });
+      expect(c.skipped).toBe(c.total);
+    });
+
+    it('último da fila saiu da lista: a campanha termina', async () => {
+      const id = await big('Saída');
+      await prisma.whatsappOutbox.updateMany({ where: { campaignId: id }, data: { status: 'SKIPPED', error: 'Cliente saiu da lista' } });
+      await drain();
+      expect((await find(id)).status).toBe('DONE');
+    });
+
+    it('cupom vencido no meio do envio: o resto não sai', async () => {
+      const id = await big('Cupom', { message: 'Oi {nome}, use {cupom}', couponCode: 'VOLTA10' });
+      await prisma.coupon.updateMany({ where: { tenantId, code: 'VOLTA10' }, data: { endsAt: new Date(Date.now() - DAY) } });
+      expect(await drain()).toBe(0);
+      expect(await find(id)).toMatchObject({ status: 'DONE', sent: 0, pending: 0 });
+    });
+  });
 });

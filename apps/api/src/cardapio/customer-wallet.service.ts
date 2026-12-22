@@ -28,8 +28,8 @@ import type { CustomerScoreWeightsDto } from './cardapio.dto';
 
 const DAY_MS = 86_400_000;
 const NEGATIVE = new Set<string>(COURIER_FEEDBACK_TAGS.filter((t) => t.negative).map((t) => t.tag));
-/** Cliente "Balcão" (venda sem cadastro do PDV) não entra na carteira. */
-const HIDDEN_PHONES = ['balcao'];
+/** Clientes internos (venda sem cadastro no balcão, no salão e no totem) não entram na carteira. */
+const HIDDEN_PHONES = ['balcao', 'salao', 'totem'];
 
 interface Agg {
   completedOrders: number;
