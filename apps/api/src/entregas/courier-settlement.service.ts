@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   cardWithCourier,
@@ -18,6 +18,7 @@ import { PdvPhoneService } from '../cardapio/pdv-phone.service';
 import { PdvService } from '../cardapio/pdv.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
+import { GestaoSyncService } from '../gestao/gestao-sync.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CourierSettlementDto } from './entregas.dto';
 
@@ -42,12 +43,15 @@ type Delivery = CourierSettlementDelivery & { status: Prisma.OrderGetPayload<obj
  */
 @Injectable()
 export class CourierSettlementService {
+  private readonly log = new Logger(CourierSettlementService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly pdv: PdvService,
     private readonly phone: PdvPhoneService,
     private readonly events: EventsService,
     private readonly audit: AuditService,
+    private readonly sync: GestaoSyncService,
   ) {}
 
   async view(tenantId: string): Promise<CourierSettlementView> {
@@ -89,9 +93,9 @@ export class CourierSettlementService {
   async settle(tenantId: string, userId: string, courierId: string, dto: CourierSettlementDto): Promise<CourierSettlementDone> {
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const who = user?.name.trim().split(/\s+/).slice(0, 2).join(' ') || null;
-    return this.prisma.$transaction(
+    const done = await this.prisma.$transaction(
       async (tx) => {
-        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM couriers WHERE id = ${courierId}::uuid AND tenant_id = ${tenantId}::uuid FOR UPDATE`;
+        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM couriers WHERE id = ${courierId}::uuid AND tenant_id = ${tenantId}::uuid FOR NO KEY UPDATE`;
         if (!locked.length) throw new NotFoundException('Motoboy não encontrado.');
         const courier = await tx.courier.findUniqueOrThrow({ where: { id: courierId }, select: { id: true, name: true, settleFrom: true } });
         const session = await this.pdv.lockOpenIfAny(tx, tenantId);
@@ -145,6 +149,10 @@ export class CourierSettlementService {
       },
       { timeout: 30_000 },
     );
+    // Baixa o 6.1 já, sem esperar a rotina: nesse meio tempo Contas a pagar deixaria pagar a mesma entrega de novo.
+    // Se falhar, o acerto vale e a rotina do financeiro tenta de novo.
+    await this.sync.processPending(tenantId).catch((e) => this.log.warn(`Financeiro do acerto fica para a próxima rodada: ${(e as Error).message}`));
+    return done;
   }
 
   /** Lança o acerto no caixa aberto: recebe os pedidos por telefone e registra o suprimento e a sangria. */

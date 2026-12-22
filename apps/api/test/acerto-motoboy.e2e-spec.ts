@@ -16,6 +16,9 @@ const { PrismaService } = require('../src/prisma/prisma.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { GestaoSyncService } = require('../src/gestao/gestao-sync.service');
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { OrdersService } = require('../src/cardapio/orders.service');
+
 /** Lanche R$ 30 + taxa R$ 5 = R$ 35 por pedido; motoboy ganha R$ 7 por entrega. */
 describe('Acerto do motoboy (e2e)', () => {
   let app: INestApplication;
@@ -178,6 +181,27 @@ describe('Acerto do motoboy (e2e)', () => {
     before = await drawer();
     await owner().post(`/entregas/acertos/${courier}`).send(seen(r2, { payout: 'DINHEIRO' })).expect(200);
     expect(await drawer()).toBe(before - 700);
+  });
+
+  it('iFood em dinheiro cancelado depois de entregue: o dinheiro continua na conta do motoboy', async () => {
+    const courier = await newCourier('Ivo Moto');
+    const o = await delivered(courier, 'CASH_ON_DELIVERY');
+    await prisma.order.update({ where: { id: o.id }, data: { channel: 'IFOOD' } });
+    await sync();
+    await prisma.$transaction((tx: unknown) => app.get(OrdersService).cancelFromChannel(tx, tenantId, o.id, 'Cancelado pelo iFood'));
+    const r = await row(courier);
+    expect(r).toMatchObject({ cashCents: 3500, feesCents: 700, netCents: 2800 });
+    await owner().post(`/entregas/acertos/${courier}`).send(seen(r)).expect(200);
+  });
+
+  it('logo depois do acerto, Contas a pagar já não deixa pagar a mesma entrega', async () => {
+    const courier = await newCourier('Jair Moto');
+    const o = await delivered(courier, 'CASH_ON_DELIVERY');
+    await sync();
+    const fee = (await entry(`delivery:${o.id}:${courier}`))!;
+    await owner().post(`/entregas/acertos/${courier}`).send(seen(await row(courier))).expect(200);
+    // Tela de Contas a pagar que já estava aberta, sem esperar a rotina do financeiro.
+    expect((await owner().post('/gestao/entries/pay-many').send({ ids: [fee.id], method: 'PIX' })).status).toBe(409);
   });
 
   it('gaveta sem dinheiro suficiente: recusa e nada fica pela metade', async () => {

@@ -159,7 +159,7 @@ describe('Chamada de motoboy com aceite e ordem pelo GPS (e2e)', () => {
     await http().post(`/public/courier/${tok.perto}/orders/${ids.a}/deliver`).send({ code: '0001', receiverName: 'Ana Cliente' }).expect(200);
     const ev = await prisma.domainEvent.findFirstOrThrow({ where: { tenantId, type: 'entrega.concluida' } });
     expect(ev.payload).toMatchObject({ courierFeeCents: 1000 });
-    // O "a receber hoje" do app mostra o mesmo valor do financeiro, com o acréscimo.
+    // O "ganhou hoje" do app mostra o mesmo valor do financeiro, com o acréscimo.
     expect((await http().get(`/public/courier/${tok.perto}/history`)).body.today).toMatchObject({ delivered: 1, feeCents: 1000 });
   });
 
