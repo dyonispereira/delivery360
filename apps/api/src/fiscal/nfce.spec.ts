@@ -110,6 +110,11 @@ describe('Pagamento no PDV', () => {
     expect(settlePayments(1000, [{ key: 'DEBIT', amountCents: 1000 }])[0]).toMatchObject({ method: 'CARD_ON_DELIVERY', cardKind: 'DEBIT' });
   });
 
+  it('cortesia: total zero vira uma linha de R$ 0,00, sem troco', () => {
+    expect(settlePayments(0, [{ key: 'CASH', amountCents: 0 }])).toEqual([expect.objectContaining({ method: 'CASH_ON_DELIVERY', amountCents: 0, changeCents: 0 })]);
+    expect(() => settlePayments(1000, [{ key: 'CASH', amountCents: 0 }])).toThrow(PdvPaymentError);
+  });
+
   it('rateio entre clientes sem perder centavos', () => {
     expect(splitAmong(10000, 3)).toEqual([3334, 3333, 3333]);
     expect(settlePayments(10000, splitAmong(10000, 3).map((c, i) => ({ key: 'CREDIT' as const, amountCents: c, label: `Cliente ${i + 1}` })))[2].label).toBe('Cliente 3');

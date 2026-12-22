@@ -250,6 +250,7 @@ export class PdvService {
     const discountCents = dto.discountCents ?? 0;
     if (discountCents > priced.subtotalCents) throw new BadRequestException('O desconto passa do valor dos itens.');
     const totalCents = priced.subtotalCents - discountCents;
+    if (totalCents === 0 && dto.receipt === 'NFCE') throw new BadRequestException('Venda sem valor (cortesia) não tem NFC-e. Use o cupom não fiscal.');
     let settled;
     try {
       settled = settlePayments(totalCents, dto.payments);
