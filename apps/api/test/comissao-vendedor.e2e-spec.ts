@@ -243,9 +243,9 @@ describe('Comissões e metas do vendedor (e2e)', () => {
   });
 
   it('visitas qualificadas: exclui agendada e ausente, uma por lead por dia', async () => {
-    const lead = (await as(beto.token).post('/sales/leads').send({ restaurantName: 'Visitado', contactName: 'Zé', phone: '65911112222' })).body;
+    const lead = (await as(beto.token).post('/sales/leads').send({ restaurantName: 'Visitado', contactName: 'Zé', phone: '65911113333' })).body;
     const at = new Date(Date.now() - 60_000).toISOString();
-    const base = { restaurantName: 'Visitado', contactName: 'Zé', phone: '65911112222', leadId: lead.id, visitedAt: at };
+    const base = { restaurantName: 'Visitado', contactName: 'Zé', phone: '65911113333', leadId: lead.id, visitedAt: at };
     for (const result of ['DEMO_DONE', 'NEGOTIATING', 'OWNER_ABSENT']) {
       const v = await as(beto.token).post('/sales/visits').send({ ...base, result, sellerId: beto.id });
       expect(v.status).toBe(201);

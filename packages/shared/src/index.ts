@@ -23,6 +23,7 @@ export * from './prep';
 export * from './stock';
 export * from './whatsapp-ads';
 export * from './sales-visits';
+export * from './lead-rules';
 export * from './customer-consent';
 export * from './production';
 export * from './phone-order';

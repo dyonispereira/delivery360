@@ -6,6 +6,7 @@ import { formatBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { PitchEditor } from './argumentos';
+import { LeadRulesCard } from './carteira';
 
 interface Overview {
   settings: { maxDiscountBps: number; sellerCommissionBps: number; asaasConfigured: boolean };
@@ -188,6 +189,8 @@ export default function AdminVendasPage() {
           </tbody>
         </table>
       </section>
+
+      <LeadRulesCard />
 
       <section className="card overflow-x-auto">
         <h2 className="mb-2 font-semibold">Propostas em andamento</h2>

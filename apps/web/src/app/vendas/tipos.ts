@@ -17,6 +17,13 @@ export interface Lead {
   status: LeadStatus;
   lostReason: string | null;
   updatedAt: string;
+  /** Acompanhamento e prazo na carteira do vendedor (null = sem prazo). */
+  contactSince: string | null;
+  contactSituation: string | null;
+  contactUntil: string | null;
+  lastFollowUpAt: string | null;
+  transferredAt: string | null;
+  deadline: string | null;
   seller: { id: string; name: string };
   lastProposal?: { status: ProposalStatus; monthlyCents: number; discountMonthlyCents: number } | null;
 }
@@ -62,6 +69,7 @@ export interface ProposalDetail extends Proposal {
 
 export interface LeadDetail extends Lead {
   tenant: { id: string; name: string; status: string } | null;
+  history: { id: string; kind: 'FOLLOW_UP' | 'TRANSFER' | 'AUTO_TRANSFER'; at: string; situation: string | null; until: string | null; note: string | null; by: string | null; from: string | null; to: string | null }[];
   proposals: Proposal[];
 }
 
