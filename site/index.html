@@ -494,7 +494,11 @@
     <form class="form" id="form-demo" data-reveal>
       <label>Seu nome<input name="nome" required autocomplete="name"></label>
       <label>Nome do restaurante<input name="restaurante" required autocomplete="organization"></label>
-      <label>Cidade<input name="cidade" autocomplete="address-level2"></label>
+      <div class="city-field">
+        <label for="f-cidade">Cidade</label>
+        <input id="f-cidade" name="cidade" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="lista-cidades" aria-autocomplete="list">
+        <ul id="lista-cidades" class="city-list" role="listbox" aria-label="Cidades" hidden></ul>
+      </div>
       <label>O que mais precisa hoje?
         <select name="interesse">
           <option>Cardápio digital e loja online</option>
