@@ -37,6 +37,7 @@ import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { reactivationPlan, REACTIVATED_NOTE } from './order-reactivate';
+import { weekSales, weekStart } from './week-sales';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
@@ -1645,6 +1646,21 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       take: 100,
       include: { items: { include: { options: true } } },
     });
+  }
+
+  /**
+   * Vendas dos últimos 7 dias para a Home, somadas no banco (a lista de pedidos traz só os 100 mais novos e
+   * deixava a semana e o "hoje" incompletos em loja movimentada). Sem cancelado nem aguardando pagamento.
+   */
+  async weekSummary(tenantId: string) {
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } });
+    const tz = storeTimezone(store);
+    const now = new Date();
+    const rows = await this.prisma.order.findMany({
+      where: { tenantId, createdAt: { gte: weekStart(now, tz) }, status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] } },
+      select: { createdAt: true, totalCents: true },
+    });
+    return { timezone: tz, days: weekSales(rows, now, tz) };
   }
 
   // ---------- Painel e cozinha ----------

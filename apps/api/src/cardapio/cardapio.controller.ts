@@ -279,6 +279,12 @@ export class CardapioManageController {
     return this.orders.markPrinted(t.tenantId, id);
   }
 
+  /** Vendas dos últimos 7 dias (Home), somadas no servidor no fuso da loja. */
+  @Get('orders/semana')
+  weekSummary(@CurrentTenant() t: TenantContext) {
+    return this.orders.weekSummary(t.tenantId);
+  }
+
   @Get('orders')
   listOrders(
     @CurrentTenant() t: TenantContext,
