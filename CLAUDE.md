@@ -22,7 +22,7 @@ Migração nova:
 1. `npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --script > prisma/migrations/<AAAAMMDDhhmmss>_<nome>/migration.sql`
 2. `migrate deploy` nos dois bancos.
 
-Nunca use `migrate reset` nem `migrate dev`.
+Nunca use `migrate reset` nem `migrate dev`. Tabela nova precisa de RLS ligado (Supabase): o e2e `rls.e2e-spec.ts` falha sem ele; repita o bloco de `20261222170000_rls_tabelas_novas`.
 
 ## Convenções
 - Textos de tela, erros e comentários em **português do Brasil**, simples (o dono não é técnico).
