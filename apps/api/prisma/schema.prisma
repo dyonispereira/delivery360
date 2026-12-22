@@ -926,7 +926,7 @@ model Order {
   externalId              String?               @map("external_id")
   /// Número do pedido mostrado pelo app (ex.: "#4821" no iFood).
   externalCode            String?               @map("external_code")
-  /// Código de entrega informado pelo app (no lugar dos 4 últimos dígitos do telefone).
+  /// Código de entrega informado pelo app ou sorteado no pedido por telefone (no lugar dos 4 últimos dígitos do telefone).
   deliveryCode            String?               @map("delivery_code")
   /// Pedido agendado: dia e hora em que o cliente quer receber (ou retirar). Vazio = o quanto antes.
   /// Fica em "Agendados" no painel e só entra na cozinha perto da hora (horário − tempo de preparo).

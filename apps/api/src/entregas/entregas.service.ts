@@ -489,7 +489,9 @@ export class EntregasService {
           // Pago (online confirmado, no app ou já recebido) ou quanto cobrar, com o troco.
           payment: paymentSituation({ totalCents: o.totalCents, paymentMethod: o.paymentMethod, paymentStatus: payments[0]?.status ?? null, changeForCents: o.changeForCents, orderStatus: o.status }),
           // Pedido de app com código próprio: o cliente informa o código que o app mostrou para ele.
-          appCode: !!deliveryCode,
+          appCode: !!deliveryCode && !o.viaPhone,
+          // Pedido por telefone com código sorteado (o cliente recebeu da loja). O código em si nunca vem para cá.
+          orderCode: !!deliveryCode && o.viaPhone,
           locked: deliveryCodeFails >= MAX_CODE_FAILS,
         })),
       })),

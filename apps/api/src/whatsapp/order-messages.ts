@@ -12,6 +12,8 @@ export interface StatusMessageInput {
   estimatedMinutes?: number | null;
   /** Pedido agendado: "sáb 29/11 às 20:00". */
   scheduledLabel?: string | null;
+  /** Pedido por telefone: código de entrega sorteado. Vazio = os 4 últimos números do telefone. */
+  deliveryCode?: string | null;
 }
 
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || '';
@@ -49,7 +51,7 @@ export function statusMessage(m: StatusMessageInput): string | null {
     case 'OUT_FOR_DELIVERY':
       return (
         `🛵 *Pedido ${n} a caminho!*\n\nSeu pedido está a caminho${m.courierName ? ` com ${firstName(m.courierName)}` : ''}. Veja o motoboy no mapa pelo link.` +
-        `\n\n🔑 Ao receber, informe ao motoboy o código de entrega: *os 4 últimos números do seu telefone*.${link}`
+        `\n\n🔑 Ao receber, informe ao motoboy o código de entrega: *${m.deliveryCode ?? 'os 4 últimos números do seu telefone'}*.${link}`
       );
     case 'COMPLETED':
       return (

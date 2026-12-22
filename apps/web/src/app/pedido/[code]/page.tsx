@@ -335,7 +335,7 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
           <p className="text-zinc-600">Retire seu pedido no balcão informando o número #{order.number}.</p>
         )}
         {order.type === 'DELIVERY' && (
-          <p className="mt-2 text-zinc-500">Na entrega, informe ao entregador os <b>4 últimos dígitos do seu telefone</b>: é o código que confirma que o pedido chegou em você.</p>
+          <p className="mt-2 text-zinc-500">Na entrega, informe ao entregador {order.deliveryCode ? <>o código <b className="text-base text-zinc-900">{order.deliveryCode}</b></> : <>os <b>4 últimos dígitos do seu telefone</b></>}: é o código que confirma que o pedido chegou em você.</p>
         )}
       </section>
 
