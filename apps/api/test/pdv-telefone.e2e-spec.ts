@@ -270,11 +270,17 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
       type: 'PICKUP', requestKey: 'cancelar-0001', customer: { name: 'Bia', phone: '(65) 99444-5555' }, items: items(), paymentMethod: 'CASH_ON_DELIVERY',
     });
     const id = res.body.orderId;
+    const before = (await staff().get('/cardapio/pdv/caixa')).body.session.summary;
     await staff().post(`/cardapio/pdv/telefone/pedidos/${id}/receber`).send({ payments: [{ key: 'PIX', amountCents: 5000 }] }).expect(201);
     await owner().patch(`/cardapio/orders/${id}/status`).send({ status: 'CANCELLED', note: 'Cliente desistiu' }).expect(200);
     await sync();
     const refund = await prisma.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId, externalKey: `order:${id}:refund` } } });
     expect(refund).toMatchObject({ type: 'PAYABLE', amountCents: 5000, status: 'OPEN' });
+    // O valor continua no caixa (a devolução está em aberto no contas a pagar): não pode sumir dos dois lados.
+    const cash = (await staff().get('/cardapio/pdv/caixa')).body;
+    const pix = cash.session.summary.byMethod.find((r: { label: string }) => r.label === 'Pix');
+    expect(pix.totalCents).toBeGreaterThanOrEqual(5000);
+    expect(cash.session.summary.salesCents - before.salesCents).toBe(5000);
     expect((await staff().post(`/cardapio/pdv/telefone/pedidos/${id}/receber`).send({ payments: [{ key: 'PIX', amountCents: 5000 }] })).status).toBe(409);
   });
 
@@ -309,5 +315,14 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
     } finally {
       await owner().put('/cardapio/store').send({ deliveryFeeMode: before.deliveryFeeMode ?? 'ZONE' }).expect(200);
     }
+  });
+  it('Home: vendas da semana somam todos os pedidos do dia no servidor (sem cancelado), não só os 100 mais novos', async () => {
+    const all = await prisma.order.findMany({ where: { tenantId, status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] } }, select: { totalCents: true } });
+    const r = await staff().get('/cardapio/orders/semana').expect(200);
+    expect(r.body.days).toHaveLength(7);
+    const today = r.body.days[6];
+    expect(today.count).toBe(all.length);
+    expect(today.cents).toBe(all.reduce((s: number, o: { totalCents: number }) => s + o.totalCents, 0));
+    expect(all.length).toBeGreaterThan(0);
   });
 });

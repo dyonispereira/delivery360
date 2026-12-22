@@ -474,7 +474,10 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         }
         const key = `order:${String(p.orderId)}:sale`;
         const sale = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: key } } });
-        if (!sale || sale.status === 'CANCELLED') return;
+        // Pedido todo fiado: a venda já tinha saído para o fiado (cancelada lá), mas o imposto e as deduções
+        // continuavam valendo. Com o pedido cancelado, não há venda: saem também.
+        const allFiado = !!sale && sale.status === 'CANCELLED' && fiadoPays.length > 0;
+        if (!sale || (sale.status === 'CANCELLED' && !allFiado)) return;
         // Venda desfeita: o imposto não é devido; a taxa só some se ainda não foi descontada.
         await tx.financialEntry.updateMany({
           where: {
@@ -484,6 +487,7 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           },
           data: { status: 'CANCELLED', notes: 'Pedido cancelado' },
         });
+        if (allFiado) return;
         // Estorno no Asaas devolve também o split: a comissão da Restora360 sai junto.
         await tx.financialEntry.updateMany({
           where: { tenantId: t, externalKey: `order:${String(p.orderId)}:platform`, status: { not: 'CANCELLED' } },

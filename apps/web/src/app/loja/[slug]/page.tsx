@@ -818,7 +818,14 @@ function CategoryTabs({ categories }: { categories: { id: string; name: string }
     return () => io.disconnect();
   }, [categories]);
   useEffect(() => {
-    bar.current?.querySelector<HTMLElement>(`[data-tab="${active}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    // Rola só a barra de categorias, na horizontal. O scrollIntoView também descia a página inteira
+    // até a barra assim que a loja abria (o cliente não via o topo da loja).
+    const nav = bar.current;
+    const el = nav?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
+    if (!nav || !el) return;
+    const tab = el.getBoundingClientRect();
+    const box = nav.getBoundingClientRect();
+    if (tab.left < box.left || tab.right > box.right) nav.scrollBy({ left: tab.left - box.left - 16 });
   }, [active]);
   if (categories.length < 2) return null;
   return (

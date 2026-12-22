@@ -37,6 +37,7 @@ import type { SaleLine } from '../estoque/stock.service';
 import { normalizeDocument } from './document';
 import { ACTIVE_STATUSES, canTransition } from './order-status';
 import { reactivationPlan, REACTIVATED_NOTE } from './order-reactivate';
+import { weekSales, weekStart } from './week-sales';
 import { AuditService } from '../core/audit.service';
 import { CampaignsService, campaignRule, fundedByShare, platformPart } from './campaigns.service';
 import { closeBatchIfDone } from '../entregas/batch-utils';
@@ -1647,6 +1648,21 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Vendas dos últimos 7 dias para a Home, somadas no banco (a lista de pedidos traz só os 100 mais novos e
+   * deixava a semana e o "hoje" incompletos em loja movimentada). Sem cancelado nem aguardando pagamento.
+   */
+  async weekSummary(tenantId: string) {
+    const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } });
+    const tz = storeTimezone(store);
+    const now = new Date();
+    const rows = await this.prisma.order.findMany({
+      where: { tenantId, createdAt: { gte: weekStart(now, tz) }, status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] } },
+      select: { createdAt: true, totalCents: true },
+    });
+    return { timezone: tz, days: weekSales(rows, now, tz) };
+  }
+
   // ---------- Painel e cozinha ----------
 
   /** Pedidos em andamento + os finalizados/cancelados das últimas 12 horas, do mais antigo ao mais novo. */
@@ -1763,7 +1779,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       select: {
         id: true, number: true, status: true, type: true, channel: true, totalCents: true, batchId: true,
         statusHistory: { orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true, note: true } },
-        payments: { where: { status: { in: ['PAID', 'REFUNDED'] } }, select: { id: true }, take: 1 },
+        payments: { where: { status: { in: ['PAID', 'REFUNDED'] }, provider: { not: 'offline' } }, select: { id: true }, take: 1 },
       },
     });
     if (!order) throw new NotFoundException('Pedido não encontrado.');
@@ -1843,7 +1859,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         order.status === 'CANCELLED' &&
         reactivationPlan({
           status: order.status, type: order.type, channel: order.channel, history: statusHistory,
-          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] } } })) > 0, now: new Date(),
+          paidOnline: (await this.prisma.payment.count({ where: { orderId, status: { in: ['PAID', 'REFUNDED'] }, provider: { not: 'offline' } } })) > 0, now: new Date(),
         }).ok,
       attempts: deliveryAttempts,
       tip: tip && tip.status === 'PAID' ? tip : null,
