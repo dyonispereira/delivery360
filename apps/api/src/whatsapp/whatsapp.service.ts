@@ -9,6 +9,7 @@ import { EvolutionProvider, FakeWhatsapp, WhatsappError, type WhatsappProvider }
 import { scheduleLabel } from '../cardapio/schedule';
 import { storeTimezone } from '@delivery360/shared';
 import { backgroundJobsEnabled } from '../config/background-jobs';
+import { SHARED_BLOCKED_NOTE, isBorrowed, sharedAllows, sharedBlocks, sharedTestNumbers } from './shared-connection';
 
 /** Avisos mais velhos que isso não saem mais (ex.: WhatsApp ficou desconectado por horas). */
 /** Resultado do envio do link ao motoboy: enviado, sem telefone válido, loja sem WhatsApp conectado, ou falhou. */
@@ -202,6 +203,9 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     if (!this.provider || a?.status !== 'CONNECTED') {
       throw new BadRequestException('A loja não consegue mandar o código pelo WhatsApp agora. Faça o pedido normalmente.');
     }
+    if (await sharedBlocks(this.prisma, a, whatsappNumber(number) ?? number)) {
+      throw new BadRequestException('A loja não consegue mandar o código pelo WhatsApp agora. Faça o pedido normalmente.');
+    }
     await this.provider.sendText(a.instanceName, number, text).catch(() => {
       throw new BadRequestException('Não conseguimos mandar o código agora. Tente de novo em instantes.');
     });
@@ -216,6 +220,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     if (!number) return 'NO_PHONE';
     const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId }, include: { tenant: { select: { store: { select: { displayName: true } } } } } });
     if (!this.provider || a?.status !== 'CONNECTED') return 'NO_WHATSAPP';
+    if (await sharedBlocks(this.prisma, a, number)) return 'NO_WHATSAPP';
     const web = publicWebUrl();
     if (!web) return 'FAILED';
     const text = courierAssignedMessage({
@@ -244,6 +249,7 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     if (!number) return 'NO_PHONE';
     const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
     if (!this.provider || a?.status !== 'CONNECTED') return 'NO_WHATSAPP';
+    if (await sharedBlocks(this.prisma, a, number)) return 'NO_WHATSAPP';
     try {
       await this.provider.sendText(a.instanceName, number, text);
       return 'SENT';
@@ -261,10 +267,12 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
     const a = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
     if (!this.provider || a?.status !== 'CONNECTED') return null;
     const web = publicWebUrl();
+    const borrowed = await isBorrowed(this.prisma, a);
+    const testNumbers = sharedTestNumbers();
     let sent = 0;
     for (const [i, c] of couriers.entries()) {
       const number = whatsappNumber(c.phone);
-      if (!number) continue;
+      if (!number || !sharedAllows(borrowed, number, testNumbers)) continue;
       if (i > 0 && process.env.NODE_ENV !== 'test') await new Promise((r) => setTimeout(r, 1500));
       try {
         await this.provider.sendText(a.instanceName, number, text({ name: c.name, url: web ? `${web}/entregador/${c.accessToken}` : null }));
@@ -345,9 +353,12 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       const sentKeys = new Set(sentBefore.map((r) => `${r.orderId}:${r.status}`));
       const web = publicWebUrl();
       const failedOrders = new Set<string>();
+      const testNumbers = sharedTestNumbers();
+      const borrowedByAccount = new Map<string, boolean>();
       for (const row of rows) {
         const o = row.order;
         const account = o.tenant.whatsappAccount!;
+        if (!borrowedByAccount.has(account.id)) borrowedByAccount.set(account.id, await isBorrowed(this.prisma, account));
         // Mantém a ordem: se um aviso do pedido falhou, os seguintes esperam.
         if (failedOrders.has(o.id)) continue;
         const number = whatsappNumber(o.customerPhone);
@@ -363,7 +374,8 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
           scheduledLabel: o.scheduledFor ? scheduleLabel(o.scheduledFor, storeTimezone(o.tenant.store)) : null,
         });
         const skip = text
-          ? skipReason({ createdAt: row.createdAt, latestAt: latestAt.get(o.id) ?? row.createdAt, alreadySent: sentKeys.has(`${o.id}:${row.status}`), hasNumber: !!number })
+          ? (skipReason({ createdAt: row.createdAt, latestAt: latestAt.get(o.id) ?? row.createdAt, alreadySent: sentKeys.has(`${o.id}:${row.status}`), hasNumber: !!number })
+            ?? (sharedAllows(borrowedByAccount.get(account.id)!, number, testNumbers) ? null : SHARED_BLOCKED_NOTE))
           : null;
         // Reserva a linha antes de enviar: com dois servidores ou toque duplo, o aviso não sai duas vezes.
         const claimed = await this.prisma.orderStatusHistory.updateMany({
