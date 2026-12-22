@@ -164,7 +164,13 @@ export class PdvService {
   /** Vendas do balcão e pagamentos do salão no período do caixa, por forma de pagamento. */
   private async summary(db: Db, s: CashSession, until = new Date()): Promise<CashSummary> {
     const [pdv, tabPays, movements, cancelled, fiadoPays] = await Promise.all([
-      db.counterPayment.findMany({ where: { sessionId: s.id, order: { status: { not: 'CANCELLED' } } }, select: { orderId: true, method: true, cardKind: true, amountCents: true, changeCents: true } }),
+      // Venda de balcão cancelada: o dinheiro volta na hora, sai do caixa. Pedido por telefone recebido e depois
+      // cancelado continua na gaveta: a devolução ao cliente fica como conta a pagar (2.5), senão contaria duas vezes.
+      // Fiado de pedido cancelado não é mais "a receber".
+      db.counterPayment.findMany({
+        where: { sessionId: s.id, NOT: { AND: [{ order: { status: 'CANCELLED' } }, { OR: [{ order: { type: 'COUNTER' } }, { method: 'FIADO' }] }] } },
+        select: { orderId: true, method: true, cardKind: true, amountCents: true, changeCents: true },
+      }),
       db.tabPayment.findMany({ where: { tenantId: s.tenantId, createdAt: { gte: s.openedAt, lte: s.closedAt ?? until } }, select: { method: true, amountCents: true } }),
       db.cashMovement.findMany({ where: { sessionId: s.id }, select: { kind: true, amountCents: true } }),
       db.order.count({ where: { tenantId: s.tenantId, type: 'COUNTER', status: 'CANCELLED', counterPayments: { some: { sessionId: s.id } } } }),
