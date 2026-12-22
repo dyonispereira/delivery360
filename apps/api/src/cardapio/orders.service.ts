@@ -1016,7 +1016,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     );
 
     if (dto.paymentMethod === 'FIADO' && !staff) throw new BadRequestException('Forma de pagamento não aceita por esta loja.');
-    const online = ONLINE_METHODS.includes(dto.paymentMethod);
+    const onlineMethod = ONLINE_METHODS.includes(dto.paymentMethod);
+    // Desconto de 100%: não há o que cobrar. O pedido entra direto, sem Pix de R$ 0,00 (o Asaas recusa).
+    const free = onlineMethod && totalCents === 0;
+    const online = onlineMethod && !free;
     const gateway = online ? await this.payments.gatewayFor(tenantId) : null;
     const card = dto.paymentMethod === 'CREDIT_CARD';
     if (online && !gateway) throw new BadRequestException(`Esta loja ainda não recebe ${card ? 'cartão' : 'Pix'} pelo site. Escolha pagar na entrega.`);
@@ -1153,7 +1156,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               userId: staff?.userId ?? null,
               note: [
                 staff ? `Pedido por telefone${staff.name ? ` · ${staff.name}` : ''}` : null,
-                online ? 'Aguardando pagamento' : dto.paymentMethod === 'FIADO' ? 'Fiado (na conta do cliente)' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
+                online ? 'Aguardando pagamento' : free ? 'Nada a pagar (desconto de 100%)' : dto.paymentMethod === 'FIADO' ? 'Fiado (na conta do cliente)' : dto.type === 'PICKUP' ? 'Pagamento na retirada' : 'Pagamento na entrega',
                 scheduledFor ? `Agendado para ${scheduleLabel(scheduledFor, storeTimezone(store))}` : null,
                 checked?.unverified && distance ? `Taxa pela localização do cliente (${formatDistance(distance.meters)}): o endereço não foi achado no mapa, confira antes de despachar` : null,
               ].filter(Boolean).join(' · '),
@@ -1165,6 +1168,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
               provider: gateway ? gateway.name : 'offline',
               method: dto.paymentMethod,
               amountCents: totalCents,
+              ...(free ? { status: 'PAID' as const, paidAt: new Date() } : {}),
               externalId: charge?.externalId ?? null,
               pixCopyPaste: charge?.pixCopyPaste ?? null,
               pixQrImage: charge?.pixQrImage ?? null,

@@ -511,6 +511,8 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
         const chargeback = await tx.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId: t, externalKey: `order:${String(p.orderId)}:chargeback` } } });
         if (chargeback && chargeback.status !== 'CANCELLED') return;
         const paidByCustomer = sale.amountCents;
+        // Desconto de 100%: o cliente não pagou nada, não há o que devolver.
+        if (paidByCustomer <= 0) return;
         await this.upsert(tx, t, `order:${String(p.orderId)}:refund`, {
           type: 'PAYABLE',
           code: '2.5',
