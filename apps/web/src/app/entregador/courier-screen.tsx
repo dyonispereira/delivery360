@@ -891,7 +891,7 @@ function History({ client }: { client: CourierClient }) {
 
   const groups = new Map<string, CourierHistory['items']>();
   for (const i of data.items) {
-    const day = new Date(i.createdAt).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+    const day = new Date(i.createdAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), weekday: 'short', day: '2-digit', month: '2-digit' });
     groups.set(day, [...(groups.get(day) ?? []), i]);
   }
 

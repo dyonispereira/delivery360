@@ -12,7 +12,7 @@ import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } fr
 import { configuredGeocoder } from './address-geocoding';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
-import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder, localAt, localDay, storeTimezone } from '@delivery360/shared';
 import { CourierDto, CreateBatchDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
 import { awardOrderPoints } from '../cardapio/loyalty.service';
 import { PICKUP_MESSAGES, pickupCheck } from './pickup-rules';
@@ -649,14 +649,18 @@ export class EntregasService {
       select: { orderId: true, amountCents: true, paidOutAt: true },
     });
     const tipByOrder = new Map(tips.map((t) => [t.orderId, t]));
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    // "Hoje" é o dia da loja (o servidor roda em UTC: sem o fuso, o dia virava às 20h ou 21h).
+    const store = await this.prisma.store.findUnique({ where: { tenantId: courier.tenantId }, select: { city: true, timezone: true } });
+    const tz = storeTimezone(store);
+    const startOfDay = localAt(localDay(new Date(), tz), 0, tz);
     const today = attempts.filter((a) => a.createdAt >= startOfDay);
+    const earned = await deliveryEarnings(this.prisma, courier, startOfDay);
     return {
       today: {
-        delivered: today.filter((a) => a.outcome === 'DELIVERED').length,
+        // Conta também a entrega que a loja finalizou pelo painel (sem o motoboy confirmar no app).
+        delivered: earned.length,
         failed: today.filter((a) => a.outcome === 'FAILED').length,
-        feeCents: today.filter((a) => a.outcome === 'DELIVERED').length * courier.feeCents,
+        feeCents: earned.reduce((sum, e) => sum + e.feeCents, 0),
       },
       tips: {
         pendingCents: tips.filter((t) => !t.paidOutAt).reduce((sum, t) => sum + t.amountCents, 0),
@@ -822,6 +826,25 @@ export function assertCallBatchChange(batch: { callId: string | null } | null, s
 
 /** Sinal interno: a retirada mudou no meio da transação; confere de novo. */
 class RetryPickup extends Error {}
+
+/**
+ * O que o motoboy ganhou por entrega desde `since`: o mesmo valor (com acréscimo) que vai para o financeiro (6.1),
+ * congelado na conclusão. Mudar o valor por entrega no cadastro não muda o que já foi feito.
+ */
+export async function deliveryEarnings(prisma: PrismaService, courier: { id: string; tenantId: string }, since: Date) {
+  const events = await prisma.domainEvent.findMany({
+    where: { tenantId: courier.tenantId, type: 'entrega.concluida', createdAt: { gte: since }, payload: { path: ['courierId'], equals: courier.id } },
+    orderBy: { createdAt: 'asc' },
+    select: { payload: true },
+  });
+  // Uma vez por pedido, como no financeiro (a chave do 6.1 é pedido + motoboy).
+  const byOrder = new Map<string, number>();
+  for (const { payload } of events) {
+    const p = payload as { orderId?: string; courierFeeCents?: number };
+    if (p.orderId) byOrder.set(p.orderId, Number(p.courierFeeCents ?? 0));
+  }
+  return [...byOrder].map(([orderId, feeCents]) => ({ orderId, feeCents }));
+}
 
 /** Mensagens do cliente no chat da entrega que o motoboy ainda não viu, por pedido. */
 async function unreadChat(prisma: PrismaService, orderIds: string[]): Promise<Record<string, number>> {
