@@ -433,17 +433,61 @@ export class VendasService implements OnModuleInit {
     const p = await this.prisma.proposal.findFirst({ where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) }, include: { contract: true, charges: true } });
     if (!p) throw new NotFoundException('Proposta não encontrada.');
     if (p.status === 'PAID') throw new BadRequestException('Proposta paga não pode ser cancelada aqui. Fale com o admin.');
+    // Primeiro no Asaas: se a cobrança já foi paga ou não puder ser apagada, a proposta continua como está.
+    for (const c of p.charges) {
+      if (c.status !== 'PENDING' && c.status !== 'OVERDUE') continue;
+      const result = await this.dropCharge(c);
+      if (result === 'PAID') {
+        await this.chargePaid(c.id);
+        throw new ConflictException('O cliente já pagou esta proposta. Ela não foi cancelada: recarregue a página.');
+      }
+      if (result === 'FAILED') throw new BadRequestException('Não consegui apagar a cobrança no Asaas, então a proposta não foi cancelada. Tente de novo em alguns minutos.');
+    }
     await this.prisma.$transaction(async (tx) => {
-      await tx.proposal.update({ where: { id }, data: { status: 'CANCELLED' } });
+      const { count } = await tx.proposal.updateMany({ where: { id, status: { not: 'PAID' } }, data: { status: 'CANCELLED' } });
+      if (!count) throw new ConflictException('O cliente já pagou esta proposta. Ela não foi cancelada: recarregue a página.');
       await tx.salesContract.updateMany({ where: { proposalId: id, status: 'PENDING' }, data: { status: 'CANCELLED' } });
       await tx.salesCharge.updateMany({ where: { proposalId: id, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'CANCELLED', activeKey: null } });
       await this.audit.log({ userId: actor.id, action: 'sales.proposal_cancel', entity: 'proposal', entityId: id }, tx);
     });
-    const client = this.asaas();
-    for (const c of p.charges) {
-      if (client && c.asaasPaymentId && c.status === 'PENDING') await client.deletePayment(c.asaasPaymentId).catch(() => undefined);
-    }
     return { ok: true };
+  }
+
+  /** Apaga no Asaas a cobrança ainda não paga (vencida também: o Pix e o boleto dela continuam pagáveis). */
+  private async dropCharge(c: { id: string; asaasPaymentId: string | null; lockUntil: Date | null }): Promise<'DROPPED' | 'PAID' | 'FAILED'> {
+    // Cobrança sendo criada no Asaas agora: ainda não dá para saber qual é.
+    if (!c.asaasPaymentId) return c.lockUntil && c.lockUntil > new Date() ? 'FAILED' : 'DROPPED';
+    const client = this.asaas();
+    if (!client) return 'FAILED';
+    try {
+      const pay = await client.getPayment(c.asaasPaymentId);
+      if (pay.deleted) return 'DROPPED';
+      if (PAID.includes(pay.status)) return 'PAID';
+      await client.deletePayment(c.asaasPaymentId);
+      return 'DROPPED';
+    } catch (e) {
+      if (e instanceof AsaasError && e.status === 404) return 'DROPPED';
+      this.log.warn(`Cobrança ${c.id} não apagada no Asaas: ${(e as Error).message}`);
+      return 'FAILED';
+    }
+  }
+
+  /** O restaurante já nasceu por uma proposta: as cobranças das outras propostas do mesmo cliente não podem mais ser pagas. */
+  private async closeOtherCharges(proposalId: string) {
+    const { leadId } = await this.prisma.proposal.findUniqueOrThrow({ where: { id: proposalId }, select: { leadId: true } });
+    const others = await this.prisma.salesCharge.findMany({ where: { status: { in: ['PENDING', 'OVERDUE'] }, proposalId: { not: proposalId }, proposal: { leadId } } });
+    for (const c of others) {
+      const result = await this.dropCharge(c);
+      if (result === 'PAID') await this.chargePaid(c.id);
+      if (result === 'DROPPED') await this.prisma.salesCharge.updateMany({ where: { id: c.id, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'CANCELLED', activeKey: null } });
+    }
+  }
+
+  /** Dinheiro que entrou sem abrir restaurante (pagou duas propostas, ou uma já cancelada): fica na auditoria para devolver. */
+  private async paymentUnmatched(charge: { id: string; proposalId: string; valueCents: number }, reason: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    if (await db.auditLog.findFirst({ where: { action: 'sales.payment_unmatched', entityId: charge.id }, select: { id: true } })) return;
+    this.log.error(`Pagamento de venda sem destino (cobrança ${charge.id}): ${reason}`);
+    await this.audit.log({ action: 'sales.payment_unmatched', entity: 'sales_charge', entityId: charge.id, after: { proposalId: charge.proposalId, valueCents: charge.valueCents, reason } }, db as Prisma.TransactionClient);
   }
 
   private proposalView<T extends ProposalMoney & { publicToken: string; items: Prisma.JsonValue; ownerPasswordHash?: string | null }>(p: T) {
@@ -650,8 +694,9 @@ export class VendasService implements OnModuleInit {
    * mesmo com cliques repetidos ou pedidos ao mesmo tempo.
    */
   async createCharge(proposalId: string) {
-    const p = await this.prisma.proposal.findUniqueOrThrow({ where: { id: proposalId } });
+    const p = await this.prisma.proposal.findUniqueOrThrow({ where: { id: proposalId }, include: { lead: { select: { tenantId: true } } } });
     if (!['SIGNED', 'PAID'].includes(p.status)) throw new BadRequestException('Assine o contrato antes de pagar.');
+    if (p.status !== 'PAID' && p.lead.tenantId) throw new ConflictException('Este restaurante já foi contratado por outra proposta. Não pague esta: fale com o vendedor.');
     if (closingFor(p) === 0) throw new BadRequestException('Plano grátis: não há nada a pagar no fechamento.');
     let charge = await this.prisma.salesCharge.findUnique({ where: { activeKey: proposalId } });
     if (!charge) {
@@ -783,10 +828,14 @@ export class VendasService implements OnModuleInit {
   /** Chamado pelo webhook do Asaas da GestorPec e pelas conferências. Sempre consulta o Asaas. */
   async onAsaasPayment(paymentId: string) {
     const charge = await this.prisma.salesCharge.findUnique({ where: { asaasPaymentId: paymentId } });
-    if (!charge || charge.status === 'CANCELLED') return;
+    if (!charge) return;
     const client = this.asaas();
     if (!client) return;
     const pay = await client.getPayment(paymentId);
+    if (charge.status === 'CANCELLED') {
+      if (PAID.includes(pay.status)) await this.paymentUnmatched(charge, 'pagou uma cobrança já cancelada');
+      return;
+    }
     if (charge.status === 'PAID') {
       // Estorno ou chargeback do fechamento: tira a comissão do vendedor (uma vez por cobrança).
       if (REVERSED.includes(pay.status)) {
@@ -805,18 +854,26 @@ export class VendasService implements OnModuleInit {
    */
   async chargePaid(chargeId: string) {
     const paidAt = new Date();
+    let opened: string | null = null;
     const tenantId = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.salesCharge.updateMany({ where: { id: chargeId, status: { in: ['PENDING', 'OVERDUE'] } }, data: { status: 'PAID', paidAt, lockUntil: null } });
       if (!count) return null;
+      // Trava o cliente: duas propostas dele pagas juntas não abrem dois restaurantes.
+      await tx.$queryRaw`SELECT l.id FROM leads l JOIN proposals p ON p.lead_id = l.id JOIN sales_charges c ON c.proposal_id = p.id WHERE c.id = ${chargeId}::uuid FOR UPDATE OF l`;
       const charge = await tx.salesCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { proposal: { include: { lead: true } } } });
       const p = charge.proposal;
-      if (p.status === 'PAID' || p.lead.tenantId) return null;
+      if (p.status === 'PAID' || p.lead.tenantId) {
+        await this.paymentUnmatched(charge, 'o restaurante deste cliente já tinha sido aberto por outro pagamento', tx);
+        return null;
+      }
+      opened = p.id;
       const id = await this.openRestaurant(tx, p, paidAt, charge.valueCents);
       // Recebimento confirmado: comissão do vendedor vai para "a liberar" (só se o contrato tem previsão).
       await this.commissions.onChargeReceived(tx, p.id, charge.valueCents, `charge:${charge.id}:paid`, paidAt);
       return id;
     });
     if (tenantId) this.log.log(`Venda fechada: restaurante ${tenantId} criado aguardando implantação.`);
+    if (opened) await this.closeOtherCharges(opened);
     return tenantId;
   }
 
