@@ -54,3 +54,4 @@ export * from './payment-provider';
 export * from './documents';
 export * from './company-owner';
 export * from './food-segments';
+export * from './cities';

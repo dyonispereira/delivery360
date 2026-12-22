@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { bpsLabel, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { SegmentField } from '@/components/segment-field';
 import { Wordmark } from '@/components/icons';
@@ -161,7 +162,7 @@ function LeadsTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void
           <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
           <input className="input" placeholder="WhatsApp (DDD + número)" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input className="input" placeholder="Cidade" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+          <CityField label="Cidade" placeholder="Cidade" value={form.city} onChange={(city) => setForm((f) => ({ ...f, city }))} />
           <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
           <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>

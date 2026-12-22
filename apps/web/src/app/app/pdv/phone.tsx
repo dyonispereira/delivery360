@@ -19,6 +19,7 @@ import {
   usesZones,
   zonesForCity,
 } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
@@ -299,8 +300,7 @@ export function PhoneCheckout({
   if (!opts) return error ? <ErrorBox message={error} /> : <Spinner />;
   const set = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setAddress((a) => ({ ...a, [k]: e.target.value }));
   // Mudou a cidade: o bairro escolhido só fica se for dela.
-  const setCity = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const city = e.target.value;
+  const setCity = (city: string) => {
     setAddress((a) => ({ ...a, city, zoneId: a.zoneId && opts && zonesForCity(opts.zones, city, opts.city).some((z) => z.id === a.zoneId) ? a.zoneId : '' }));
   };
   const chooseZone = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -414,7 +414,7 @@ export function PhoneCheckout({
             </label>
             <label className="block">
               <span className="label">Cidade/UF</span>
-              <input className="input" placeholder={opts.city ?? ''} value={address.city} onChange={setCity} />
+              <CityField label="Cidade/UF" placeholder={opts.city ?? ''} near={opts.city} value={address.city} onChange={setCity} />
             </label>
             <label className="block">
               <span className="label">Complemento (opcional)</span>

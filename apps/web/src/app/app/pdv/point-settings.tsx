@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
@@ -166,7 +167,7 @@ export function PointSettings({ onChange }: { onChange: () => void }) {
                       <input className="input" value={form.number} maxLength={10} onChange={set('number')} />
                     </Field>
                     <Field label="Cidade" span="col-span-4">
-                      <input className="input" value={form.city} maxLength={80} onChange={set('city')} />
+                      <CityField label="Cidade" value={form.city} near={form.uf} onChange={(city) => setForm((f) => ({ ...f, city }))} onPick={(c) => setForm((f) => ({ ...f, city: c.name, uf: c.uf }))} />
                     </Field>
                     <Field label="Estado" span="col-span-2">
                       <select className="input" value={form.uf} onChange={set('uf')}>
