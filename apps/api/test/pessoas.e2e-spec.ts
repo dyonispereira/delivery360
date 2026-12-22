@@ -151,6 +151,10 @@ describe('Gestão de pessoas: funcionários, folgas e folha (e2e)', () => {
     expect(p.status).toBe('CLOSED');
     expect((await owner().patch(`/gestao/payroll/items/${p.items[0].id}`).send({ bonusCents: 100 })).status).toBe(409);
     expect((await owner().post('/gestao/absences').send({ employeeId: emp.ana, kind: 'FOLGA', startDate: '2026-10-30', endDate: '2026-10-30' })).status).toBe(409);
+    // Falta que começa antes e termina depois do mês fechado também passa por ele.
+    const across = await owner().post('/gestao/absences').send({ employeeId: emp.ana, kind: 'FALTA', startDate: '2026-09-30', endDate: '2026-11-01' });
+    expect(across.status).toBe(409);
+    expect(across.body.message).toContain('10/2026');
     expect((await owner().post(`/gestao/payroll/${M}/close`)).status).toBe(409);
 
     const salary = (await payrollEntries()).find((e) => e.description.includes('Salário 10/2026 · Ana')) as Entry & { id: string };
