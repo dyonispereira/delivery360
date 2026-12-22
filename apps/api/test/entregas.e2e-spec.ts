@@ -185,7 +185,13 @@ describe('Entregas: motoboys, lotes e código de 4 dígitos (e2e)', () => {
     const path = `/entregas/orders/${ids.a}/destination`;
     await staff().patch(path).send(destination).expect(403);
     await owner().patch(path).send({ ...destination, lat: 100 }).expect(400);
+    const mapPoint = async () =>
+      (await http().get(`/public/courier/${ids.token}`)).body.batches.flatMap((b: { orders: { id: string; mapPoint: unknown }[] }) => b.orders).find((o: { id: string }) => o.id === ids.a).mapPoint;
+    // Ponto achado sozinho pelo endereço não manda no mapa do motoboy; o que a loja marcou, sim.
+    await prisma.order.update({ where: { id: ids.a }, data: { destinationLat: -23.5, destinationLng: -46.6, destinationLookupResult: 'FOUND' } });
+    expect(await mapPoint()).toBeNull();
     await owner().patch(path).send(destination).expect(200);
+    expect(await mapPoint()).toEqual(destination);
     const view = await staff().get('/entregas/map').expect(200);
     expect(view.body.couriers).toContainEqual(expect.objectContaining({
       id: ids.courier, point: { lat: -23.5505, lng: -46.6333 }, simulated: false,
