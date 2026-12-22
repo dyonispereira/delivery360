@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { testCnpj } from './cnpj';
 
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
@@ -46,7 +47,7 @@ describe('Comissões e metas do vendedor (e2e)', () => {
     }));
     expect(p.status).toBe(201);
     const data = {
-      legalName: `Restaurante ${seq} LTDA`, cnpj: `7${String(Date.now()).slice(-11)}${String(seq).padStart(2, '0')}`, responsibleName: 'Dona Maria', responsibleCpf: '12345678909',
+      legalName: `Restaurante ${seq} LTDA`, cnpj: testCnpj(Date.now() * 100 + seq), responsibleName: 'Dona Maria', responsibleCpf: '12345678909',
       responsibleEmail: `dono${seq}.${Date.now()}@comissao.test`, responsiblePhone: '65999990000', address: 'Rua A, 1, Cuiabá-MT', password: 'senha-forte-1',
     };
     const review = await as(who.token).post(`/sales/proposals/${p.body.id}/contract/review`).send(data);

@@ -1,7 +1,7 @@
-import { Type } from 'class-transformer';
-import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateBy, ValidateNested } from 'class-validator';
 
-import { PAYMENT_PROVIDERS, type PaymentProviderChoice } from '@delivery360/shared';
+import { isValidBrPhone, isValidCnpj, isValidCpf, normalizeCnpj, PAYMENT_PROVIDERS, type PaymentProviderChoice } from '@delivery360/shared';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -65,14 +65,27 @@ export class ProposalDto {
   @IsOptional() @IsInt() @Min(0) expectedClosingCents?: number;
 }
 
+const Passes = (name: string, validate: (value: string) => boolean, message: string) =>
+  ValidateBy({ name, validator: { validate: (v: unknown) => typeof v === 'string' && validate(v), defaultMessage: () => message } });
+const IsCnpj = () => Passes('isCnpj', isValidCnpj, 'CNPJ inválido. Confira os números.');
+const IsCpf = () => Passes('isCpf', isValidCpf, 'CPF inválido. Confira os números.');
+const upperCnpj = () => Transform(({ value }: { value: unknown }) => (typeof value === 'string' && value.length <= 20 ? normalizeCnpj(value) : value));
+
+/** Conferência enquanto o vendedor digita: o CPF é do dono do CNPJ? */
+export class OwnerCheckDto {
+  @upperCnpj() @IsCnpj() cnpj: string;
+  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) @IsCpf() cpf: string;
+  @IsString() @MaxLength(120) name: string;
+}
+
 /** Dados do contratante, preenchidos pelo cliente na página da proposta. */
 export class CustomerDataDto {
   @IsString() @Length(2, 160, { message: 'Informe a razão social.' }) legalName: string;
-  @IsString() @Matches(/^\d{14}$/, { message: 'CNPJ precisa ter 14 números.' }) cnpj: string;
+  @upperCnpj() @IsCnpj() cnpj: string;
   @IsString() @Length(2, 120, { message: 'Informe o nome do responsável.' }) responsibleName: string;
-  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) responsibleCpf: string;
+  @IsString() @Matches(/^\d{11}$/, { message: 'CPF precisa ter 11 números.' }) @IsCpf() responsibleCpf: string;
   @IsEmail({}, { message: 'E-mail inválido.' }) responsibleEmail: string;
-  @IsString() @Matches(/^\d{10,13}$/, { message: 'WhatsApp inválido.' }) responsiblePhone: string;
+  @IsString() @Matches(/^\d{10,13}$/, { message: 'WhatsApp inválido.' }) @Passes('isBrPhone', isValidBrPhone, 'WhatsApp inválido. Use DDD + número.') responsiblePhone: string;
   @IsString() @Length(5, 300, { message: 'Informe o endereço.' }) address: string;
 
   /** Senha de acesso ao sistema (o login é o e-mail acima). */

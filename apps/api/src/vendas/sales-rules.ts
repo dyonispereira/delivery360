@@ -2,7 +2,7 @@
  * Regras puras do portal de vendas: montar o pacote, limite de desconto, valor do fechamento,
  * início da cobrança mensal e preenchimento do contrato.
  */
-import { annualQuote, bpsLabel, formatBRL, freePlanRule, packagePrice, type BillingMode } from '@delivery360/shared';
+import { annualQuote, bpsLabel, formatBRL, formatCnpj, freePlanRule, packagePrice, type BillingMode } from '@delivery360/shared';
 
 export interface CatalogModule {
   code: string;
@@ -217,7 +217,7 @@ export function paymentCondition(c: ContractData) {
 }
 
 const fmtDoc = (d: string) =>
-  d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
+  d.length === 14 ? formatCnpj(d)
   : d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4')
   : d;
 

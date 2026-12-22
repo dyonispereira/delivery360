@@ -14,7 +14,7 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.
    Módulo que já vem no plano não cobra de novo. Desconto até o limite do admin (o super admin não tem limite).
    Proposta nova cancela a anterior do mesmo lead. Validade em dias (padrão 7).
-3. **Contrato presencial**: no lead, abra a proposta e escolha **Coletar assinatura presencial**. Preencha os dados cadastrais e deixe o cliente escolher a senha. Mostre o texto gerado para leitura e aceite, depois entregue o celular para o responsável desenhar sua assinatura.
+3. **Contrato presencial**: no lead, abra a proposta e escolha **Coletar assinatura presencial**. Preencha os dados cadastrais e deixe o cliente escolher a senha. CPF, CNPJ, e-mail e WhatsApp são conferidos enquanto digita, e o CPF precisa ser de sócio, administrador ou titular do CNPJ (ver "Conferência do CPF com o CNPJ"). Mostre o texto gerado para leitura e aceite, depois entregue o celular para o responsável desenhar sua assinatura.
 4. **Confirmação**: o servidor guarda o PDF com a assinatura e o registro do vendedor e horário. A cópia é enviada por e-mail. Se o envio falhar, o vendedor pode baixar o PDF e tentar enviar de novo. Propostas antigas ainda pendentes podem ser assinadas nesse fluxo se estiverem dentro da validade.
 5. **Pagamento**: assinado, gera a cobrança no Asaas da GestorPec = **implantação + 1ª mensalidade** (com desconto).
    Pix (QR na própria página) ou cartão (checkout transparente). Baixa pelo webhook do Asaas da GestorPec
@@ -22,6 +22,14 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 6. **Acesso**: pago → cria o restaurante com status `ONBOARDING`, plano, módulos contratados, `billingStartsAt` = 1 mês
    depois do pagamento (da 2ª mensalidade em diante vai na fatura mensal) e o dono com a senha que ele escolheu.
    O dono entra e vê "estamos configurando". A equipe libera em `/admin/vendas` (Fila de implantação → Liberar acesso).
+
+## Conferência do CPF com o CNPJ
+- Regras em `shared/documents.ts` (dígitos verificadores, aceita o CNPJ novo com letras) e `shared/company-owner.ts`; consulta em `vendas/company-lookup.service.ts` (`POST /sales/owner-check` enquanto digita; de novo na revisão e na assinatura).
+- Fonte: base pública da Receita (Minha Receita e, se falhar, BrasilAPI). Só o CNPJ sai daqui, nunca o CPF.
+- Sócios vêm com o CPF escondido (`***456789**`): comparamos os 6 números visíveis de sócio, administrador ou representante.
+- MEI não tem sócios na base: confere o CPF na razão social antiga ou o nome completo do titular na atual.
+- CPF de outra pessoa **trava**. Procurador que não está no quadro também trava.
+- Consulta fora do ar, empresa recém-aberta ou sem sócios na base: **avisa e deixa seguir**. O resultado fica no `AuditLog` da assinatura (`ownerCheck`).
 
 ## Anual à vista (PR #69)
 - Na montagem da proposta aparecem dois cards: **Anual à vista** (destaque, vem primeiro no celular) e **Mensal**.

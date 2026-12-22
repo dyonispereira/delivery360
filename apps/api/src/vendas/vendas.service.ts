@@ -15,6 +15,7 @@ import {
 } from './sales-rules';
 import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
+import { CompanyLookupService } from './company-lookup.service';
 import { SellerCommissionService } from './seller-commission.service';
 import type { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
@@ -62,6 +63,7 @@ export class VendasService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly billing: CommissionBillingService,
     private readonly commissions: SellerCommissionService,
+    private readonly companies: CompanyLookupService,
   ) {}
 
   /** O Asaas da GestorPec manda um webhook só: o que não for fatura mensal pode ser cobrança de venda. */
@@ -500,6 +502,8 @@ export class VendasService implements OnModuleInit {
     ]);
     if (owner?.staffRole) throw new ConflictException('Este e-mail pertence à nossa equipe.');
     if (existingTenant) throw new ConflictException('Já existe um restaurante com este CNPJ.');
+    const ownerCheck = await this.companies.checkOwner(data.cnpj, data.responsibleCpf, data.responsibleName);
+    if (ownerCheck.status === 'MISMATCH') throw new BadRequestException(ownerCheck.message);
     const body = fillContract(settings.contractTemplate, {
       ...data, items: p.items as unknown as ProposalItem[], monthlyCents: p.monthlyCents, setupCents: p.setupCents,
       discountMonthlyCents: p.discountMonthlyCents, discountSetupCents: p.discountSetupCents,
@@ -507,7 +511,7 @@ export class VendasService implements OnModuleInit {
       billingMode: p.billingMode, annualDiscountBps: p.annualDiscountBps, annualListCents: p.annualListCents, annualTotalCents: p.annualTotalCents,
     });
     const reviewHash = createHash('sha256').update(JSON.stringify({ id, data, body })).digest('hex');
-    return { body, reviewHash, data, lastUpdatedAt: p.updatedAt };
+    return { body, reviewHash, data, lastUpdatedAt: p.updatedAt, ownerCheck: ownerCheck.status };
   }
 
   async signInPerson(actor: AuthUser, id: string, dto: InPersonSignatureDto) {
@@ -515,7 +519,7 @@ export class VendasService implements OnModuleInit {
     if (existing.contract?.provider === 'in_person' && existing.contract.status === 'SIGNED') {
       return { emailSent: !!existing.contract.emailSentAt };
     }
-    const { body, reviewHash, data, lastUpdatedAt } = await this.reviewInPerson(actor, id, dto);
+    const { body, reviewHash, data, lastUpdatedAt, ownerCheck } = await this.reviewInPerson(actor, id, dto);
     if (reviewHash !== dto.reviewHash) throw new ConflictException('O contrato mudou. Revise o documento novamente.');
     if (Buffer.byteLength(dto.password, 'utf8') > 72) throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
     const strokes: SignatureStroke[] = [];
@@ -555,7 +559,7 @@ export class VendasService implements OnModuleInit {
         create: { ...contract, proposalId: id },
         update: { ...contract, externalId: null, signerRef: null, signUrl: null },
       });
-      await this.audit.log({ userId: actor.id, action: 'sales.contract_signed_in_person', entity: 'proposal', entityId: id }, tx);
+      await this.audit.log({ userId: actor.id, action: 'sales.contract_signed_in_person', entity: 'proposal', entityId: id, after: { ownerCheck } }, tx);
       // Fechamento: congela vendedor, plano, taxa e base da comissão comercial (previsão).
       await this.commissions.onContractSigned(tx, id, signedAt);
       // Plano grátis: sem cobrança no fechamento, o restaurante nasce na assinatura.

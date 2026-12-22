@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { testCnpj } from './cnpj';
 
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://delivery:delivery@localhost:5432/delivery360_test?schema=public';
@@ -15,6 +16,8 @@ const { AppModule } = require('../src/app.module');
 const { setupApp } = require('../src/setup-app');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PrismaService } = require('../src/prisma/prisma.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { CompanyLookupService } = require('../src/vendas/company-lookup.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { VendasService } = require('../src/vendas/vendas.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -34,7 +37,7 @@ describe('Portal de vendas (e2e)', () => {
     post: (url: string) => http().post(url).set('Authorization', `Bearer ${token}`),
   });
   const customer = {
-    legalName: 'Cantina Boa LTDA', cnpj: `9${String(Date.now()).slice(-13)}`, responsibleName: 'Rita Souza', responsibleCpf: '12345678909',
+    legalName: 'Cantina Boa LTDA', cnpj: testCnpj(Date.now()), responsibleName: 'Rita Souza', responsibleCpf: '12345678909',
     responsibleEmail: 'rita@cantinaboa.test', responsiblePhone: '65999991234', address: 'Rua das Flores, 10, Cuiabá-MT', password: 'senha-da-rita-1',
   };
 
@@ -153,13 +156,60 @@ describe('Portal de vendas (e2e)', () => {
     expect((await http().get(`/public/sales/proposals/${token}`)).status).toBe(404);
   });
 
+  it('contrato só com CPF e CNPJ válidos, da mesma pessoa, e com e-mail e telefone', async () => {
+    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Documentos', contactName: 'Zé', phone: '65988886666' })).body;
+    const p = (await as(sellerToken).post(`/sales/leads/${lead.id}/proposals`).send({ moduleCodes: ['cardapio'], discountMonthlyCents: 0, discountSetupCents: 0 })).body;
+    const data = { ...customer, cnpj: testCnpj(Date.now() + 5_000_000), responsibleEmail: 'ze@documentos.test' };
+    const path = `/sales/proposals/${p.id}/contract`;
+    const review = (over: object) => as(sellerToken).post(`${path}/review`).send({ ...data, ...over });
+    for (const bad of [{ cnpj: '11222333000180' }, { responsibleCpf: '12345678900' }, { responsibleEmail: '' }, { responsiblePhone: '' }, { responsiblePhone: '6512345' }]) {
+      expect((await review(bad)).status).toBe(400);
+    }
+
+    const lookup = app.get(CompanyLookupService);
+    const urls: string[] = [];
+    let qsa = [{ nome_socio: 'OUTRA PESSOA', cnpj_cpf_do_socio: '***111111**', cpf_representante_legal: '***000000**' }];
+    lookup.fetchImpl = async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ razao_social: 'DOCUMENTOS LTDA', qsa }) };
+    };
+    try {
+      const live = await as(sellerToken).post('/sales/owner-check').send({ cnpj: data.cnpj, cpf: data.responsibleCpf, name: 'Rita' });
+      expect(live.body).toMatchObject({ status: 'MISMATCH' });
+      expect((await http().post('/sales/owner-check').send({ cnpj: data.cnpj, cpf: data.responsibleCpf, name: 'Rita' })).status).toBe(401);
+      const refused = await review({});
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toContain('OUTRA PESSOA');
+      // Assinar direto, sem passar pela revisão, também trava.
+      const sign = (reviewHash: string, over: object = {}) => as(sellerToken).post(`${path}/sign`).send({ ...data, ...over, accepted: true, reviewHash, signature: [[[0.1, 0.4], [0.5, 0.2], [0.8, 0.7]]] });
+      expect((await sign('a'.repeat(64))).status).toBe(400);
+      // Uma consulta só (as outras saem da memória) e o CPF nunca vai para fora.
+      expect(urls).toHaveLength(1);
+      expect(urls[0]).not.toContain(data.responsibleCpf);
+
+      qsa = [{ ...qsa[0], cnpj_cpf_do_socio: '***456789**' }];
+      const other = { cnpj: testCnpj(Date.now() + 6_000_000) };
+      const good = await review(other);
+      expect(good.status).toBe(201);
+      expect((await sign(good.body.reviewHash, other)).status).toBe(201);
+      const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'sales.contract_signed_in_person', entityId: p.id } });
+      expect(log.after).toEqual({ ownerCheck: 'MATCH' });
+
+      // Consulta fora do ar não trava a venda.
+      lookup.fetchImpl = async () => { throw new Error('fora do ar'); };
+      expect((await as(sellerToken).post('/sales/owner-check').send({ cnpj: testCnpj(Date.now() + 7_000_000), cpf: data.responsibleCpf, name: 'Rita' })).body.status).toBe('UNKNOWN');
+    } finally {
+      lookup.fetchImpl = null;
+    }
+  });
+
   describe('anual à vista', () => {
     const asaas: { method: string; url: string; body?: Record<string, unknown> }[] = [];
     const payments = new Map<string, { id: string; value: number; status: string; externalReference: string; invoiceUrl: string }>();
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     let n = 0;
     const person = (k: string) => ({
-      ...customer, legalName: `Anual ${k} LTDA`, cnpj: `8${String(Date.now() + n++).slice(-13)}`, responsibleEmail: `anual-${k}-${Date.now()}@teste.test`,
+      ...customer, legalName: `Anual ${k} LTDA`, cnpj: testCnpj(Date.now() + 1_000_000 + n++), responsibleEmail: `anual-${k}-${Date.now()}@teste.test`,
     });
 
     beforeAll(() => {

@@ -51,3 +51,5 @@ export * from './owner-app';
 export * from './courier-settlement';
 export * from './free-plan';
 export * from './payment-provider';
+export * from './documents';
+export * from './company-owner';

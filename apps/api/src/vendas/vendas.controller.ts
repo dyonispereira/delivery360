@@ -4,13 +4,14 @@ import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import { ClientIp } from '../core/client-ip';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
+import { CompanyLookupService } from './company-lookup.service';
 import { VisitasService } from './visitas.service';
 import { SellerCommissionService } from './seller-commission.service';
 import { monthOf } from '@delivery360/shared';
 import {
   ApproveEntriesDto, CommissionConfigDto, SellerDto, GoalDto, PayoutDto, RetroactiveDto, ReversalDto, ReviewRateDto, SellerRatesDto, SuggestGoalDto,
 } from './vendas.dto';
-import { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
+import { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, OwnerCheckDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -22,6 +23,7 @@ export class SalesController {
     private readonly svc: VendasService,
     private readonly visits: VisitasService,
     private readonly commissions: SellerCommissionService,
+    private readonly companies: CompanyLookupService,
   ) {}
 
   // ---------- Meu desempenho ----------
@@ -133,6 +135,14 @@ export class SalesController {
   @Put('visits/:id')
   updateVisit(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VisitDto) {
     return this.visits.update(actor, id, dto);
+  }
+
+  /** Enquanto digita: o CPF do responsável é de sócio, administrador ou titular do CNPJ? */
+  @Throttle(few(30))
+  @Post('owner-check')
+  @HttpCode(200)
+  ownerCheck(@Body() dto: OwnerCheckDto) {
+    return this.companies.checkOwner(dto.cnpj, dto.cpf, dto.name);
   }
 
   @Post('proposals/:id/contract/review')
