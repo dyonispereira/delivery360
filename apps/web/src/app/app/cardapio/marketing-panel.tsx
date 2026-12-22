@@ -306,7 +306,7 @@ export function MarketingPanel() {
         {preview && (
           <div className="space-y-2 rounded-xl bg-emerald-50 p-3 text-sm">
             <p className="font-medium text-emerald-900">
-              Vai para {preview.count} cliente{preview.count === 1 ? '' : 's'} · leva cerca de {preview.minutes} minuto{preview.minutes === 1 ? '' : 's'} (no máximo {preview.dailyLimit} por dia, das 9h às 21h)
+              Vai para {preview.count} cliente{preview.count === 1 ? '' : 's'} · {preview.count > preview.dailyLimit ? `leva cerca de ${Math.ceil(preview.count / preview.dailyLimit)} dias` : `leva cerca de ${preview.minutes} minuto${preview.minutes === 1 ? '' : 's'}`} (no máximo {preview.dailyLimit} por dia, das 9h às 21h)
             </p>
             <p className="whitespace-pre-wrap rounded-lg bg-white p-3 text-zinc-800 shadow-sm">{preview.sample}</p>
           </div>
@@ -334,7 +334,7 @@ export function MarketingPanel() {
                   <span className="block text-xs text-zinc-500">{AUDIENCE_LABEL[c.audience]}{c.audience !== 'ALL' ? ` (${c.days} dias)` : ''}{c.couponCode ? ` · cupom ${c.couponCode}` : ''}</span>
                 </span>
                 <span className="text-xs text-zinc-600">{STATUS_LABEL[c.status]}</span>
-                <span className="text-xs text-zinc-600">{c.sent} de {c.total} enviadas{c.failed ? ` · ${c.failed} com erro` : ''}{c.skipped ? ` · ${c.skipped} fora` : ''}</span>
+                <span className="text-xs text-zinc-600">{c.sent} de {c.total} enviadas{c.failed ? ` · ${c.failed} com erro` : ''}{c.skipped ? ` · ${c.skipped} não enviada${c.skipped === 1 ? '' : 's'}` : ''}</span>
                 {c.status === 'SENDING' && <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => void stop(c.id)}>Parar</button>}
               </li>
             ))}
