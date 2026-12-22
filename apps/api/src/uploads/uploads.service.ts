@@ -18,9 +18,11 @@ export class UploadsService {
 
   /** Recebe a foto como data URL (base64) e devolve o endereço público dela. */
   async save(dataUrl: string, tenantId: string | null, userId: string | null, baseUrl: string) {
-    const m = /^data:image\/[a-z+.-]+;base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl ?? '');
+    // Só o começo passa pela expressão: conferir milhões de letras nela estourava a pilha com foto grande (erro 500).
+    // O conteúdo é conferido depois, pelos bytes da imagem.
+    const m = /^data:image\/[a-z+.-]{1,40};base64,/.exec(dataUrl ?? '');
     if (!m) throw new BadRequestException('Envie uma foto em JPG, PNG ou WebP.');
-    const bytes = Buffer.from(m[1], 'base64');
+    const bytes = Buffer.from(dataUrl.slice(m[0].length), 'base64');
     if (bytes.length === 0) throw new BadRequestException('A foto está vazia.');
     if (bytes.length > MAX_UPLOAD_BYTES) throw new BadRequestException('A foto passa de 3 MB. Use uma imagem menor.');
     const mime = sniffImage(bytes);
