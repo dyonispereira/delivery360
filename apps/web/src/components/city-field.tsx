@@ -54,7 +54,8 @@ export function CityField({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [limit, setLimit] = useState(PAGE);
-  const uf = ufOfCity(near);
+  // Loja antiga sem UF no cadastro ("Rio de Janeiro"): descobre o estado pela própria lista.
+  const uf = useMemo(() => ufOfCity(near) ?? resolveCity(cities, near ?? '')?.uf ?? null, [cities, near]);
   const found = useMemo(() => (open ? searchCities(cities, value, uf) : []), [open, cities, value, uf]);
   const shown = found.slice(0, limit);
   const expanded = open && shown.length > 0;
@@ -151,7 +152,7 @@ export function CityField({
                 pick(c);
               }}
             >
-              {c.name} <span className="text-zinc-500">- {c.uf}</span>
+              {c.name} <span className="whitespace-nowrap text-zinc-500">- {c.uf}</span>
             </li>
           ))}
         </ul>
