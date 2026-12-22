@@ -36,7 +36,7 @@ export default function LoginPage() {
         <div className="hidden lg:block">
           <div aria-hidden className="mb-12 flex max-w-xl gap-4 text-zinc-900">
             {[
-              ['718', 'Retirada', ['1 Frango com Catupiry', '2 Suco natural'], 'bg-zinc-200 text-zinc-900', 'Pronto'],
+              ['718', 'Retirada', ['1 Frango com Catupiry', '2 Suco natural'], 'bg-emerald-600 text-white', 'Pronto'],
               ['719', 'Mesa 4', ['1 Quatro Queijos', '4 Cerveja'], 'bg-amber-400', 'Em preparo'],
               ['720', 'Entrega', ['1 Calabresa', '1 Refrigerante 2L'], 'bg-[var(--brand)] text-white', 'Novo'],
             ].map(([n, where, items, tone, label]) => (

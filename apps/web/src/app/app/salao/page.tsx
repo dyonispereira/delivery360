@@ -216,7 +216,7 @@ const FILTERS: { key: SalaoFilter; label: string }[] = [
 const SORT_KEY = 'salao.sort';
 const SIGNAL_TONE: Record<SalaoSignal['kind'], string> = {
   READY: 'bg-[image:var(--grad-ember)] text-white',
-  PAID: 'bg-zinc-900 text-white',
+  PAID: 'bg-emerald-600 text-white',
   KITCHEN: 'bg-amber-100 text-amber-900',
 };
 

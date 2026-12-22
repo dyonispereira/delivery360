@@ -122,14 +122,15 @@ export default function RestaurantHome() {
           <section aria-label="Pedidos em andamento" className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {(stats?.stages ?? STAGES.map((st) => ({ ...st, count: 0, oldest: 0 }))).map((st) => {
               const call = st.status === 'PAID' && st.count > 0;
+              const done = st.status === 'READY' && st.count > 0;
               const late = st.count > 0 && st.oldest >= LATE_MIN;
               return (
-                <Link key={st.status} href={st.status === 'OUT_FOR_DELIVERY' && tenant.activeModules.includes('entregas') ? '/app/motoboy' : '/app/pedidos'} className={`group flex flex-col rounded-2xl border p-3.5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${call ? 'border-orange-300 bg-orange-50' : 'border-zinc-200/70 bg-white'}`}>
+                <Link key={st.status} href={st.status === 'OUT_FOR_DELIVERY' && tenant.activeModules.includes('entregas') ? '/app/motoboy' : '/app/pedidos'} className={`group flex flex-col rounded-2xl border p-3.5 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift active:scale-[0.98] ${call ? 'border-orange-300 bg-orange-50' : done ? 'border-emerald-200 bg-emerald-50' : 'border-zinc-200/70 bg-white'}`}>
                   <span className="flex items-center justify-between gap-2 text-sm font-medium text-zinc-600">
                     {st.label}
-                    <Icon name={st.icon} className={`h-5 w-5 transition ease-spring group-hover:scale-125 ${call ? 'text-[var(--brand)]' : 'text-zinc-400'}`} />
+                    <Icon name={st.icon} className={`h-5 w-5 transition ease-spring group-hover:scale-125 ${call ? 'text-[var(--brand)]' : done ? 'text-emerald-600' : 'text-zinc-400'}`} />
                   </span>
-                  <span key={st.count} className={`num pulse-ok block w-fit origin-left text-4xl leading-tight ${call ? 'text-[var(--brand)]' : ''} ${stats ? '' : 'opacity-20'}`}>{stats ? st.count : '0'}</span>
+                  <span key={st.count} className={`num pulse-ok block w-fit origin-left text-4xl leading-tight ${call ? 'text-[var(--brand)]' : done ? 'text-emerald-700' : ''} ${stats ? '' : 'opacity-20'}`}>{stats ? st.count : '0'}</span>
                   <span className={`text-xs ${late ? 'font-semibold text-red-700' : 'text-zinc-500'}`}>{st.count ? `Mais antigo: ${st.oldest} min` : st.empty}</span>
                 </Link>
               );
@@ -179,7 +180,7 @@ export default function RestaurantHome() {
                     </div>
                     <div className="text-right leading-tight">
                       {canMoney && <div className="text-sm font-semibold tabular-nums">{formatBRL(o.totalCents)}</div>}
-                      <div className={`text-xs ${o.status === 'PAID' ? 'font-semibold text-[var(--brand)]' : 'text-zinc-500'}`}>{ORDER_STATUS_LABELS[o.status]}</div>
+                      <div className={`text-xs ${o.status === 'PAID' ? 'font-semibold text-[var(--brand)]' : o.status === 'READY' || o.status === 'COMPLETED' ? 'font-medium text-emerald-700' : 'text-zinc-500'}`}>{ORDER_STATUS_LABELS[o.status]}</div>
                     </div>
                   </li>
                 ))}

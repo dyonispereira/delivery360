@@ -134,6 +134,7 @@ export function Shell({
                   >
                     <Icon name={n.icon} className={`h-[18px] w-[18px] shrink-0 transition ease-spring group-hover:scale-110 ${on ? '' : 'text-[#a89a90] group-hover:text-orange-300'}`} />
                     {n.label}
+                    {on && <span aria-hidden className="ml-auto h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-emerald-900/50" />}
                   </Link>
                 </li>
               );
@@ -144,7 +145,8 @@ export function Shell({
 
   const foot = (
     <div className="flex items-center gap-2.5 text-sm">
-      <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-xs font-bold text-zinc-950">
+      <span aria-hidden className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-xs font-bold text-zinc-950">
+        <i className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#1f1612] bg-emerald-400" />
         {user.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
       </span>
       <div className="min-w-0 flex-1 leading-tight">

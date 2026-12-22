@@ -379,7 +379,7 @@ function KitchenCard(props: {
   // Com duas estações, "Pronto" só sai quando as duas terminarem (cada uma marca a sua).
   const action = multi && o.status === 'IN_PREPARATION' ? null : primaryAction(o, withCouriers);
   const header =
-    o.status === 'PAID' ? 'bg-[image:var(--grad-ember)] text-white' : o.status === 'IN_PREPARATION' ? 'bg-amber-300 text-zinc-950' : 'bg-zinc-200 text-zinc-900';
+    o.status === 'PAID' ? 'bg-[image:var(--grad-ember)] text-white' : o.status === 'IN_PREPARATION' ? 'bg-amber-300 text-zinc-950' : 'bg-emerald-600 text-white';
   const label = o.status === 'PAID' ? 'Novo' : o.status === 'IN_PREPARATION' ? 'Em preparo' : 'Pronto';
 
   return (
@@ -432,7 +432,7 @@ function KitchenCard(props: {
         )}
         {o.notes && <p className="rounded bg-amber-100 px-2 py-1 font-semibold text-amber-950">{o.notes}</p>}
       </div>
-      {!action && o.status === 'READY' && <p className="m-3 rounded-lg bg-zinc-100 py-3.5 text-center font-medium text-zinc-700">Aguardando motoboy</p>}
+      {!action && o.status === 'READY' && <p className="m-3 rounded-lg bg-emerald-50 py-3.5 text-center font-medium text-emerald-800">Aguardando motoboy</p>}
       {!action && multi && o.status === 'IN_PREPARATION' && (
         <p className="m-3 rounded-lg bg-zinc-100 py-3.5 text-center font-medium text-zinc-700">Pronto quando todas as estações terminarem</p>
       )}

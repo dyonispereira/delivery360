@@ -4,7 +4,7 @@
  * Identidade Restora360: o calor de sempre (laranja e vermelho sobre preto quente, fundo creme),
  * com cantos macios, espaços curtos e movimento só para mostrar o que mudou.
  * - Brasa em degradê: onde a pessoa está e a ação principal da tela.
- * - Verde só em sinal pequeno (aberto, pago, pronto), nunca em área grande.
+ * - Verde é o detalhe do "tudo certo": pronto, pago, ligado e dinheiro que entrou. Sempre pequeno.
  * As escalas do Tailwind são trocadas aqui para o sistema inteiro mudar junto.
  */
 @theme {
@@ -54,16 +54,16 @@
   --color-amber-900: #523509;
   --color-amber-950: #38240a;
 
-  --color-emerald-50: #f3f7f4;
-  --color-emerald-100: #e4ede7;
-  --color-emerald-200: #c8dacf;
-  --color-emerald-300: #a0c0ad;
-  --color-emerald-400: #74a287;
-  --color-emerald-500: #4f8567;
-  --color-emerald-600: #3d7053;
-  --color-emerald-700: #335f46;
-  --color-emerald-800: #294c39;
-  --color-emerald-900: #20392c;
+  --color-emerald-50: #eef8f1;
+  --color-emerald-100: #d8efe0;
+  --color-emerald-200: #b0dcc0;
+  --color-emerald-300: #7fc49a;
+  --color-emerald-400: #45a771;
+  --color-emerald-500: #23905a;
+  --color-emerald-600: #1a7a49;
+  --color-emerald-700: #16653d;
+  --color-emerald-800: #125032;
+  --color-emerald-900: #0f3c27;
 
   --text-xs: 0.78125rem;
   --text-xs--line-height: 1.4;
@@ -96,7 +96,7 @@
   /* Decorativo (logo, barras). Para texto branco em cima, use o ember, que passa no contraste. */
   --grad-fire: linear-gradient(135deg, #ffb81c 0%, #ff7a1a 45%, #e5252a 100%);
   --grad-ember: linear-gradient(120deg, #d0430a 0%, #cf1f28 100%);
-  --grad-night: radial-gradient(120% 90% at 0% 0%, #43200f 0%, #1f1612 48%, #120d0b 100%);
+  --grad-night: radial-gradient(90% 26% at 100% 100%, rgb(35 144 90 / 0.2) 0%, transparent 100%), radial-gradient(120% 90% at 0% 0%, #43200f 0%, #1f1612 48%, #120d0b 100%);
 }
 
 @layer base {

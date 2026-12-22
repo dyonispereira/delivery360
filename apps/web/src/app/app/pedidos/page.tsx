@@ -120,10 +120,9 @@ export default function PainelPedidosPage() {
         <div className={`grid gap-3 ${columns.length === 5 ? 'xl:min-w-[78rem] xl:grid-cols-5' : 'xl:grid-cols-4'} sm:grid-cols-2`}>
           {columns.map((col) => (
             <section key={col.title} className="rounded-2xl bg-zinc-200/45 p-2">
-              
               <h2 className="flex items-center justify-between px-1.5 pb-2 pt-0.5">
                 <span className="text-sm font-semibold">{col.title}</span>
-                <span key={col.list.length} className={`num pulse-ok flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm ${col.title === 'Novos' && col.list.length ? 'bg-[image:var(--grad-ember)] text-white' : 'bg-white text-zinc-700'}`}>{col.list.length}</span>
+                <span key={col.list.length} className={`num pulse-ok flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm ${col.title === 'Novos' && col.list.length ? 'bg-[image:var(--grad-ember)] text-white' : col.title === 'Prontos' && col.list.length ? 'bg-emerald-600 text-white' : 'bg-white text-zinc-700'}`}>{col.list.length}</span>
               </h2>
               <div className="space-y-2">
                 {col.list.length === 0 && <p className="px-1.5 pb-3 pt-1 text-sm text-zinc-500">{col.empty}</p>}
