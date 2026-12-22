@@ -7,11 +7,12 @@ import { VendasService } from './vendas.service';
 import { CompanyLookupService } from './company-lookup.service';
 import { VisitasService } from './visitas.service';
 import { SellerCommissionService } from './seller-commission.service';
+import { CarteiraService } from './carteira.service';
 import { monthOf } from '@delivery360/shared';
 import {
   ApproveEntriesDto, CommissionConfigDto, SellerDto, GoalDto, PayoutDto, RetroactiveDto, ReversalDto, ReviewRateDto, SellerRatesDto, SuggestGoalDto,
 } from './vendas.dto';
-import { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, OwnerCheckDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
+import { CustomerDataDto, DirectProposalDto, FollowUpDto, InPersonSignatureDto, LeadDto, LeadRulesDto, TransferLeadDto, OwnerCheckDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
 
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
@@ -91,6 +92,12 @@ export class SalesController {
   @Put('leads/:id')
   updateLead(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateLeadDto) {
     return this.svc.updateLead(actor, id, dto);
+  }
+
+  /** Registra o acompanhamento (não responde, pediu tempo até tal dia...). */
+  @Post('leads/:id/follow-ups')
+  followUp(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FollowUpDto) {
+    return this.svc.followUp(actor, id, dto);
   }
 
   @Post('leads/:id/proposals')
@@ -192,7 +199,33 @@ export class SalesAdminController {
   constructor(
     private readonly svc: VendasService,
     private readonly commissions: SellerCommissionService,
+    private readonly portfolio: CarteiraService,
   ) {}
+
+  // ---------- Carteira: transferência, prazo e repasse automático ----------
+
+  @Post('leads/:id/transfer')
+  @HttpCode(200)
+  transfer(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TransferLeadDto) {
+    return this.portfolio.transfer(actor, id, dto);
+  }
+
+  @Get('lead-rules')
+  leadRules() {
+    return this.portfolio.panel();
+  }
+
+  @Put('lead-rules')
+  setLeadRules(@CurrentUser() actor: AuthUser, @Body() dto: LeadRulesDto) {
+    return this.portfolio.setRules(actor, dto);
+  }
+
+  /** Quantos leads já venceriam com esta regra, antes de salvar. */
+  @Post('lead-rules/preview')
+  @HttpCode(200)
+  previewLeadRules(@Body() dto: LeadRulesDto) {
+    return this.portfolio.preview(dto);
+  }
 
   // ---------- Vendedores: comissão comercial, metas, aprovação e baixa ----------
 

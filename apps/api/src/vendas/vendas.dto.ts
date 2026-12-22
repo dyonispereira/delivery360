@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateBy, ValidateNested } from 'class-validator';
 
-import { isValidBrPhone, isValidCnpj, isValidCpf, normalizeCnpj, PAYMENT_PROVIDERS, SEGMENT_MAX, type PaymentProviderChoice } from '@delivery360/shared';
+import { CONTACT_SITUATION_CODES, type ContactSituation, isValidBrPhone, isValidCnpj, isValidCpf, normalizeCnpj, PAYMENT_PROVIDERS, SEGMENT_MAX, type PaymentProviderChoice } from '@delivery360/shared';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -33,6 +33,27 @@ export class UpdateLeadDto extends LeadDto {
   status: (typeof LEAD_STATUSES)[number];
 
   @IsOptional() @IsString() @MaxLength(300) lostReason?: string;
+}
+
+/** Acompanhamento do lead: o que aconteceu no contato (códigos em CONTACT_SITUATIONS). */
+export class FollowUpDto {
+  @IsIn(CONTACT_SITUATION_CODES, { message: 'Escolha a situação do contato.' }) situation: ContactSituation;
+  /** Dia (AAAA-MM-DD) até quando o decisor pediu para esperar, ou o da reunião. */
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'Data inválida.' }) until?: string;
+  @IsOptional() @IsString() @MaxLength(1000) note?: string;
+}
+
+export class TransferLeadDto {
+  @IsUUID('all', { message: 'Escolha o vendedor.' }) sellerId: string;
+  @IsOptional() @IsString() @MaxLength(300) note?: string;
+}
+
+/** Prazo do lead "Em contato" e repasse automático. Sem `contactHours` = desligado. */
+export class LeadRulesDto {
+  @IsOptional() @IsInt({ message: 'Prazo inválido.' }) @Min(1, { message: 'O prazo mínimo é de 1 hora.' }) @Max(8_760, { message: 'O prazo máximo é de 365 dias.' }) contactHours?: number | null;
+  @IsInt({ message: 'Informe os dias de espera.' }) @Min(0) @Max(180, { message: 'A espera máxima é de 180 dias.' }) waitMaxDays: number;
+  @IsInt({ message: 'Informe o mínimo de leads decididos.' }) @Min(1, { message: 'O mínimo é 1 lead decidido.' }) @Max(1000) minDecided: number;
+  @IsInt({ message: 'Informe o limite de leads.' }) @Min(0) @Max(10_000) maxOpen: number;
 }
 
 export class ProposalDto {

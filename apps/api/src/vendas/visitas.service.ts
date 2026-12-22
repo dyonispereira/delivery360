@@ -4,6 +4,7 @@ import { commercialStatus, phoneKey, visitFormError } from '@delivery360/shared'
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import type { AuthUser } from '../access/access.types';
+import { CarteiraService } from './carteira.service';
 import type { VisitDto } from './vendas.dto';
 
 type ProposalLite = { id: string; status: string; createdAt: Date; charges: { status: string }[] };
@@ -29,6 +30,7 @@ export class VisitasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly portfolio: CarteiraService,
   ) {}
 
   private scope(actor: AuthUser): Prisma.SalesVisitWhereInput {
@@ -50,7 +52,14 @@ export class VisitasService {
     const where: Prisma.SalesVisitWhereInput = { ...this.scope(actor) };
     if (f.result) where.result = f.result as never;
     if (f.sellerId && actor.staffRole === 'SUPER_ADMIN') where.sellerId = f.sellerId;
-    if (f.leadId) where.leadId = f.leadId;
+    if (f.leadId) {
+      where.leadId = f.leadId;
+      // Lead que veio de outro vendedor: o dono atual vê as visitas anteriores dele.
+      if (actor.staffRole !== 'SUPER_ADMIN') {
+        delete where.sellerId;
+        where.AND = [{ OR: [{ sellerId: actor.id }, { lead: { sellerId: actor.id } }] }];
+      }
+    }
     const day = /^\d{4}-\d{2}-\d{2}$/;
     // Dias de Brasília (UTC−3).
     if (day.test(f.from ?? '') || day.test(f.to ?? '')) {
@@ -113,6 +122,7 @@ export class VisitasService {
   async create(actor: AuthUser, dto: VisitDto) {
     const data = await this.data(actor, dto, null);
     const v = await this.prisma.$transaction(async (tx) => {
+      if (!data.leadId) await this.portfolio.assertFree(tx, actor, data.phone);
       const row = await tx.salesVisit.create({ data: { ...data, createdById: actor.id } });
       await this.audit.log({ userId: actor.id, action: 'sales.visit_create', entity: 'sales_visit', entityId: row.id, after: this.audited(row) }, tx);
       return row;
@@ -125,6 +135,7 @@ export class VisitasService {
     if (!before) throw new NotFoundException('Visita não encontrada.');
     const data = await this.data(actor, dto, before);
     await this.prisma.$transaction(async (tx) => {
+      if (!data.leadId && data.phone !== before.phone) await this.portfolio.assertFree(tx, actor, data.phone);
       const after = await tx.salesVisit.update({ where: { id }, data: { ...data, updatedById: actor.id } });
       await this.audit.log({ userId: actor.id, action: 'sales.visit_update', entity: 'sales_visit', entityId: id, before: this.audited(before), after: this.audited(after) }, tx);
     });
@@ -149,7 +160,7 @@ export class VisitasService {
     if (leadId) {
       // O lead tem que estar no escopo de quem registra e ser do mesmo vendedor da visita.
       const lead = await this.prisma.lead.findFirst({ where: { id: leadId, ...(isSuper ? {} : { sellerId: actor.id }) }, select: { sellerId: true } });
-      if (!lead) throw new NotFoundException('Lead não encontrado.');
+      if (!lead) throw new NotFoundException('Lead não encontrado ou fora da sua carteira.');
       if (lead.sellerId !== sellerId) throw new BadRequestException('Este lead é de outro vendedor.');
     } else if (before?.leadId) {
       leadId = before.leadId; // vínculo feito não se desfaz pela edição

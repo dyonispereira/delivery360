@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { annualQuote, BRAND_NAME, formatBRL, isModuleCode, phoneKey, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, planCommissionRate, resolvePitch } from '@delivery360/shared';
+import { annualQuote, BRAND_NAME, contactStart, formatBRL, leadDeadline, isModuleCode, phoneKey, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, planCommissionRate, resolvePitch, type LeadRules } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { listSegments, resolveSegment } from '../core/segments';
@@ -18,7 +18,8 @@ import { contractPdf, type SignatureStroke } from './contract-pdf';
 import { sendContractEmail } from './contract-email';
 import { CompanyLookupService } from './company-lookup.service';
 import { SellerCommissionService } from './seller-commission.service';
-import type { CustomerDataDto, DirectProposalDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
+import { CarteiraService } from './carteira.service';
+import type { CustomerDataDto, DirectProposalDto, FollowUpDto, InPersonSignatureDto, LeadDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto } from './vendas.dto';
 
 const PAID = ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'];
 /** Pagamento devolvido ao cliente (estorno ou chargeback): ajusta a comissão do vendedor. */
@@ -65,6 +66,7 @@ export class VendasService implements OnModuleInit {
     private readonly billing: CommissionBillingService,
     private readonly commissions: SellerCommissionService,
     private readonly companies: CompanyLookupService,
+    private readonly portfolio: CarteiraService,
   ) {}
 
   /** O Asaas da GestorPec manda um webhook só: o que não for fatura mensal pode ser cobrança de venda. */
@@ -182,9 +184,14 @@ export class VendasService implements OnModuleInit {
     return actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id };
   }
 
+  /** Proposta própria ou de um lead que veio para a carteira do vendedor (ex.: assinada antes da transferência). */
+  private proposalScope(actor: AuthUser): Prisma.ProposalWhereInput {
+    return actor.staffRole === 'SUPER_ADMIN' ? {} : { OR: [{ sellerId: actor.id }, { lead: { sellerId: actor.id } }] };
+  }
+
   private async lead(actor: AuthUser, id: string) {
     const lead = await this.prisma.lead.findFirst({ where: { id, ...this.scope(actor) } });
-    if (!lead) throw new NotFoundException('Lead não encontrado.');
+    if (!lead) throw new NotFoundException('Lead não encontrado ou fora da sua carteira.');
     return lead;
   }
 
@@ -206,11 +213,22 @@ export class VendasService implements OnModuleInit {
       orderBy: { updatedAt: 'desc' },
       take: 300,
       include: {
-        seller: { select: { id: true, name: true } },
+        seller: { select: { id: true, name: true, staffRole: true } },
         proposals: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, monthlyCents: true, setupCents: true, discountMonthlyCents: true, discountSetupCents: true } },
       },
     });
-    return leads.map(({ proposals, ...l }) => ({ ...l, lastProposal: proposals[0] ?? null }));
+    const rules = await this.portfolio.rules();
+    return leads.map(({ proposals, ...l }) => ({ ...l, lastProposal: proposals[0] ?? null, deadline: this.deadline(l, rules) }));
+  }
+
+  /** Prazo do vendedor com o lead (só "Em contato" de vendedor; lead do admin não tem prazo). */
+  private deadline(l: { status: string; contactSince: Date | null; contactSituation: string | null; contactUntil: Date | null; seller: { staffRole: string | null } }, rules: LeadRules) {
+    return l.status === 'CONTACT' && l.seller.staffRole === 'SELLER' ? leadDeadline(l, rules) : null;
+  }
+
+  async followUp(actor: AuthUser, id: string, dto: FollowUpDto) {
+    await this.portfolio.followUp(actor, await this.lead(actor, id), dto);
+    return this.getLead(actor, id);
   }
 
   async getLead(actor: AuthUser, id: string) {
@@ -218,16 +236,21 @@ export class VendasService implements OnModuleInit {
     const lead = await this.prisma.lead.findUniqueOrThrow({
       where: { id },
       include: {
-        seller: { select: { id: true, name: true } },
+        seller: { select: { id: true, name: true, staffRole: true } },
         tenant: { select: { id: true, name: true, status: true } },
         proposals: { orderBy: { createdAt: 'desc' }, include: { contract: { select: { status: true, signedAt: true, provider: true, emailSentAt: true } }, charges: { orderBy: { createdAt: 'desc' } } } },
       },
     });
-    return { ...lead, proposals: lead.proposals.map((p) => this.proposalView(p)) };
+    const [rules, history] = await Promise.all([this.portfolio.rules(), this.portfolio.history(id)]);
+    return { ...lead, deadline: this.deadline(lead, rules), history, proposals: lead.proposals.map((p) => this.proposalView(p)) };
   }
 
   async createLead(actor: AuthUser, dto: LeadDto) {
-    const lead = await this.prisma.lead.create({ data: { ...await this.leadData(dto), sellerId: actor.id } });
+    const data = await this.leadData(dto);
+    const lead = await this.prisma.$transaction(async (tx) => {
+      await this.portfolio.assertFree(tx, actor, dto.phone);
+      return tx.lead.create({ data: { ...data, sellerId: actor.id } });
+    });
     await this.audit.log({ userId: actor.id, action: 'sales.lead_create', entity: 'lead', entityId: lead.id, after: lead });
     return lead;
   }
@@ -236,9 +259,19 @@ export class VendasService implements OnModuleInit {
     const before = await this.lead(actor, id);
     if (dto.status === 'WON' && before.status !== 'WON') throw new BadRequestException('O lead vira "Ganho" sozinho quando o pagamento entra.');
     if (before.status === 'WON' && dto.status !== 'WON') throw new BadRequestException('Venda fechada não volta para o funil.');
-    const after = await this.prisma.lead.update({
-      where: { id },
-      data: { ...await this.leadData(dto), status: dto.status, lostReason: dto.status === 'LOST' ? dto.lostReason?.trim() || null : null },
+    if (dto.status === 'NEW' && ['CONTACT', 'PROPOSAL'].includes(before.status)) throw new BadRequestException('Lead em andamento não volta para "Novo".');
+    const enters = dto.status === 'CONTACT' && before.status !== 'CONTACT';
+    const contactSince = enters ? contactStart(before, await this.portfolio.rules()) : before.contactSince;
+    const data = await this.leadData(dto);
+    const after = await this.prisma.$transaction(async (tx) => {
+      const reopens = before.status === 'LOST' && dto.status !== 'LOST';
+      if (reopens || data.phone !== before.phone) await this.portfolio.assertFree(tx, actor, data.phone, id);
+      const { count } = await tx.lead.updateMany({
+        where: { id, sellerId: before.sellerId },
+        data: { ...data, status: dto.status, contactSince, lostReason: dto.status === 'LOST' ? dto.lostReason?.trim() || null : null },
+      });
+      if (!count) throw new ConflictException('Este lead acabou de mudar de vendedor. Recarregue a página.');
+      return tx.lead.findUniqueOrThrow({ where: { id } });
     });
     await this.audit.log({ userId: actor.id, action: 'sales.lead_update', entity: 'lead', entityId: id, before, after });
     return after;
@@ -336,6 +369,7 @@ export class VendasService implements OnModuleInit {
 
     try {
       const proposal = await this.prisma.$transaction(async (tx) => {
+        if (!lead || lead.status === 'LOST') await this.portfolio.assertFree(tx, actor, lead?.phone ?? who.newLead!.phone, lead?.id);
         const target = lead ?? (await tx.lead.create({
           data: { ...await this.leadData(who.newLead!), source: who.newLead!.source?.trim() || (visit ? 'Visita' : null), sellerId: visit?.sellerId ?? actor.id },
         }));
@@ -386,7 +420,7 @@ export class VendasService implements OnModuleInit {
   /** Proposta para retomar no montador (seleção, cliente, contrato e cobrança). */
   async getProposal(actor: AuthUser, id: string) {
     const p = await this.prisma.proposal.findFirst({
-      where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) },
+      where: { id, ...this.proposalScope(actor) },
       include: {
         lead: { select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, segment: true, city: true, status: true } },
         contract: { select: { status: true, signedAt: true, provider: true, emailSentAt: true } },
@@ -439,7 +473,7 @@ export class VendasService implements OnModuleInit {
   }
 
   async cancelProposal(actor: AuthUser, id: string) {
-    const p = await this.prisma.proposal.findFirst({ where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) }, include: { contract: true, charges: true } });
+    const p = await this.prisma.proposal.findFirst({ where: { id, ...this.proposalScope(actor) }, include: { contract: true, charges: true } });
     if (!p) throw new NotFoundException('Proposta não encontrada.');
     if (p.status === 'PAID') throw new BadRequestException('Proposta paga não pode ser cancelada aqui. Fale com o admin.');
     // Primeiro no Asaas: se a cobrança já foi paga ou não puder ser apagada, a proposta continua como está.
@@ -528,7 +562,7 @@ export class VendasService implements OnModuleInit {
 
   private async sellerProposal(actor: AuthUser, id: string) {
     const proposal = await this.prisma.proposal.findFirst({
-      where: { id, ...(actor.staffRole === 'SUPER_ADMIN' ? {} : { sellerId: actor.id }) },
+      where: { id, ...this.proposalScope(actor) },
       include: { seller: { select: { name: true } }, contract: true },
     });
     if (!proposal) throw new NotFoundException('Proposta não encontrada.');

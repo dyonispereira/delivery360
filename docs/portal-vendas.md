@@ -113,6 +113,17 @@ mas em **"aguardando implantação"** até a equipe configurar e liberar.
 - O antigo "Comissão do vendedor (% do fechamento)" saiu da tela de Regras; o painel de vendas mostra a comissão lançada.
 - Pendente de aprovação comercial antes de ligar a regra: base do anual (total anual), taxas, se 0% vale para algum plano e a rampa.
 
+## Acompanhamento e carteira de leads
+- **Registrar contato** (no lead): conversando com o decisor, decisor não responde, ainda não falei com o decisor, decisor pediu tempo (até que dia), reunião marcada (dia) ou aguardando sócio, com observação. Lead novo ou perdido passa para "Em contato". Tudo fica no histórico do lead. No filtro "Em contato" dá para ver por situação e quem está na "Hora de cobrar" (a data combinada passou).
+- **Carteira**: o lead é de quem cadastrou. Outro vendedor não consegue cadastrar lead, proposta nem visita com o mesmo WhatsApp (com ou sem 55 e nono dígito). Lead perdido fica livre.
+- **Transferência**: só o admin, dentro do lead. Vai junto a proposta ainda não assinada. Contrato já assinado continua com a autoria (e a comissão) de quem fechou, e o novo dono consegue acompanhar o pagamento. Venda ganha não transfere.
+- **Prazo e repasse automático** (Admin → Vendas → "Prazo dos leads e repasse automático"): nasce desligado. Ligado, o lead que passar do prazo (dias ou horas) em "Em contato" vai para outro vendedor, que recebe o prazo inteiro.
+  - Ao ligar, os leads que já estavam em contato começam a contar daquele momento. Mudar o prazo depois não recomeça a contagem; a tela avisa quantos venceriam na hora.
+  - Registrar contato não renova o prazo. Se o decisor pediu tempo ou há reunião marcada, o lead espera até a data, no máximo os dias extras configurados (padrão 7).
+  - Quem recebe: vendedor ativo de maior conversão em 90 dias, ganhos ÷ (ganhos + perdidos + vencidos por prazo). Com menos leads decididos que o mínimo (padrão 5), fica depois dos outros. Quem está com a carteira cheia (padrão 20 em contato) é pulado.
+  - O lead não volta para quem já deixou vencer. Sem ninguém disponível, fica onde está e aparece para o admin.
+  - Não entram: Novo, Proposta enviada, contrato assinado e leads do próprio admin.
+
 ## Diagnóstico de lucro grátis
 
 Aba **Diagnóstico grátis**: peça ao dono a planilha de pedidos do Portal do Parceiro iFood (último mês, .xlsx ou .csv) e suba. O sistema acha as colunas (valor dos itens, comissão, taxa de pagamento, promoção da loja, data e status), pula os cancelados e preenche os totais. Confira, ajuste a mensalidade do iFood e a parte dos pedidos que pode vir pelo canal próprio, e baixe o PDF para deixar com o dono. Sem planilha, digite os totais. Nada fica gravado. É uma estimativa: não inclui custo dos produtos nem despesas fixas.

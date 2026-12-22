@@ -2729,6 +2729,15 @@ model Lead {
   notes          String?
   status         LeadStatus   @default(NEW)
   lostReason     String?      @map("lost_reason")
+  /// Quando entrou em "Em contato" com o vendedor atual (o prazo da carteira conta daqui).
+  contactSince     DateTime?    @map("contact_since")
+  /// Último acompanhamento registrado (códigos em @delivery360/shared, CONTACT_SITUATIONS).
+  contactSituation String?      @map("contact_situation")
+  /// Até quando o decisor pediu para esperar, ou o dia da reunião.
+  contactUntil     DateTime?    @map("contact_until")
+  lastFollowUpAt   DateTime?    @map("last_follow_up_at")
+  /// Última transferência de carteira (pelo admin ou pelo prazo).
+  transferredAt    DateTime?    @map("transferred_at")
   /// Restaurante criado quando a venda fecha.
   tenantId       String?      @unique @map("tenant_id") @db.Uuid
   createdAt      DateTime     @default(now()) @map("created_at")
@@ -2737,9 +2746,39 @@ model Lead {
   tenant         Tenant?      @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   proposals      Proposal[]
   visits         SalesVisit[]
+  events           LeadEvent[]
 
   @@index([sellerId, status])
   @@map("leads")
+}
+
+enum LeadEventKind {
+  /// Acompanhamento registrado pelo vendedor.
+  FOLLOW_UP
+  /// Transferência feita pelo admin.
+  TRANSFER
+  /// Prazo vencido: o sistema passou para outro vendedor.
+  AUTO_TRANSFER
+}
+
+/// Histórico do lead: acompanhamentos e trocas de carteira.
+model LeadEvent {
+  id           String        @id @default(uuid()) @db.Uuid
+  leadId       String        @map("lead_id") @db.Uuid
+  kind         LeadEventKind
+  /// Quem fez. Vazio = sistema.
+  userId       String?       @map("user_id") @db.Uuid
+  situation    String?
+  until        DateTime?
+  note         String?
+  fromSellerId String?       @map("from_seller_id") @db.Uuid
+  toSellerId   String?       @map("to_seller_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+  lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+  @@index([kind, createdAt])
+  @@map("lead_events")
 }
 
 /// Pacote oferecido. Os preços ficam congelados aqui no momento da proposta (o cadastro de planos pode mudar depois).
@@ -2898,6 +2937,16 @@ model SalesSettings {
   commissionRuleApproved Boolean  @default(false) @map("commission_rule_approved")
   /// Fuso comercial (metas, virada do mês, dias úteis). Padrão Cuiabá.
   commercialTimezone     String   @default("America/Cuiaba") @map("commercial_timezone")
+  /// Prazo do lead "Em contato" com o vendedor, em horas. Vazio = repasse automático desligado.
+  leadContactHours       Int?      @map("lead_contact_hours")
+  /// Dias além do prazo que o tempo pedido pelo decisor segura o lead (0 = não segura).
+  leadWaitMaxDays        Int       @default(7) @map("lead_wait_max_days")
+  /// Leads decididos em 90 dias para o vendedor concorrer pela conversão.
+  leadMinDecided         Int       @default(5) @map("lead_min_decided")
+  /// Leads "Em contato" que o vendedor pode ter para receber mais (0 = sem limite).
+  leadMaxOpen            Int       @default(20) @map("lead_max_open")
+  /// Quando o repasse foi ligado: o prazo dos leads que já estavam parados conta daqui.
+  leadRuleSince          DateTime? @map("lead_rule_since")
   updatedAt              DateTime @updatedAt @map("updated_at")
 
   @@map("sales_settings")
