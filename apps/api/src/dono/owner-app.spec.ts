@@ -31,6 +31,10 @@ describe('App do dono: alertas', () => {
     expect(isStuckOrder(order(1, 'OUT_FOR_DELIVERY', 60), 40)).toBe(true);
   });
 
+  it('conta de pagamento sem acesso é urgente', () => {
+    expect(ownerAlerts({ ...calm, paymentDown: true })).toEqual([expect.objectContaining({ key: 'pagamento', level: 'URGENTE', href: '/app/cardapio?aba=loja' })]);
+  });
+
   it('junta os pedidos da mesma etapa e mostra o que espera há mais tempo', () => {
     const [a] = ownerAlerts({ ...calm, openOrders: [order(7, 'PAID', 12), order(5, 'PAID', 65), order(8, 'PAID', 11), order(9, 'PAID', 10)] });
     expect(a).toMatchObject({ level: 'URGENTE', title: '4 pedidos novos sem ninguém aceitar' });

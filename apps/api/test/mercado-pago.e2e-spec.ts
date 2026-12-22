@@ -21,6 +21,8 @@ const { setupApp } = require('../src/setup-app');
 const { PrismaService } = require('../src/prisma/prisma.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { PaymentAccountsService } = require('../src/payments/payment-accounts.service');
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { OrdersService } = require('../src/cardapio/orders.service');
 
 interface Mp { id: number; status: string; status_detail?: string; external_reference?: string; application_fee?: number; transaction_amount: number; fee_details?: unknown[]; point_of_interaction?: unknown }
 
@@ -44,6 +46,8 @@ describe('Mercado Pago (e2e)', () => {
   const payments = new Map<string, Mp>();
   const oauth: Record<string, string>[] = [];
   let ownerId = 999;
+  /** Conta do Mercado Pago que autoriza o link. */
+  let sellerId = 555;
   let noPixKey = false;
   const approve = (p: Mp, withFee: boolean) => {
     p.status = 'approved';
@@ -56,15 +60,16 @@ describe('Mercado Pago (e2e)', () => {
     if (u.pathname === '/oauth/token') {
       if (body.grant_type === 'client_credentials') return reply(200, { access_token: 'APP_USR-dona', user_id: ownerId });
       oauth.push(body);
-      return reply(200, { access_token: `APP_USR-loja-${oauth.length}`, refresh_token: `TG-${oauth.length}`, expires_in: 15_552_000, user_id: 555, public_key: 'APP_USR-loja-publica' });
+      return reply(200, { access_token: `APP_USR-loja-${oauth.length}`, refresh_token: `TG-${oauth.length}`, expires_in: 15_552_000, user_id: sellerId, public_key: 'APP_USR-loja-publica' });
     }
-    if (u.pathname === '/users/me') return reply(200, { id: 555, nickname: 'CANTINA DO MP' });
+    if (u.pathname === '/users/me') return reply(200, { id: sellerId, nickname: 'CANTINA DO MP' });
     if (u.pathname === '/v1/payments/search') return reply(200, { results: [...payments.values()].filter((p) => p.external_reference === u.searchParams.get('external_reference')) });
     if (u.pathname === '/v1/payments' && init.method === 'POST') {
       if (noPixKey && body.payment_method_id === 'pix') return reply(400, { message: 'Error in Financial Identity Use Case', cause: [{ code: 13253 }] });
       const p: Mp = { ...body, id: 1000 + payments.size, status: 'pending' };
       if (body.payment_method_id === 'pix') p.point_of_interaction = { transaction_data: { qr_code: `pix-${p.id}`, qr_code_base64: 'iVBOR' } };
       else if (body.token === 'token_do_cartao_recusado') Object.assign(p, { status: 'rejected', status_detail: 'cc_rejected_insufficient_amount' });
+      else if (body.token === 'token_do_cartao_em_analise') p.status = 'in_process';
       else approve(p, true);
       payments.set(String(p.id), p);
       return reply(201, p);
@@ -92,6 +97,7 @@ describe('Mercado Pago (e2e)', () => {
     const admin = (r: request.Test) => r.set('Authorization', `Bearer ${adminToken}`);
     tenantId = (await admin(http().post('/admin/tenants')).send({ name: 'Cantina do MP' })).body.id;
     await admin(http().put(`/admin/tenants/${tenantId}/modules/cardapio`)).send({ active: true });
+    await admin(http().put(`/admin/tenants/${tenantId}/modules/pdv`)).send({ active: true });
     await admin(http().put(`/admin/commission/tenants/${tenantId}`)).send({ bps: 300, fixedCents: 0 });
     for (const [email, role] of [['dono@mp.test', 'OWNER'], ['atende@mp.test', 'STAFF']]) {
       await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Pessoa', email, password: 'senha-forte-1', role });
@@ -229,5 +235,165 @@ describe('Mercado Pago (e2e)', () => {
     expect(await accounts.renewMercadoPago()).toBe(0);
     expect(await accounts.renewMercadoPago(new Date(Date.now() + 130 * 86_400_000))).toBe(1);
     expect(oauth.at(-1)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'TG-3' });
+  });
+
+  const card = { holderName: 'Clara Dias', email: 'clara@exemplo.com', postalCode: '78000000', addressNumber: '10', cardToken: 'token_do_cartao_bom', paymentMethodId: 'master' };
+
+  it('cartão sendo cobrado no fim do prazo: a rotina não cancela o pedido no meio', async () => {
+    const code = (await order('CREDIT_CARD')).body.trackingCode;
+    const svc = app.get(PaymentAccountsService);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((ok) => (release = ok));
+    let started: () => void = () => undefined;
+    const began = new Promise<void>((ok) => (started = ok));
+    svc.fetchImpl = async (u: string, init: { method: string }) => {
+      if (init.method === 'POST' && u.endsWith('/v1/payments')) {
+        started();
+        await gate;
+      }
+      return mp(u, init as never);
+    };
+    try {
+      const { payments: [p] } = await saved(code);
+      const deadline = new Date(Date.now() + 5_000);
+      await prisma.payment.update({ where: { id: p.id }, data: { expiresAt: deadline } });
+      const paying = http().post(`/public/orders/${code}/pay-card`).send(card).then((r) => r);
+      await began;
+      await app.get(OrdersService).expireStale(new Date(deadline.getTime() + 60_000));
+      expect((await saved(code)).status).toBe('AWAITING_PAYMENT');
+      release();
+      expect((await paying).status).toBeLessThan(300);
+      const o = await saved(code);
+      expect([o.status, o.payments[0].status]).toEqual(['PAID', 'PAID']);
+    } finally {
+      release();
+      svc.fetchImpl = mp;
+    }
+  });
+
+  it('não desconecta com Pix em aberto; depois de pago, libera', async () => {
+    await prisma.payment.updateMany({ where: { tenantId, status: 'PENDING' }, data: { expiresAt: new Date(Date.now() - 3_600_000) } });
+    const code = (await order('PIX')).body.trackingCode;
+    const off = () => http().delete('/cardapio/payments/account').set('Authorization', `Bearer ${ownerToken}`).set('x-tenant-id', tenantId);
+    const no = await off();
+    expect([no.status, no.body.message]).toEqual([409, expect.stringMatching(/em aberto/)]);
+    approve(last(), true);
+    await notify(last().id);
+    expect((await saved(code)).status).toBe('PAID');
+  });
+
+  it('autorização retirada: o cliente vê mensagem simples, o dono vê o alerta e ele some quando o acesso volta', async () => {
+    const svc = app.get(PaymentAccountsService);
+    const status = async () => (await as(ownerToken).get('/cardapio/payments/account')).body;
+    const version = (await prisma.paymentAccount.findUnique({ where: { tenantId } })).updatedAt;
+    svc.fetchImpl = async () => ({ ok: false, status: 401, text: async () => '{"message":"invalid token"}' });
+    try {
+      const r = await order('PIX');
+      expect(r.status).toBe(400);
+      expect(r.body.message).toMatch(/fora do ar nesta loja/);
+      expect(r.body.message).not.toMatch(/Mercado Pago|conexão/);
+      const since = (await status()).accessDeniedAt;
+      expect(Math.abs(Date.now() - new Date(since).getTime())).toBeLessThan(60_000);
+      expect((await as(ownerToken).get('/dono/resumo')).body.alerts.map((a: { key: string }) => a.key)).toContain('pagamento');
+      // Não mexe na data usada pelo link de reconexão.
+      expect((await prisma.paymentAccount.findUnique({ where: { tenantId } })).updatedAt).toEqual(version);
+    } finally {
+      svc.fetchImpl = mp;
+    }
+    expect((await order('PIX')).status).toBe(201);
+    expect((await status()).accessDeniedAt).toBeNull();
+  });
+
+  it('a rotina confere o acesso sozinha: avisa antes de um cliente tentar pagar e tira o aviso quando volta', async () => {
+    const svc = app.get(PaymentAccountsService);
+    const denied = async () => (await prisma.paymentAccount.findUniqueOrThrow({ where: { tenantId } })).accessErrorAt;
+    svc.fetchImpl = async () => {
+      throw new Error('sem rede');
+    };
+    await svc.checkAccess();
+    expect(await denied()).toBeNull();
+    svc.fetchImpl = async () => ({ ok: false, status: 401, text: async () => '{"message":"invalid token"}' });
+    await svc.checkAccess();
+    expect(await denied()).not.toBeNull();
+    svc.fetchImpl = mp;
+    await svc.checkAccess();
+    expect(await denied()).toBeNull();
+  });
+
+  describe('troca de conta: nada pago na conta antiga se perde', () => {
+    const off = () => http().delete('/cardapio/payments/account').set('Authorization', `Bearer ${ownerToken}`).set('x-tenant-id', tenantId);
+    const authorize = async () => {
+      const link = new URL((await as(ownerToken).post('/cardapio/payments/account/mercadopago/link')).body.url);
+      return http().get('/public/mercadopago/retorno').query({ state: link.searchParams.get('state')!, code: 'c' });
+    };
+    const settle = () => prisma.payment.updateMany({ where: { tenantId, status: 'PENDING' }, data: { status: 'EXPIRED' } });
+    beforeEach(settle);
+    afterEach(() => {
+      sellerId = 555;
+    });
+
+    it('cartão em análise depois do prazo ainda segura a troca', async () => {
+      const code = (await order('CREDIT_CARD')).body.trackingCode;
+      await http().post(`/public/orders/${code}/pay-card`).send({ ...card, cardToken: 'token_do_cartao_em_analise' });
+      await prisma.payment.updateMany({ where: { tenantId, status: 'PENDING' }, data: { expiresAt: new Date(Date.now() - 30 * 60_000) } });
+      expect((await off()).status).toBe(409);
+      approve(last(), true);
+      await notify(last().id);
+      expect((await saved(code)).status).toBe('PAID');
+    });
+
+    it('outra conta com Pix em aberto: a página de volta explica (não mostra erro cru); a mesma conta pode', async () => {
+      const code = (await order('PIX')).body.trackingCode;
+      const pix = last();
+      sellerId = 777;
+      const no = await authorize();
+      expect(no.status).toBe(302);
+      expect(decodeURIComponent(no.headers.location)).toContain('em+aberto');
+      sellerId = 555;
+      expect((await authorize()).headers.location).toContain('ok=1');
+      approve(pix, true);
+      await notify(pix.id);
+      expect((await saved(code)).status).toBe('PAID');
+    });
+
+    it('pedido sendo criado no instante em que a conta sai não fica com um Pix que ninguém confere', async () => {
+      const svc = app.get(PaymentAccountsService);
+      const before = await prisma.order.count({ where: { tenantId } });
+      svc.fetchImpl = async (u: string, init: { method: string }) => {
+        const r = await mp(u, init as never);
+        // O Pix nasceu na conta antiga e, antes de o pedido gravar, o dono desconecta.
+        if (init.method === 'POST' && u.endsWith('/v1/payments')) {
+          svc.fetchImpl = mp;
+          expect((await off()).status).toBe(200);
+        }
+        return r;
+      };
+      const r = await order('PIX');
+      svc.fetchImpl = mp;
+      expect(r.status).toBe(409);
+      expect(last().status).toBe('cancelled');
+      expect(await prisma.order.count({ where: { tenantId } })).toBe(before);
+      expect((await authorize()).headers.location).toContain('ok=1');
+      expect((await order('PIX')).status).toBe(201);
+    });
+
+    it('Pix do caixa criado no instante em que a conta sai é cancelado', async () => {
+      const svc = app.get(PaymentAccountsService);
+      const before = await prisma.pdvPixCharge.count({ where: { tenantId } });
+      svc.fetchImpl = async (u: string, init: { method: string }) => {
+        const r = await mp(u, init as never);
+        if (init.method === 'POST' && u.endsWith('/v1/payments')) {
+          svc.fetchImpl = mp;
+          expect((await off()).status).toBe(200);
+        }
+        return r;
+      };
+      const r = await as(ownerToken).post('/cardapio/pdv/pix').send({ amountCents: 1500, document: '52998224725' });
+      svc.fetchImpl = mp;
+      expect(r.status).toBe(409);
+      expect(last().status).toBe('cancelled');
+      expect(await prisma.pdvPixCharge.count({ where: { tenantId } })).toBe(before);
+      expect((await authorize()).headers.location).toContain('ok=1');
+    });
   });
 });
