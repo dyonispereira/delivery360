@@ -65,7 +65,7 @@ export class PdvPixService {
       });
     } catch (e) {
       if (e instanceof GatewayError) {
-        this.log.warn(`Gateway recusou o Pix do PDV (loja ${tenantId}): ${e.message}`);
+        this.log.warn(`Gateway recusou o Pix do PDV (loja ${tenantId}): ${e.detail ?? e.message}`);
         throw new BadRequestException(`Não foi possível gerar o Pix: ${e.message}`);
       }
       throw e;

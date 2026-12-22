@@ -43,6 +43,8 @@ describe('Mercado Pago (e2e)', () => {
 
   const payments = new Map<string, Mp>();
   const oauth: Record<string, string>[] = [];
+  let ownerId = 999;
+  let noPixKey = false;
   const approve = (p: Mp, withFee: boolean) => {
     p.status = 'approved';
     p.fee_details = [{ type: 'mercadopago_fee', amount: 0.5, fee_payer: 'collector' }, ...(withFee && p.application_fee ? [{ type: 'application_fee', amount: p.application_fee, fee_payer: 'collector' }] : [])];
@@ -52,12 +54,14 @@ describe('Mercado Pago (e2e)', () => {
     const body = init.body ? JSON.parse(init.body) : {};
     const reply = (status: number, json: unknown) => ({ ok: status < 300, status, text: async () => JSON.stringify(json) });
     if (u.pathname === '/oauth/token') {
+      if (body.grant_type === 'client_credentials') return reply(200, { access_token: 'APP_USR-dona', user_id: ownerId });
       oauth.push(body);
       return reply(200, { access_token: `APP_USR-loja-${oauth.length}`, refresh_token: `TG-${oauth.length}`, expires_in: 15_552_000, user_id: 555, public_key: 'APP_USR-loja-publica' });
     }
     if (u.pathname === '/users/me') return reply(200, { id: 555, nickname: 'CANTINA DO MP' });
     if (u.pathname === '/v1/payments/search') return reply(200, { results: [...payments.values()].filter((p) => p.external_reference === u.searchParams.get('external_reference')) });
     if (u.pathname === '/v1/payments' && init.method === 'POST') {
+      if (noPixKey && body.payment_method_id === 'pix') return reply(400, { message: 'Error in Financial Identity Use Case', cause: [{ code: 13253 }] });
       const p: Mp = { ...body, id: 1000 + payments.size, status: 'pending' };
       if (body.payment_method_id === 'pix') p.point_of_interaction = { transaction_data: { qr_code: `pix-${p.id}`, qr_code_base64: 'iVBOR' } };
       else if (body.token === 'token_do_cartao_recusado') Object.assign(p, { status: 'rejected', status_detail: 'cc_rejected_insufficient_amount' });
@@ -66,6 +70,7 @@ describe('Mercado Pago (e2e)', () => {
       return reply(201, p);
     }
     const p = payments.get(u.pathname.split('/').pop()!);
+    if (p && init.method === 'PUT') p.status = body.status;
     return p ? reply(200, p) : reply(404, { message: 'not found' });
   };
   const last = () => [...payments.values()].at(-1)!;
@@ -118,19 +123,32 @@ describe('Mercado Pago (e2e)', () => {
     expect(cancelled.headers.location).toContain('/mercado-pago?erro=');
     expect(oauth).toHaveLength(0);
 
+    // Conta da própria Restora360 e conta sem chave Pix não conectam, e o mesmo link continua valendo.
+    ownerId = 555;
+    const own = await http().get('/public/mercadopago/retorno').query({ state, code: 'c1' });
+    expect(decodeURIComponent(own.headers.location)).toContain('conta+da+Restora360');
+    ownerId = 999;
+    noPixKey = true;
+    const noKey = await http().get('/public/mercadopago/retorno').query({ state, code: 'c2' });
+    expect(decodeURIComponent(noKey.headers.location)).toContain('cadastre+uma+chave+Pix');
+    noPixKey = false;
+    expect((await as(ownerToken).get('/cardapio/payments/account')).body.connected).toBe(false);
+
     const back = await http().get('/public/mercadopago/retorno').query({ state, code: 'TG-codigo' });
     expect(back.status).toBe(302);
     expect(back.headers.location).toBe('https://loja.exemplo/mercado-pago?ok=1&loja=Cantina+do+MP');
     const status = await as(ownerToken).get('/cardapio/payments/account');
     expect(status.body).toMatchObject({ connected: true, provider: 'mercadopago', accountName: 'CANTINA DO MP', sandbox: false, webhookActive: true });
     expect(JSON.stringify(status.body)).not.toContain('APP_USR');
+    // O Pix de teste da conexão foi cancelado.
+    expect(last()).toMatchObject({ transaction_amount: 1, status: 'cancelled' });
     const account = await prisma.paymentAccount.findUnique({ where: { tenantId } });
     expect(account.apiKeyEncrypted).not.toContain('APP_USR');
     expect(account.refreshTokenEncrypted).not.toContain('TG-');
 
     const again = await http().get('/public/mercadopago/retorno').query({ state, code: 'TG-outro' });
     expect(again.headers.location).toContain('erro=');
-    expect(oauth).toHaveLength(1);
+    expect(oauth).toHaveLength(3);
     await as(ownerToken).put('/cardapio/store').send({ isOpen: true, minOrderCents: 0, paymentMethods: ['PIX', 'CREDIT_CARD'], estimatedMinutes: 40 }).expect(200);
   });
 
@@ -184,6 +202,19 @@ describe('Mercado Pago (e2e)', () => {
     expect(await prisma.domainEvent.count({ where: { tenantId, type: 'pedido.recebido' } })).toBe(3);
   });
 
+  it('Pix sem chave: texto simples para o cliente e aviso no painel, que some no próximo Pix', async () => {
+    noPixKey = true;
+    const r = await order('PIX');
+    noPixKey = false;
+    expect(r.status).toBe(400);
+    expect(r.body.message).toContain('Escolha outra forma de pagamento');
+    expect(r.body.message).not.toContain('Financial');
+    expect((await as(ownerToken).get('/cardapio/payments/account')).body.pixBlockedAt).toEqual(expect.any(String));
+    // O aviso gravado na conta não mata um link gerado antes dele.
+    expect((await order('PIX')).status).toBe(201);
+    expect((await as(ownerToken).get('/cardapio/payments/account')).body.pixBlockedAt).toBeNull();
+  });
+
   it('com a chave dos avisos, assinatura errada é recusada', async () => {
     process.env.MERCADOPAGO_WEBHOOK_SECRET = 'chave';
     try {
@@ -197,6 +228,6 @@ describe('Mercado Pago (e2e)', () => {
     const accounts = app.get(PaymentAccountsService);
     expect(await accounts.renewMercadoPago()).toBe(0);
     expect(await accounts.renewMercadoPago(new Date(Date.now() + 130 * 86_400_000))).toBe(1);
-    expect(oauth.at(-1)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'TG-1' });
+    expect(oauth.at(-1)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'TG-3' });
   });
 });

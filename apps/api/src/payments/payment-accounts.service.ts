@@ -8,11 +8,15 @@ import { open, seal } from './secret-box';
 import { CommissionService, platformWalletId } from './commission.service';
 import { commissionLabel } from '@delivery360/shared';
 import { backgroundJobsEnabled } from '../config/background-jobs';
-import { MercadoPagoClient, MercadoPagoError, type MpPayment, type MpToken } from './mercadopago.client';
+import { isPixBlocked, MercadoPagoClient, MercadoPagoError, type MpPayment, type MpToken } from './mercadopago.client';
 import { MercadoPagoGateway } from './mercadopago-gateway';
 import { authorizeUrl, connectState, mercadoPagoApp, mercadoPagoRedirectUrl, mercadoPagoWebhookUrl, readConnectState } from './mercadopago-connect';
 
 /** Sem chave Pix ativa o Asaas não gera o QR Code: o cliente só veria o link da fatura. */
+export const MP_PIX_KEY_MISSING =
+  'Esta conta do Mercado Pago ainda não recebe Pix. No aplicativo do Mercado Pago, cadastre uma chave Pix e termine a verificação de identidade. Depois abra o mesmo link e autorize de novo.';
+export const MP_SAME_ACCOUNT =
+  'Você entrou com a conta da Restora360 no Mercado Pago. Saia dela, abra o mesmo link e entre com a conta do restaurante.';
 export const PIX_KEY_MISSING =
   'Esta conta do Asaas ainda não tem chave Pix ativa. Cadastre uma chave Pix no Asaas (área Pix > Minhas chaves) e conecte de novo. Sem ela o cliente não recebe o QR Code do Pix.';
 
@@ -39,7 +43,7 @@ const sameKey = (sealed: string, apiKey: string) => {
 const RENEW_BEFORE_MS = 60 * 86_400_000;
 const RENEW_EVERY_MS = 12 * 3_600_000;
 /** Campos só do Mercado Pago, limpos quando a loja troca para o Asaas. */
-const NO_MERCADOPAGO = { refreshTokenEncrypted: null, tokenExpiresAt: null, gatewayUserId: null, publicKey: null };
+const NO_MERCADOPAGO = { refreshTokenEncrypted: null, tokenExpiresAt: null, gatewayUserId: null, publicKey: null, pixBlockedAt: null };
 
 @Injectable()
 export class PaymentAccountsService implements OnApplicationBootstrap {
@@ -67,7 +71,9 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     if (account) {
       const { onSplitError, onSplitOk } = this.splitWatch(tenantId, account.provider === 'mercadopago' ? 'Mercado Pago' : 'Asaas', !!account.splitErrorAt);
       if (account.provider === 'mercadopago') {
-        return new MercadoPagoGateway(new MercadoPagoClient(open(account.apiKeyEncrypted), this.fetchImpl), mercadoPagoWebhookUrl(tenantId), onSplitError, onSplitOk);
+        return new MercadoPagoGateway(new MercadoPagoClient(open(account.apiKeyEncrypted), this.fetchImpl), mercadoPagoWebhookUrl(tenantId), onSplitError, onSplitOk, (blocked) => {
+          if (blocked !== !!account.pixBlockedAt) void this.prisma.paymentAccount.update({ where: { tenantId }, data: { pixBlockedAt: blocked ? new Date() : null } }).catch(() => undefined);
+        });
       }
       return new AsaasGateway(
         this.client(open(account.apiKeyEncrypted), account.sandbox),
@@ -113,6 +119,8 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
       connectedAt: a?.updatedAt ?? null,
       /** Asaas recusou o split na última tentativa: a comissão não sai sozinha até habilitar o split na conta. */
       splitBlocked: a?.splitErrorAt ? { at: a.splitErrorAt, message: a.splitError } : null,
+      /** Mercado Pago recusou o Pix por falta de chave Pix ou de verificação na conta: o cliente não consegue pagar com Pix. */
+      pixBlockedAt: a?.pixBlockedAt ?? null,
       /** Sem conta, a loja usa o Pix de teste (só em ambiente de teste). */
       testPixAvailable: this.fakeEnabled(),
       webhookUrlConfigured: !!asaasWebhookUrl(tenantId),
@@ -172,8 +180,9 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
 
   /** O link de autorização só vale para a situação atual da conta: conectou, o link antigo morre. */
   private async connectVersion(tenantId: string) {
-    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId }, select: { updatedAt: true } });
-    return a ? String(a.updatedAt.getTime()) : 'nova';
+    const a = await this.prisma.paymentAccount.findUnique({ where: { tenantId }, select: { apiKeyEncrypted: true } });
+    // Pelo acesso guardado, e não pela data: um aviso gravado na conta não pode matar o link.
+    return a ? a.apiKeyEncrypted.slice(-16) : 'nova';
   }
 
   /** Link em que o dono entra no Mercado Pago dele e autoriza a conexão (24 horas, uma vez). */
@@ -197,7 +206,9 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     const before = await this.prisma.paymentAccount.findUnique({ where: { tenantId } });
     try {
       const token = await MercadoPagoClient.oauthToken(app, { code, redirectUri, test: app.test }, this.fetchImpl);
-      const me = await new MercadoPagoClient(token.access_token, this.fetchImpl).me();
+      const client = new MercadoPagoClient(token.access_token, this.fetchImpl);
+      const me = await client.me();
+      const splitError = await this.checkMercadoPago(tenantId, app, String(token.user_id ?? me.id), client);
       const data = {
         provider: 'mercadopago',
         sandbox: app.test,
@@ -205,8 +216,9 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
         accountName: me.company?.brand_name || me.nickname || [me.first_name, me.last_name].filter(Boolean).join(' ') || null,
         webhookToken: randomBytes(32).toString('base64url'),
         webhookId: null,
-        splitError: null,
-        splitErrorAt: null,
+        splitError,
+        splitErrorAt: splitError ? new Date() : null,
+        pixBlockedAt: null,
       };
       await this.prisma.paymentAccount.upsert({ where: { tenantId }, create: { tenantId, ...data }, update: data });
     } catch (e) {
@@ -217,6 +229,29 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     await this.prisma.customer.updateMany({ where: { tenantId, gatewayCustomerId: { not: null } }, data: { gatewayCustomerId: null } });
     await this.audit.log({ tenantId, userId, action: 'payments.connect', entity: 'payment_account', after: { provider: 'mercadopago', sandbox: app.test } });
     return tenant.name;
+  }
+
+  /**
+   * Confere a conta antes de conectar: não pode ser a da própria Restora360 (a comissão precisa ir de uma conta para outra)
+   * e precisa gerar Pix. O teste cria um Pix de R$ 1,00 com comissão e cancela em seguida; ninguém paga nada.
+   * Devolve o erro da comissão, se houver. Falha que não é da conta não impede a conexão.
+   */
+  private async checkMercadoPago(tenantId: string, app: { clientId: string; clientSecret: string }, accountId: string, client: MercadoPagoClient) {
+    const owner = await MercadoPagoClient.appOwnerId(app, this.fetchImpl).catch((e: Error) => {
+      this.logger.warn(`Não consegui conferir a conta dona da aplicação do Mercado Pago: ${e.message}`);
+      return null;
+    });
+    if (owner && owner === accountId) throw new BadRequestException(MP_SAME_ACCOUNT);
+    let splitError: string | null = null;
+    const gateway = new MercadoPagoGateway(client, null, (msg) => (splitError = msg.slice(0, 500)));
+    try {
+      const test = await gateway.createCharge({ amountCents: 100, method: 'PIX', description: 'Teste de conexão Restora360 (não pagar)', customer: { name: 'Teste Restora360', phone: '' }, platformFeeCents: 1 });
+      await gateway.cancelCharge(test.externalId);
+    } catch (e) {
+      if (isPixBlocked(e)) throw new BadRequestException(MP_PIX_KEY_MISSING);
+      this.logger.warn(`Teste de Pix ao conectar o Mercado Pago (loja ${tenantId}) não concluiu: ${e instanceof MercadoPagoError ? (e.detail ?? e.message) : (e as Error).message}`);
+    }
+    return splitError;
   }
 
   private tokenData(t: MpToken) {

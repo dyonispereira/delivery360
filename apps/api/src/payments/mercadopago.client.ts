@@ -4,6 +4,9 @@ import type { FetchLike } from './asaas.client';
 /** Erro devolvido pela API do Mercado Pago, já traduzido. */
 export class MercadoPagoError extends GatewayError {}
 
+/** Conta sem chave Pix ou com a identidade por verificar: o Mercado Pago não gera o QR Code. */
+export const isPixBlocked = (e: unknown) => e instanceof MercadoPagoError && /financial identity|key enabled|\b13253\b/i.test(`${e.message} ${e.detail ?? ''}`);
+
 const API = 'https://api.mercadopago.com';
 
 export interface MpPayment {
@@ -65,9 +68,9 @@ export class MercadoPagoClient {
       /* resposta que não é JSON: cai na mensagem geral */
     }
     if (!res.ok) {
-      const e = json as { message?: string; cause?: { description?: string }[] } | null;
+      const e = json as { message?: string; cause?: { code?: string | number; description?: string }[] } | null;
       if (res.status === 401) throw new MercadoPagoError('A conexão com o Mercado Pago não vale mais. Conecte a conta da loja de novo.', 401);
-      throw new MercadoPagoError(e?.cause?.find((c) => c.description)?.description || e?.message || 'O Mercado Pago recusou o pedido.', res.status);
+      throw new MercadoPagoError(e?.cause?.find((c) => c.description)?.description || e?.message || 'O Mercado Pago recusou o pedido.', res.status, text.slice(0, 500));
     }
     return json as T;
   }
@@ -82,6 +85,13 @@ export class MercadoPagoClient {
         : { grant_type: 'refresh_token', refresh_token: grant.refreshToken }),
     };
     return MercadoPagoClient.request<MpToken>(fetchImpl ?? (fetch as unknown as FetchLike), 'POST', '/oauth/token', {}, body);
+  }
+
+  /** Número da conta dona da aplicação (a da GestorPec). */
+  static async appOwnerId(app: { clientId: string; clientSecret: string }, fetchImpl?: FetchLike) {
+    const body = { client_id: app.clientId, client_secret: app.clientSecret, grant_type: 'client_credentials' };
+    const t = await MercadoPagoClient.request<MpToken>(fetchImpl ?? (fetch as unknown as FetchLike), 'POST', '/oauth/token', {}, body);
+    return t.user_id != null ? String(t.user_id) : null;
   }
 
   private call<T>(method: string, path: string, body?: unknown, idempotencyKey?: string) {
