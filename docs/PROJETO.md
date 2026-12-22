@@ -464,7 +464,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
 | case v2 | Case Lobão: linha do tempo do piloto, aviso "números reais em janeiro", quatro números prontos para preencher (período 13/12/2026 a 11/01/2027) e guia `docs/case-lobao.md`; PDF por `scripts/case-pdf.js` |
 | #184 | Preço de entrada: Cardápio Digital de R$ 149 para R$ 99,90 (plano e avulso). "Comissão só no que é pago online" com a taxa no site, no portal de vendas, na proposta do cliente e no contrato |
-| plano grátis | Cardápio Digital Grátis até 30 pedidos por mês, só com a comissão do online: contagem, aviso antes, cobrança automática (Pix ou cartão, 12 meses à vista em destaque), pausa do cardápio digital até pagar, venda sem cobrança no portal, contrato e site |
+| #198 | Cardápio Digital Grátis até 30 pedidos por mês, só com a comissão do online: contagem, aviso antes, cobrança automática (Pix ou cartão, 12 meses à vista em destaque), pausa do cardápio digital até pagar, venda sem cobrança no portal, contrato e site |
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 
