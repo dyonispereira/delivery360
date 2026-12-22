@@ -6,6 +6,7 @@ import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { OrderBotService } from './order-bot.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { publicWebUrl, whatsappNumber } from './order-messages';
+import { findConnectionOwner } from './shared-connection';
 import { WhatsappService } from './whatsapp.service';
 
 type IncomingMessage = {
@@ -61,10 +62,10 @@ export class WhatsappPilotController {
     const recipient = typeof phoneJid === 'string' ? /^(55\d{10,11})@s\.whatsapp\.net$/.exec(phoneJid)?.[1] : undefined;
     if (!recipient) return { accepted: false };
 
-    // Conexão emprestada (WHATSAPP_SHARED_CONNECTIONS): a mensagem recebida é da loja dona do número (a primeira).
-    const account = await this.prisma.whatsappAccount.findFirst({
-      where: { instanceName },
-      orderBy: { createdAt: 'asc' },
+    // Conexão emprestada (WHATSAPP_SHARED_CONNECTIONS): a mensagem recebida é da loja dona do número.
+    const numberOwner = await findConnectionOwner(this.prisma, instanceName);
+    const account = numberOwner && await this.prisma.whatsappAccount.findUnique({
+      where: { tenantId: numberOwner.tenantId },
       select: {
         id: true, status: true, tenantId: true,
         tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true, orderBotEnabled: true, orderBotCheckout: true } } } },

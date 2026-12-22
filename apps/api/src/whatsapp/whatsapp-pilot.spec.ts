@@ -9,6 +9,7 @@ describe('Piloto do WhatsApp', () => {
   const savedEnv = process.env;
   const sendText = jest.fn();
   const findUnique = jest.fn();
+  const findMany = async () => [{ tenantId: 'tenant-1', createdAt: new Date(0), tenant: { store: { slug: 'loja' } } }];
   const createMany = jest.fn();
   const findFirst = jest.fn();
   const update = jest.fn();
@@ -17,7 +18,7 @@ describe('Piloto do WhatsApp', () => {
   const humanReplied = jest.fn();
   const chatFind = jest.fn();
   const controller = new WhatsappPilotController(
-    { whatsappAccount: { findFirst: findUnique }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
+    { whatsappAccount: { findUnique, findMany }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
     { ask } as unknown as ProfitAssistantService,
     { answer, humanReplied } as unknown as OrderBotService,

@@ -296,6 +296,7 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     const mine = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId } });
     const lent = await prisma.whatsappAccount.findUniqueOrThrow({ where: { tenantId: other } });
     expect(lent.instanceName).toBe(mine.instanceName);
+    expect(lent.createdAt.getTime()).toBeGreaterThan(mine.createdAt.getTime());
 
     // Loja de teste com o número emprestado: não manda mensagem para qualquer telefone digitado num pedido.
     const before = sent().length;
@@ -312,6 +313,21 @@ describe('WhatsApp da loja: QR Code e status do pedido para o cliente (e2e)', ()
     }
     // A loja dona do número continua mandando para qualquer cliente.
     expect(await wa.sendStoreText(tenantId, '(11) 95555-0000', 'Seu pedido saiu')).toBe('SENT');
+
+    // A conta da loja que usa pode ser mais antiga que a da dona (Fornalha x Lobão): quem manda é a variável.
+    await prisma.whatsappAccount.update({ where: { tenantId: other }, data: { createdAt: new Date(mine.createdAt.getTime() - 86_400_000) } });
+    process.env.WHATSAPP_SHARED_CONNECTIONS = JSON.stringify({ [otherSlug]: slug });
+    try {
+      expect(await wa.sendStoreText(tenantId, '(11) 95555-0000', 'Seu pedido saiu')).toBe('SENT');
+      expect(await wa.sendStoreText(other, '(11) 95555-0000', 'Seu pedido saiu')).toBe('NO_WHATSAPP');
+      // Aviso de etapa da dona sai de verdade, sem ser pulado.
+      const mineSent = sent().length;
+      await newOrder('(11) 95555-7777');
+      expect(await wa.processPending()).toBeGreaterThan(0);
+      expect(sent().length).toBeGreaterThan(mineSent);
+    } finally {
+      delete process.env.WHATSAPP_SHARED_CONNECTIONS;
+    }
 
     // Desconectar na loja que usa só solta ela; a dona continua conectada no servidor.
     await otherAs('delete', '/cardapio/whatsapp');
