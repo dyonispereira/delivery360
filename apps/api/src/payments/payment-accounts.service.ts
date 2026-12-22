@@ -71,8 +71,9 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     if (account) {
       const { onSplitError, onSplitOk } = this.splitWatch(tenantId, account.provider === 'mercadopago' ? 'Mercado Pago' : 'Asaas', !!account.splitErrorAt);
       if (account.provider === 'mercadopago') {
-        return new MercadoPagoGateway(new MercadoPagoClient(open(account.apiKeyEncrypted), this.fetchImpl), mercadoPagoWebhookUrl(tenantId), onSplitError, onSplitOk, (blocked) => {
-          if (blocked !== !!account.pixBlockedAt) void this.prisma.paymentAccount.update({ where: { tenantId }, data: { pixBlockedAt: blocked ? new Date() : null } }).catch(() => undefined);
+        return new MercadoPagoGateway(new MercadoPagoClient(open(account.apiKeyEncrypted), this.fetchImpl), mercadoPagoWebhookUrl(tenantId), onSplitError, onSplitOk, async (blocked) => {
+          // Espera gravar: o painel já mostra o aviso quando a recusa volta. Falha aqui não atrapalha o pedido.
+          if (blocked !== !!account.pixBlockedAt) await this.prisma.paymentAccount.update({ where: { tenantId }, data: { pixBlockedAt: blocked ? new Date() : null } }).catch(() => undefined);
         });
       }
       return new AsaasGateway(
