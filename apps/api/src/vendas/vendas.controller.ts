@@ -60,6 +60,13 @@ export class SalesController {
     return this.svc.sellers(actor);
   }
 
+  /** Ramos do restaurante para o cadastro. Também usado no painel admin (gestor de conta). */
+  @StaffOnly('SUPER_ADMIN', 'ACCOUNT_MANAGER', 'SELLER')
+  @Get('segments')
+  segments() {
+    return this.svc.segments();
+  }
+
   @Get('leads')
   leads(@CurrentUser() actor: AuthUser, @Query('status') status?: string, @Query('sellerId') sellerId?: string, @Query('q') q?: string) {
     return this.svc.listLeads(actor, { status, sellerId, q });

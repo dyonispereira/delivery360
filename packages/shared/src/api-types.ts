@@ -38,6 +38,8 @@ export interface TenantSummary {
   id: string;
   name: string;
   legalName: string | null;
+  /** Ramo (pizzaria, marmitaria...). Vazio nos cadastros antigos. */
+  segment: string | null;
   cnpj: string | null;
   status: TenantStatus;
   plan: { id: string; name: string } | null;
