@@ -29,7 +29,7 @@ import { LoyaltyError, cashbackFor, cashbackToUse, levelFor, loyaltyDiscounts, p
 import { ScheduleError, checkSlot, releaseAt, scheduleLabel, scheduleSlots } from './schedule';
 import { DIGITAL_MENU_PAUSED_MESSAGE } from './digital-menu';
 import { liveCourierLocation, trackingMap } from './tracking-map';
-import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints } from './loyalty.service';
+import { awardOrderPoints, cashbackBalance, earnedLastYear, ensureReferralCode, loyaltyProgram, pointsBalance, refundOrderPoints, retakeOrderPoints } from './loyalty.service';
 import { activePromoPrice, causeFromDeliveryIssue, cleanTiers, type CancelCause, distanceMeters, effectivePrice, feeForDistance, formatDistance, isGeoPoint, maxDeliveryKm, sameCity, storeTimezone, unitCost, usesDistance, usesZones, zoneCity, type CostItem, type GeoPoint } from '@delivery360/shared';
 import { configuredGeocoder, geocodeAddress } from '../entregas/address-geocoding';
 import { MenuProduct, OrderValidationError, normalizePhone, priceOrder, type PaymentMethodCode } from './order-pricing';
@@ -1847,8 +1847,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       );
       await this.events.publish(tenantId, 'pedido.reativado', { orderId, to: plan.to, totalCents: order.totalCents }, tx);
       // Pontos e cashback usados no pedido: o cancelamento devolveu; reativado, o uso vale de novo.
-      await tx.loyaltyTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
-      await tx.cashbackTransaction.deleteMany({ where: { orderId, kind: 'REFUND' } });
+      await retakeOrderPoints(tx, orderId);
       return tx.order.findUniqueOrThrow({ where: { id: orderId } });
     });
   }
