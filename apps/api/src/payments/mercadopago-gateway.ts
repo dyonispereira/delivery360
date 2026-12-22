@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { declinedMessage, MercadoPagoError, type MercadoPagoClient, type MpPayment } from './mercadopago.client';
+import { declinedMessage, isPixBlocked, MercadoPagoError, type MercadoPagoClient, type MpPayment } from './mercadopago.client';
 import { expirationFor, type ChargeResult, type ChargeStatus, type CreateChargeInput, type PayCardInput, type PayCardResult, type PaymentGateway } from './payment-gateway';
 
 /** Referência nossa do cartão: no Mercado Pago o pagamento só nasce quando o cliente paga. */
 const CARD_REF = 'mpcard_';
 /** O Mercado Pago não aceita Pix com menos de 30 minutos; o prazo curto da loja é cumprido cancelando a cobrança. */
 const PIX_MIN_MS = 31 * 60_000;
+/** Mensagem para o cliente (e para o caixa) quando a conta da loja ainda não aceita Pix. */
+export const PIX_BLOCKED = 'A loja ainda não está pronta para receber Pix por aqui. Escolha outra forma de pagamento ou fale com a loja.';
 const ANALYSIS = ['in_process', 'pending', 'authorized'];
 
 /** Data no formato do Mercado Pago (horário de Brasília). */
@@ -34,6 +36,8 @@ export class MercadoPagoGateway implements PaymentGateway {
     private readonly notificationUrl: string | null,
     private readonly onSplitError: (message: string) => void = () => {},
     private readonly onSplitOk: () => void = () => {},
+    /** Pix recusado por falta de chave ou de verificação na conta (true) ou Pix gerado normalmente (false). */
+    private readonly onPixBlocked: (blocked: boolean) => void = () => {},
   ) {}
 
   /** Cria com a comissão; se o Mercado Pago recusar a comissão, cria sem ela: a venda da loja nunca para por nossa causa. */
@@ -69,7 +73,17 @@ export class MercadoPagoGateway implements PaymentGateway {
       },
       feeCents,
       key,
-    );
+    ).catch((e) => {
+      if (!(e instanceof MercadoPagoError) || e.status === 401 || e.status === 503) throw e;
+      const detail = `${e.message} ${e.detail ?? ''}`.trim();
+      if (isPixBlocked(e)) {
+        this.onPixBlocked(true);
+        throw new MercadoPagoError(PIX_BLOCKED, 400, detail);
+      }
+      // A resposta deles vem em inglês e técnica: o cliente vê um texto simples e o original fica no registro.
+      throw new MercadoPagoError('O Mercado Pago não aceitou esta cobrança. Tente de novo ou escolha outra forma de pagamento.', 400, detail);
+    });
+    this.onPixBlocked(false);
     const qr = created.payment.point_of_interaction?.transaction_data;
     if (!qr?.qr_code) throw new MercadoPagoError('O Mercado Pago não devolveu o código Pix. Confira se a conta da loja tem chave Pix cadastrada.', 502);
     return {

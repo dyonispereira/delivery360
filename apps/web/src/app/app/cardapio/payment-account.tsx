@@ -21,6 +21,7 @@ interface AccountStatus {
   /** Comissão da Restora360 por venda online (o Asaas separa na hora). */
   commission?: { active: boolean; label: string };
   /** O Asaas recusou o split na última venda: a comissão vai para a fatura mensal até habilitar. */
+  pixBlockedAt?: string | null;
   splitBlocked?: { at: string; message: string | null } | null;
 }
 
@@ -112,6 +113,13 @@ export function PaymentAccount({ canConnect, tenantId, team = false }: { canConn
           Comissão da Restora360: <strong>{status.commission.label}</strong> por venda paga pelo site. O {gateway} separa esse valor na hora e o resto cai na sua conta. No
           financeiro, a venda entra pelo valor que o cliente pagou e a comissão aparece em 2.6 Taxa da plataforma.
         </p>
+      )}
+
+      {status.connected && status.pixBlockedAt && (
+        <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
+          <strong>Os clientes não estão conseguindo pagar com Pix.</strong> O Mercado Pago recusou porque falta chave Pix ou a verificação de identidade na
+          conta da loja. Abra o aplicativo do Mercado Pago, cadastre a chave Pix e termine a verificação. Este aviso some no próximo Pix que der certo.
+        </div>
       )}
 
       {status.connected && isMp && status.splitBlocked && (
@@ -248,7 +256,7 @@ function MercadoPagoConnect({ available, tenant, team, onCancel }: { available: 
   return (
     <div className="space-y-3 rounded-xl border border-zinc-200 p-4 text-sm">
       <ol className="list-decimal space-y-1 pl-5 text-zinc-700">
-        <li>O restaurante precisa ter conta no Mercado Pago, no CNPJ dele, com uma <strong>chave Pix cadastrada</strong>.</li>
+        <li>O restaurante precisa ter conta no Mercado Pago, no CNPJ dele, com a identidade verificada e uma <strong>chave Pix cadastrada</strong>. Ao autorizar, criamos um Pix de teste de R$ 1,00 e cancelamos na hora.</li>
         <li>{team ? 'Gere o link e mande só para o dono. Ele entra na conta do Mercado Pago e toca em autorizar.' : 'Gere o link, entre na sua conta do Mercado Pago e toque em autorizar.'}</li>
         <li>Volte aqui, atualize a página e faça um pedido de teste com Pix de R$ 1.</li>
       </ol>

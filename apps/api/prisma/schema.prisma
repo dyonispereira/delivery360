@@ -1337,6 +1337,8 @@ model PaymentAccount {
   tokenExpiresAt        DateTime? @map("token_expires_at")
   gatewayUserId         String?   @map("gateway_user_id")
   publicKey             String?   @map("public_key")
+  /// O Mercado Pago recusou o Pix por falta de chave Pix ou de verificação. Limpa quando um Pix sai.
+  pixBlockedAt          DateTime? @map("pix_blocked_at")
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
   tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)

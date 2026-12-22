@@ -2050,7 +2050,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       return await gateway.createCharge(input);
     } catch (e) {
       if (e instanceof GatewayError) {
-        this.log.warn(`O gateway recusou a cobrança: ${e.message}`);
+        this.log.warn(`O gateway recusou a cobrança: ${e.detail ?? e.message}`);
         throw new BadRequestException(`Não foi possível gerar ${input.method === 'CREDIT_CARD' ? 'o pagamento com cartão' : 'o Pix'}: ${e.message}`);
       }
       throw e;
