@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, parseBRL, sameCity, zoneCities, zoneCity } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import type { Zone } from './types';
@@ -95,7 +96,7 @@ export function ZonesEditor({ canEdit }: { canEdit: boolean }) {
       {canEdit && (
         <form onSubmit={add} className="grid gap-2 sm:grid-cols-[1fr_1fr_7rem_auto]">
           <input className="input" placeholder="Bairro" aria-label="Bairro" required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-          <input className="input" placeholder={storeCity ? `Cidade/UF (${storeCity})` : 'Cidade/UF (ex.: Sinop - MT)'} aria-label="Cidade/UF" value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} />
+          <CityField label="Cidade/UF" placeholder={storeCity ? `Cidade/UF (${storeCity})` : 'Cidade/UF (ex.: Sinop - MT)'} near={storeCity} value={draft.city} onChange={(city) => setDraft((d) => ({ ...d, city }))} />
           <input className="input" placeholder="Taxa (R$)" aria-label="Taxa (R$)" inputMode="decimal" value={draft.fee} onChange={(e) => setDraft({ ...draft, fee: e.target.value })} />
           <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Adicionar'}</button>
         </form>
@@ -114,7 +115,7 @@ export function ZonesEditor({ canEdit }: { canEdit: boolean }) {
                 editing?.id === z.id ? (
                   <li key={z.id} className="grid gap-2 py-2 text-sm sm:grid-cols-[1fr_1fr_6rem_auto]">
                     <input className="input" aria-label="Bairro" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-                    <input className="input" aria-label="Cidade/UF" placeholder={storeCity ?? 'Cidade/UF'} value={editing.city} onChange={(e) => setEditing({ ...editing, city: e.target.value })} />
+                    <CityField label="Cidade/UF" placeholder={storeCity ?? 'Cidade/UF'} near={storeCity} value={editing.city} onChange={(city) => setEditing((z) => z && { ...z, city })} />
                     <input className="input" aria-label="Taxa (R$)" inputMode="decimal" value={editing.fee} onChange={(e) => setEditing({ ...editing, fee: e.target.value })} />
                     <div className="flex items-center gap-2">
                       <button type="button" className="btn-primary" disabled={saving} onClick={() => void saveEdit()}>{saving ? 'Salvando...' : 'Salvar'}</button>

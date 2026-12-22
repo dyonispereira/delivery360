@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bpsLabel, commercialStatus, formatBRL, paymentProviderLabel, type PaymentProviderChoice } from '@delivery360/shared';
+import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { ContractActions } from './contrato-presencial';
@@ -234,7 +235,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
                     <input className="input" placeholder="Nome do contato" value={newLead.contactName} onChange={(e) => setNewLead({ ...newLead, contactName: e.target.value })} />
                     <input className="input" inputMode="tel" placeholder="WhatsApp (DDD + número)" value={newLead.phone} onChange={(e) => { setNewLead({ ...newLead, phone: e.target.value }); setConfirmNew(false); }} />
                     <input className="input" type="email" placeholder="E-mail (opcional)" value={newLead.email} onChange={(e) => setNewLead({ ...newLead, email: e.target.value })} />
-                    <input className="input" placeholder="Cidade" value={newLead.city} onChange={(e) => setNewLead({ ...newLead, city: e.target.value })} />
+                    <CityField label="Cidade" placeholder="Cidade" value={newLead.city} onChange={(city) => setNewLead((l) => ({ ...l, city }))} />
                   </div>
                   {matches && matches.length > 0 && (
                     <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
