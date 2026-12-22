@@ -23,6 +23,7 @@ export const PLAN_PITCH_DEFAULTS: Record<string, SalesPitch> = {
       'Mais margem por pedido: o que seria comissão de app fica no seu caixa.',
       'Cliente fiel pedindo direto com você, com cupom e programa de fidelidade.',
       'Menos erro de anotação: o pedido chega escrito, pago e organizado.',
+      'Comissão só no que é pago online: pagou na entrega, em dinheiro ou maquininha, não tem comissão.',
       'Seu cardápio aberto 24 horas no link da bio, no WhatsApp e no QR Code da mesa.',
     ],
     hook: 'Quanto do seu faturamento hoje vai embora em comissão de aplicativo?',
@@ -33,6 +34,7 @@ export const PLAN_PITCH_DEFAULTS: Record<string, SalesPitch> = {
     results: [
       'Atendimento mais rápido no balcão, no salão e no delivery.',
       'Caixa que fecha certo, com cada venda registrada e a origem do pedido.',
+      'Balcão, salão, totem, dinheiro e maquininha sem comissão: ali você paga só a mensalidade.',
       'Menos papel e menos retrabalho: um sistema em vez de vários.',
       'Entregas organizadas por lote, com o motoboy acompanhando pelo app.',
     ],
@@ -91,11 +93,11 @@ export const MODULE_PITCH_DEFAULTS: Record<ModuleCode, SalesPitch> = {
   },
   pdv: {
     pitch: 'Caixa do balcão com cupom não fiscal ou NFC-e, vários pagamentos e totem de autoatendimento.',
-    results: ['Fila andando mais rápido.', 'Caixa fechando certo no fim do dia.'],
+    results: ['Fila andando mais rápido.', 'Caixa fechando certo no fim do dia.', 'Venda do balcão e do totem sem comissão.'],
   },
   salao: {
     pitch: 'Mesas e comandas no celular do garçom, pedido direto na cozinha e conta dividida sem confusão.',
-    results: ['Mesa girando mais rápido.', 'Menos erro entre o salão e a cozinha.'],
+    results: ['Mesa girando mais rápido.', 'Menos erro entre o salão e a cozinha.', 'Venda do salão sem comissão.'],
   },
   entregas: {
     pitch: 'Lotes de entrega, app do entregador e acompanhamento de cada pedido até a porta do cliente.',

@@ -48,7 +48,7 @@ describe('Diagnóstico de lucro (e2e)', () => {
 
   it('calcula e gera o PDF', async () => {
     const d = (await http().post('/sales/diagnostico/calcular').set('Authorization', `Bearer ${seller}`).send({ restaurant: 'Lanche do Zé', totals }).expect(200)).body;
-    expect(d).toMatchObject({ ifoodMonthCents: 301_000, extraMonthCents: 62_396 });
+    expect(d).toMatchObject({ ifoodMonthCents: 301_000, extraMonthCents: 67_306 });
     const pdf = await http().post('/sales/diagnostico/pdf').set('Authorization', `Bearer ${seller}`)
       .send({ restaurant: 'Lanche do Zé', totals, migrateBps: 4000 }).buffer(true).parse((res, cb) => {
         const chunks: Buffer[] = [];

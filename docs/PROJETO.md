@@ -23,19 +23,19 @@ Cada restaurante é um *tenant* isolado. O painel admin da Restora360 liga ou de
 `cardapio`, `pdv`, `salao`, `entregas`, `gestao`, `trafego` e os serviços da equipe `redes` e `consultoria`
 (sem tela no sistema). Lista em `MODULE_CODES` (`packages/shared/src/modules.ts`).
 
-### Planos e módulos (PR #65, preços propostos ao Dyonis em 30/11/2026)
+### Planos e módulos (PR #65, preços de 30/11/2026; Cardápio Digital a R$ 99,90 desde 22/12/2026)
 - Cadastro em `/admin/planos` (só super admin): mensalidade, implantação, comissão do plano (vazio = padrão da rede),
   módulos, destaque e "à venda"; preço avulso de cada módulo na mesma tela. Seed só preenche plano/módulo novo.
-- Planos: Cardápio Digital R$ 149 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba ·
+- Planos: Cardápio Digital R$ 99,90 · Essencial R$ 289 · Gestão 360 R$ 489 (destaque) · Crescimento R$ 1.490 + verba ·
   Marketing 360 R$ 2.990 + verba · Resultado 360 R$ 4.290 + verba (consultoria mensal).
-- Avulsos: Cardápio 149 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
+- Avulsos: Cardápio 99,90 · PDV/NFC-e/totem 79 · Salão 69 · Entregas 59 · Gestão 249 · Tráfego 1.190 + verba ·
   Redes sociais 1.490 · Consultoria 1.490.
 - Regra do preço (`packagePrice` em `@delivery360/shared`): plano + módulos ligados fora do plano.
 - Comissão: taxa própria do restaurante → taxa do plano → padrão da rede.
 - Cobrança: a fatura mensal da GestorPec soma mensalidade + comissão das vendas online em que o split não saiu (a partir de
   `Tenant.billingStartsAt`, ou cadastro + 7 dias grátis; proporcional no 1º mês). No financeiro do restaurante:
   comissão em 2.6 e mensalidade em 8.2 Sistemas e softwares. Implantação (`setupCents`) é cobrada pelo portal de vendas.
-- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 149"; os demais são sob consulta.
+- Catálogo público para o portal de vendas: `GET /public/catalog` (planos e módulos à venda, preço e economia). O site mostra só "a partir de R$ 99,90"; os demais são sob consulta.
 
 Referências de mercado:
 - Anota AI: R$ 250 a 390.
@@ -450,6 +450,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #178 | Várias lojas num painel: o dono ou gerente de 2+ lojas vê hoje, mês, ticket, parte de cada loja e comparação com o mesmo período do mês passado, e troca de loja com um clique (Minhas lojas) |
 | #179 | Patrocínio dos banners da rede por empresas de outros ramos (nunca alimentício; só o admin vende): "Oferecimento" na loja, vistas e toques por loja e relatório pronto para o WhatsApp do patrocinador |
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
+| #184 | Preço de entrada: Cardápio Digital de R$ 149 para R$ 99,90 (plano e avulso). "Comissão só no que é pago online" com a taxa no site, no portal de vendas, na proposta do cliente e no contrato |
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 

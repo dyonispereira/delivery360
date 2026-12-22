@@ -11,12 +11,12 @@ describe('Diagnóstico de lucro (regra)', () => {
     expect(d.ticketCents).toBe(5000);
     expect(d.ifoodMonthCents).toBe(301_000);
     expect(d.ifoodShareBps).toBe(2007);
-    // 30% dos custos variáveis (288.000) = 86.400; Restora360 = 149 + 2,89% de 70% de 450.000 = 14.900 + 9.104.
+    // 30% dos custos variáveis (288.000) = 86.400; Restora360 = 99,90 + 2,89% de 70% de 450.000 = 9.990 + 9.104.
     expect(d.migratedOrders).toBe(90);
     expect(d.ifoodSavedCents).toBe(86_400);
-    expect(d.restoraCents).toBe(24_004);
-    expect(d.extraMonthCents).toBe(62_396);
-    expect(d.extraYearCents).toBe(62_396 * 12);
+    expect(d.restoraCents).toBe(19_094);
+    expect(d.extraMonthCents).toBe(67_306);
+    expect(d.extraYearCents).toBe(67_306 * 12);
     expect(d.findings.join(' ')).toContain('Promoções pagas pela loja');
   });
 

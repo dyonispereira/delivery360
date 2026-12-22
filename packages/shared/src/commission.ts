@@ -23,6 +23,30 @@ export function commissionCents(totalCents: number, rate: CommissionRate): numbe
   return Math.min(raw, Math.floor(totalCents * COMMISSION_CAP_SHARE));
 }
 
+/** Taxa que vale para um plano: a do plano, se tiver; senão a padrão da rede (mesma ordem do CommissionService). */
+export function planCommissionRate(
+  plan: { commissionBps?: number | null; commissionFixedCents?: number | null } | null | undefined,
+  defaultRate: CommissionRate,
+): CommissionRate {
+  if (plan && (plan.commissionBps != null || plan.commissionFixedCents != null)) {
+    return { bps: plan.commissionBps ?? 0, fixedCents: plan.commissionFixedCents ?? 0 };
+  }
+  return { bps: defaultRate.bps, fixedCents: defaultRate.fixedCents };
+}
+
+/** O que não paga comissão (decisão de 21/12/2026). Mesmo texto no portal de vendas e na proposta do cliente. */
+export const COMMISSION_FREE_SALES = 'Balcão, salão, totem, dinheiro e maquininha não pagam comissão.';
+
+/** Frase da comissão para o cliente: diz a taxa e onde ela vale. */
+export function commissionPitch(rate: CommissionRate): { title: string; text: string } {
+  const label = commissionLabel(rate);
+  if (label === 'sem comissão') return { title: 'Sem comissão por venda', text: 'A Restora360 cobra só a mensalidade.' };
+  return {
+    title: 'Comissão só no que é pago online',
+    text: `${label} por venda paga no site (Pix ou cartão). ${COMMISSION_FREE_SALES}`,
+  };
+}
+
 /** "2,5% + R$ 0,50", "2%", "R$ 0,99" ou "sem comissão". */
 export function commissionLabel(rate: CommissionRate): string {
   const pct = rate.bps > 0 ? `${(rate.bps / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : '';

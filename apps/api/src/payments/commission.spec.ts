@@ -1,4 +1,4 @@
-import { commissionCents, commissionLabel } from '@delivery360/shared';
+import { commissionCents, commissionLabel, commissionPitch, planCommissionRate } from '@delivery360/shared';
 import { AsaasClient, type FetchLike } from './asaas.client';
 import { AsaasGateway } from './payment-gateway';
 import { platformWalletId } from './commission.service';
@@ -18,6 +18,22 @@ describe('comissão da Restora360', () => {
     expect(commissionLabel({ bps: 250, fixedCents: 50 })).toBe('2,5% + R$ 0,50');
     expect(commissionLabel({ bps: 200, fixedCents: 0 })).toBe('2%');
     expect(commissionLabel({ bps: 0, fixedCents: 0 })).toBe('sem comissão');
+  });
+
+  it('taxa do plano vence a padrão; plano sem taxa usa a padrão', () => {
+    const def = { bps: 289, fixedCents: 0 };
+    expect(planCommissionRate(null, def)).toEqual(def);
+    expect(planCommissionRate({ commissionBps: null, commissionFixedCents: null }, def)).toEqual(def);
+    expect(planCommissionRate({ commissionBps: 0, commissionFixedCents: null }, def)).toEqual({ bps: 0, fixedCents: 0 });
+    expect(planCommissionRate({ commissionBps: null, commissionFixedCents: 50 }, def)).toEqual({ bps: 0, fixedCents: 50 });
+  });
+
+  it('argumento de venda diz a taxa e que só o pago online paga', () => {
+    const p = commissionPitch({ bps: 289, fixedCents: 0 });
+    expect(p.title).toBe('Comissão só no que é pago online');
+    expect(p.text).toContain('2,89% por venda paga no site');
+    expect(p.text).toContain('maquininha não pagam comissão');
+    expect(commissionPitch({ bps: 0, fixedCents: 0 }).title).toBe('Sem comissão por venda');
   });
 
   it('carteira por ambiente, só da variável de ambiente', () => {

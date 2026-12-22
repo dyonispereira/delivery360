@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { annualQuote, BRAND_NAME, formatBRL, isModuleCode, phoneKey, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, resolvePitch } from '@delivery360/shared';
+import { annualQuote, BRAND_NAME, formatBRL, isModuleCode, phoneKey, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, planCommissionRate, resolvePitch } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import type { AuthUser } from '../access/access.types';
@@ -110,16 +110,25 @@ export class VendasService implements OnModuleInit {
     return this.settings();
   }
 
+  /** Comissão padrão da rede (só nas vendas pagas online). */
+  private async defaultCommission() {
+    const s = await this.prisma.platformSettings.findUnique({ where: { id: 'default' }, select: { commissionBps: true, commissionFixedCents: true } });
+    return { bps: s?.commissionBps ?? 0, fixedCents: s?.commissionFixedCents ?? 0 };
+  }
+
   /** Planos e módulos à venda, com preço (do cadastro de planos). */
   async catalog() {
-    const [plans, modules] = await Promise.all([
+    const [plans, modules, defaultCommission] = await Promise.all([
       this.prisma.plan.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }], include: { modules: { select: { moduleCode: true } } } }),
       this.prisma.module.findMany({ orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+      this.defaultCommission(),
     ]);
     return {
+      defaultCommission,
       plans: plans.map((p) => ({
         id: p.id, name: p.name, description: p.description, monthlyCents: p.monthlyCents, setupCents: p.setupCents,
         highlight: p.highlight, active: p.active, modules: p.modules.map((m) => m.moduleCode),
+        commission: planCommissionRate(p, defaultCommission),
         pitch: resolvePitch(p, PLAN_PITCH_DEFAULTS[p.name]),
       })),
       modules: modules.map((m) => ({
@@ -600,7 +609,12 @@ export class VendasService implements OnModuleInit {
   async publicView(token: string) {
     const p = await this.byToken(token);
     const charge = p.charges[0] ?? null;
+    const [plan, defaultCommission] = await Promise.all([
+      p.planId ? this.prisma.plan.findUnique({ where: { id: p.planId }, select: { commissionBps: true, commissionFixedCents: true } }) : null,
+      this.defaultCommission(),
+    ]);
     return {
+      commission: planCommissionRate(plan, defaultCommission),
       brand: BRAND_NAME,
       restaurantName: p.lead.restaurantName,
       seller: p.seller.name,
