@@ -447,10 +447,10 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #175 | Gerente de lucro: o dono pergunta o lucro no painel ou pelo WhatsApp da loja (celulares autorizados); respostas prontas sem IA e pergunta livre com IA barata (Haiku) e limite por loja/dia |
 | #176 | Portal de vendas: diagnóstico de lucro grátis com a planilha do iFood do restaurante (quanto o iFood leva e quanto sobra com parte dos pedidos no canal próprio) e PDF para o dono |
 | #177 | Robô de pedidos no WhatsApp da loja (liga no Cardápio > Loja): cardápio, horário, entrega, pagamento, sugestão do prato de maior margem com link que abre o prato, IA barata com limite e pausa quando a equipe responde |
+| #186 | Minhas lojas: abas Comparar (origem, cancelados, pico, mais vendidos), Resultado (DRE somada), Estoque e Clientes de todas as lojas, e Copiar cardápio (produtos e preços da loja modelo para as outras, com prévia) |
 | #178 | Várias lojas num painel: o dono ou gerente de 2+ lojas vê hoje, mês, ticket, parte de cada loja e comparação com o mesmo período do mês passado, e troca de loja com um clique (Minhas lojas) |
 | #179 | Patrocínio dos banners da rede por empresas de outros ramos (nunca alimentício; só o admin vende): "Oferecimento" na loja, vistas e toques por loja e relatório pronto para o WhatsApp do patrocinador |
 | #180 | Site: case do Lobão Burger (piloto em Várzea Grande-MT), página e PDF; depoimento e números entram por `window.CASE` quando houver 30 dias de movimento |
-| #186 | Minhas lojas: abas Comparar (origem, cancelados, pico, mais vendidos), Resultado (DRE somada), Estoque e Clientes de todas as lojas, e Copiar cardápio (produtos e preços da loja modelo para as outras, com prévia) |
 | #187 | Robô de pedidos fecha o pedido dentro da conversa do WhatsApp: entende os itens, pergunta tamanho, endereço e nome, mostra o total com a entrega e manda o Pix copia e cola (chave própria em Cardápio > Loja online, desligada por padrão) |
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 
