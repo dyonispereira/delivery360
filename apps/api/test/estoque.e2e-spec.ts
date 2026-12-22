@@ -461,4 +461,19 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     expect(rel.body.totals).toEqual({ PERDA: cost, USO_CONSUMO: uso.body.totalCents });
     expect(rel.body.rows[0]).toMatchObject({ kind: 'USO_CONSUMO', reasonLabel: 'Refeição da equipe', userName: 'Dono' });
   });
+
+  it('cancelar compra com o mesmo item em duas linhas confere a soma', async () => {
+    const line = { name: 'Queijo repetido', unit: 'KG', qty: 5, totalCents: 10000 };
+    const buy = await owner().post('/estoque/compras').send({ date: '2026-12-20', accountCode: '3.1', paid: false, items: [line, line] });
+    const q = await item('Queijo repetido');
+    expect(q.qtyMilli).toBe(10000);
+    await owner().post(`/estoque/itens/${q.id}/contagem`).send({ countedQty: 6, kind: 'AJUSTE' }).expect(201);
+    const no = await owner().delete(`/estoque/compras/${buy.body.id}`);
+    expect(no.status).toBeGreaterThanOrEqual(400);
+    expect(no.body.message).toContain('Queijo repetido');
+    expect((await item('Queijo repetido')).qtyMilli).toBe(6000);
+    await owner().post(`/estoque/itens/${q.id}/contagem`).send({ countedQty: 10, kind: 'AJUSTE' }).expect(201);
+    expect((await owner().delete(`/estoque/compras/${buy.body.id}`)).status).toBe(200);
+    expect((await item('Queijo repetido')).qtyMilli).toBe(0);
+  });
 });
