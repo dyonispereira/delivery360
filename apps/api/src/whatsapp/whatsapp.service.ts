@@ -94,7 +94,8 @@ export class WhatsappService implements OnModuleInit, OnModuleDestroy {
       }
       const current = await this.prisma.whatsappAccount.findUnique({ where: { tenantId: target.tenantId } });
       if (current?.instanceName === from.instanceName) continue;
-      const data = { instanceName: from.instanceName, status: from.status, phone: from.phone, connectedAt: from.connectedAt ?? new Date() };
+      // createdAt de agora: a loja que usa fica sempre mais nova que a dona, mesmo se a variável for retirada depois.
+      const data = { instanceName: from.instanceName, status: from.status, phone: from.phone, connectedAt: from.connectedAt ?? new Date(), createdAt: new Date() };
       await this.prisma.$transaction([
         this.prisma.orderStatusHistory.updateMany({ where: { notifiedAt: null, order: { tenantId: target.tenantId } }, data: { notifiedAt: new Date() } }),
         current

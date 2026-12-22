@@ -106,4 +106,12 @@ describe('WhatsApp', () => {
     expect(fetchImpl.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('erro do servidor de WhatsApp mostra o motivo real, sem "[object Object]"', async () => {
+    const reply = (status: number, json: unknown) => new EvolutionProvider('https://wa.test', 'chave', async () => ({ ok: false, status, text: async () => JSON.stringify(json) }));
+    const send = (p: EvolutionProvider) => p.sendText('d360-a', '5565999990000', 'oi');
+    await expect(send(reply(400, { response: { message: [{ jid: '5565999990000@s.whatsapp.net', exists: false, number: '5565999990000' }] } })))
+      .rejects.toThrow('Servidor de WhatsApp: este número não tem WhatsApp.');
+    await expect(send(reply(400, { response: { message: ['texto', { code: 7 }] } }))).rejects.toThrow('Servidor de WhatsApp: texto {"code":7}');
+    await expect(send(reply(500, {}))).rejects.toThrow('Servidor de WhatsApp: 500');
+  });
 });
