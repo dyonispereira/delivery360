@@ -51,12 +51,17 @@ const REASONS: Record<string, string> = {
 
 /** Texto do caixa para a situação da cobrança. */
 export function pointMessage(status: string, detail: string | null): string {
-  if (status === 'PAID') return 'Pagamento aprovado.';
+  if (status === 'PAID') return detail === 'partial_refund' ? 'Pagamento aprovado, com parte já estornada na maquininha.' : 'Pagamento aprovado.';
   if (status === 'REFUNDED') return 'Valor devolvido ao cliente.';
   if (status === 'REFUNDING') return 'Devolução em andamento.';
+  if (detail === 'not_sent') return 'A cobrança não chegou à maquininha. Pode tentar de novo.';
   if (status === 'FAILED') return `${REASONS[detail ?? ''] ?? 'Pagamento recusado.'} Tente de novo ou use outro cartão.`;
   if (status === 'CANCELLED') return detail === 'expired' ? 'O tempo na maquininha acabou sem pagamento.' : 'Cobrança cancelada.';
   if (detail === 'action_required' || detail === 'check_on_terminal') return 'Confira a tela da maquininha: ela pede uma confirmação.';
+  if (detail === 'verifying') return 'Verificando se a cobrança chegou à maquininha. Não cobre de novo ainda.';
+  if (detail === 'stone_list') return 'Na lista da maquininha. Abra este pedido nela e peça o cartão ao cliente.';
+  if (detail === 'stone_direct') return 'Na tela da maquininha. Peça para o cliente aproximar, inserir ou passar o cartão.';
+  if (detail === 'stone_partial') return 'Entrou uma parte. Passe o restante na maquininha ou encerre com o que já foi pago.';
   if (detail === 'at_terminal') return 'Na tela da maquininha. Peça para o cliente aproximar, inserir ou passar o cartão.';
   return 'Enviando para a maquininha...';
 }

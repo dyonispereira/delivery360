@@ -402,8 +402,8 @@ export class PdvService {
       take: 200,
       include: { counterPayments: true, fiscalDocuments: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
-    const machine = await this.prisma.pointCharge.groupBy({ by: ['orderId'], where: { tenantId, status: 'PAID', orderId: { in: orders.map((o) => o.id) } }, _sum: { amountCents: true } });
-    const machineCents = new Map(machine.map((m) => [m.orderId, m._sum.amountCents ?? 0]));
+    const machine = await this.prisma.pointCharge.groupBy({ by: ['orderId', 'provider'], where: { tenantId, status: 'PAID', orderId: { in: orders.map((o) => o.id) } }, _sum: { amountCents: true } });
+    const centsBy = (orderId: string, stone: boolean) => machine.filter((m) => m.orderId === orderId && (m.provider === 'stone') === stone).reduce((s, m) => s + (m._sum.amountCents ?? 0), 0);
     return orders.map((o) => ({
       id: o.id,
       number: o.number,
@@ -414,7 +414,8 @@ export class PdvService {
       payments: o.counterPayments.map((p) => `${pdvPayLabel(p.method, p.cardKind)}${p.label ? ` (${p.label})` : ''}`).join(' + '),
       receipt: o.fiscalDocuments[0] && o.fiscalDocuments[0].status !== 'REJECTED' ? 'NFCE' : 'NAO_FISCAL',
       fiscalStatus: o.fiscalDocuments[0]?.status ?? null,
-      machineCents: machineCents.get(o.id) ?? 0,
+      machineCents: centsBy(o.id, false),
+      stoneCents: centsBy(o.id, true),
     }));
   }
 

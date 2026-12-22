@@ -7,12 +7,24 @@ import { AuditService } from '../core/audit.service';
 import { PaymentAccountsService } from '../payments/payment-accounts.service';
 import { MercadoPagoError, type MpOrder } from '../payments/mercadopago.client';
 import { canMovePoint, POINT_EXPIRATION, pointMessage, readPointOrder, UF_NAMES } from '../payments/point-rules';
+import { stoneTicket } from '../payments/stone-rules';
+import { PdvStoneService } from './pdv-stone.service';
 import { SharedLocationService } from './shared-location.service';
 import type { PointChargeDto, PointRegisterDto } from './cardapio.dto';
 
 export interface PointChargeView {
   id: string;
+  provider: string;
   amountCents: number;
+  /** Stone: já recebido de um pagamento em partes. */
+  receivedCents: number;
+  /** Stone: nome do pedido na lista da máquina. */
+  ticket: string | null;
+  /** Stone: outras passadas de cartão do mesmo pedido, ainda sem venda. */
+  extra: { id: string; amountCents: number; kind: string }[];
+  /** O que falta conferir quando a cobrança já tem venda. */
+  alert: PointAlert | null;
+  saleNumber: number | null;
   kind: string;
   status: string;
   message: string;
@@ -22,10 +34,15 @@ export interface PointChargeView {
   createdAt: string;
 }
 
+/** Venda cancelada com cartão por estornar na Stone; ou estornado (todo ou em parte) na máquina com a venda valendo. */
+export type PointAlert = 'REFUND_ON_MACHINE' | 'REFUNDED_SALE_OPEN' | 'PARTIAL_REFUND';
+
 /** Só consulta o Mercado Pago de novo depois deste intervalo (o aviso costuma chegar antes). */
 const RECHECK_MS = 4_000;
 /** Cobrança sem venda aparece no caixa por este tempo. */
 const LOOSE_HOURS = 24;
+/** Pendência de estorno na Stone fica à vista por mais tempo. */
+const ALERT_DAYS = 7;
 const NOT_CONNECTED = 'Conecte a conta Mercado Pago da loja em Loja online (Conta de pagamento) para usar a maquininha.';
 const nodash = (id: string) => id.replace(/-/g, '');
 /** "NEWLAND_N950__N950NCB123" → modelo e número de série. */
@@ -47,6 +64,7 @@ export class PdvPointService {
     private readonly payments: PaymentAccountsService,
     private readonly audit: AuditService,
     private readonly locations: SharedLocationService,
+    private readonly stone: PdvStoneService,
   ) {}
 
   private async account(tenantId: string) {
@@ -74,9 +92,10 @@ export class PdvPointService {
 
   /** Maquininhas prontas para cobrar (o PDV usa para mostrar o botão). */
   async ready(tenantId: string) {
-    const a = await this.payments.mercadoPagoClient(tenantId);
-    if (!a) return [];
-    return this.prisma.pointTerminal.findMany({ where: { tenantId, accountId: a.accountId, terminalId: { not: null } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
+    const [a, stone] = await Promise.all([this.payments.mercadoPagoClient(tenantId), this.stone.ready(tenantId)]);
+    if (!a) return stone;
+    const point = await this.prisma.pointTerminal.findMany({ where: { tenantId, accountId: a.accountId, terminalId: { not: null } }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true, provider: true } });
+    return [...point, ...stone];
   }
 
   async settings(tenantId: string) {
@@ -185,11 +204,26 @@ export class PdvPointService {
 
   // ---------- Cobrança ----------
 
-  async create(tenantId: string, userId: string, dto: PointChargeDto) {
+  async create(tenantId: string, userId: string, dto: PointChargeDto): Promise<PointChargeView> {
+    // A mesma tentativa mandada de novo: devolve a cobrança que já existe.
+    const again = () => (dto.requestKey ? this.prisma.pointCharge.findFirst({ where: { tenantId, requestKey: dto.requestKey } }) : null);
+    const existing = await again();
+    if (existing) return this.view(tenantId, existing.id);
+    const stoneMachine = await this.prisma.pointTerminal.findFirst({ where: { id: dto.machineId, tenantId, provider: 'stone' } });
+    try {
+      return await this.view(tenantId, stoneMachine ? await this.stone.create(tenantId, userId, stoneMachine, dto) : await this.createPoint(tenantId, userId, dto));
+    } catch (e) {
+      const same = e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' ? await again() : null;
+      if (!same) throw e;
+      return this.view(tenantId, same.id);
+    }
+  }
+
+  private async createPoint(tenantId: string, userId: string, dto: PointChargeDto) {
     const { client, accountId } = await this.account(tenantId);
     const machine = await this.prisma.pointTerminal.findFirst({ where: { id: dto.machineId, tenantId, accountId, terminalId: { not: null } } });
     if (!machine) throw new NotFoundException('Maquininha não encontrada. Confira nas configurações do PDV.');
-    const row = await this.prisma.pointCharge.create({ data: { tenantId, terminalId: machine.id, amountCents: dto.amountCents, kind: dto.kind, detail: 'created', createdById: userId } });
+    const row = await this.prisma.pointCharge.create({ data: { tenantId, terminalId: machine.id, amountCents: dto.amountCents, kind: dto.kind, detail: 'created', createdById: userId, requestKey: dto.requestKey ?? null } });
     const send = () =>
       client.createOrder(
         {
@@ -213,7 +247,7 @@ export class PdvPointService {
     }
     await this.apply(row.id, order);
     await this.audit.log({ tenantId, userId, action: 'pdv.point', entity: 'point_charge', entityId: row.id, after: { amountCents: dto.amountCents, kind: dto.kind } });
-    return this.view(tenantId, row.id);
+    return row.id;
   }
 
   async status(tenantId: string, id: string) {
@@ -221,17 +255,54 @@ export class PdvPointService {
     return this.view(tenantId, id);
   }
 
+  /** Confere agora, mesmo já paga (estorno feito na máquina). */
+  async recheck(tenantId: string, id: string) {
+    const row = await this.find(tenantId, id);
+    if (row.provider === 'stone') await this.stone.refresh(row, true);
+    else await this.refresh(row, true);
+    return this.view(tenantId, id);
+  }
+
   /** Cobranças das últimas horas sem venda: na máquina agora ou já pagas (a tela fechou antes de finalizar). */
   async open(tenantId: string) {
-    const where = { tenantId, orderId: null, status: { in: ['PENDING', 'PAID', 'REFUNDING'] }, createdAt: { gte: new Date(Date.now() - LOOSE_HOURS * 3_600_000) } };
-    for (const r of await this.prisma.pointCharge.findMany({ where: { ...where, status: 'PENDING' }, take: 10 })) await this.refresh(r, true);
+    // O pedido na Stone não vence: continua à vista enquanto estiver na máquina.
+    const where: Prisma.PointChargeWhereInput = {
+      tenantId,
+      orderId: null,
+      OR: [{ status: { in: ['PENDING', 'PAID', 'REFUNDING'] }, createdAt: { gte: new Date(Date.now() - LOOSE_HOURS * 3_600_000) } }, { status: 'PENDING', provider: 'stone' }],
+    };
+    for (const r of await this.prisma.pointCharge.findMany({ where: { ...where, status: 'PENDING' }, take: 10 })) await this.refresh(r, r.provider !== 'stone');
+    await this.stone.recheckLate(tenantId);
     const rows = await this.prisma.pointCharge.findMany({ where, orderBy: { createdAt: 'desc' }, take: 20, include: { terminal: { select: { name: true } } } });
-    return rows.map(toView);
+    return [...rows.map((r) => toView(r)), ...(await this.stoneAlerts(tenantId))];
+  }
+
+  /** A Stone só estorna na máquina ou no portal: mostra o que ficou desencontrado entre a venda e o cartão. */
+  private async stoneAlerts(tenantId: string) {
+    const rows = await this.prisma.pointCharge.findMany({
+      where: { tenantId, provider: 'stone', orderId: { not: null }, updatedAt: { gte: new Date(Date.now() - ALERT_DAYS * 86_400_000) }, status: { in: ['PAID', 'REFUNDED'] } },
+      orderBy: { updatedAt: 'desc' },
+      include: { terminal: { select: { name: true } } },
+    });
+    const orders = await this.prisma.order.findMany({ where: { tenantId, id: { in: rows.map((r) => r.orderId!) } }, select: { id: true, number: true, status: true } });
+    const sale = new Map(orders.map((o) => [o.id, o]));
+    return rows.flatMap((r) => {
+      const o = sale.get(r.orderId!);
+      const cancelled = o?.status === 'CANCELLED';
+      const alert: PointAlert | null = r.status === 'PAID' && cancelled ? 'REFUND_ON_MACHINE' : r.status === 'REFUNDED' && o && !cancelled ? 'REFUNDED_SALE_OPEN' : r.status === 'PAID' && r.detail === 'partial_refund' ? 'PARTIAL_REFUND' : null;
+      return alert ? [toView(r, { alert, saleNumber: o?.number ?? null })] : [];
+    });
   }
 
   /** Desistiu: tira a cobrança da máquina. Se ela já está na tela, a confirmação chega em seguida. */
   async cancel(tenantId: string, userId: string, id: string) {
     const row = await this.find(tenantId, id);
+    if (row.provider === 'stone') {
+      if (row.status !== 'PENDING') return this.view(tenantId, id);
+      await this.stone.cancel(tenantId, row);
+      await this.audit.log({ tenantId, userId, action: 'pdv.stone_cancel', entity: 'point_charge', entityId: id });
+      return this.view(tenantId, id);
+    }
     if (row.status !== 'PENDING' || !row.externalId) return this.view(tenantId, id);
     const { client } = await this.account(tenantId);
     try {
@@ -250,13 +321,14 @@ export class PdvPointService {
   async refundLoose(tenantId: string, userId: string, id: string) {
     const row = await this.find(tenantId, id);
     if (row.orderId) throw new ConflictException('Esta cobrança já está numa venda. Cancele a venda para devolver.');
+    if (row.provider === 'stone') throw new ConflictException('A Stone só estorna na própria maquininha ou no portal dela. Estorne lá e toque em Conferir.');
     await this.refund(tenantId, userId, row);
     return this.view(tenantId, id);
   }
 
-  /** Devolve tudo o que a venda recebeu pela maquininha (ao cancelar). O que já foi devolvido não repete. */
+  /** Devolve tudo o que a venda recebeu pela Point (ao cancelar; na Stone o estorno é na máquina). O que já foi devolvido não repete. */
   async refundOrder(tenantId: string, userId: string, orderId: string) {
-    const rows = await this.prisma.pointCharge.findMany({ where: { tenantId, orderId, status: { in: ['PAID', 'REFUNDING'] } } });
+    const rows = await this.prisma.pointCharge.findMany({ where: { tenantId, orderId, provider: 'mercadopago', status: { in: ['PAID', 'REFUNDING'] } } });
     for (const r of rows) await this.refund(tenantId, userId, r);
   }
 
@@ -300,6 +372,7 @@ export class PdvPointService {
 
   /** Confere a cobrança no Mercado Pago, com intervalo mínimo entre consultas. */
   private async refresh(row: PointCharge, force = false) {
+    if (row.provider === 'stone') return this.stone.refresh(row, force);
     if (row.status !== 'PENDING' || !row.externalId || (!force && Date.now() - (this.lastCheck.get(row.id) ?? 0) < RECHECK_MS)) return;
     this.lastCheck.set(row.id, Date.now());
     try {
@@ -336,13 +409,23 @@ export class PdvPointService {
   }
 
   private async view(tenantId: string, id: string) {
-    return toView(await this.prisma.pointCharge.findFirstOrThrow({ where: { id, tenantId }, include: { terminal: { select: { name: true } } } }));
+    const [row, extra] = await Promise.all([
+      this.prisma.pointCharge.findFirstOrThrow({ where: { id, tenantId }, include: { terminal: { select: { name: true } } } }),
+      this.prisma.pointCharge.findMany({ where: { tenantId, parentId: id, orderId: null, status: 'PAID' }, orderBy: { createdAt: 'asc' }, select: { id: true, amountCents: true, kind: true } }),
+    ]);
+    return toView(row, { extra });
   }
 }
 
-const toView = (r: PointCharge & { terminal: { name: string } | null }): PointChargeView => ({
+const toView = (r: PointCharge & { terminal: { name: string } | null }, more: Partial<Pick<PointChargeView, 'extra' | 'alert' | 'saleNumber'>> = {}): PointChargeView => ({
   id: r.id,
+  provider: r.provider,
   amountCents: r.amountCents,
+  receivedCents: r.receivedCents,
+  ticket: r.provider === 'stone' ? stoneTicket(r.parentId ?? r.id) : null,
+  extra: more.extra ?? [],
+  alert: more.alert ?? null,
+  saleNumber: more.saleNumber ?? null,
   kind: r.kind,
   status: r.status,
   message: pointMessage(r.status, r.detail),

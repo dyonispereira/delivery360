@@ -5,6 +5,7 @@ import { PRINTER_PROFILES, printerLabel, printerProfile, printerSummary, type Re
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { PointSettings } from './point-settings';
+import { StoneSettings } from './stone-settings';
 import { printTestPage } from '@/components/receipt';
 
 interface Fiscal {
@@ -47,6 +48,7 @@ export function PdvSettings({ onSaved }: { onSaved: () => void }) {
       <FiscalForm onSaved={onSaved} />
       <div className="space-y-4">
         <PointSettings onChange={onSaved} />
+        <StoneSettings onChange={onSaved} />
         <PrinterForm />
       </div>
     </div>

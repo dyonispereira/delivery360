@@ -88,6 +88,7 @@ model Tenant {
   courierNotices      CourierNotice[]
   pointTerminals      PointTerminal[]
   pointCharges        PointCharge[]
+  stoneAccount        StoneAccount?
   courierSettlements  CourierSettlement[]
   deliveryCalls       DeliveryCall[]
   customers           Customer[]
@@ -3058,10 +3059,13 @@ model PdvPixCharge {
   @@map("pdv_pix_charges")
 }
 
-/// Maquininha Point do Mercado Pago ligada ao caixa. Sem `terminalId` = caixa criado, esperando o dono ler o QR da máquina.
+/// Maquininha ligada ao caixa: Point (Mercado Pago) ou Stone. Na Stone, `terminalId` é o número de série e não há caixa a criar.
+/// Sem `terminalId` = caixa criado, esperando o dono ler o QR da máquina.
 model PointTerminal {
   id         String        @id @default(uuid()) @db.Uuid
   tenantId   String        @map("tenant_id") @db.Uuid
+  /// mercadopago ou stone.
+  provider   String        @default("mercadopago")
   /// Conta do Mercado Pago em que foi criada: trocou a conta da loja, a máquina da conta antiga não vale.
   accountId  String        @map("account_id")
   /// Loja e caixa no Mercado Pago (um caixa por máquina).
@@ -3078,10 +3082,12 @@ model PointTerminal {
   @@map("point_terminals")
 }
 
-/// Cobrança mandada do PDV para a maquininha Point. Venda presencial: sem comissão da Restora360.
+/// Cobrança mandada do PDV para a maquininha (Point ou Stone). Venda presencial: sem comissão da Restora360.
 model PointCharge {
   id           String         @id @default(uuid()) @db.Uuid
   tenantId     String         @map("tenant_id") @db.Uuid
+  /// mercadopago ou stone.
+  provider     String         @default("mercadopago")
   terminalId   String?        @map("terminal_id") @db.Uuid
   amountCents  Int            @map("amount_cents")
   /// DEBIT, CREDIT ou PIX. Depois de pago, é o que o cliente usou de fato na máquina.
@@ -3094,6 +3100,18 @@ model PointCharge {
   externalId   String?        @unique @map("external_id")
   cardBrand    String?        @map("card_brand")
   installments Int?
+  /// Stone: já recebido enquanto o pedido segue aberto na máquina (pagamento em partes).
+  receivedCents Int           @default(0) @map("received_cents")
+  /// Stone: cada passada de cartão é uma cobrança. A primeira fica na linha do pedido; as outras viram linhas filhas.
+  externalChargeId String?    @unique @map("external_charge_id")
+  parentId     String?        @map("parent_id") @db.Uuid
+  /// Para conferir no portal da Stone.
+  nsu          String?
+  authCode     String?        @map("auth_code")
+  /// Stone: quando o pedido saiu da lista da máquina. Vazio com cobrança encerrada = fechar de novo.
+  closedAt     DateTime?      @map("closed_at")
+  /// Chave da tentativa: mandar de novo (resposta perdida, duplo clique) devolve a mesma cobrança.
+  requestKey   String?        @map("request_key")
   paidAt       DateTime?      @map("paid_at")
   /// Venda em que a cobrança foi usada (preenchido ao finalizar).
   orderId      String?        @map("order_id") @db.Uuid
@@ -3103,9 +3121,34 @@ model PointCharge {
   tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   terminal     PointTerminal? @relation(fields: [terminalId], references: [id], onDelete: SetNull)
 
+  @@unique([tenantId, requestKey])
   @@index([tenantId, createdAt])
+  @@index([parentId])
   @@index([orderId])
   @@map("point_charges")
+}
+
+/// Conta Stone da loja (Connect 2.0, API Pagar.me) para a maquininha do PDV. Separada da conta de pagamento online.
+model StoneAccount {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @unique @map("tenant_id") @db.Uuid
+  /// Chave secreta (sk_) cifrada.
+  secretEncrypted  String    @map("secret_encrypted")
+  secretLast4      String    @map("secret_last4")
+  /// Código do estabelecimento na Stone (só para conferência).
+  stoneCode        String?   @map("stone_code")
+  /// DISABLED (padrão), TESTING (em homologação) ou ACTIVE.
+  status           String    @default("DISABLED")
+  /// LIST (o caixa escolhe na lista da máquina) ou DIRECT (abre na tela; precisa estar liberado pela Stone).
+  mode             String    @default("LIST")
+  /// Senha do aviso automático (Basic Auth), cifrada.
+  webhookEncrypted String    @map("webhook_encrypted")
+  lastWebhookAt    DateTime? @map("last_webhook_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@map("stone_accounts")
 }
 
 /// Avisos da loja para os motoboys (aviso, orientação ou incentivo/bônus). Aparecem no app e no link do motoboy.

@@ -4,12 +4,13 @@ import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../acces
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { receiptPdf } from '../fiscal/receipt-pdf';
-import { CancelSaleDto, CashMovementDto, FiadoLimitDto, FiadoPaymentDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PointChargeDto, PointLinkDto, PointRegisterDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
+import { CancelSaleDto, CashMovementDto, FiadoLimitDto, FiadoPaymentDto, CloseCashDto, EmitNfceDto, FiscalSettingsDto, OpenCashDto, PdvPixDto, PdvSaleDto, PointChargeDto, PointLinkDto, PointRegisterDto, StoneMachineDto, StoneSettingsDto, PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto, PhoneSwitchDto, TotemDto, TotemPayDto, UpdateTotemDto } from './cardapio.dto';
 import { PdvPhoneService } from './pdv-phone.service';
 import { FiadoService } from './fiado.service';
 import { PdvService } from './pdv.service';
 import { PdvPixService } from './pdv-pix.service';
 import { PdvPointService } from './pdv-point.service';
+import { PdvStoneService } from './pdv-stone.service';
 import { TotemService } from './totem.service';
 
 const UUID = new ParseUUIDPipe();
@@ -29,6 +30,7 @@ export class PdvController {
     private readonly phone: PdvPhoneService,
     private readonly fiado: FiadoService,
     private readonly point: PdvPointService,
+    private readonly stone: PdvStoneService,
   ) {}
 
   // ---------- Fiado: quem deve, extrato, recebimento e limite ----------
@@ -173,6 +175,48 @@ export class PdvController {
     return this.point.refundLoose(t.tenantId, u.id, id);
   }
 
+  /** Pergunta ao provedor agora (ex.: depois de estornar na própria maquininha Stone). */
+  @Post('maquininha/cobrancas/:id/conferir')
+  recheckCharge(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
+    return this.point.recheck(t.tenantId, id);
+  }
+
+  // ---------- Maquininha Stone (Connect): conta da loja e máquinas. A chave e a senha do aviso são só do dono ----------
+
+  @TenantRoles('OWNER', 'MANAGER')
+  @Get('stone')
+  stoneSettings(@CurrentTenant() t: TenantContext) {
+    return this.stone.settings(t.tenantId, t.role !== 'MANAGER');
+  }
+
+  @TenantRoles('OWNER')
+  @Put('stone')
+  async saveStone(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: StoneSettingsDto) {
+    await this.stone.save(t.tenantId, u.id, dto);
+    return this.stone.settings(t.tenantId, true);
+  }
+
+  @TenantRoles('OWNER')
+  @Post('stone/desconectar')
+  async disconnectStone(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser) {
+    await this.stone.disconnect(t.tenantId, u.id);
+    return this.stone.settings(t.tenantId, true);
+  }
+
+  @TenantRoles('OWNER')
+  @Post('stone/maquininhas')
+  async addStoneMachine(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: StoneMachineDto) {
+    await this.stone.addMachine(t.tenantId, u.id, dto);
+    return this.stone.settings(t.tenantId, true);
+  }
+
+  @TenantRoles('OWNER')
+  @Post('stone/maquininhas/:id/remover')
+  async removeStoneMachine(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string) {
+    await this.stone.removeMachine(t.tenantId, u.id, id);
+    return this.stone.settings(t.tenantId, true);
+  }
+
   // ---------- Totem: cadastro e pedidos esperando pagamento no caixa ----------
 
   @Get('totens')
@@ -211,7 +255,7 @@ export class PdvController {
   async current(@CurrentTenant() t: TenantContext) {
     const [session, fiscal, pixQr, machines] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId), this.pix.available(t.tenantId), this.point.ready(t.tenantId)]);
     // pixQr: a loja tem conta Asaas, então o Pix do balcão sai com QR Code na tela.
-    // machines: maquininhas Point ligadas ao caixa (débito e crédito vão direto para a tela da máquina).
+    // machines: maquininhas (Point ou Stone) ligadas ao caixa (débito e crédito vão direto para a tela da máquina).
     return { session, pixQr, machines, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
   }
 
