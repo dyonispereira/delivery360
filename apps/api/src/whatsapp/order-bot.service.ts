@@ -21,6 +21,7 @@ import {
 import { openState } from '../cardapio/opening-hours';
 import { localDate } from '../gestao/chart';
 import { anthropicAi, type ProfitAi } from '../gestao/profit-assistant.service';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { FreePlanService } from '../comissao/free-plan.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrderBotCheckoutService } from './order-bot-checkout.service';
@@ -51,6 +52,7 @@ export class OrderBotService {
     private readonly prisma: PrismaService,
     private readonly checkout: OrderBotCheckoutService,
     private readonly freePlan: FreePlanService,
+    private readonly billing: CommissionBillingService,
   ) {}
 
   /** Alguém da loja escreveu na conversa: o robô fica quieto nela por um tempo. */
@@ -76,7 +78,7 @@ export class OrderBotService {
       return d === localDate(now, tz) ? 'hoje' : new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long' }).format(new Date(iso));
     };
     const hours = openState(store, now);
-    const open = hours.open && !store.digitalMenuPaused && !(await this.freePlan.isBlocked(tenantId));
+    const open = hours.open && !store.digitalMenuPaused && !(await this.freePlan.isBlocked(tenantId)) && !(await this.billing.isBlocked(tenantId));
     const hoursNote = hours.open && hours.closesAt ? `fecha às ${hhmm(hours.closesAt)}` : !hours.open && hours.opensAt ? `abre ${day(hours.opensAt)} às ${hhmm(hours.opensAt)}` : '';
     return {
       store: store.displayName,

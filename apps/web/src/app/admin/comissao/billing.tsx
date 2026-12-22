@@ -110,7 +110,7 @@ export function MonthlyBilling() {
         </label>
         <div className="flex items-center gap-2 pb-2 text-sm">
           <Toggle checked={settings.blockOnOverdue} onChange={(v) => setSettings({ ...settings, blockOnOverdue: v })} />
-          Pausar a loja online por atraso
+          Bloquear todos os pedidos da loja por atraso
         </div>
         <label className="label">
           depois de (dias)

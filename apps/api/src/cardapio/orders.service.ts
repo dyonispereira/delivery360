@@ -46,6 +46,7 @@ import { closeBatchIfDone } from '../entregas/batch-utils';
 import { randomDeliveryCode } from '../entregas/delivery-code';
 import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 import { backgroundJobsEnabled } from '../config/background-jobs';
+import { SalesLockService } from './sales-lock.service';
 
 /** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
 const ADDRESS_TOLERANCE_METERS = 1000;
@@ -145,6 +146,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly freePlan: FreePlanService,
     private readonly pdvPix: PdvPixService,
     private readonly fiscal: FiscalService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   onModuleInit() {
@@ -186,7 +188,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const tenantId = store.tenantId;
     const now = new Date();
     // Loja com "Parar de vender sem insumo": o que acabou aparece como esgotado.
-    const [categories, zones, ratings, top, coupons, banners, gateway, overLimit] = await Promise.all([
+    const [categories, zones, ratings, top, coupons, banners, gateway, overLimit, overdue] = await Promise.all([
       this.prisma.menuCategory.findMany({
         where: { tenantId, active: true },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -271,8 +273,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       this.campaigns.banners(tenantId, now),
       this.payments.gatewayFor(tenantId),
       this.freePlan.isBlocked(tenantId),
+      this.billing.isBlocked(tenantId),
     ]);
-    const paused = store.digitalMenuPaused || overLimit;
+    const paused = store.digitalMenuPaused || overLimit || overdue;
     const names = new Map(categories.flatMap((c) => c.products.map((p) => [p.id, p.name] as const)));
     const visible = new Set(categories.flatMap((c) => c.products.filter((p) => p.available).map((p) => p.id)));
     return {
@@ -284,7 +287,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         coverUrl: store.coverUrl,
         whatsapp: store.whatsapp,
         isOpen: store.isOpen,
-        /** Fechada pelo botão da Home ou pelo limite do plano grátis: o cliente vê o cardápio, mas não finaliza (nem agenda). */
+        /** Fechada pelo botão da Home pelo limite do plano grátis ou por fatura em atraso: o cliente vê o cardápio, mas não finaliza (nem agenda). */
         digitalMenuPaused: paused,
         /** Fechada pelo horário automático: quando abre (para "abre às 18:00"). */
         opensAt: store.opensAt,
@@ -990,15 +993,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   async createPublicOrder(slug: string, dto: CreateOrderDto, staff?: PhoneStaff) {
     const store = this.forStaff(await this.findPublicStore(slug), staff);
     const tenantId = store.tenantId;
-
-    // Bloqueio por atraso na fatura da Restora360: só se ligado no admin (desligado por padrão).
-    if (!staff && await this.billing.isBlocked(tenantId)) throw new BadRequestException('Esta loja não está recebendo pedidos pelo site no momento. Fale direto com o restaurante.');
     const phone = normalizePhone(dto.customer.phone);
     if (!phone) throw new BadRequestException('Informe um telefone com DDD.');
     // Mesmo pedido mandado de novo (a resposta se perdeu, toque duplo): devolve o que já foi criado, sem outro Pix.
     const requestKey = dto.requestKey ? `${staff ? 'fone' : 'loja'}:${phone}:${dto.requestKey}` : null;
     const repeated = await this.orderByRequestKey(tenantId, requestKey);
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
+    // Fatura da Restora360 em atraso (se o bloqueio está ligado no admin): nem site, nem telefone.
+    await this.salesLock.assertNotOverdue(tenantId, staff ? 'STAFF' : 'CUSTOMER');
     // Depois da repetição: um pedido aceito antes de fechar devolve o mesmo; pedido novo fica recusado.
     this.assertDigitalMenuOpen(store, staff);
     // Plano grátis no limite do mês e sem pagamento: só pedido novo do cardápio digital é recusado.

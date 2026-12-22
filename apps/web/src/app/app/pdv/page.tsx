@@ -107,15 +107,15 @@ export default function PdvPage() {
         <button
           type="button"
           onClick={() => setTab('caixa')}
-          className="w-full rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900 hover:border-amber-300"
+          className="w-full rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-900 hover:border-red-300"
         >
-          <b>Caixa aberto desde {new Date(state.session.openedAt).toLocaleDateString('pt-BR', { timeZone: storeTz() })}.</b> Pode continuar vendendo normalmente. Quando terminar o expediente, feche o caixa para conferir a gaveta.{' '}
+          <b>O caixa aberto é de {new Date(state.session.openedAt).toLocaleDateString('pt-BR', { timeZone: storeTz() })}.</b> As vendas ficam travadas até fechar esse caixa e abrir o de hoje.{' '}
           <span className="underline">Ir para o fechamento</span>
         </button>
       )}
       <ErrorBox message={error} />
 
-      {tab === 'vender' && (state.session ? <SellView state={state} onSold={load} /> : <OpenCash onOpened={load} />)}
+      {tab === 'vender' && (!state.session ? <OpenCash onOpened={load} /> : state.session.stale ? <CashPanel session={state.session} onChange={load} /> : <SellView state={state} onSold={load} />)}
       {tab === 'telefone' && <PhoneOrders nfceAvailable={state.nfce.available} onChange={load} />}
       {tab === 'caixa' && <CashPanel session={state.session} onChange={load} />}
       {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} onChange={load} />}

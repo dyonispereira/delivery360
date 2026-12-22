@@ -1,5 +1,5 @@
 import { localAt, localDay, storeTimezone, timezoneForCity, tzOffsetIso, ufOfCity } from '@delivery360/shared';
-import { isStaleCash } from './pdv.service';
+import { isStaleCash } from './sales-lock.service';
 
 describe('fuso da loja pela cidade', () => {
   it('lê a UF no fim da cidade, em vários formatos', () => {
@@ -38,11 +38,29 @@ describe('fuso da loja pela cidade', () => {
   });
 });
 
-describe('caixa que passou da meia-noite', () => {
-  it('é só aviso, contado no fuso da loja', () => {
-    const opened = new Date('2026-12-17T22:00:00Z'); // 18h em Cuiabá
-    const now = new Date('2026-12-18T03:30:00Z'); // 23:30 em Cuiabá, 00:30 em Brasília
-    expect(isStaleCash(opened, 'America/Cuiaba', now)).toBe(false);
-    expect(isStaleCash(opened, 'America/Sao_Paulo', now)).toBe(true);
+describe('caixa de outro dia (trava a venda)', () => {
+  const tz = 'America/Cuiaba'; // UTC-4
+  const at = (day: number, hhmm: string) => new Date(`2026-12-${day}T${hhmm}:00-04:00`);
+
+  it('o turno que passa da meia-noite segue vendendo até as 6h da loja', () => {
+    expect(isStaleCash(at(17, '18:00'), tz, at(17, '23:59'))).toBe(false);
+    expect(isStaleCash(at(17, '18:00'), tz, at(18, '02:30'))).toBe(false);
+    expect(isStaleCash(at(17, '18:00'), tz, at(18, '05:59'))).toBe(false);
+    expect(isStaleCash(at(17, '18:00'), tz, at(18, '06:00'))).toBe(true);
+  });
+
+  it('caixa aberto hoje cedo não trava às 6h', () => {
+    expect(isStaleCash(at(18, '05:00'), tz, at(18, '08:00'))).toBe(false);
+    expect(isStaleCash(at(18, '00:30'), tz, at(18, '12:00'))).toBe(false);
+  });
+
+  it('esquecido há dois dias trava mesmo de madrugada', () => {
+    expect(isStaleCash(at(16, '18:00'), tz, at(18, '02:00'))).toBe(true);
+  });
+
+  it('conta no fuso da loja', () => {
+    const now = new Date('2026-12-18T09:30:00Z'); // 5h30 em Cuiabá, 6h30 em Brasília
+    expect(isStaleCash(at(17, '18:00'), tz, now)).toBe(false);
+    expect(isStaleCash(at(17, '18:00'), 'America/Sao_Paulo', now)).toBe(true);
   });
 });

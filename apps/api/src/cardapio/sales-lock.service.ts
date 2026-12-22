@@ -1,0 +1,66 @@
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { localDay, storeTimezone } from '@delivery360/shared';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** O dia do caixa vira às 6h da loja: o turno da noite que passa da meia-noite fecha com calma. */
+export const CASH_DAY_STARTS_AT_HOUR = 6;
+
+/** Caixa aberto num dia que já acabou, no fuso da loja. Trava a venda até alguém fechar e abrir o de hoje. */
+export const isStaleCash = (openedAt: Date, tz: string, now = new Date()) =>
+  localDay(openedAt, tz) < localDay(new Date(now.getTime() - CASH_DAY_STARTS_AT_HOUR * 3_600_000), tz);
+
+/** Quem lê o erro: a equipe da loja sabe da fatura; o cliente, não. */
+export type LockAudience = 'STAFF' | 'CUSTOMER';
+
+type Db = Prisma.TransactionClient | PrismaService;
+
+/**
+ * As duas travas de venda (decisão do Talles, 22/12/2026):
+ * - caixa de outro dia: nada entra nele até fechar e abrir o de hoje;
+ * - fatura da Restora360 em atraso (se o bloqueio está ligado no admin): nenhum pedido novo, em canal nenhum, nem dos apps
+ *   (iFood, 99Food, Keeta: o evento fica com erro e o dono reprocessa depois de pagar; o pedido no app não é cancelado por nós).
+ *   Pedido que já existia continua: a cozinha termina, o caixa recebe e a mesa fecha a conta.
+ */
+@Injectable()
+export class SalesLockService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly billing: CommissionBillingService,
+  ) {}
+
+  /** Chame depois de conferir a repetição: o pedido aceito antes do bloqueio devolve o mesmo. */
+  async assertNotOverdue(tenantId: string, audience: LockAudience) {
+    if (!(await this.billing.isBlocked(tenantId))) return;
+    throw new BadRequestException(
+      audience === 'CUSTOMER'
+        ? 'Esta loja não está recebendo pedidos no momento. Fale direto com o restaurante.'
+        : 'Pedidos bloqueados: há fatura da Restora360 em atraso. O dono paga em Faturas e a loja volta a vender.',
+    );
+  }
+
+  /** Recusa se o caixa aberto é de outro dia. Sem caixa aberto, passa (quem precisa de caixa confere à parte). */
+  async assertCashOfToday(db: Db, tenantId: string) {
+    const [session, store] = await Promise.all([
+      db.cashSession.findUnique({ where: { openKey: tenantId }, select: { openedAt: true } }),
+      db.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } }),
+    ]);
+    const tz = storeTimezone(store);
+    if (!session || !isStaleCash(session.openedAt, tz)) return;
+    const day = localDay(session.openedAt, tz).split('-').reverse().join('/');
+    throw new ConflictException(`O caixa aberto é de ${day}. Feche esse caixa (PDV > Caixa) e abra o de hoje para continuar.`);
+  }
+
+  /**
+   * Antes de cobrar o cliente no caixa (Pix na tela ou maquininha): se a venda não vai poder ser gravada, não cobra.
+   * `totemOrderId`: recebendo um pedido do totem que já existia, que a fatura em atraso não trava.
+   */
+  async assertCanCharge(tenantId: string, totemOrderId?: string) {
+    await this.assertCashOfToday(this.prisma, tenantId);
+    const existing = totemOrderId
+      ? await this.prisma.order.count({ where: { id: totemOrderId, tenantId, totemId: { not: null }, status: 'AWAITING_PAYMENT' } })
+      : 0;
+    if (!existing) await this.assertNotOverdue(tenantId, 'STAFF');
+  }
+}

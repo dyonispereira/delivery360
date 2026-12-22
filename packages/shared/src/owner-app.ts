@@ -125,7 +125,7 @@ export function ownerAlerts(f: OwnerAlertFacts): OwnerAlert[] {
     out.push({ key: 'avaliacao', level: 'ATENCAO', title: `${plural(f.lowRatings.length, 'avaliação ruim', 'avaliações ruins')} hoje`, text: `Pedido ${numbers(f.lowRatings)}. Vale chamar o cliente.`, href: '/app/pedidos' });
   }
   if (f.staleCash) {
-    out.push({ key: 'caixa', level: 'ATENCAO', title: 'Caixa aberto desde outro dia', text: 'Feche e confira o dinheiro da gaveta.', href: '/app/pdv' });
+    out.push({ key: 'caixa', level: 'ATENCAO', title: 'Caixa aberto desde outro dia', text: 'As vendas do PDV ficam travadas até fechar esse caixa e abrir o de hoje.', href: '/app/pdv' });
   }
   if (f.cancelled.orders) {
     out.push({ key: 'cancelados', level: 'INFO', title: `${plural(f.cancelled.orders, 'pedido cancelado', 'pedidos cancelados')} hoje`, text: `${formatBRL(f.cancelled.cents)} que deixaram de entrar.`, href: '/app/pedidos' });
