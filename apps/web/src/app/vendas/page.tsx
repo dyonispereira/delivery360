@@ -72,13 +72,13 @@ export default function VendasPage() {
             <button className="btn-ghost" onClick={logout}>Sair</button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-6xl gap-1 px-4" aria-label="Seções">
+        <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4" aria-label="Seções">
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => go({ aba: t.id })}
               aria-current={route.aba === t.id ? 'page' : undefined}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${route.aba === t.id ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'}`}
+              className={`whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${route.aba === t.id ? 'border-zinc-900 text-zinc-900' : 'border-transparent text-zinc-500 hover:text-zinc-800'}`}
             >
               {t.label}
             </button>
