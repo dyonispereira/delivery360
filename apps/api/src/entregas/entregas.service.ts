@@ -135,6 +135,16 @@ export class EntregasService {
       phone = normalizePhone(dto.phone) ?? undefined;
       if (!phone) throw new BadRequestException('Informe o telefone do motoboy com DDD.');
     }
+    if (dto.active === false && before.active) {
+      // O app deixa de abrir para quem é desativado: com entrega na mão, ele não conseguiria confirmar nem receber.
+      const open = await this.prisma.order.findMany({
+        where: { tenantId, status: { notIn: ['COMPLETED', 'CANCELLED'] }, batch: { courierId: id, status: { in: OPEN_BATCH } } },
+        select: { number: true }, orderBy: { number: 'asc' },
+      });
+      if (open.length) {
+        throw new ConflictException(`${before.name} ainda está com ${open.length === 1 ? 'o pedido' : 'os pedidos'} ${open.map((o) => `#${o.number}`).join(', ')}. Conclua a entrega ou passe para outro motoboy antes de desativar.`);
+      }
+    }
     const after = await this.prisma.courier.update({
       where: { id },
       data: { ...dto, name: dto.name?.trim(), phone, plate: dto.plate === undefined ? undefined : normalizePlate(dto.plate) },
