@@ -86,7 +86,7 @@ export class VisitasService {
       where: { id, ...this.scope(actor) },
       include: {
         seller: { select: { id: true, name: true } },
-        lead: { select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, city: true, status: true } },
+        lead: { select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, segment: true, city: true, status: true } },
         proposals: {
           orderBy: { createdAt: 'desc' },
           select: {

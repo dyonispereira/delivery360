@@ -68,7 +68,7 @@ describe('Portal de vendas (e2e)', () => {
   });
 
   it('lead → proposta → assinatura → pagamento → restaurante aguardando implantação', async () => {
-    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Cantina Boa', contactName: 'Rita', phone: '(65) 99999-1234', city: 'Cuiabá', source: 'Indicação' })).body;
+    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Cantina Boa', contactName: 'Rita', phone: '(65) 99999-1234', city: 'Cuiabá', segment: 'cantina ITALIANA', source: 'Indicação' })).body;
     expect(lead.status).toBe('NEW');
     // Outro vendedor não vê.
     expect((await as(otherToken).get(`/sales/leads/${lead.id}`)).status).toBe(404);
@@ -122,7 +122,7 @@ describe('Portal de vendas (e2e)', () => {
 
     const tenants = await prisma.tenant.findMany({ where: { cnpj: customer.cnpj }, include: { modules: true } });
     expect(tenants).toHaveLength(1);
-    expect(tenants[0]).toMatchObject({ status: 'ONBOARDING', planId: plan.id, preferredPaymentProvider: 'mercadopago', name: 'Cantina Boa' });
+    expect(tenants[0]).toMatchObject({ status: 'ONBOARDING', segment: 'Cantina italiana', planId: plan.id, preferredPaymentProvider: 'mercadopago', name: 'Cantina Boa' });
     expect(tenants[0].billingStartsAt!.getTime()).toBeGreaterThan(Date.now() + 27 * 86_400_000);
     expect(tenants[0].modules.map((m: { moduleCode: string }) => m.moduleCode).sort()).toEqual([...new Set([...plan.modules, extra.code])].sort());
     expect((await as(sellerToken).get(`/sales/leads/${lead.id}`)).body).toMatchObject({ status: 'WON', tenant: { status: 'ONBOARDING' } });
@@ -143,6 +143,31 @@ describe('Portal de vendas (e2e)', () => {
     expect(ov.onboarding.map((t: { id: string }) => t.id)).toContain(tenants[0].id);
     expect((await as(adminToken).patch(`/admin/tenants/${tenants[0].id}`).send({ status: 'ACTIVE' })).status).toBe(200);
     expect((await as(login.body.accessToken).get('/cardapio/store').set('x-tenant-id', tenants[0].id)).status).toBe(200);
+  });
+
+  it('ramo: lista na busca, ramo novo fica disponível, nome parecido não duplica e vai para o restaurante', async () => {
+    const list = (await as(sellerToken).get('/sales/segments')).body;
+    expect(list).toEqual(expect.arrayContaining(['Açaiteria', 'Hamburgueria', 'Pizzaria', 'Marmitaria', 'Restaurante', 'Comida japonesa']));
+    // Restaurante sem ramo continua valendo; dá para informar e tirar depois.
+    const created = await as(adminToken).post('/admin/tenants').send({ name: 'Sem Ramo' });
+    expect(created.status).toBe(201);
+    expect(created.body.segment).toBeNull();
+    const url = `/admin/tenants/${created.body.id}`;
+    expect((await as(adminToken).patch(url).send({ segment: 'ACAITERIA' })).body.segment).toBe('Açaiteria');
+    expect((await as(adminToken).patch(url).send({ phone: '65999990000' })).body.segment).toBe('Açaiteria');
+    expect((await as(adminToken).patch(url).send({ segment: '' })).body.segment).toBeNull();
+
+    // Ramo novo, cadastrado pelo vendedor, aparece para todos e não duplica.
+    const lead = (await as(sellerToken).post('/sales/leads').send({ restaurantName: 'Fondue da Serra', contactName: 'Eva', phone: '65988885555', segment: 'Casa de fondue' })).body;
+    expect(lead.segment).toBe('Casa de fondue');
+    expect((await as(otherToken).get('/sales/segments')).body).toContain('Casa de fondue');
+    const store = (await as(adminToken).post('/admin/tenants').send({ name: 'Outro Fondue', segment: 'casa de FONDUE' })).body;
+    expect(store.segment).toBe('Casa de fondue');
+    expect((await as(adminToken).get('/admin/tenants?q=fondue')).body.map((t: { name: string }) => t.name)).toContain('Outro Fondue');
+    // Mudar a etapa sem mandar o ramo não apaga.
+    const put = await as(sellerToken).put(`/sales/leads/${lead.id}`).send({ restaurantName: 'Fondue da Serra', contactName: 'Eva', phone: '65988885555', status: 'CONTACT' });
+    expect(put.body.segment).toBe('Casa de fondue');
+    expect((await as(sellerToken).post('/sales/leads').send({ restaurantName: 'X1', contactName: 'Eva', phone: '65988885556', segment: 'a'.repeat(61) })).status).toBe(400);
   });
 
   it('não fecha com CNPJ que já existe; lead ganho não volta ao funil', async () => {

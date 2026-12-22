@@ -11,6 +11,7 @@ export interface Lead {
   contactName: string;
   phone: string;
   email: string | null;
+  segment: string | null;
   city: string | null;
   source: string | null;
   notes: string | null;
@@ -64,7 +65,7 @@ export interface Proposal {
 }
 
 export interface ProposalDetail extends Proposal {
-  lead: { id: string; restaurantName: string; contactName: string; phone: string; email: string | null; city: string | null; status: LeadStatus };
+  lead: { id: string; restaurantName: string; contactName: string; phone: string; email: string | null; segment: string | null; city: string | null; status: LeadStatus };
 }
 
 export interface LeadDetail extends Lead {

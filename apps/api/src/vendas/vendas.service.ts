@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { annualQuote, BRAND_NAME, contactStart, formatBRL, leadDeadline, isModuleCode, phoneKey, MODULE_PITCH_DEFAULTS, PLAN_PITCH_DEFAULTS, planCommissionRate, resolvePitch, type LeadRules } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
+import { listSegments, resolveSegment } from '../core/segments';
 import type { AuthUser } from '../access/access.types';
 import { AsaasClient, AsaasError, type FetchLike } from '../payments/asaas.client';
 import { CommissionBillingService, platformAsaas } from '../comissao/commission-billing.service';
@@ -194,6 +195,11 @@ export class VendasService implements OnModuleInit {
     return lead;
   }
 
+  /** Ramos para o cadastro (lista padrão + os já cadastrados). */
+  segments() {
+    return listSegments(this.prisma);
+  }
+
   async listLeads(actor: AuthUser, filter: { status?: string; sellerId?: string; q?: string }) {
     const where: Prisma.LeadWhereInput = { ...this.scope(actor) };
     if (filter.status) where.status = filter.status as never;
@@ -240,9 +246,10 @@ export class VendasService implements OnModuleInit {
   }
 
   async createLead(actor: AuthUser, dto: LeadDto) {
+    const data = await this.leadData(dto);
     const lead = await this.prisma.$transaction(async (tx) => {
       await this.portfolio.assertFree(tx, actor, dto.phone);
-      return tx.lead.create({ data: { ...this.leadData(dto), sellerId: actor.id } });
+      return tx.lead.create({ data: { ...data, sellerId: actor.id } });
     });
     await this.audit.log({ userId: actor.id, action: 'sales.lead_create', entity: 'lead', entityId: lead.id, after: lead });
     return lead;
@@ -255,7 +262,7 @@ export class VendasService implements OnModuleInit {
     if (dto.status === 'NEW' && ['CONTACT', 'PROPOSAL'].includes(before.status)) throw new BadRequestException('Lead em andamento não volta para "Novo".');
     const enters = dto.status === 'CONTACT' && before.status !== 'CONTACT';
     const contactSince = enters ? contactStart(before, await this.portfolio.rules()) : before.contactSince;
-    const data = this.leadData(dto);
+    const data = await this.leadData(dto);
     const after = await this.prisma.$transaction(async (tx) => {
       const reopens = before.status === 'LOST' && dto.status !== 'LOST';
       if (reopens || data.phone !== before.phone) await this.portfolio.assertFree(tx, actor, data.phone, id);
@@ -270,9 +277,10 @@ export class VendasService implements OnModuleInit {
     return after;
   }
 
-  private leadData(dto: LeadDto) {
+  private async leadData(dto: LeadDto) {
     return {
       restaurantName: dto.restaurantName.trim(),
+      segment: await resolveSegment(this.prisma, dto.segment),
       contactName: dto.contactName.trim(),
       phone: dto.phone.replace(/\D/g, ''),
       email: dto.email?.trim().toLowerCase() || null,
@@ -363,7 +371,7 @@ export class VendasService implements OnModuleInit {
       const proposal = await this.prisma.$transaction(async (tx) => {
         if (!lead || lead.status === 'LOST') await this.portfolio.assertFree(tx, actor, lead?.phone ?? who.newLead!.phone, lead?.id);
         const target = lead ?? (await tx.lead.create({
-          data: { ...this.leadData(who.newLead!), source: who.newLead!.source?.trim() || (visit ? 'Visita' : null), sellerId: visit?.sellerId ?? actor.id },
+          data: { ...await this.leadData(who.newLead!), source: who.newLead!.source?.trim() || (visit ? 'Visita' : null), sellerId: visit?.sellerId ?? actor.id },
         }));
         if (!lead) await this.audit.log({ userId: actor.id, action: 'sales.lead_create', entity: 'lead', entityId: target.id, after: target }, tx);
         // Proposta nova substitui as abertas do mesmo lead (só vale a última).
@@ -414,7 +422,7 @@ export class VendasService implements OnModuleInit {
     const p = await this.prisma.proposal.findFirst({
       where: { id, ...this.proposalScope(actor) },
       include: {
-        lead: { select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, city: true, status: true } },
+        lead: { select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, segment: true, city: true, status: true } },
         contract: { select: { status: true, signedAt: true, provider: true, emailSentAt: true } },
         charges: { orderBy: { createdAt: 'desc' } },
       },
@@ -458,7 +466,7 @@ export class VendasService implements OnModuleInit {
     if (!or.length) return [];
     return this.prisma.lead.findMany({
       where: { ...this.scope(actor), OR: or },
-      select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, city: true, status: true, seller: { select: { name: true } } },
+      select: { id: true, restaurantName: true, contactName: true, phone: true, email: true, segment: true, city: true, status: true, seller: { select: { name: true } } },
       orderBy: { updatedAt: 'desc' },
       take: 8,
     });
@@ -922,6 +930,7 @@ export class VendasService implements OnModuleInit {
       data: {
         name: p.lead.restaurantName,
         legalName: p.legalName,
+        segment: p.lead.segment,
         cnpj: p.cnpj,
         phone: p.responsiblePhone,
         email: p.responsibleEmail,

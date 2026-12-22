@@ -9,7 +9,7 @@ coleta os dados do cliente, apresenta o contrato e coleta a assinatura presencia
 mas em **"aguardando implantação"** até a equipe configurar e liberar.
 
 ## Fluxo
-1. **Lead** (`/vendas`): restaurante, contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
+1. **Lead** (`/vendas`): restaurante, ramo (busca ao digitar; fora da lista, cadastra um novo), contato, WhatsApp, cidade, origem. Funil: Novo, Em contato, Proposta enviada, Ganho, Perdido.
    O vendedor só vê os próprios leads; o super admin vê todos.
 2. **Proposta**: plano e/ou módulos avulsos. Preços do cadastro (`/admin/planos`), congelados na proposta.
    Módulo que já vem no plano não cobra de novo. Desconto até o limite do admin (o super admin não tem limite).

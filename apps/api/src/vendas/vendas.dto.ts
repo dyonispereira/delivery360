@@ -1,7 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, Equals, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateBy, ValidateNested } from 'class-validator';
 
-import { CONTACT_SITUATION_CODES, type ContactSituation, isValidBrPhone, isValidCnpj, isValidCpf, normalizeCnpj, PAYMENT_PROVIDERS, type PaymentProviderChoice } from '@delivery360/shared';
+import { CONTACT_SITUATION_CODES, type ContactSituation, isValidBrPhone, isValidCnpj, isValidCpf, normalizeCnpj, PAYMENT_PROVIDERS, SEGMENT_MAX, type PaymentProviderChoice } from '@delivery360/shared';
 
 export const LEAD_STATUSES = ['NEW', 'CONTACT', 'PROPOSAL', 'WON', 'LOST'] as const;
 
@@ -22,6 +22,7 @@ export class LeadDto {
   @IsEmail({}, { message: 'E-mail inválido.' })
   email?: string;
 
+  @IsOptional() @IsString() @MaxLength(SEGMENT_MAX) segment?: string;
   @IsOptional() @IsString() @MaxLength(80) city?: string;
   @IsOptional() @IsString() @MaxLength(80) source?: string;
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;

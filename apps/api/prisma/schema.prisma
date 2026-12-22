@@ -39,6 +39,8 @@ model Tenant {
   id                   String              @id @default(uuid()) @db.Uuid
   name                 String
   legalName            String?             @map("legal_name")
+  /// Ramo (pizzaria, marmitaria...). Lista em shared/food-segments.ts; vazio nos cadastros antigos.
+  segment              String?
   cnpj                 String?             @unique
   phone                String?
   email                String?
@@ -2716,6 +2718,8 @@ model Lead {
   id             String       @id @default(uuid()) @db.Uuid
   sellerId       String       @map("seller_id") @db.Uuid
   restaurantName String       @map("restaurant_name")
+  /// Ramo (pizzaria, marmitaria...). Vai para o restaurante quando a venda fecha.
+  segment        String?
   contactName    String       @map("contact_name")
   phone          String
   email          String?

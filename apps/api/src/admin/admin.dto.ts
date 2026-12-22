@@ -20,6 +20,7 @@ import {
   MAX_COMMISSION_BPS,
   MAX_COMMISSION_FIXED_CENTS,
   MODULE_CODES,
+  SEGMENT_MAX,
   TENANT_ROLES,
   type ModuleCode,
   type TenantRole,
@@ -37,6 +38,11 @@ export class CreateTenantDto {
   @IsString()
   @MaxLength(160)
   legalName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEGMENT_MAX)
+  segment?: string;
 
   @IsOptional()
   @Matches(CNPJ_RE, { message: 'CNPJ deve ter 14 números, sem pontuação.' })
@@ -67,6 +73,11 @@ export class UpdateTenantDto {
   @IsString()
   @MaxLength(160)
   legalName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(SEGMENT_MAX)
+  segment?: string;
 
   @IsOptional()
   @Matches(CNPJ_RE, { message: 'CNPJ deve ter 14 números, sem pontuação.' })

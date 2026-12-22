@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { bpsLabel, commercialStatus, formatBRL, paymentProviderLabel, type PaymentProviderChoice } from '@delivery360/shared';
 import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { SegmentField } from '@/components/segment-field';
 import { api, ApiError } from '@/lib/api';
 import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
@@ -18,10 +19,10 @@ const STEPS: { id: Step; label: string }[] = [
   { id: 'pagamento', label: 'Assinatura e pagamento' },
 ];
 
-type LeadLite = Pick<Lead, 'id' | 'restaurantName' | 'contactName' | 'phone' | 'email' | 'city' | 'status'> & { seller?: { name: string } };
+type LeadLite = Pick<Lead, 'id' | 'restaurantName' | 'contactName' | 'phone' | 'email' | 'segment' | 'city' | 'status'> & { seller?: { name: string } };
 interface VisitLite { id: string; restaurantName: string; contactName: string; phone: string; city: string | null; visitedAt: string; leadId: string | null; lead: LeadLite | null }
 
-const emptyNew = { restaurantName: '', contactName: '', phone: '', email: '', city: '' };
+const emptyNew = { restaurantName: '', segment: '', contactName: '', phone: '', email: '', city: '' };
 
 /**
  * Tela inicial do vendedor: escolher plano e módulos → revisar valores → cliente → confirmar → assinatura e cobrança.
@@ -69,7 +70,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
     void api<VisitLite>(`/sales/visits/${route.visita}`).then((v) => {
       setVisit(v);
       if (v.lead) setLead(v.lead);
-      else setNewLead({ restaurantName: v.restaurantName, contactName: v.contactName, phone: v.phone, email: '', city: v.city ?? '' });
+      else setNewLead({ restaurantName: v.restaurantName, segment: '', contactName: v.contactName, phone: v.phone, email: '', city: v.city ?? '' });
     }).catch((e) => setError(e instanceof Error ? e.message : 'Visita não encontrada.'));
   }, [route.visita]);
 
@@ -224,14 +225,15 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
                     <b>{lead.restaurantName}</b>
                     <Badge tone={STATUS[lead.status].tone}>{STATUS[lead.status].label}</Badge>
                   </div>
-                  <p className="text-zinc-600">{lead.contactName} · {lead.phone}{lead.city ? ` · ${lead.city}` : ''}</p>
+                  <p className="text-zinc-600">{lead.contactName} · {lead.phone}{lead.segment ? ` · ${lead.segment}` : ''}{lead.city ? ` · ${lead.city}` : ''}</p>
                   {!(visit?.leadId) && <button className="btn-ghost mt-2" onClick={() => { setLead(null); go({ aba: 'proposta', ...(visit ? { visita: visit.id } : {}) }); }}>Trocar cliente</button>}
                 </div>
               ) : (
                 <>
                   <p className="text-sm text-zinc-500">Preencha os dados. Se o cliente já estiver cadastrado, ele aparece abaixo para você usar o mesmo.</p>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid items-start gap-3 sm:grid-cols-2">
                     <input className="input" placeholder="Nome do restaurante" value={newLead.restaurantName} onChange={(e) => { setNewLead({ ...newLead, restaurantName: e.target.value }); setConfirmNew(false); }} />
+                    <SegmentField id="proposta-ramo" value={newLead.segment} onChange={(segment) => setNewLead((n) => ({ ...n, segment }))} />
                     <input className="input" placeholder="Nome do contato" value={newLead.contactName} onChange={(e) => setNewLead({ ...newLead, contactName: e.target.value })} />
                     <input className="input" inputMode="tel" placeholder="WhatsApp (DDD + número)" value={newLead.phone} onChange={(e) => { setNewLead({ ...newLead, phone: e.target.value }); setConfirmNew(false); }} />
                     <input className="input" type="email" placeholder="E-mail (opcional)" value={newLead.email} onChange={(e) => setNewLead({ ...newLead, email: e.target.value })} />
