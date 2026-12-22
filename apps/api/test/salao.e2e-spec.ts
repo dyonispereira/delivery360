@@ -370,4 +370,49 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     await app.get(GestaoSyncService).processPending(tenantId);
     expect(await prisma.financialEntry.count({ where: { tenantId, externalKey: { startsWith: `order:${b.body.orderId}:` } } })).toBe(0);
   });
+
+  it('rodada lançada no instante em que a conta fecha nunca fica sem cobrança', async () => {
+    const tabOf = async () => (await owner().get('/cardapio/salao/tables')).body.tables.find((t: { id: string }) => t.id === ids.varanda).tab;
+    const item = (quantity: number) => ({ items: [{ productId: ids.refri, quantity }] });
+    for (let k = 0; k < 8; k++) {
+      await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send(item(1)).expect(201);
+      const tab = await tabOf();
+      const [, round] = await Promise.all([
+        owner().post(`/cardapio/salao/tabs/${tab.id}/close`).send({ paymentMethod: 'PIX', kitchen: 'FINISH' }),
+        waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send(item(3)),
+      ]);
+      expect(round.status).toBe(201);
+      const o = await prisma.order.findUniqueOrThrow({ where: { id: round.body.orderId }, include: { tab: true } });
+      // Ou entrou antes e foi cobrada junto, ou abriu conta nova: nunca pendente numa conta fechada.
+      if (o.tab!.status === 'CLOSED') expect(o.status).toBe('COMPLETED');
+      const left = await tabOf();
+      if (left) await owner().post(`/cardapio/salao/tabs/${left.id}/close`).send({ paymentMethod: 'PIX', kitchen: 'FINISH' }).expect(201);
+    }
+  }, 60_000);
+
+  it('várias rodadas, um cancelamento e o fechamento ao mesmo tempo: nenhuma rodada fica sem cobrança nem dá erro', async () => {
+    const item = (quantity: number) => ({ items: [{ productId: ids.refri, quantity }] });
+    const tabOf = async () => (await owner().get('/cardapio/salao/tables')).body.tables.find((t: { id: string }) => t.id === ids.varanda).tab;
+    for (let k = 0; k < 6; k++) {
+      const first = await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send(item(2)).expect(201);
+      const second = await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send(item(1)).expect(201);
+      const tabId = first.body.tab.id;
+      const [close, cancel, ...rounds] = await Promise.all([
+        owner().post(`/cardapio/salao/tabs/${tabId}/close`).send({ paymentMethod: 'PIX', kitchen: 'FINISH' }),
+        owner().patch(`/cardapio/orders/${second.body.orderId}/status`).send({ status: 'CANCELLED' }),
+        ...[1, 2, 3].map((q) => waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send({ ...item(q), requestKey: `junto-${k}-${q}` })),
+      ]);
+      expect([close.status, cancel.status].every((s) => s < 500)).toBe(true);
+      expect(rounds.map((r) => r.status)).toEqual([201, 201, 201]);
+      const tab = await prisma.tableTab.findUniqueOrThrow({ where: { id: tabId }, include: { orders: true, payments: true } });
+      if (tab.status === 'CLOSED') {
+        const paid = tab.payments.reduce((s: number, p: { amountCents: number }) => s + p.amountCents, 0);
+        expect(paid).toBe(tab.totalCents);
+        expect(tab.orders.filter((o: { status: string }) => !['COMPLETED', 'CANCELLED'].includes(o.status))).toEqual([]);
+      }
+      const left = await tabOf();
+      if (left) await owner().post(`/cardapio/salao/tabs/${left.id}/close`).send({ paymentMethod: 'PIX', kitchen: 'FINISH' }).expect(201);
+      expect(await prisma.tableTab.count({ where: { tableId: ids.varanda, status: 'OPEN' } })).toBe(0);
+    }
+  }, 60_000);
 });
