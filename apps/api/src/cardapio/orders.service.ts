@@ -1750,13 +1750,22 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException(`O fiado do pedido #${order.number} já recebeu pagamento. Não dá para cancelar o pedido.`);
     }
     const nfce = to === 'CANCELLED' ? await this.fiscal.cancelForOrder(tenantId, userId, orderId, note ?? '') : 'NONE';
-    const historyNote = [
+    const historyNote = (tabRefundCents: number) => [
       note?.trim() || null,
+      tabRefundCents > 0 ? `A conta da mesa já estava paga: devolva R$ ${(tabRefundCents / 100).toFixed(2).replace('.', ',')} ao cliente (está em Contas a pagar)` : null,
       nfce === 'EXPIRED' ? `A NFC-e continua valendo (passou de ${CANCEL_WINDOW_MIN} min para cancelar): fale com o contador para fazer a devolução` : null,
     ].filter(Boolean).join(' · ') || null;
     return this.prisma.$transaction(async (tx) => {
       // Condicional no status atual: se outra tela mudou antes, ninguém sobrescreve.
       // Cancelamento guarda quem causou (carteira de clientes): o que a tela mandou ou, se o motoboy voltou, pela ocorrência.
+      // Rodada de mesa: trava a conta para saber se ela já foi paga (o fechamento usa a mesma trava).
+      const [tab] = to === 'CANCELLED' && order.tabId
+        ? await tx.$queryRaw<{ status: string; subtotal: number; service: number }[]>`
+            SELECT status::text AS status, subtotal_cents AS subtotal, service_fee_cents AS service FROM table_tabs WHERE id = ${order.tabId}::uuid FOR UPDATE`
+        : [];
+      const tabPaid = tab?.status === 'CLOSED' && order.totalCents > 0;
+      // A parte da taxa de serviço (10%) que o cliente pagou por esta rodada.
+      const tabServiceCents = tabPaid && tab.subtotal > 0 ? Math.round((tab.service * order.totalCents) / tab.subtotal) : 0;
       const cancelCause = to === 'CANCELLED' ? (cause ?? causeFromDeliveryIssue(order.deliveryIssue)) : undefined;
       const { count } = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: to, ...(to === 'CANCELLED' ? { cancelCause } : {}) } });
       if (count === 0) throw new ConflictException('O pedido acabou de ser atualizado em outra tela. Confira e tente de novo.');
@@ -1765,12 +1774,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         await tx.fiadoCharge.updateMany({ where: { orderId, paidCents: 0, status: 'OPEN' }, data: { status: 'CANCELLED' } });
         if (await tx.fiadoCharge.count({ where: { orderId, paidCents: { gt: 0 } } })) throw new ConflictException('Este fiado acabou de receber um pagamento. Não dá para cancelar o pedido.');
       }
-      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote } });
+      await tx.orderStatusHistory.create({ data: { orderId, status: to, userId, note: historyNote(tabPaid ? order.totalCents + tabServiceCents : 0) } });
       await this.audit.log(
         { tenantId, userId, action: 'order.status', entity: 'order', entityId: orderId, before: { status: order.status }, after: { status: to, note } },
         tx,
       );
-      await this.events.publish(tenantId, to === 'CANCELLED' ? 'pedido.cancelado' : 'pedido.status', { orderId, from: order.status, to, totalCents: order.totalCents }, tx);
+      await this.events.publish(tenantId, to === 'CANCELLED' ? 'pedido.cancelado' : 'pedido.status', { orderId, from: order.status, to, totalCents: order.totalCents, ...(tabPaid ? { tabPaid, tabServiceCents } : {}) }, tx);
       // Saída marcada pelo painel num pedido já atribuído a um motoboy: vale como retirada (o lote sai).
       if (to === 'OUT_FOR_DELIVERY' && order.batchId) {
         const batch = await tx.deliveryBatch.findUnique({ where: { id: order.batchId }, select: { courierId: true } });

@@ -326,4 +326,48 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     expect((await waiter().get('/cardapio/salao/tables')).body.tables.map((t: { name: string }) => t.name)).toEqual(['Mesa 2', 'Mesa 3']);
     expect((await owner().delete(`/cardapio/salao/tables/${ids.mesa2}`)).body).toEqual({ deleted: true, archived: false });
   });
+
+  it('rodada cancelada depois de a mesa pagar: vira devolução ao cliente, sem imposto e sem repasse dos 10%', async () => {
+    ids.varanda = (await owner().post('/cardapio/salao/tables').send({ name: 'Varanda' })).body.id;
+    const sync = () => app.get(GestaoSyncService).processPending(tenantId);
+    const entry = (externalKey: string) => prisma.financialEntry.findUnique({ where: { tenantId_externalKey: { tenantId, externalKey } }, include: { account: true } });
+    await owner().put('/gestao/settings').send({ salesTaxBps: 600 }).expect(200);
+    try {
+      const a = await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] });
+      const b = await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send({ items: [{ productId: ids.refri, quantity: 3 }] });
+      const tabId = a.body.tab.id;
+      await waiter().post(`/cardapio/salao/tabs/${tabId}/close`).send({ paymentMethod: 'PIX', kitchen: 'KEEP' }).expect(201);
+      await sync();
+      expect(await entry(`order:${b.body.orderId}:tax`)).toMatchObject({ status: 'OPEN' });
+      expect(await entry(`tab:${tabId}:service-out`)).toMatchObject({ status: 'OPEN', amountCents: 280 });
+
+      await owner().patch(`/cardapio/orders/${b.body.orderId}/status`).send({ status: 'CANCELLED' }).expect(200);
+      await sync();
+      expect(await entry(`order:${b.body.orderId}:refund`)).toMatchObject({ type: 'PAYABLE', status: 'OPEN', amountCents: 2_100, account: { code: '2.5' } });
+      expect(await entry(`order:${b.body.orderId}:service-refund`)).toMatchObject({ type: 'PAYABLE', status: 'OPEN', amountCents: 210, account: { code: '11.4' } });
+      expect((await entry(`order:${b.body.orderId}:tax`))?.status).toBe('CANCELLED');
+      expect(await entry(`tab:${tabId}:service-out`)).toMatchObject({ status: 'OPEN', amountCents: 70 });
+      // A outra rodada não muda e o histórico diz quanto devolver.
+      expect((await entry(`order:${a.body.orderId}:tax`))?.status).toBe('OPEN');
+      expect(await entry(`order:${a.body.orderId}:refund`)).toBeNull();
+      const hist = await prisma.orderStatusHistory.findFirst({ where: { orderId: b.body.orderId, status: 'CANCELLED' } });
+      expect(hist.note).toContain('devolva R$ 23,10');
+
+      // Cancelada a outra também: não sobra nada para repassar à equipe.
+      await owner().patch(`/cardapio/orders/${a.body.orderId}/status`).send({ status: 'CANCELLED' }).expect(200);
+      await sync();
+      expect((await entry(`tab:${tabId}:service-out`))?.status).toBe('CANCELLED');
+    } finally {
+      await owner().put('/gestao/settings').send({ salesTaxBps: 0 });
+    }
+  });
+
+  it('rodada cancelada com a conta aberta e mesa paga antes de o financeiro processar: sem devolução', async () => {
+    const a = await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] });
+    const b = await waiter().post(`/cardapio/salao/tables/${ids.varanda}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] });
+    await owner().patch(`/cardapio/orders/${b.body.orderId}/status`).send({ status: 'CANCELLED' }).expect(200);
+    await waiter().post(`/cardapio/salao/tabs/${a.body.tab.id}/close`).send({ paymentMethod: 'PIX', kitchen: 'FINISH' }).expect(201);
+    await app.get(GestaoSyncService).processPending(tenantId);
+    expect(await prisma.financialEntry.count({ where: { tenantId, externalKey: { startsWith: `order:${b.body.orderId}:` } } })).toBe(0);
+  });
 });
