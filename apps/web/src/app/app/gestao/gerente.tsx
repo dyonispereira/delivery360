@@ -16,7 +16,7 @@ interface Reply {
   aiLeft: number;
 }
 
-const QUICK = ['lucro de ontem', 'resumo da semana', 'canais do mês', 'produtos do mês', 'prejuízo'];
+export const QUICK = ['lucro de ontem', 'resumo da semana', 'canais do mês', 'produtos do mês', 'prejuízo'];
 
 const INCOMING: Record<string, string> = {
   ON: 'Pronto: o WhatsApp da loja já responde esses números.',
@@ -27,7 +27,7 @@ const INCOMING: Record<string, string> = {
 };
 
 /** Texto do WhatsApp (*negrito* e _itálico_) na tela. */
-function ZapText({ text }: { text: string }) {
+export function ZapText({ text }: { text: string }) {
   return (
     <div className="space-y-0.5 text-sm leading-relaxed">
       {text.split('\n').map((line, i) => (

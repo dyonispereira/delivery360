@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ModuleCode, StaffRole, TenantRole } from '@delivery360/shared';
 import { isModuleCode } from '@delivery360/shared';
 
@@ -67,3 +68,6 @@ export function hasTenantRole(
   if (staffRole) return true;
   return role !== null && required.includes(role);
 }
+
+/** Marca curta da senha atual (nunca a senha nem o hash dela): muda quando a senha é trocada. */
+export const passwordStamp = (passwordHash: string) => createHash('sha256').update(passwordHash).digest('hex').slice(0, 16);
