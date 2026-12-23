@@ -21,8 +21,8 @@ const { ProfitMenuService } = require('../src/whatsapp/profit-menu.service');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { FakeWhatsapp } = require('../src/whatsapp/whatsapp.provider');
 
-/** Menu diário do gerente de lucro: sai uma vez por dia, na hora da loja, e o dono recebe cada opção em imagem. */
-describe('Menu diário do dono no WhatsApp (e2e)', () => {
+/** Resumos do gerente de lucro: 5 envios de 3 imagens por dia, na hora da loja; o dono também pode pedir pelo menu. */
+describe('Resumos do dia no WhatsApp do dono (e2e)', () => {
   let app: INestApplication;
   let prisma: InstanceType<typeof PrismaService>;
   let menu: InstanceType<typeof ProfitMenuService>;
@@ -33,7 +33,7 @@ describe('Menu diário do dono no WhatsApp (e2e)', () => {
   const http = () => request(app.getHttpServer());
   const auth = (r: request.Test) => r.set('Authorization', `Bearer ${token}`).set('x-tenant-id', tenantId);
   const images = () => FakeWhatsapp.images as { number: string; image: Buffer; caption: string }[];
-  // Cuiabá (UTC−4): 13:05Z = 09:05 na loja.
+  // Cuiabá (UTC−4): 11:05Z = 07:05 na loja.
   const at = (time: string, day = '2027-01-13') => new Date(`${day}T${time}:00Z`);
   let n = 0;
   const say = (text: string) =>
@@ -65,26 +65,29 @@ describe('Menu diário do dono no WhatsApp (e2e)', () => {
     await app.close();
   });
 
-  it('salva celular, liga e escolhe a hora', async () => {
-    await auth(http().post('/gestao/gerente/menu/enviar')).expect(400);
-    await auth(http().put('/gestao/gerente')).send({ phones: [phone], menuHour: 3 }).expect(400);
-    await auth(http().put('/gestao/gerente')).send({ phones: [phone], menuEnabled: true, menuHour: 9 }).expect(200);
-    expect((await auth(http().get('/gestao/gerente'))).body).toMatchObject({ phones: [phone], menuEnabled: true, menuHour: 9 });
+  it('salva o celular e liga os envios', async () => {
+    await auth(http().post('/gestao/gerente/menu/enviar')).send({ envio: 0 }).expect(400);
+    await auth(http().put('/gestao/gerente')).send({ phones: [phone], menuEnabled: true }).expect(200);
+    expect((await auth(http().get('/gestao/gerente'))).body).toMatchObject({ phones: [phone], menuEnabled: true });
   });
 
-  it('sai uma vez por dia, só na hora da loja', async () => {
-    expect(await menu.tick(at('12:59'))).toBe(0);
-    expect(await menu.tick(at('18:00'))).toBe(0);
-    expect(await menu.tick(at('13:05'))).toBe(1);
-    expect(await menu.tick(at('13:06'))).toBe(0);
-    expect(images()).toHaveLength(1);
-    expect(images()[0]).toMatchObject({ number: phone, caption: expect.stringContaining('*número*') });
+  it('cada envio sai uma vez, no horário da loja, com as 15 opções no fim do dia', async () => {
+    expect(await menu.tick(at('10:59'))).toBe(0);
+    expect(await menu.tick(at('11:00'))).toBe(3);
+    expect(await menu.tick(at('11:01'))).toBe(0);
+    expect(images()[0]).toMatchObject({ number: phone, caption: expect.stringMatching(/Para começar o dia\* \(1 de 5\)\n\*Lucro de ontem/) });
     expect(images()[0].image.subarray(0, 2).toString('hex')).toBe('ffd8');
-    expect(await menu.tick(at('13:05', '2027-01-14'))).toBe(1);
+    expect(images()[1].caption).not.toContain('1 de 5');
+    // 13h, 14h30 e 18h30 em Cuiabá = 17:00Z, 18:30Z e 22:30Z: nada no almoço nem à noite.
+    expect(await menu.tick(at('17:00'))).toBe(0);
+    for (const time of ['13:00', '14:30', '18:30', '20:30']) expect(await menu.tick(at(time))).toBe(3);
+    expect(await menu.tick(at('22:30'))).toBe(0);
+    const items = await prisma.profitMenuSend.findMany({ where: { tenantId, status: 'SENT' }, orderBy: { item: 'asc' }, select: { item: true } });
+    expect(items.map((i: { item: number }) => i.item)).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
   });
 
   it('não sai com a opção desligada, sem o módulo ou com a loja suspensa', async () => {
-    const day = at('13:05', '2027-01-15');
+    const day = at('11:05', '2027-01-15');
     const blocked = async (off: () => Promise<unknown>, on: () => Promise<unknown>) => {
       await off();
       expect(await menu.tick(day)).toBe(0);
@@ -94,17 +97,17 @@ describe('Menu diário do dono no WhatsApp (e2e)', () => {
     const where = { tenantId_moduleCode: { tenantId, moduleCode: 'gestao' } };
     await blocked(() => prisma.tenantModule.update({ where, data: { active: false } }), () => prisma.tenantModule.update({ where, data: { active: true } }));
     await blocked(() => prisma.tenant.update({ where: { id: tenantId }, data: { status: 'SUSPENDED' } }), () => prisma.tenant.update({ where: { id: tenantId }, data: { status: 'ACTIVE' } }));
-    expect(await menu.tick(day)).toBe(1);
+    expect(await menu.tick(day)).toBe(3);
   });
 
   it('recusado pelo servidor: tenta de novo depois do intervalo', async () => {
     FakeWhatsapp.failSend = true;
-    expect(await menu.tick(at('13:05', '2027-01-16'))).toBe(0);
+    expect(await menu.tick(at('11:05', '2027-01-16'))).toBe(0);
     FakeWhatsapp.failSend = false;
     expect(await prisma.profitMenuSend.findFirst({ where: { tenantId, date: new Date('2027-01-16') } })).toMatchObject({ status: 'FAILED', attempts: 1 });
-    await prisma.profitMenuSend.updateMany({ where: { tenantId, status: 'FAILED' }, data: { updatedAt: at('13:05', '2027-01-16') } });
-    expect(await menu.tick(at('13:10', '2027-01-16'))).toBe(0);
-    expect(await menu.tick(at('13:20', '2027-01-16'))).toBe(1);
+    await prisma.profitMenuSend.updateMany({ where: { tenantId, status: 'FAILED' }, data: { updatedAt: at('11:05', '2027-01-16') } });
+    expect(await menu.tick(at('11:10', '2027-01-16'))).toBe(0);
+    expect(await menu.tick(at('11:20', '2027-01-16'))).toBe(3);
   });
 
   it('o dono escolhe pelos números e recebe uma imagem por opção', async () => {
@@ -125,20 +128,23 @@ describe('Menu diário do dono no WhatsApp (e2e)', () => {
     expect(images()).toHaveLength(5);
   });
 
-  it('todas as opções viram imagem no painel e "enviar agora" vale como o envio do dia', async () => {
+  it('todas as opções viram imagem no painel e "enviar agora" manda o envio escolhido', async () => {
     for (const opcao of ['', ...Array.from({ length: 15 }, (_, i) => String(i + 1))]) {
       const r = await auth(http().get(`/gestao/gerente/imagem.jpg?opcao=${opcao}`)).expect(200);
       expect(r.headers['content-type']).toBe('image/jpeg');
     }
     await auth(http().get('/gestao/gerente/imagem.jpg?opcao=16')).expect(400);
-    expect((await auth(http().post('/gestao/gerente/menu/enviar')).expect(200)).body).toEqual({ sent: 1, failed: 0 });
+    images().length = 0;
+    expect((await auth(http().post('/gestao/gerente/menu/enviar')).send({ envio: 4 }).expect(200)).body).toEqual({ sent: 1, failed: 0 });
+    expect(images()).toHaveLength(3);
+    await auth(http().post('/gestao/gerente/menu/enviar')).send({ envio: 5 }).expect(400);
   });
 
   it('loja que usa o WhatsApp de outra não manda o menu', async () => {
     const slug = (await prisma.store.findUniqueOrThrow({ where: { tenantId } })).slug;
     process.env.WHATSAPP_SHARED_CONNECTIONS = JSON.stringify({ [slug]: 'outra-loja' });
-    expect(await menu.tick(at('13:05', '2027-01-18'))).toBe(0);
-    await auth(http().post('/gestao/gerente/menu/enviar')).expect(400);
+    expect(await menu.tick(at('11:05', '2027-01-18'))).toBe(0);
+    await auth(http().post('/gestao/gerente/menu/enviar')).send({ envio: 0 }).expect(400);
     delete process.env.WHATSAPP_SHARED_CONNECTIONS;
   });
 });

@@ -122,6 +122,13 @@ export class ProfitAssistantService {
     return (await this.respond(tenantId, rawQuestion, source)).reply;
   }
 
+  /** Números de uma opção do menu (sempre com resposta pronta), sem registrar como pergunta do dono. */
+  async ready(tenantId: string, question: string) {
+    const intent = profitIntent(question) as Exclude<ProfitIntent, 'ajuda'>;
+    const facts = await this.facts(tenantId, profitPeriod(question, localDate(new Date()), intent), INTENT_SECTIONS[intent as SectionIntent]);
+    return { facts, intent };
+  }
+
   /** Igual ao `ask`, com os números da resposta pronta (`ready`) para virar imagem no WhatsApp. */
   async respond(tenantId: string, rawQuestion: string, source: ProfitSource): Promise<{ reply: ProfitReply; intent: ProfitIntent | null; ready?: { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> } }> {
     const question = rawQuestion.trim().slice(0, 500);

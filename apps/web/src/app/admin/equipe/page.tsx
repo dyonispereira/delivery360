@@ -54,6 +54,7 @@ export default function StaffPage() {
         <button className="btn-primary" disabled={busy}>Adicionar</button>
         <div className="sm:col-span-2 lg:col-span-5"><ErrorBox message={error} /></div>
       </form>
+      <ResetTwoFactor />
       {!staff ? (
         <Spinner />
       ) : (
@@ -72,5 +73,43 @@ export default function StaffPage() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Quem perdeu o celular e os códigos de reserva fica de fora: o super admin desliga os 2 fatores da conta. */
+function ResetTwoFactor() {
+  const [email, setEmail] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!window.confirm(`Desligar os 2 fatores de ${email}? Só faça isso depois de confirmar por telefone que é a própria pessoa.`)) return;
+    setSaving(true);
+    setError(null);
+    setDone(null);
+    try {
+      const { name } = await api<{ name: string }>('/admin/two-factor/reset', { method: 'POST', body: { email } });
+      setDone(`Pronto. ${name} já entra só com a senha e pode ligar os 2 fatores de novo.`);
+      setEmail('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="card space-y-2">
+      <h2 className="font-semibold">Perdeu o celular dos 2 fatores?</h2>
+      <p className="text-sm text-zinc-600">Vale para a equipe e para os usuários dos restaurantes. Confirme por telefone que é a própria pessoa.</p>
+      <div className="flex flex-wrap gap-2">
+        <input className="input max-w-sm" type="email" aria-label="E-mail da pessoa" placeholder="E-mail da pessoa" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <button className="btn-ghost" disabled={saving}>{saving ? 'Desligando...' : 'Desligar os 2 fatores'}</button>
+      </div>
+      <ErrorBox message={error} />
+      {done && <p role="status" className="text-sm font-medium text-emerald-700">{done}</p>}
+    </form>
   );
 }

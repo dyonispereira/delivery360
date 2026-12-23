@@ -250,16 +250,17 @@ export function Shell({
         <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-xs font-bold text-zinc-950">
           {user.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
         </span>
-        <div className="min-w-0 flex-1 leading-tight">
-          <div className="truncate font-semibold text-[var(--menu-strong)]">{user}</div>
+        <Link href="/conta" title="Segurança da conta" className="group min-w-0 flex-1 rounded-lg leading-tight">
+          <div className="truncate font-semibold text-[var(--menu-strong)] group-hover:underline">{user}</div>
           <div className="truncate text-xs text-[var(--menu-dim)]">{role}</div>
-        </div>
+        </Link>
         <button className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--menu-text)] transition hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]" onClick={onLogout} title="Sair" aria-label="Sair">
           <Icon name="logout" />
         </button>
       </div>
-      <div className="mt-1 flex gap-4 text-xs text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline">
+      <div className="mt-1 flex gap-3 text-xs text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline">
         {links.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
+        <Link href="/conta" aria-label="Segurança da conta">Segurança</Link>
         <a href="mailto:contato@restora360.com.br">Suporte</a>
       </div>
     </div>

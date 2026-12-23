@@ -1,6 +1,6 @@
 /**
- * Menu do Gerente de lucro: chega todo dia no WhatsApp do dono em imagem, com as opções numeradas.
- * O dono responde com o número (ou vários: "1, 3 e 5") e recebe um resumo em imagem para cada um.
+ * Opções do Gerente de lucro no WhatsApp do dono. Todo dia elas chegam sozinhas em imagem (PROFIT_DAY).
+ * O dono também pode mandar "menu" e responder com o número (ou vários: "1, 3 e 5") para receber na hora.
  * O número de cada opção é fixo: o dono decora. Opção nova entra no fim.
  */
 export interface ProfitMenuOption {
@@ -29,13 +29,36 @@ export const PROFIT_MENU: ProfitMenuOption[] = [
   { label: 'Sem ficha', question: 'sem ficha', hint: 'produtos sem custo' },
 ];
 
-/** Hora padrão do envio, no relógio da loja. */
-export const PROFIT_MENU_HOUR = 9;
-/** Depois da hora marcada, até quantas horas o menu ainda pode sair (ex.: o WhatsApp voltou mais tarde). */
-export const PROFIT_MENU_WINDOW_HOURS = 4;
+/**
+ * Envios do dia: as 15 opções em 5 momentos, das 7h às 17h, no relógio da loja. Cada momento responde uma pergunta do dono
+ * e chega de uma vez (3 imagens seguidas = um aviso só). Nada das 11h às 14h, na correria do almoço.
+ * `items` são os números de PROFIT_MENU; cada opção aparece uma vez no dia.
+ */
+export interface ProfitDayBlock {
+  time: string;
+  title: string;
+  items: number[];
+}
 
-export function profitMenuDue(hourNow: number, hour: number) {
-  return hourNow >= hour && hourNow < hour + PROFIT_MENU_WINDOW_HOURS;
+export const PROFIT_DAY: ProfitDayBlock[] = [
+  { time: '07:00', title: 'Para começar o dia', items: [1, 11, 10] },
+  { time: '09:00', title: 'Como estão as vendas', items: [2, 7, 3] },
+  { time: '10:30', title: 'O que dá lucro no cardápio', items: [4, 5, 15] },
+  { time: '14:30', title: 'Movimento e entregas', items: [8, 9, 14] },
+  { time: '16:30', title: 'Resultado do mês', items: [13, 12, 6] },
+];
+
+/** Atraso máximo de um envio (ex.: o WhatsApp da loja voltou depois). Passou disso, fica para amanhã: não acumula. */
+export const PROFIT_DAY_WINDOW_MINUTES = 60;
+/** Depois desta hora não sai mais nada. */
+const PROFIT_DAY_END = 17 * 60;
+
+const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/** Envio que está na hora, pelos minutos desde a meia-noite na loja. Os envios ficam a 90 min ou mais, então é no máximo um. */
+export function profitBlockDue(minutes: number): ProfitDayBlock | null {
+  if (minutes > PROFIT_DAY_END) return null;
+  return PROFIT_DAY.find((b) => minutes >= toMinutes(b.time) && minutes < toMinutes(b.time) + PROFIT_DAY_WINDOW_MINUTES) ?? null;
 }
 
 /** Dono pedindo o menu de novo. */
