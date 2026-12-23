@@ -7,9 +7,12 @@
 }
 .stage {
   position: absolute;
-  bottom: 0;
+  /* Tela mais larga que a foto: corta um pouco do céu e da rua, mas nunca a placa (15% do alto) nem a moto.
+     Passando de 2,2 vezes a altura, a foto para de crescer e continua espelhada para o lado. */
+  --largura: max(min(100vw, 222vh), 160vh);
+  top: max(100vh - var(--largura) * 0.625, var(--largura) * -0.09375);
   left: 0;
-  width: max(100vw, 160vh);
+  width: var(--largura);
   aspect-ratio: 1440 / 900;
   transform-origin: 40% 70%;
 }
@@ -19,6 +22,10 @@
   width: 100%;
   height: 100%;
   max-width: none;
+}
+.espelho {
+  left: calc(100% - 1px);
+  transform: scaleX(-1);
 }
 /* Cada ambiente é um recorte da mesma foto acesa; o corte passa pelo meio das paredes. */
 .light {
@@ -348,7 +355,8 @@
     background: linear-gradient(#1c171c, #58302f 45%);
   }
   .stage {
-    left: 0;
+    top: auto;
+    bottom: 0;
     width: 134vw;
   }
   .photo { mask-image: linear-gradient(transparent 1%, #000 14%); }

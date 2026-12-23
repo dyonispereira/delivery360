@@ -37,9 +37,9 @@ const WALK_FROM = 6.9;
 const WALK_TO = WALK_FROM + FRAMES / FPS;
 /** O cliente pega a sacola neste segundo. */
 const HANDOVER = WALK_FROM + (CUSTOMER.from + 17) / FPS;
-const LOOP = WALK_TO + 4.8;
+const LOOP = WALK_TO + 5.4;
 /** Paradas da moto: [segundo, posição em px do palco]. 0 = na frente do restaurante. */
-const STOPS: [number, number][] = [[0, -780], [2.6, 0], [4.6, 0], [6.7, PARK], [WALK_TO + 0.3, PARK], [WALK_TO + 3.4, 1010], [LOOP, 1010]];
+const STOPS: [number, number][] = [[0, -780], [2.6, 0], [4.6, 0], [6.7, PARK], [WALK_TO + 0.3, PARK], [WALK_TO + 4.6, 1400], [LOOP, 1400]];
 /** Distância que a roda anda para voltar ao mesmo desenho (cinco raios, seis quadros). */
 const SPOKE = 39.6;
 
@@ -158,6 +158,11 @@ export function Scene({ mode }: { mode: SceneMode }) {
         {ROOMS.map((room, i) => (
           // eslint-disable-next-line @next/next/no-img-element
           <img key={room} ref={i ? undefined : lights} className={`${css.photo} ${css.light}`} data-parte={room} style={{ animationDelay: `${0.35 + i * 0.26}s` }} src={`${DIR}/aceso-1152.webp`} srcSet={set('aceso')} sizes={SIZES} alt="" />
+        ))}
+        {/* Tela muito larga: a mesma foto espelhada continua a rua para o lado. */}
+        {(['apagado', 'aceso'] as const).map((name) => (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={name} className={`${css.photo} ${css.espelho} ${name === 'aceso' ? css.light : ''}`} style={{ animationDelay: '0.35s' }} src={`${DIR}/${name}-1152.webp`} srcSet={set(name)} sizes={SIZES} alt="" />
         ))}
         <div className={css.fire} style={{ backgroundImage: `url(${DIR}/fogo.webp)` }} />
         <div className={css.glow} />
