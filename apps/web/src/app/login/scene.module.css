@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #16082a;
+  background: #0c0807;
 }
 .stage {
   position: absolute;
@@ -100,7 +100,7 @@
   top: 0;
   width: calc(60 / 1440 * 100%);
   height: calc(14 / 900 * 100%);
-  background: radial-gradient(closest-side, rgb(10 0 20 / 0.75), transparent);
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.75), transparent);
 }
 /* A tela da gestão. */
 .tv {
@@ -200,11 +200,11 @@
 }
 .sign path {
   fill: none;
-  stroke: #ff2a8c;
+  stroke: #ff7a2a;
   stroke-width: 3.5;
   stroke-linecap: round;
   stroke-dasharray: 0.12 1.08;
-  filter: drop-shadow(0 0 6px #ff2a8c) drop-shadow(0 0 14px rgb(255 42 140 / 0.7));
+  filter: drop-shadow(0 0 6px #ff5c00) drop-shadow(0 0 14px rgb(255 92 0 / 0.7));
 }
 .sign path + path {
   stroke: #fff;
@@ -270,9 +270,9 @@
 }
 .route path {
   fill: none;
-  stroke: #ff4fa3;
+  stroke: #ff7a2a;
   stroke-width: 2.6;
-  filter: drop-shadow(0 0 4px rgb(255 42 140 / 0.9));
+  filter: drop-shadow(0 0 4px rgb(255 92 0 / 0.9));
 }
 /* Moto: seis quadros lado a lado, um para cada giro da roda. */
 .bike {
@@ -320,7 +320,7 @@
   top: 78%;
   width: 66%;
   height: 20%;
-  background: radial-gradient(closest-side, rgb(255 42 140 / 0.65), transparent);
+  background: radial-gradient(closest-side, rgb(255 92 0 / 0.65), transparent);
   mix-blend-mode: screen;
 }
 .beam {
@@ -345,7 +345,7 @@
     inset: 0 0 auto;
     height: var(--cena);
     /* O céu continua por cima da foto em celular comprido. */
-    background: linear-gradient(#1d1450, #7b379f 45%);
+    background: linear-gradient(#1c171c, #58302f 45%);
   }
   .stage {
     left: 0;
@@ -357,7 +357,7 @@
     position: absolute;
     inset: auto 0 0;
     height: 22%;
-    background: linear-gradient(transparent, #16082a);
+    background: linear-gradient(transparent, #0c0807);
   }
 }
 /* Cena pausada pela pessoa: tudo aceso e no lugar. */
@@ -382,11 +382,11 @@
   height: 2.75rem;
   place-items: center;
   border-radius: 50%;
-  background: rgb(22 8 42 / 0.6);
+  background: rgb(12 8 7 / 0.6);
   color: #fff;
   transition: background-color 0.2s;
 }
-.pause:hover { background: rgb(22 8 42 / 0.9); }
+.pause:hover { background: rgb(12 8 7 / 0.9); }
 .pause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .pause svg { width: 1.25rem; height: 1.25rem; }
 @media (max-aspect-ratio: 6/5) {
