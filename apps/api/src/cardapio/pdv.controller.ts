@@ -253,10 +253,10 @@ export class PdvController {
 
   @Get('caixa')
   async current(@CurrentTenant() t: TenantContext) {
-    const [session, fiscal, pixQr, machines] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId), this.pix.available(t.tenantId), this.point.ready(t.tenantId)]);
+    const [session, fiscal, pixQr, machines, storeClosed] = await Promise.all([this.pdv.current(t.tenantId), this.fiscal.settings(t.tenantId), this.pix.available(t.tenantId), this.point.ready(t.tenantId), this.pdv.storeIsClosed(t.tenantId)]);
     // pixQr: a loja tem conta Asaas, então o Pix do balcão sai com QR Code na tela.
     // machines: maquininhas (Point ou Stone) ligadas ao caixa (débito e crédito vão direto para a tela da máquina).
-    return { session, pixQr, machines, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
+    return { session, storeClosed, pixQr, machines, nfce: { available: fiscal.enabled && fiscal.missing.length === 0, defaultReceipt: fiscal.pdvReceipt, environment: fiscal.environment } };
   }
 
   @Post('caixa/abrir')

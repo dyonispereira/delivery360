@@ -49,6 +49,11 @@ export class PdvService {
 
   // ---------- Caixa ----------
 
+  /** Loja fechada (horário ou botão): a tela avisa antes de montar a venda. */
+  storeIsClosed(tenantId: string) {
+    return this.salesLock.storeIsClosed(tenantId);
+  }
+
   async current(tenantId: string): Promise<CashSessionView | null> {
     const s = await this.prisma.cashSession.findUnique({ where: { openKey: tenantId } });
     return s ? this.view(this.prisma, s) : null;
@@ -246,7 +251,10 @@ export class PdvService {
     const repeated = await this.orders.orderByRequestKey(tenantId, requestKey);
     if (repeated) return this.saleResult(tenantId, repeated.id);
     // O cliente que já pagou o Pix ou o cartão antes do bloqueio leva a venda dele (cobrança nova é recusada antes de cobrar).
-    if (!dto.pixChargeIds?.length && !dto.pointChargeIds?.length) await this.salesLock.assertNotOverdue(tenantId, 'STAFF');
+    if (!dto.pixChargeIds?.length && !dto.pointChargeIds?.length) {
+      await this.salesLock.assertNotOverdue(tenantId, 'STAFF');
+      await this.salesLock.assertStoreOpen(tenantId, 'STAFF');
+    }
     if (dto.receipt === 'NFCE' && !(await this.fiscal.canEmit(tenantId))) {
       throw new BadRequestException('A NFC-e não está configurada. Complete os Dados fiscais ou use o cupom não fiscal.');
     }

@@ -42,8 +42,8 @@ export class PublicController {
     return this.campaigns.track(store.tenantId, dto.views ?? [], dto.click ?? null);
   }
 
-  /** QR Code da mesa: a loja, a mesa e a conta até agora. */
-  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 60, ttl: 60_000 } })
+  /** QR Code da mesa: a loja, a mesa e a conta até agora. Limite folgado: todas as mesas saem pelo mesmo Wi-Fi. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 240, ttl: 60_000 } })
   @Get('mesa/:token')
   mesa(@Param('token') token: string) {
     return this.salao.publicTable(token);

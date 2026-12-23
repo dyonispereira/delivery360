@@ -18,7 +18,7 @@ interface Scheduling {
 const DAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const KEYS: (keyof Scheduling)[] = ['schedulingEnabled', 'scheduleOpensAt', 'scheduleClosesAt', 'scheduleWeekdays', 'scheduleLeadMinutes', 'scheduleMaxDays', 'scheduleSlotMinutes'];
 
-/** Pedido agendado: o cliente escolhe dia e horário. Vale também com a loja fechada. */
+/** Pedido agendado: o cliente escolhe dia e horário. Só com a loja aberta. */
 export function SchedulingSettings({ canEdit }: { canEdit: boolean }) {
   const [form, setForm] = useState<Scheduling | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export function SchedulingSettings({ canEdit }: { canEdit: boolean }) {
         <div>
           <h2 className="font-semibold">Pedido agendado</h2>
           <p className="text-sm text-zinc-500">
-            O cliente escolhe o dia e o horário no carrinho, mesmo com a loja fechada agora. O pedido fica em &quot;Agendados&quot; no painel e entra na cozinha {form.estimatedMinutes}{' '}
+            O cliente escolhe o dia e o horário no carrinho, com a loja aberta. Loja fechada não recebe pedido, nem agendado. O pedido fica em &quot;Agendados&quot; no painel e entra na cozinha {form.estimatedMinutes}{' '}
             minutos antes do horário (o tempo estimado da loja).
           </p>
         </div>

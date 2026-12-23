@@ -24,6 +24,8 @@ export interface Machine {
 }
 export interface PdvState {
   session: CashSessionView | null;
+  /** Loja fechada pelo horário ou pelo botão: não recebe pedido novo. */
+  storeClosed: boolean;
   nfce: { available: boolean; defaultReceipt: ReceiptKind; environment: string };
   /** A loja tem conta Asaas: o Pix do balcão sai com QR Code na tela. */
   pixQr: boolean;
@@ -68,6 +70,14 @@ function Pdv() {
 
   useEffect(() => {
     void load();
+    // A loja abre e fecha pelo horário com o PDV ligado o dia todo: o aviso acompanha.
+    const timer = setInterval(() => {
+      void api<PdvState>('/cardapio/pdv/caixa', { tenant: true }).then(
+        ({ storeClosed }) => setState((s) => (s && s.storeClosed !== storeClosed ? { ...s, storeClosed } : s)),
+        () => undefined,
+      );
+    }, 60_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   if (!tenant.activeModules.includes('pdv')) {
@@ -109,6 +119,12 @@ function Pdv() {
           void load();
         }}
       />
+      {state.storeClosed && (
+        <Link href="/app/cardapio?aba=loja" className="block rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 hover:border-red-300">
+          <b>A loja está fechada.</b> Nenhum pedido novo entra, nem no balcão nem por telefone. O que já foi pedido pode ser recebido.{' '}
+          <span className="underline">Abrir a loja ou ajustar o horário</span>
+        </Link>
+      )}
       {state.session?.stale && (
         <button
           type="button"

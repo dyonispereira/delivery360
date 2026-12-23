@@ -70,8 +70,8 @@ describe('PDV: pedido por telefone com retirada e entrega (e2e)', () => {
     staffToken = (await http().post('/auth/login').send({ email: 'atende@fone.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
-    // Loja fechada no botão: o pedido por telefone entra assim mesmo (a ligação está sendo atendida).
-    await owner().put('/cardapio/store').send({ isOpen: false });
+    // Pedido por telefone só entra com a loja aberta.
+    await owner().put('/cardapio/store').send({ isOpen: true });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
     ids.burger = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'X-Tudo', priceCents: 2500 })).body.id;
     ids.zone = (await owner().post('/cardapio/zones').send({ name: 'Centro', feeCents: 700 })).body.id;

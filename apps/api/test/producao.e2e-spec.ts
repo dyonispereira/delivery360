@@ -67,6 +67,8 @@ describe('Produção: cozinha e bar no monitor e nas impressoras (e2e)', () => {
     staffToken = (await http().post('/auth/login').send({ email: 'cozinha@producao.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.lanches = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
     ids.bebidas = (await owner().post('/cardapio/categories').send({ name: 'Bebidas' })).body.id;
     ids.combos = (await owner().post('/cardapio/categories').send({ name: 'Combos' })).body.id;

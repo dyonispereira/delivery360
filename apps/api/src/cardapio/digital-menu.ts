@@ -1,7 +1,8 @@
 /**
  * Botão "Abrir / Fechar cardápio digital" da Home (regra pura).
  * A pausa manual fica por cima do horário: fechada, o site mostra o cardápio, mas não aceita pedido novo
- * (entrega, retirada nem agendado). Abrir tira só a pausa: o horário e o agendamento voltam a valer.
+ * (entrega, retirada nem agendado). Abrir tira só a pausa: o horário volta a valer.
+ * Fora do horário (loja fechada) ninguém faz pedido na loja, nem agendado (`SalesLockService.assertStoreOpen`).
  * PDV, telefone, totem, salão pelo QR e apps (iFood...) não olham esta pausa.
  */
 
@@ -9,7 +10,7 @@ import { tzOffsetMinutes } from '@delivery360/shared';
 
 export const DIGITAL_MENU_PAUSED_MESSAGE = 'Loja fechada para pedidos pelo cardápio digital.';
 
-export type DigitalMenuState = 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT' | 'OVERDUE';
+export type DigitalMenuState = 'OPEN' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT' | 'OVERDUE';
 
 export interface DigitalMenuStatus {
   /** A pausa manual (o que o botão grava). */
@@ -28,8 +29,6 @@ export function digitalMenuStatus(input: {
   hoursOpen: boolean;
   /** Fechada pelo horário: quando abre de novo (ISO). */
   opensAt?: string | null;
-  /** Há horários de agendamento para o cliente escolher agora. */
-  canSchedule: boolean;
   /** Fuso da loja (vazio = Brasília). */
   timezone?: string | null;
   /** Limite do plano grátis atingido e ainda não pago. */
@@ -49,9 +48,6 @@ export function digitalMenuStatus(input: {
   }
   if (input.hoursOpen) return { paused, state: 'OPEN', open: true, reason: 'Recebendo pedidos pelo cardápio digital.' };
   const when = input.opensAt ? ` Abre ${opensLabel(input.opensAt, input.timezone)}.` : '';
-  if (input.canSchedule) {
-    return { paused, state: 'SCHEDULE_ONLY', open: false, reason: `Fora do horário de funcionamento: o site aceita só pedido agendado.${when}` };
-  }
   return { paused, state: 'CLOSED_BY_HOURS', open: false, reason: `Fora do horário de funcionamento (ou a loja está marcada como fechada na configuração).${when}` };
 }
 

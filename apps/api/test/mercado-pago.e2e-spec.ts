@@ -378,6 +378,7 @@ describe('Mercado Pago (e2e)', () => {
     });
 
     it('Pix do caixa criado no instante em que a conta sai é cancelado', async () => {
+      await as(ownerToken).post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
       const svc = app.get(PaymentAccountsService);
       const before = await prisma.pdvPixCharge.count({ where: { tenantId } });
       svc.fetchImpl = async (u: string, init: { method: string }) => {

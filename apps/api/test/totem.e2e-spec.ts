@@ -60,6 +60,8 @@ describe('Totem de autoatendimento: pedido real, caixa e cozinha (e2e)', () => {
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pratos' })).body.id;
     ids.prato = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Parmegiana', priceCents: 5000 })).body.id;
     ids.refri = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Refrigerante lata', priceCents: 700 })).body.id;
+    // Totem só recebe pedido com o caixa aberto.
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
     await owner().put('/gestao/settings').send({ salesTaxBps: 600, pixFeeBps: 100, cardOnDeliveryFeeBps: 250, taxDueDay: 20 });
   });
 
@@ -113,6 +115,8 @@ describe('Totem de autoatendimento: pedido real, caixa e cozinha (e2e)', () => {
   });
 
   it('caixa recebe (crédito na maquininha comum): vai para a cozinha, cupom com origem Totem e senha, 1.9 Totem', async () => {
+    // O caixa fechou com o pedido do totem ainda esperando.
+    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 0 }).expect(201);
     expect((await waiter().post(`/cardapio/pdv/totem/pedidos/${ids.o1}/receber`).send({ payments: [{ key: 'CREDIT', amountCents: 6400 }], receipt: 'NAO_FISCAL' })).status).toBe(409);
     await waiter().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 });
     expect((await waiter().post(`/cardapio/pdv/totem/pedidos/${ids.o1}/receber`).send({ payments: [{ key: 'CREDIT', amountCents: 6000 }], receipt: 'NAO_FISCAL' })).status).toBe(400);

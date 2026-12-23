@@ -58,11 +58,15 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     ids.biaToken = (await http().post('/auth/login').send({ email: 'bia@salao.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pratos' })).body.id;
     ids.prato = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Parmegiana', priceCents: 5000 })).body.id;
     ids.ponto = (await owner().post(`/cardapio/products/${ids.prato}/groups`).send({ name: 'Acompanhamento', minSelect: 1, maxSelect: 1 })).body.id;
     ids.arroz = (await owner().post(`/cardapio/groups/${ids.ponto}/options`).send({ name: 'Arroz e fritas', priceCents: 0 })).body.id;
     ids.refri = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Refrigerante lata', priceCents: 700 })).body.id;
+    // Mesa só recebe pedido com o caixa aberto.
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
   });
 
   afterAll(async () => {
@@ -174,6 +178,8 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
   it('conta dividida: cada pagamento dá baixa, mas a mesa só libera quitada', async () => {
     // Consumo 114,00 + 10% = 125,40.
     const pay = (body: Record<string, unknown>) => waiter().post(`/cardapio/salao/tabs/${ids.tab}/payments`).send(body);
+    // O caixa fechou com a mesa ainda aberta.
+    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 0 }).expect(201);
     // Loja com PDV: dinheiro na mesa entra na gaveta do caixa, então exige caixa aberto (senão não entra em caixa nenhum).
     const noDrawer = await pay({ method: 'CASH_ON_DELIVERY', amountCents: 1_000 });
     expect(noDrawer.status).toBe(409);
