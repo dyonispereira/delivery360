@@ -1,8 +1,8 @@
 'use client';
 
-import { PageHeader, Tabs } from '@/components/shell';
+import { PageHeader } from '@/components/shell';
+import { useAba } from '@/lib/use-aba';
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatBRL, type CashSessionView, type ReceiptKind } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
@@ -33,6 +33,18 @@ export interface PdvState {
 
 type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
 
+/** Título de cada parte. O menu (../menu.ts) é quem mostra e leva até elas. */
+const TITLES: Record<Tab, string> = {
+  vender: 'Balcão',
+  telefone: 'Pedidos por telefone',
+  caixa: 'Caixa',
+  vendas: 'Vendas do balcão',
+  fiado: 'Fiado',
+  totens: 'Totens',
+  config: 'Nota fiscal, impressoras e maquininha',
+};
+const TABS = Object.keys(TITLES) as Tab[];
+
 export default function PdvPage() {
   return (
     <Suspense fallback={<Spinner />}>
@@ -49,12 +61,7 @@ function Pdv() {
   const tenant = useCurrentTenant();
   const canManage = tenant.role === 'OWNER' || tenant.role === 'MANAGER' || tenant.role === null;
   const [state, setState] = useState<PdvState | null>(null);
-  // Atalhos do celular abrem direto na aba (?aba=caixa).
-  const wanted = useSearchParams().get('aba');
-  const [tab, setTab] = useState<Tab>('vender');
-  useEffect(() => {
-    if (wanted && ['vender', 'telefone', 'caixa', 'vendas', 'fiado'].includes(wanted)) setTab(wanted as Tab);
-  }, [wanted]);
+  const [tab, setTab] = useAba(TABS, 'vender');
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -66,9 +73,10 @@ function Pdv() {
     }
   }, []);
 
+  // Ao trocar de parte, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, tab]);
 
   if (!tenant.activeModules.includes('pdv')) {
     return (
@@ -80,34 +88,15 @@ function Pdv() {
   }
   if (!state) return error ? <ErrorBox message={error} /> : <Spinner />;
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'vender', label: 'Vender' },
-    { id: 'telefone', label: 'Pedidos por telefone' },
-    { id: 'caixa', label: 'Caixa' },
-    { id: 'vendas', label: 'Vendas' },
-    { id: 'fiado', label: 'Fiado' },
-    ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal, impressoras e maquininha' }] : []),
-  ];
-
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Balcão"
+        title={TITLES[tab]}
         note={
           state.session
             ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}. ${state.session.summary.salesCount} vendas, ${formatBRL(state.session.summary.salesCents)} até agora.`
             : 'Caixa fechado. Abra o caixa para começar a vender.'
         }
-      />
-      <Tabs
-        items={tabs}
-        value={tab}
-        label="Seções do balcão"
-        onChange={(t) => {
-          setTab(t);
-          // Ao trocar de aba, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
-          void load();
-        }}
       />
       {state.session?.stale && (
         <button

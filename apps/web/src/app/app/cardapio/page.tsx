@@ -1,7 +1,7 @@
 'use client';
 
-import { PageHeader, SectionNav } from '@/components/shell';
-import { useEffect, useState } from 'react';
+import { PageHeader } from '@/components/shell';
+import { useAba } from '@/lib/use-aba';
 import Link from 'next/link';
 import { ErrorBox } from '@/components/ui';
 import { useCurrentTenant } from '../tenant-context';
@@ -23,48 +23,23 @@ import { SchedulingSettings } from './scheduling-settings';
 import { ProductionSettings } from './production-settings';
 
 type Aba = 'menu' | 'preparos' | 'estoque' | 'loja' | 'cupons' | 'bairros' | 'canais' | 'marketing' | 'producao';
-const GROUPS: { title: string; items: { id: Aba; label: string; manager?: boolean }[] }[] = [
-  {
-    title: 'O que você vende',
-    items: [
-      { id: 'menu', label: 'Cardápio' },
-      { id: 'cupons', label: 'Cupons' },
-    ],
-  },
-  {
-    title: 'Cozinha',
-    items: [
-      { id: 'preparos', label: 'Preparos', manager: true },
-      { id: 'estoque', label: 'Estoque', manager: true },
-      { id: 'producao', label: 'Produção e impressão', manager: true },
-    ],
-  },
-  {
-    title: 'Sua loja',
-    items: [
-      { id: 'loja', label: 'Loja online' },
-      { id: 'bairros', label: 'Taxa de entrega' },
-    ],
-  },
-  {
-    title: 'Fora da loja',
-    items: [
-      { id: 'canais', label: 'Canais de venda', manager: true },
-      { id: 'marketing', label: 'WhatsApp marketing', manager: true },
-    ],
-  },
-];
-const TABS = GROUPS.flatMap((g) => g.items);
+/** Título de cada parte. O menu (../menu.ts) é quem mostra e leva até elas. */
+const TITLES: Record<Aba, string> = {
+  menu: 'Cardápio',
+  cupons: 'Cupons',
+  preparos: 'Preparos',
+  estoque: 'Estoque',
+  producao: 'Produção e impressão',
+  loja: 'Loja online',
+  bairros: 'Taxa de entrega',
+  canais: 'iFood e outros apps',
+  marketing: 'WhatsApp marketing',
+};
+const TABS = Object.keys(TITLES) as Aba[];
 
 export default function CardapioPage() {
   const tenant = useCurrentTenant();
-  // ?aba=canais abre direto numa aba (ex.: o link "Usar a minha taxa" da Home).
-  const [tab, setTab] = useState<Aba>('menu');
-  useEffect(() => {
-    const aba = new URLSearchParams(window.location.search).get('aba');
-    const found = TABS.find((t) => t.id === aba);
-    if (found) setTab(found.id);
-  }, []);
+  const [tab] = useAba(TABS, 'menu');
 
   if (!tenant.activeModules.includes('cardapio')) {
     return (
@@ -79,8 +54,8 @@ export default function CardapioPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Cardápio e loja" />
-      <SectionNav groups={GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => !t.manager || canEdit) }))} value={tab} onChange={setTab} label="Seções do cardápio e da loja">
+      <PageHeader title={TITLES[tab]} />
+      <div key={tab} className="enter min-w-0">
       {tab === 'menu' && <MenuEditor canEdit={canEdit} />}
       {tab === 'preparos' && canEdit && <PrepsEditor />}
       {tab === 'estoque' && canEdit && <EstoquePanel />}
@@ -109,7 +84,7 @@ export default function CardapioPage() {
       )}
       {tab === 'canais' && canEdit && <ChannelsEditor />}
       {tab === 'marketing' && canEdit && <MarketingPanel />}
-      </SectionNav>
+      </div>
     </div>
   );
 }

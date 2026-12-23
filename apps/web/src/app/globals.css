@@ -96,6 +96,17 @@
   /* Decorativo (logo, barras). Para texto branco em cima, use o ember, que passa no contraste. */
   --grad-fire: linear-gradient(135deg, #ffb81c 0%, #ff7a1a 45%, #e5252a 100%);
   --grad-ember: linear-gradient(120deg, #d0430a 0%, #cf1f28 100%);
+  /* Menu do sistema: preto quente liso; a parte aberta é a pílula clara. */
+  --menu-bg: linear-gradient(180deg, #241a15 0%, #17110e 100%);
+  --menu-strong: #ffffff;
+  --menu-text: #ddd2c9;
+  --menu-dim: #a89a90;
+  --menu-icon: #ffab75;
+  --menu-block: rgb(255 255 255 / 0.07);
+  --menu-hover: rgb(255 255 255 / 0.06);
+  --menu-line: rgb(255 255 255 / 0.1);
+  --menu-pill: #faf6f1;
+  --menu-pill-text: #1b1411;
   --grad-night: radial-gradient(90% 26% at 100% 100%, rgb(35 144 90 / 0.2) 0%, transparent 100%), radial-gradient(120% 90% at 0% 0%, #43200f 0%, #1f1612 48%, #120d0b 100%);
 }
 

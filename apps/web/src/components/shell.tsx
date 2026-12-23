@@ -1,19 +1,36 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Icon, Wordmark, type IconName } from './icons';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { BrandMark, Icon, Wordmark, type IconName } from './icons';
 
+/** Parte de uma área (Balcão tem Vender, Caixa, Fiado...). O endereço pode ter ?aba=. */
+export interface ShellSection {
+  href: string;
+  label: string;
+}
 export interface ShellItem {
   href: string;
   label: string;
   icon: IconName;
+  /** Abrem dentro do próprio menu, embaixo da área. */
+  sections?: ShellSection[];
 }
+/** Blocos separados só por um respiro, sem título. */
 export interface ShellGroup {
-  /** Vazio = sem título (Início). */
-  title?: string;
   items: ShellItem[];
+}
+
+/** Onde a pessoa está: primeiro o endereço com a mesma aba; sem ela, a tela de endereço mais próximo. */
+function whereIs(items: ShellItem[], pathname: string, aba: string | null) {
+  const spots = items.flatMap((item) => (item.sections ?? [{ href: item.href, label: item.label }]).map((section) => ({ item, section })));
+  return (
+    spots.find((s) => s.section.href === `${pathname}?aba=${aba}`) ??
+    spots
+      .filter((s) => !s.section.href.includes('?') && (pathname === s.section.href || pathname.startsWith(`${s.section.href}/`)))
+      .sort((a, b) => b.section.href.length - a.section.href.length)[0]
+  );
 }
 
 const USE_KEY = 'd360.uso';
@@ -25,48 +42,25 @@ const readUse = (): Record<string, number> => {
   }
 };
 
-/** Marca que desliza até o item escolhido (menu e abas), em vez de apagar num lugar e acender no outro. */
-function useGlide(deps: unknown[]) {
-  const box = useRef<HTMLElement>(null);
-  const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => {
-      const on = el.querySelector<HTMLElement>('[aria-current="page"]');
-      if (!on || !on.offsetParent) return setAt(null);
-      const a = el.getBoundingClientRect();
-      const b = on.getBoundingClientRect();
-      setAt({ x: b.left - a.left + el.scrollLeft, y: b.top - a.top + el.scrollTop, w: b.width, h: b.height });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-  return { box, at };
-}
-
 /**
- * Moldura do sistema (loja e equipe). No computador, o menu fica ao lado. No celular, o menu abre
- * no topo e empurra a tela para baixo; embaixo, a barra do dedão sobe com os atalhos mais usados.
+ * Moldura do sistema (loja e equipe), com um menu só. No computador ele fica ao lado e a área aberta
+ * mostra as suas partes ali mesmo. No celular, abre no topo e empurra a tela para baixo; embaixo, a
+ * barra do dedão sobe com os atalhos mais usados.
  */
 export function Shell({
   home,
   groups,
-  active,
   quick,
   shortcuts,
   place,
   user,
   role,
+  links = [],
   onLogout,
   children,
 }: {
   home: string;
   groups: ShellGroup[];
-  active: (href: string) => boolean;
   /** Endereços que ficam na barra de baixo do celular (até 4). */
   quick: string[];
   /** Ações que sobem no botão do meio; sem isso, entram as telas que não couberam na barra. */
@@ -75,16 +69,21 @@ export function Shell({
   place: React.ReactNode;
   user: string;
   role: string;
+  /** Endereços pequenos no pé do menu, ao lado do suporte. */
+  links?: ShellSection[];
   onLogout: () => void;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const aba = useSearchParams().get('aba');
   const [menu, setMenu] = useState(false);
   const [tray, setTray] = useState(false);
+  /** Área aberta no menu do celular, antes de escolher a parte. */
+  const [peek, setPeek] = useState<string | null>(null);
   const [use, setUse] = useState<Record<string, number>>({});
   const all = groups.flatMap((g) => g.items);
+  const here = whereIs(all, pathname, aba);
   const bar = quick.map((h) => all.find((i) => i.href === h)).filter((i): i is ShellItem => !!i).slice(0, 4);
-  const side = useGlide([pathname, groups.length, all.length]);
   // Os mais usados neste aparelho vêm primeiro; a barra de baixo não muda de lugar, para a mão decorar.
   const extra = (shortcuts ?? all.filter((i) => !bar.includes(i)))
     .map((s, k) => ({ s, k }))
@@ -96,7 +95,7 @@ export function Shell({
   useEffect(() => {
     setMenu(false);
     setTray(false);
-  }, [pathname]);
+  }, [pathname, aba]);
 
   function count(href: string) {
     const next = { ...readUse() };
@@ -111,61 +110,59 @@ export function Shell({
 
   function toggleMenu() {
     setTray(false);
-    if (!menu) window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!menu) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setPeek(here?.item.sections ? here.item.href : null);
+    }
     setMenu(!menu);
   }
 
-  const list = (glide: boolean) =>
-    groups
-      .filter((g) => g.items.length)
-      .map((g, k) => (
-        <div key={g.title ?? k}>
-          {g.title && <p className="px-3 pb-0.5 text-xs text-[#a89a90]">{g.title}</p>}
-          <ul>
-            {g.items.map((n) => {
-              const on = active(n.href);
-              return (
-                <li key={n.href}>
-                  <Link
-                    href={n.href}
-                    onClick={() => count(n.href)}
-                    aria-current={on ? 'page' : undefined}
-                    className={`group relative flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm transition md:min-h-[2.125rem] ${on ? `font-semibold text-white ${glide ? '' : 'bg-[image:var(--grad-ember)]'}` : 'text-[var(--noite-text)] hover:bg-white/7 hover:text-white'}`}
-                  >
-                    <Icon name={n.icon} className={`h-[18px] w-[18px] shrink-0 transition ease-spring group-hover:scale-110 ${on ? '' : 'text-[#a89a90] group-hover:text-orange-300'}`} />
-                    {n.label}
-                    {on && <span aria-hidden className="absolute right-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-emerald-300 ring-2 ring-emerald-900/50" />}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ));
+  /** Tocar na parte em que a pessoa já está só fecha o menu. */
+  const go = (href: string) => () => {
+    count(href);
+    setMenu(false);
+    setTray(false);
+  };
+
+  const sectionLink = (s: ShellSection, size: string) => {
+    const on = here?.section.href === s.href;
+    return (
+      <Link
+        key={s.href}
+        href={s.href}
+        onClick={go(s.href)}
+        aria-current={on ? 'page' : undefined}
+        className={`flex items-center justify-between gap-2 rounded-lg px-2.5 leading-tight transition ${size} ${on ? 'bg-[var(--menu-pill)] font-semibold text-[var(--menu-pill-text)]' : 'text-[var(--menu-text)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]'}`}
+      >
+        {s.label}
+        {on && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />}
+      </Link>
+    );
+  };
 
   const foot = (
-    <div className="flex items-center gap-2.5 text-sm">
-      <span aria-hidden className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-xs font-bold text-zinc-950">
-        <i className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#1f1612] bg-emerald-400" />
-        {user.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
-      </span>
-      <div className="min-w-0 flex-1 leading-tight">
-        <div className="truncate font-semibold text-white">{user}</div>
-        <div className="truncate text-xs text-[#a89a90]">{role}</div>
+    <div>
+      <div className="flex items-center gap-2.5 text-sm">
+        <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-xs font-bold text-zinc-950">
+          {user.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
+        </span>
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="truncate font-semibold text-[var(--menu-strong)]">{user}</div>
+          <div className="truncate text-xs text-[var(--menu-dim)]">{role}</div>
+        </div>
+        <button className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--menu-text)] transition hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]" onClick={onLogout} title="Sair" aria-label="Sair">
+          <Icon name="logout" />
+        </button>
       </div>
-      <button className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--noite-text)] transition hover:bg-white/10 hover:text-white" onClick={onLogout} title="Sair" aria-label="Sair">
-        <Icon name="logout" />
-      </button>
+      <div className="mt-1 flex gap-4 text-xs text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline">
+        {links.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
+        <a href="mailto:contato@restora360.com.br">Suporte</a>
+      </div>
     </div>
-  );
-  const support = (
-    <a href="mailto:contato@restora360.com.br" className="inline-block text-xs text-[#a89a90] underline-offset-4 hover:text-white hover:underline">
-      Falar com o suporte
-    </a>
   );
   const half = Math.ceil(bar.length / 2);
   const dockItem = (n: ShellItem) => {
-    const on = active(n.href);
+    const on = here?.item.href === n.href;
     return (
       <Link key={n.href} href={n.href} onClick={() => count(n.href)} aria-current={on ? 'page' : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs transition active:scale-90 ${on ? 'font-semibold text-white' : 'text-[var(--noite-text)]'}`}>
         <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${on ? 'bg-[image:var(--grad-ember)]' : ''}`}>
@@ -175,47 +172,102 @@ export function Shell({
       </Link>
     );
   };
+  const opened = all.find((i) => i.href === peek);
 
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="hidden bg-[image:var(--grad-night)] md:sticky md:top-0 md:flex md:h-screen md:w-56 md:shrink-0 md:flex-col">
-        <div className="space-y-3 px-4 pb-3 pt-4">
+      {/* As alturas seguem a altura da janela: o menu cabe inteiro, sem barra de rolagem. */}
+      <aside className="hidden bg-[image:var(--menu-bg)] md:sticky md:top-0 md:flex md:h-screen md:w-[14.5rem] md:shrink-0 md:flex-col">
+        <div className="space-y-2.5 px-4 pb-2.5 pt-3.5">
           <Link href={home} className="inline-block rounded-lg">
             <Wordmark dark />
           </Link>
           {place}
         </div>
-        <nav ref={side.box} className="relative flex-1 space-y-2.5 overflow-y-auto px-2.5 pb-3 [scrollbar-width:thin]" aria-label="Menu principal">
-          {side.at && (
-            <span
-              aria-hidden
-              className="absolute left-0 top-0 rounded-xl bg-[image:var(--grad-ember)] shadow-[0_8px_20px_-8px_rgb(229_37_42/0.8)] transition-[transform,height] duration-[380ms] ease-spring"
-              style={{ width: side.at.w, height: side.at.h, transform: `translate(${side.at.x}px, ${side.at.y}px)` }}
-            />
-          )}
-          {list(!!side.at)}
+        <nav className="min-h-0 flex-1 space-y-[clamp(0.25rem,0.8vh,0.75rem)] overflow-y-auto px-2.5 pb-2 [scrollbar-width:none]" aria-label="Menu principal">
+          {groups.filter((g) => g.items.length).map((g) => (
+            <ul key={g.items[0].href}>
+              {g.items.map((n) => {
+                const on = here?.item === n;
+                return (
+                  <li key={n.href} className={`rounded-xl transition ${on ? 'bg-[var(--menu-block)]' : ''}`}>
+                    <Link
+                      href={n.href}
+                      onClick={go(n.href)}
+                      aria-current={on && !n.sections ? 'page' : undefined}
+                      className={`group flex h-[clamp(1.625rem,4vh,2.375rem)] items-center gap-2.5 rounded-xl px-2 text-sm transition ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]'}`}
+                    >
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition ${on ? 'bg-[image:var(--grad-ember)] text-white' : 'text-[var(--menu-dim)] group-hover:text-[var(--menu-icon)]'}`}>
+                        <Icon name={n.icon} className="h-4 w-4" />
+                      </span>
+                      {n.label}
+                    </Link>
+                    {n.sections && (
+                      <div className="unfold" data-open={on} inert={!on}>
+                        <div>
+                          <div className="pb-1.5 pl-9 pr-1.5">{n.sections.map((s) => sectionLink(s, 'h-[clamp(1.375rem,3.45vh,1.875rem)] text-[0.8125rem]'))}</div>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
         </nav>
-        <div className="mx-2.5 mb-2.5 rounded-2xl bg-white/6 p-2.5">
-          {foot}
-          <div className="mt-1.5 pl-0.5">{support}</div>
-        </div>
+        <div className="mx-4 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot}</div>
       </aside>
 
-      <header className="bg-[image:var(--grad-night)] md:hidden">
-        <div className="flex items-center gap-3 px-3 py-2">
-          <Link href={home} className="shrink-0">
-            <Wordmark dark />
+      <header className="bg-[image:var(--menu-bg)] md:hidden">
+        <div className="flex items-center gap-2.5 px-3 py-2">
+          <Link href={home} className="shrink-0" aria-label="Início">
+            <BrandMark className="h-9 w-9" />
           </Link>
-          <div className="min-w-0 flex-1 text-right">{place}</div>
-          <button type="button" onClick={toggleMenu} aria-expanded={menu} aria-controls="menu-celular" aria-label={menu ? 'Fechar menu' : 'Abrir menu'} className="icon-swap h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/10 text-white transition active:scale-90">
-            <span data-off={menu}><Icon name="more" /></span>
-            <span data-off={!menu}><Icon name="x" /></span>
+          {/* Um botão só: diz onde a pessoa está e abre o menu. */}
+          <button type="button" onClick={toggleMenu} aria-expanded={menu} aria-controls="menu-celular" className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-[var(--menu-block)] pl-3 pr-1 text-left text-sm text-[var(--menu-strong)] transition active:scale-[0.98]">
+            <span className="min-w-0 flex-1 truncate">
+              {here?.item.sections && <span className="text-[var(--menu-dim)]">{here.item.label} / </span>}
+              <b className="font-semibold">{here?.section.label ?? 'Menu'}</b>
+            </span>
+            <span className="sr-only">{menu ? 'Fechar menu' : 'Abrir menu'}</span>
+            <span aria-hidden className="icon-swap h-9 w-9 shrink-0 place-items-center">
+              <span data-off={menu}><Icon name="more" /></span>
+              <span data-off={!menu}><Icon name="x" /></span>
+            </span>
           </button>
         </div>
         <div id="menu-celular" className="unfold" data-open={menu} inert={!menu}>
           <div>
-            <nav className="columns-2 gap-2 px-2 pt-1 [&>div]:mb-2 [&>div]:break-inside-avoid [&_a]:min-h-10" aria-label="Menu principal">{list(false)}</nav>
-            <div className="m-2 mt-3 rounded-2xl bg-white/6 p-2.5">{foot}<div className="mt-1.5">{support}</div></div>
+            <nav className="px-3 pt-1" aria-label="Menu principal">
+              <div className="mb-2">{place}</div>
+              <ul className="grid grid-cols-4 gap-1">
+                {all.map((n) => {
+                  const on = opened ? opened === n : here?.item === n;
+                  const cls = `flex min-h-[4.25rem] w-full flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-center text-xs leading-tight transition active:scale-95 ${on ? 'bg-[var(--menu-block)] font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)]'}`;
+                  const face = (
+                    <>
+                      <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${on ? 'bg-[image:var(--grad-ember)] text-white' : 'text-[var(--menu-icon)]'}`}><Icon name={n.icon} className="h-5 w-5" /></span>
+                      {n.label}
+                    </>
+                  );
+                  return (
+                    <li key={n.href}>
+                      {n.sections ? (
+                        <button type="button" className={cls} aria-expanded={opened === n} onClick={() => setPeek(n.href)}>{face}</button>
+                      ) : (
+                        <Link href={n.href} className={cls} onClick={go(n.href)}>{face}</Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {opened?.sections && (
+                <div key={opened.href} className="enter mt-1.5 grid grid-cols-2 gap-0.5 rounded-xl bg-[var(--menu-block)] p-1.5">
+                  {opened.sections.map((s) => sectionLink(s, 'min-h-11 text-sm'))}
+                </div>
+              )}
+            </nav>
+            <div className="mx-3 mt-2.5 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot}</div>
           </div>
         </div>
       </header>
@@ -267,90 +319,6 @@ export function PageHeader({ title, note, children }: { title: React.ReactNode; 
         {note && <p className="max-w-3xl text-sm text-zinc-500">{note}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
-    </div>
-  );
-}
-
-/** Seções de uma tela (até umas sete): uma linha só, com rolagem no celular. A pílula desliza até a escolhida. */
-export function Tabs<T extends string>({ items, value, onChange, label }: { items: { id: T; label: string }[]; value: T; onChange: (v: T) => void; label: string }) {
-  const { box, at } = useGlide([value, items.length]);
-  return (
-    <nav ref={box} className="relative -mx-3 flex overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:w-fit md:max-w-full md:rounded-2xl md:bg-zinc-200/55 md:p-1" aria-label={label}>
-      {at && (
-        <span aria-hidden className="absolute left-0 top-0 rounded-xl bg-white shadow-soft transition-[transform,width] duration-[360ms] ease-spring" style={{ width: at.w, height: at.h, transform: `translate(${at.x}px, ${at.y}px)` }} />
-      )}
-      {items.map((t) => {
-        const on = t.id === value;
-        return (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => onChange(t.id)}
-            aria-current={on ? 'page' : undefined}
-            className={`relative min-h-11 whitespace-nowrap rounded-xl px-3 text-sm transition md:min-h-8 ${on ? 'font-semibold text-[var(--brand)]' : 'font-medium text-zinc-600 hover:text-zinc-900'}`}
-          >
-            {t.label}
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
-/** Muitas seções: lista por assunto ao lado do conteúdo; no celular vira uma caixa de escolha. */
-export function SectionNav<T extends string>({
-  groups,
-  value,
-  onChange,
-  label,
-  children,
-}: {
-  groups: { title: string; items: { id: T; label: string }[] }[];
-  value: T;
-  onChange: (v: T) => void;
-  label: string;
-  children: React.ReactNode;
-}) {
-  const shown = groups.filter((g) => g.items.length);
-  return (
-    <div className="gap-4 lg:grid lg:grid-cols-[10.5rem_minmax(0,1fr)]">
-      <label className="mb-3 block lg:hidden">
-        <span className="sr-only">{label}</span>
-        <select className="input min-h-12 font-semibold" value={value} onChange={(e) => onChange(e.target.value as T)}>
-          {shown.map((g) => (
-            <optgroup key={g.title} label={g.title}>
-              {g.items.map((i) => (
-                <option key={i.id} value={i.id}>{i.label}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
-      <nav className="hidden space-y-3 self-start lg:sticky lg:top-5 lg:block" aria-label={label}>
-        {shown.map((g) => (
-          <div key={g.title}>
-            <p className="mb-0.5 px-2.5 text-xs text-zinc-500">{g.title}</p>
-            <ul>
-              {g.items.map((i) => {
-                const on = i.id === value;
-                return (
-                  <li key={i.id}>
-                    <button
-                      type="button"
-                      onClick={() => onChange(i.id)}
-                      aria-current={on ? 'page' : undefined}
-                      className={`w-full rounded-xl px-2.5 py-1.5 text-left text-sm transition ${on ? 'bg-orange-100 font-semibold text-orange-800' : 'text-zinc-600 hover:bg-white hover:text-zinc-900'}`}
-                    >
-                      {i.label}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-      <div key={value} className="enter min-w-0">{children}</div>
     </div>
   );
 }
