@@ -54,6 +54,14 @@ model Tenant {
   prepaidUntil         DateTime?           @map("prepaid_until")
   /// Módulos cobertos pelo pagamento à vista (os ligados depois entram na fatura mensal normalmente).
   prepaidModuleCodes   String[]            @default([]) @map("prepaid_module_codes")
+  /// Plano pago à vista. Trocou por um mais caro no meio do período: a fatura mensal cobra só a diferença.
+  prepaidPlanId        String?             @map("prepaid_plan_id") @db.Uuid
+  prepaidPlan          Plan?               @relation("TenantPrepaidPlan", fields: [prepaidPlanId], references: [id], onDelete: SetNull)
+  /// Quando o plano foi trocado pela última vez (a diferença do anual conta a partir daqui).
+  planChangedAt        DateTime?           @map("plan_changed_at")
+  /// Desconto mensal combinado no contrato, em centavos. Vale em toda fatura até a equipe mudar.
+  monthlyDiscountCents Int                 @default(0) @map("monthly_discount_cents")
+  billingSnapshots     TenantBillingSnapshot[]
   plan                 Plan?               @relation(fields: [planId], references: [id])
   /// Comissão da Restora360 por venda online (split do Asaas). Vazio = usa o padrão da rede (PlatformSettings).
   commissionBps        Int?                @map("commission_bps")
@@ -182,8 +190,9 @@ model Plan {
   salesHook            String?  @map("sales_hook")
   createdAt            DateTime @default(now()) @map("created_at")
 
-  modules PlanModule[]
-  tenants Tenant[]
+  modules        PlanModule[]
+  tenants        Tenant[]
+  prepaidTenants Tenant[]     @relation("TenantPrepaidPlan")
 
   @@map("plans")
 }
@@ -1366,6 +1375,20 @@ model CommissionInvoice {
 
   @@unique([tenantId, month, kind])
   @@map("commission_invoices")
+}
+
+/// Mensalidade de um mês já encerrado, guardada antes de mudar plano, módulo, preço ou status.
+/// Assim a mudança de hoje não altera a fatura do mês passado que ainda não foi fechada.
+model TenantBillingSnapshot {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  month        String
+  planName     String?  @map("plan_name")
+  planFeeCents Int      @map("plan_fee_cents")
+  createdAt    DateTime @default(now()) @map("created_at")
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, month])
+  @@map("tenant_billing_snapshots")
 }
 
 /// Conta do gateway de pagamento do restaurante (Asaas): o Pix cai direto nela.
@@ -2969,6 +2992,11 @@ model SalesCharge {
   lockUntil       DateTime?         @map("lock_until")
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")
+  /// Pagamento que a equipe precisa resolver: CNPJ_EXISTS, UNMATCHED ou REVERSED (estorno/contestação).
+  issue           String?
+  issueNote       String?           @map("issue_note")
+  issueAt         DateTime?         @map("issue_at")
+  issueResolvedAt DateTime?         @map("issue_resolved_at")
   proposal        Proposal          @relation(fields: [proposalId], references: [id], onDelete: Cascade)
 
   @@index([proposalId])

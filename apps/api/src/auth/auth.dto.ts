@@ -41,6 +41,13 @@ export class PasswordDto {
   password: string;
 }
 
+export class ChangePasswordDto extends PasswordDto {
+  @IsString()
+  @MinLength(8, { message: 'A senha nova precisa ter pelo menos 8 caracteres.' })
+  @MaxLength(72, { message: 'A senha nova deve ter no máximo 72 caracteres.' })
+  newPassword: string;
+}
+
 export class CodeDto {
   @IsString()
   @MaxLength(40)

@@ -261,3 +261,9 @@ export class SellerDto {
   @IsString() @Length(2, 120, { message: 'Informe o nome do vendedor.' }) name: string;
   @IsBoolean() active: boolean;
 }
+
+/** LINK = aplicar o contrato no restaurante que já existe; END_COVERAGE = acabar com o período pago; DONE = resolvido por fora. */
+export class ResolvePaymentIssueDto {
+  @IsIn(['LINK', 'END_COVERAGE', 'DONE'])
+  action: 'LINK' | 'END_COVERAGE' | 'DONE';
+}

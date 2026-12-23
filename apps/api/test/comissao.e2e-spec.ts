@@ -138,7 +138,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
       app.get(CommissionBillingService).fetchImpl = async (url: string, init: { method: string; body?: string }) => {
         const body = init.body ? JSON.parse(init.body) : undefined;
         asaasCalls.push({ method: init.method, url, body });
-        const json = url.includes('/customers?') ? { data: [] } : url.endsWith('/customers') ? { id: 'cus_rest' } : init.method === 'DELETE' ? { deleted: true } : { id: `pay_${asaasCalls.length}`, status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/fatura' };
+        const json = url.includes('/customers?') ? { data: [] } : url.endsWith('/customers') ? { id: 'cus_rest' } : init.method === 'DELETE' ? { deleted: true } : { id: `pay_comissao_${asaasCalls.length}`, status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/fatura' };
         return { ok: true, status: 200, text: async () => JSON.stringify(json) };
       };
       // Vendas do mês passado: dois Pix pagos com a taxa 0 na hora (split não saiu: entram), os Pix com split (fora),
@@ -182,7 +182,7 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
       await http().patch(`/admin/tenants/${tenantId}`).set('Authorization', `Bearer ${adminToken}`).send({ cnpj: '11222333000181' });
       const sent = (await admin().post(`/admin/commission/invoices/${inv.id}/send`)).body;
       expect(sent).toMatchObject({ sent: true, billingError: null, invoiceUrl: 'https://sandbox.asaas.com/i/fatura' });
-      const pay = asaasCalls.find((c) => c.method === 'POST' && c.url.endsWith('/payments'));
+      const pay = asaasCalls.find((c) => c.method === 'POST' && c.url.endsWith('/payments') && (c.body as { externalReference?: string }).externalReference === inv.id);
       expect(pay?.url).toContain('api.asaas.com/v3'); // ASAAS_PLATFORM_SANDBOX não ligado = produção
       expect(pay?.body).toMatchObject({ customer: 'cus_rest', billingType: 'UNDEFINED', value: 3, externalReference: inv.id });
     });
@@ -261,9 +261,14 @@ describe('Comissão da Restora360 por venda online (e2e)', () => {
 
     it('módulo avulso fora do plano soma na mensalidade; início da cobrança gravado no fechamento da venda', async () => {
       await admin().put(`/admin/tenants/${ids.other}/modules/redes`).send({ active: true }).expect(200);
-      // Começou a pagar no dia 16 do mês: cobra só os dias restantes.
+      // Ligado hoje: o mês passado não muda.
+      let row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === ids.other);
+      expect(row.planFeeCents).toBe(48900);
+      // Ligado há mais de um mês, e começou a pagar no dia 16: cobra só os dias restantes.
+      await prisma.tenantModule.updateMany({ where: { tenantId: ids.other }, data: { startsAt: new Date(Date.now() - 70 * 86_400_000) } });
+      await prisma.tenantBillingSnapshot.deleteMany({ where: { tenantId: ids.other } });
       await prisma.tenant.update({ where: { id: ids.other }, data: { billingStartsAt: new Date(`${month}-16T12:00:00Z`) } });
-      const row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === ids.other);
+      row = (await admin().get(`/admin/commission/billing/preview?month=${month}`)).body.rows.find((x: { tenantId: string }) => x.tenantId === ids.other);
       const days = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
       expect(row.planName).toBe('Gestão 360 + Redes sociais');
       expect(row.planFeeCents).toBe(Math.round(((48900 + 149000) * (days - 15)) / days));

@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Header, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, ParseEnumPipe, ParseUUIDPipe, Post, Put, Query, StreamableFile } from '@nestjs/common';
+import { LeadStatus, VisitResult } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public, StaffOnly } from '../access/access.decorators';
 import { ClientIp } from '../core/client-ip';
+import { assertDay, isDay } from '../core/day';
 import type { AuthUser } from '../access/access.types';
 import { VendasService } from './vendas.service';
 import { CompanyLookupService } from './company-lookup.service';
@@ -12,8 +14,11 @@ import { monthOf } from '@delivery360/shared';
 import {
   ApproveEntriesDto, CommissionConfigDto, SellerDto, GoalDto, PayoutDto, RetroactiveDto, ReversalDto, ReviewRateDto, SellerRatesDto, SuggestGoalDto,
 } from './vendas.dto';
-import { CustomerDataDto, DirectProposalDto, FollowUpDto, InPersonSignatureDto, LeadDto, LeadRulesDto, TransferLeadDto, OwnerCheckDto, PayCardDto, ProposalDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
+import { CustomerDataDto, DirectProposalDto, FollowUpDto, InPersonSignatureDto, LeadDto, LeadRulesDto, TransferLeadDto, OwnerCheckDto, PayCardDto, ProposalDto, ResolvePaymentIssueDto, SalesPitchDto, SalesSettingsDto, UpdateLeadDto, VisitDto } from './vendas.dto';
 
+/** Filtro vazio da tela (`?status=`) = sem filtro. */
+const EMPTY_IS_NONE = { transform: (v: unknown) => (v === '' ? undefined : v) };
+const OPTIONAL_UUID = new ParseUUIDPipe({ optional: true });
 const few = (n: number) => ({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : n, ttl: 60_000 } });
 
 /** Portal do vendedor (o super admin também usa). Vendedor só vê os próprios leads. */
@@ -31,7 +36,7 @@ export class SalesController {
 
   /** Vendedor: só os próprios dados (o id vem do login, nunca da tela). Super admin pode escolher o vendedor. */
   @Get('performance')
-  async performance(@CurrentUser() actor: AuthUser, @Query('month') month?: string, @Query('sellerId') sellerId?: string) {
+  async performance(@CurrentUser() actor: AuthUser, @Query('month') month?: string, @Query('sellerId', EMPTY_IS_NONE, OPTIONAL_UUID) sellerId?: string) {
     const { timezone } = await this.commissions.commercial();
     const id = actor.staffRole === 'SUPER_ADMIN' && sellerId ? sellerId : actor.id;
     return this.commissions.performance(id, month || monthOf(new Date(), timezone));
@@ -69,7 +74,7 @@ export class SalesController {
   }
 
   @Get('leads')
-  leads(@CurrentUser() actor: AuthUser, @Query('status') status?: string, @Query('sellerId') sellerId?: string, @Query('q') q?: string) {
+  leads(@CurrentUser() actor: AuthUser, @Query('status', EMPTY_IS_NONE, new ParseEnumPipe(LeadStatus, { optional: true })) status?: LeadStatus, @Query('sellerId', EMPTY_IS_NONE, OPTIONAL_UUID) sellerId?: string, @Query('q') q?: string) {
     return this.svc.listLeads(actor, { status, sellerId, q });
   }
 
@@ -131,7 +136,8 @@ export class SalesController {
   listVisits(
     @CurrentUser() actor: AuthUser,
     @Query('q') q?: string, @Query('from') from?: string, @Query('to') to?: string,
-    @Query('result') result?: string, @Query('sellerId') sellerId?: string, @Query('leadId') leadId?: string,
+    @Query('result', EMPTY_IS_NONE, new ParseEnumPipe(VisitResult, { optional: true })) result?: VisitResult,
+    @Query('sellerId', EMPTY_IS_NONE, OPTIONAL_UUID) sellerId?: string, @Query('leadId', EMPTY_IS_NONE, OPTIONAL_UUID) leadId?: string,
   ) {
     return this.visits.list(actor, { q, from, to, result, sellerId, leadId });
   }
@@ -309,6 +315,8 @@ export class SalesAdminController {
   @Post('commissions/retroactive')
   @HttpCode(200)
   retroactive(@CurrentUser() actor: AuthUser, @Body() dto: RetroactiveDto) {
+    assertDay(dto.from);
+    assertDay(dto.to);
     const from = new Date(`${dto.from}T03:00:00Z`);
     const to = new Date(new Date(`${dto.to}T03:00:00Z`).getTime() + 86_400_000);
     return this.commissions.retroactive(actor, from, to, dto.proposalIds?.length ? dto.proposalIds : null);
@@ -316,8 +324,8 @@ export class SalesAdminController {
 
   @Get('overview')
   overview(@Query('from') from?: string, @Query('to') to?: string) {
-    const start = /^\d{4}-\d{2}-\d{2}$/.test(from ?? '') ? new Date(`${from}T03:00:00Z`) : new Date(Date.now() - 30 * 86_400_000);
-    const end = /^\d{4}-\d{2}-\d{2}$/.test(to ?? '') ? new Date(new Date(`${to}T03:00:00Z`).getTime() + 86_400_000) : new Date(Date.now() + 86_400_000);
+    const start = isDay(from) ? new Date(`${from}T03:00:00Z`) : new Date(Date.now() - 30 * 86_400_000);
+    const end = isDay(to) ? new Date(new Date(`${to}T03:00:00Z`).getTime() + 86_400_000) : new Date(Date.now() + 86_400_000);
     return this.svc.overview(start, end);
   }
 
@@ -345,6 +353,18 @@ export class SalesAdminController {
   @Put('pitches/module/:code')
   setModulePitch(@CurrentUser() actor: AuthUser, @Param('code') code: string, @Body() dto: SalesPitchDto) {
     return this.svc.setPitch(actor, 'module', code, dto);
+  }
+
+  /** Pagamentos que não seguiram o caminho normal (CNPJ repetido, sem destino, estornado) e esperam a equipe. */
+  @Get('payment-issues')
+  paymentIssues() {
+    return this.svc.paymentIssues();
+  }
+
+  @Post('payment-issues/:id/resolve')
+  @HttpCode(200)
+  resolvePaymentIssue(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ResolvePaymentIssueDto) {
+    return this.svc.resolvePaymentIssue(actor, id, dto.action);
   }
 
   @Post('refresh')

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { ACTION_LABEL } from './labels';
 
 interface Log {
   id: string;
@@ -11,34 +12,47 @@ interface Log {
   entityId: string | null;
   tenantId: string | null;
   createdAt: string;
+  after: { reason?: string; via?: string; ip?: string; } | null;
   user: { name: string; email: string } | null;
 }
-
-const ACTION_LABEL: Record<string, string> = {
-  'tenant.create': 'Cadastrou restaurante',
-  'tenant.update': 'Alterou restaurante',
-  'tenant.set_plan': 'Trocou plano',
-  'tenant.set_module': 'Ligou/desligou módulo',
-  'tenant.set_account_managers': 'Alterou gestores de conta',
-  'membership.create': 'Deu acesso a usuário',
-  'membership.delete': 'Removeu acesso de usuário',
-  'staff.create': 'Cadastrou membro da equipe',
-};
 
 export default function AuditPage() {
   const [logs, setLogs] = useState<Log[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [kind, setKind] = useState<'mudancas' | 'acessos'>('mudancas');
+
   useEffect(() => {
-    api<Log[]>('/admin/audit-logs?take=200').then(setLogs).catch((e) => setError(e.message));
-  }, []);
+    let current = true;
+    setLogs(null);
+    setError(null);
+    api<Log[]>(`/admin/audit-logs?take=200&tipo=${kind}`)
+      .then((l) => current && setLogs(l))
+      .catch((e) => current && setError(e.message));
+    return () => {
+      current = false;
+    };
+  }, [kind]);
+
+  const detail = (l: Log) =>
+    kind === 'acessos'
+      ? [l.after?.reason, l.after?.via === 'google' ? 'pelo Google' : null, l.after?.ip && `IP ${l.after.ip}`].filter(Boolean).join(' · ')
+      : `${l.entity}${l.entityId ? ` · ${l.entityId}` : ''}`;
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold">Auditoria</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold">Auditoria</h1>
+        <div className="flex gap-2" role="group" aria-label="O que mostrar">
+          <button className={kind === 'mudancas' ? 'btn-dark' : 'btn-ghost'} aria-pressed={kind === 'mudancas'} onClick={() => setKind('mudancas')}>Mudanças</button>
+          <button className={kind === 'acessos' ? 'btn-dark' : 'btn-ghost'} aria-pressed={kind === 'acessos'} onClick={() => setKind('acessos')}>Acessos ao sistema</button>
+        </div>
+      </div>
       <ErrorBox message={error} />
       {!logs ? (
-        <Spinner />
+        !error && <Spinner />
+      ) : logs.length === 0 ? (
+        <p className="card text-sm text-zinc-500">Nada registrado ainda.</p>
       ) : (
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-sm">
@@ -53,10 +67,10 @@ export default function AuditPage() {
             <tbody>
               {logs.map((l) => (
                 <tr key={l.id} className="border-b border-zinc-100 last:border-0">
-                  <td className="whitespace-nowrap px-4 py-2">{new Date(l.createdAt).toLocaleString('pt-BR')}</td>
-                  <td className="px-4 py-2">{l.user?.name ?? 'Sistema'}</td>
+                  <td className="whitespace-nowrap px-4 py-2">{new Date(l.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}</td>
+                  <td className="px-4 py-2">{l.user?.name ?? 'Sistema'}{kind === 'acessos' && l.user && <span className="block text-xs text-zinc-500">{l.user.email}</span>}</td>
                   <td className="px-4 py-2">{ACTION_LABEL[l.action] ?? l.action}</td>
-                  <td className="px-4 py-2 text-xs text-zinc-500">{l.entity}{l.entityId ? ` · ${l.entityId}` : ''}</td>
+                  <td className="px-4 py-2 text-xs text-zinc-500">{detail(l)}</td>
                 </tr>
               ))}
             </tbody>

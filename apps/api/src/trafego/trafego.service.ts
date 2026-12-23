@@ -169,7 +169,10 @@ export class TrafegoService {
 
   async removeMetric(actor: AuthUser, id: string, date: string) {
     const c = await this.campaignFor(actor, id);
-    await this.prisma.adMetric.deleteMany({ where: { campaignId: c.id, date: dbDate(date)! } });
+    const before = await this.prisma.adMetric.findUnique({ where: { campaignId_date: { campaignId: c.id, date: dbDate(date)! } } });
+    if (!before) return { ok: true };
+    await this.prisma.adMetric.deleteMany({ where: { campaignId: c.id, date: before.date } });
+    await this.audit.log({ tenantId: c.tenantId, userId: actor.id, action: 'adCampaign.metric_delete', entity: 'adCampaign', entityId: id, before });
     return { ok: true };
   }
 

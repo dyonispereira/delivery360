@@ -62,7 +62,7 @@ export default function PropostaPage() {
   }, [view, token]);
 
   useEffect(() => {
-    if (view?.status !== 'SIGNED' || pix) return;
+    if (view?.status !== 'SIGNED' || view.charge?.status === 'PAID' || pix) return;
     void api<{ paid: boolean; qrCode?: string; copyPaste?: string; simulated?: boolean }>(`/public/sales/proposals/${token}/pix`)
       .then((r) => (r.paid ? load() : setPix(r)))
       .catch((e) => setError(e instanceof Error ? e.message : 'Erro ao gerar o Pix.'));
@@ -185,6 +185,11 @@ export default function PropostaPage() {
           <section className="card space-y-2 text-sm">
             <h2 className="font-semibold">Aguardando assinatura presencial</h2>
             <p>Revise e assine o contrato com {view.seller}. {noCharge ? 'Não há nada a pagar: o acesso é criado na assinatura.' : 'Depois, o pagamento será liberado nesta página.'}</p>
+          </section>
+        ) : view.status === 'SIGNED' && view.charge?.status === 'PAID' ? (
+          <section className="card space-y-2 text-sm">
+            <h2 className="text-lg font-semibold text-emerald-700">Pagamento confirmado!</h2>
+            <p>Não precisa pagar de novo. Nossa equipe está conferindo o seu cadastro e avisa pelo WhatsApp quando o acesso estiver pronto.</p>
           </section>
         ) : view.status === 'SIGNED' ? (
           <section className="card space-y-3">

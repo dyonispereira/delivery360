@@ -3,11 +3,13 @@
 import { PageHeader } from '@/components/shell';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { formatBRL, MODULES, type PlanSummary, type TenantSummary } from '@delivery360/shared';
+import { formatBRL, formatCnpj, MODULES, normalizeCnpj, type PlanSummary, type TenantSummary } from '@delivery360/shared';
 import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner } from '@/components/ui';
+import { CnpjInput } from '@/components/cnpj-input';
 import { SegmentField } from '@/components/segment-field';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
+import { PaymentIssues } from './payment-issues';
 
 export default function TenantsPage() {
   const { user } = useSession();
@@ -48,6 +50,7 @@ export default function TenantsPage() {
         )}
       </PageHeader>
 
+      {isSuper && <PaymentIssues />}
       {isSuper && <StuckFinance />}
 
       <input className="input max-w-sm" placeholder="Buscar por nome, ramo ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -91,7 +94,7 @@ export default function TenantsPage() {
                       <span>
                         <span className="block font-semibold text-zinc-900 group-hover:text-[var(--brand)]">{t.name}</span>
                         {t.segment && <span className="block text-xs text-zinc-500">{t.segment}</span>}
-                        {t.cnpj && <span className="block text-xs text-zinc-500">CNPJ {t.cnpj}</span>}
+                        {t.cnpj && <span className="block text-xs text-zinc-500">CNPJ {formatCnpj(t.cnpj)}</span>}
                       </span>
                     </Link>
                   </td>
@@ -125,7 +128,7 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
     setBusy(true);
     setError(null);
     const body = Object.fromEntries(
-      Object.entries({ ...form, cnpj: form.cnpj.replace(/\D/g, '') }).filter(([, v]) => v.trim() !== ''),
+      Object.entries({ ...form, cnpj: normalizeCnpj(form.cnpj) }).filter(([, v]) => v.trim() !== ''),
     );
     try {
       await api('/admin/tenants', { method: 'POST', body });
@@ -152,8 +155,8 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
         <input className="input" value={form.legalName} onChange={set('legalName')} />
       </div>
       <div>
-        <label className="label">CNPJ</label>
-        <input className="input" inputMode="numeric" placeholder="Somente números" value={form.cnpj} onChange={set('cnpj')} />
+        <label className="label" htmlFor="cnpj">CNPJ</label>
+        <CnpjInput id="cnpj" value={form.cnpj} onChange={(cnpj) => setForm((f) => ({ ...f, cnpj }))} />
       </div>
       <div>
         <label className="label">Telefone</label>

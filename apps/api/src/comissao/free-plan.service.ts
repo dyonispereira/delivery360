@@ -411,7 +411,7 @@ export class FreePlanService implements OnModuleInit, OnModuleDestroy {
     await this.lock(inv.id);
     try {
       if (inv.externalId && (await this.discard(this.client(), inv)) === 'PAID') return;
-      await this.billing.cancel(inv.id, null);
+      await this.billing.close(inv, null);
     } finally {
       await this.unlock(inv.id);
     }

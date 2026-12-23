@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { STAFF_ROLE_LABELS } from '@delivery360/shared';
+import { STAFF_ROLE_LABELS, type AccountSecurity } from '@delivery360/shared';
 import { Spinner } from '@/components/ui';
 import { Shell, type ShellGroup, type ShellItem } from '@/components/shell';
+import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -40,7 +42,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       onLogout={logout}
       place={<p className="text-sm font-medium text-[var(--menu-strong)]">Equipe Restora360</p>}
     >
-      <main className="px-3 py-3 md:px-5 md:py-4">{children}</main>
+      <main className="space-y-3 px-3 py-3 md:px-5 md:py-4">
+        {isSuper && <TwoFactorWarning />}
+        {children}
+      </main>
     </Shell>
+  );
+}
+
+/** Super admin sem 2 fatores: quem descobrir a senha manda em todas as lojas. O aviso só some quando liga. */
+function TwoFactorWarning() {
+  const [off, setOff] = useState(false);
+  useEffect(() => {
+    api<AccountSecurity>('/auth/security').then((s) => setOff(!s.twoFactor.enabled)).catch(() => undefined);
+  }, []);
+  if (!off) return null;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <p className="min-w-0 flex-1 basis-64"><strong>Proteja o seu acesso.</strong> A sua conta manda em todos os restaurantes e hoje entra só com a senha. Ligue os 2 fatores.</p>
+      <Link className="btn-primary" href="/conta">Ligar os 2 fatores</Link>
+    </div>
   );
 }

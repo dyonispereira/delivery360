@@ -144,7 +144,7 @@ export default function CommissionPage() {
           <div className="mr-auto">
             <h2 className="font-semibold">Comissão por restaurante</h2>
             <p className="text-xs text-zinc-500">
-              Split = já separado pelo Asaas na venda do site. Fatura = vendas sem split (balcão, dinheiro, maquininha, salão e site sem split), cobradas no fechamento do mês. Gráficos em{' '}
+              Split = já separado pelo Asaas na venda do site. Fatura = vendas pagas no site em que o split não saiu, cobradas no fechamento do mês. Balcão, dinheiro, maquininha e salão não pagam comissão. Gráficos em{' '}
               <Link href="/admin/financeiro" className="underline">Financeiro</Link>.
             </p>
           </div>

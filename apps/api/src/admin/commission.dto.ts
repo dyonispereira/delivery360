@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
 import { MAX_COMMISSION_BPS, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
 
 export class CommissionRateDto {
@@ -39,4 +39,9 @@ export class BillingSettingsDto {
 export class CloseMonthDto {
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/, { message: 'Informe o mês no formato AAAA-MM.' })
   month: string;
+}
+
+export class RecalculateMonthDto extends CloseMonthDto {
+  @IsUUID()
+  tenantId: string;
 }

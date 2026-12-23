@@ -101,7 +101,7 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
     const essencial = plans.find((p) => p.name === 'Plano Teste')!;
     const res = await asAdmin(http().post('/admin/tenants')).send({
       name: 'Pizzaria Teste',
-      cnpj: '12345678000190',
+      cnpj: '12345678000195',
       planId: essencial.id,
     });
     expect(res.status).toBe(201);
@@ -110,7 +110,7 @@ describe('Núcleo: login, admin e chaves de módulo (e2e)', () => {
   });
 
   it('não aceita CNPJ repetido', async () => {
-    const res = await asAdmin(http().post('/admin/tenants')).send({ name: 'Outra', cnpj: '12345678000190' });
+    const res = await asAdmin(http().post('/admin/tenants')).send({ name: 'Outra', cnpj: '12345678000195' });
     expect(res.status).toBe(409);
   });
 

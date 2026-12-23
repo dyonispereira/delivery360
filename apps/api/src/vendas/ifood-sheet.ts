@@ -1,3 +1,4 @@
+import { inflateRawSync } from 'node:zlib';
 import ExcelJS from 'exceljs';
 import type { IfoodTotals } from '@delivery360/shared';
 
@@ -90,7 +91,42 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((x) => x.trim()));
 }
 
+/** Tamanho máximo da planilha já aberta. Um .xlsx é um zip: poucos MB podem virar gigabytes e derrubar o servidor. */
+const MAX_UNZIPPED = 40 * 1024 * 1024;
+
+/** Abre cada arquivo do zip com limite, antes de entregar ao ExcelJS (o tamanho escrito no zip pode mentir). */
+export function assertSafeZip(buf: Buffer, limit = MAX_UNZIPPED) {
+  const invalid = () => new Error('Não consegui abrir a planilha. Salve de novo em .xlsx ou .csv.');
+  const end = buf.lastIndexOf(Buffer.from('PK\x05\x06', 'latin1'));
+  if (end < 0 || end + 22 > buf.length) throw invalid();
+  const entries = buf.readUInt16LE(end + 10);
+  let at = buf.readUInt32LE(end + 16);
+  let left = limit;
+  for (let i = 0; i < entries; i++) {
+    if (at + 46 > buf.length || buf.readUInt32LE(at) !== 0x02014b50) throw invalid();
+    const method = buf.readUInt16LE(at + 10);
+    const size = buf.readUInt32LE(at + 20);
+    const local = buf.readUInt32LE(at + 42);
+    if (local + 30 > buf.length) throw invalid();
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const data = buf.subarray(start, start + size);
+    if (method !== 0 && method !== 8) throw invalid();
+    if (method === 0) left -= data.length;
+    else if (data.length) {
+      try {
+        left -= inflateRawSync(data, { maxOutputLength: Math.max(1, left) }).length;
+      } catch (e) {
+        if ((e as { code?: string }).code !== 'ERR_BUFFER_TOO_LARGE') throw invalid();
+        left = -1;
+      }
+    }
+    if (left < 0) throw new Error('Planilha grande demais. Exporte um período menor ou digite os totais.');
+    at += 46 + buf.readUInt16LE(at + 28) + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+  }
+}
+
 async function xlsxRows(buf: Buffer): Promise<unknown[][]> {
+  assertSafeZip(buf);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ArrayBuffer);
   const ws = wb.worksheets[0];

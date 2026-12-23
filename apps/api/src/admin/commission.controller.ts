@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query
 import { CurrentUser, StaffOnly } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
 import { CommissionAdminService } from './commission-admin.service';
-import { BillingSettingsDto, CloseMonthDto, CommissionRateDto, TenantCommissionDto } from './commission.dto';
+import { BillingSettingsDto, CloseMonthDto, RecalculateMonthDto, CommissionRateDto, TenantCommissionDto } from './commission.dto';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 
 /** Comissão da Restora360 (split do Asaas). Só o super admin mexe em dinheiro da rede. */
@@ -56,6 +56,13 @@ export class CommissionController {
     return this.billing.generate(actor.id, dto.month);
   }
 
+  /** Corrigiu um cadastro errado: recalcula a mensalidade de um mês encerrado com o plano e os módulos de hoje. */
+  @Post('billing/recalculate')
+  @HttpCode(200)
+  recalculate(@CurrentUser() actor: AuthUser, @Body() dto: RecalculateMonthDto) {
+    return this.billing.unfreeze(actor.id, dto.tenantId, dto.month);
+  }
+
   @Post('billing/refresh')
   @HttpCode(200)
   refresh() {
@@ -80,9 +87,8 @@ export class CommissionController {
 
   @Post('invoices/:id/paid')
   @HttpCode(200)
-  async paid(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    await this.billing.markPaid(id, actor.id);
-    return this.billing.one(id);
+  paid(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.payOutside(id, actor.id);
   }
 
   @Post('invoices/:id/cancel')
