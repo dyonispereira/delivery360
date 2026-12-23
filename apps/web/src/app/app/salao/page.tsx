@@ -7,11 +7,11 @@ import Link from 'next/link';
 import {
   elapsedLabel,
   formatBRL,
+  isStaleTab,
   matchesFilter,
   needsAction,
   ORDER_STATUS_LABELS,
   parseBRL,
-  SALAO_STALE_HOURS,
   salaoSummary,
   sortTables,
   splitBill,
@@ -236,8 +236,10 @@ const FILTERS: { key: SalaoFilter; label: string; tone: string }[] = [
 ];
 const SORT_KEY = 'salao.sort';
 const TONE: Record<SalaoTableState, string> = { free: 'mesa-free', busy: 'mesa-busy', ready: 'mesa-ready', paid: 'mesa-paid' };
-const STATE_LABEL: Record<SalaoTableState, string> = { free: 'livre', busy: 'em atendimento', ready: 'pronto para servir', paid: 'paga, falta liberar' };
+const STATE_LABEL: Record<SalaoTableState, string> = { free: 'livre', busy: 'em atendimento', ready: 'pronto para servir', paid: 'conta zerada, falta liberar' };
 const STATE_TITLE: Record<SalaoTableState, string> = { free: 'Livre', busy: 'Em atendimento', ready: 'Pronto para servir', paid: 'Paga' };
+/** Foco do teclado por dentro e na tinta da mesa: a borda laranja padrão some no cartão colorido. */
+const FOCUS = 'focus-visible:outline-current focus-visible:-outline-offset-4';
 const GRID = 'grid grid-cols-2 gap-x-2.5 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]';
 /** Mesa livre só precisa do nome: cabem mais por linha. */
 const GRID_FREE = 'grid grid-cols-3 gap-x-2.5 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]';
@@ -409,7 +411,7 @@ function TablesGrid({
         <div className="space-y-5">
           {groups.map((g) => (
             <section key={g.title}>
-              {g.title && filter === 'all' && <h2 className="mb-2 text-sm font-semibold text-zinc-700">{g.title}</h2>}
+              {g.title && (filter === 'all' || groups.length > 1) && <h2 className="mb-2 text-sm font-semibold text-zinc-700">{g.title}</h2>}
               <div className={g.list.every((t) => !t.tab) ? GRID_FREE : GRID}>
                 {g.list.map((t) => (
                   <TableCard key={t.id} t={t} now={now} showWaiter={scope === 'all'} onOpen={onOpen} onAdd={onAdd} onCloseTab={onCloseTab} />
@@ -428,12 +430,15 @@ function TablesGrid({
 /** Lugares da mesa vistos de cima: cheio = tem gente. Sem lugares nem pessoas informados fica vazio (nada inventado). */
 function Chairs({ t, side }: { t: SalaoTable; side: 'top' | 'bottom' }) {
   const people = t.tab?.people ?? 0;
-  const total = Math.min(12, Math.max(t.capacity ?? 0, people));
+  const seats = Math.max(t.capacity ?? 0, people);
+  // Mesa grande desenha até 12 lugares: os ocupados acompanham a proporção, para não parecer cheia antes da hora.
+  const total = Math.min(12, seats);
+  const taken = seats > total ? Math.max(people ? 1 : 0, Math.floor((people / seats) * total)) : people;
   const chairs = Array.from({ length: total }, (_, i) => i).filter((i) => (i % 2 === 0) === (side === 'top'));
   return (
     <span className={`flex h-2 justify-evenly gap-1 px-4 ${side === 'top' ? 'items-end' : 'items-start'}`} aria-hidden="true">
       {chairs.map((i) => (
-        <span key={i} className={`h-1.5 w-full max-w-7 ${side === 'top' ? 'rounded-t-md' : 'rounded-b-md'} ${i < people ? 'bg-(--color-zinc-800)' : 'bg-zinc-300'}`} />
+        <span key={i} className={`h-1.5 w-full max-w-7 ${side === 'top' ? 'rounded-t-md' : 'rounded-b-md'} ${i < taken ? 'bg-(--color-zinc-800)' : 'bg-zinc-300'}`} />
       ))}
     </span>
   );
@@ -476,7 +481,7 @@ function TableCard({
     return (
       <article className="flex flex-col">
         <Chairs t={t} side="top" />
-        <button className={`${box} items-start p-3 text-left transition hover:brightness-95 active:scale-[0.97]`} onClick={() => onAdd(t)} aria-label={`Abrir ${t.name}, livre${t.capacity ? `, ${t.capacity} lugares` : ''}`}>
+        <button className={`${box} ${FOCUS} items-start p-3 text-left transition hover:brightness-95 active:scale-[0.97]`} onClick={() => onAdd(t)} aria-label={`Abrir ${t.name}, livre${t.capacity ? `, ${t.capacity} lugares` : ''}`}>
           <span className="num block text-xl leading-tight [overflow-wrap:anywhere]">{t.name}</span>
           <span className="text-sm">Livre{t.capacity ? `, ${t.capacity} lugares` : ''}</span>
           <span className="mt-auto flex items-center gap-1 pt-2 text-sm font-semibold">
@@ -499,14 +504,14 @@ function TableCard({
         {strips.map((sg) => (
           <SignalStrip key={sg.kind} sg={sg} now={now} paidCents={tab.paidCents} />
         ))}
-        <button className="flex flex-1 flex-col px-3 pb-2 pt-2.5 text-left transition hover:bg-current/5" onClick={() => onOpen(t)}>
+        <button className={`${FOCUS} flex flex-1 flex-col rounded-2xl px-3 pb-2 pt-2.5 text-left transition hover:bg-current/5`} onClick={() => onOpen(t)}>
           <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2">
             <span className="num text-2xl leading-tight [overflow-wrap:anywhere]">{t.name}</span>
             {/* Esquecida já mostra o tempo na faixa. */}
             {!stale && <span className="shrink-0 text-sm font-medium tabular-nums">{elapsedLabel(tab.openedAt, now)}</span>}
           </span>
           <span className="figure mt-1 block text-lg leading-tight">{formatBRL(paid ? tab.paidCents : tableRemainingCents(t))}</span>
-          <span className="block text-xs">{paid ? (tab.paidCents > 0 ? 'tudo pago' : 'sem consumo') : tab.paidCents > 0 ? `a receber, ${formatBRL(tab.paidCents)} já pago` : 'a receber'}</span>
+          <span className="block text-xs">{tab.paidCents > tab.totalCents ? `pago, ${formatBRL(tab.paidCents - tab.totalCents)} a mais` : paid ? (tab.paidCents > 0 ? 'tudo pago' : 'sem consumo') : tab.paidCents > 0 ? `a receber, ${formatBRL(tab.paidCents)} já pago` : 'a receber'}</span>
           <span className="mt-1.5 block w-full space-y-0.5 text-xs">
             {tab.kitchenCount > 0 && (
               <span className="flex items-center gap-1 font-semibold">
@@ -519,7 +524,7 @@ function TableCard({
         </button>
         <div className="px-2 pb-2">
           <button
-            className={`min-h-11 w-full rounded-xl px-3 text-sm font-semibold transition active:scale-[0.97] md:min-h-10 ${paid ? 'mesa-paid-btn hover:brightness-95' : state === 'ready' ? 'bg-black/20 hover:bg-black/30' : 'bg-current/12 hover:bg-current/20'}`}
+            className={`${FOCUS} min-h-11 w-full rounded-xl px-3 text-sm font-semibold transition active:scale-[0.97] md:min-h-10 ${paid ? 'mesa-paid-btn hover:brightness-95' : state === 'ready' ? 'bg-black/20 hover:bg-black/30' : 'bg-current/12 hover:bg-current/20'}`}
             onClick={() => onCloseTab(t)}
           >
             {paid ? 'Liberar mesa' : 'Fechar conta'}
@@ -701,18 +706,18 @@ function TableView({ table, me, onBack, onAdd, onClose }: { table: SalaoTable; m
     );
 
   const state = tableState({ ready: tab.rounds.some((r) => r.status === 'READY'), paidCents: tab.paidCents, totalCents: tab.totalCents });
-  const stale = state !== 'paid' && Date.now() - Date.parse(tab.openedAt) >= SALAO_STALE_HOURS * 3_600_000;
+  const stale = state !== 'paid' && isStaleTab(tab.openedAt, Date.now());
 
   return (
     <>
       <section className={`mb-3 overflow-hidden rounded-2xl ${TONE[state]}`} aria-label={`${table.name}, ${STATE_LABEL[state]}`}>
         <div className="flex items-center gap-2 p-2 pr-3.5">
-          <button className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-current/12 transition hover:bg-current/20 active:scale-[0.97]" onClick={onBack} aria-label="Voltar">
+          <button className={`${FOCUS} grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-current/12 transition hover:bg-current/20 active:scale-[0.97]`} onClick={onBack} aria-label="Voltar">
             <Icon name="chevronLeft" />
           </button>
           <h1 className="num min-w-0 flex-1 truncate text-2xl leading-tight">{table.name}</h1>
           <span className="shrink-0 text-right text-sm font-medium leading-tight">
-            <span className="block font-semibold">{STATE_TITLE[state]}</span>
+            <span className="block font-semibold">{state === 'paid' && !tab.paidCents ? 'Sem consumo' : STATE_TITLE[state]}</span>
             {openedLabel(tab.openedAt)}
           </span>
         </div>

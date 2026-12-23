@@ -14,6 +14,7 @@ export type SalaoSignalKind = 'READY' | 'PAID' | 'STALE' | 'KITCHEN';
 
 /** Mesa aberta há este tempo (ou mais) aparece como esquecida. */
 export const SALAO_STALE_HOURS = 12;
+export const isStaleTab = (openedAt: string, now: number) => now - Date.parse(openedAt) >= SALAO_STALE_HOURS * 3_600_000;
 
 export interface SalaoSignal {
   kind: SalaoSignalKind;
@@ -47,7 +48,7 @@ export function tableSignals(t: SalaoTable, now: number): SalaoSignal[] {
     // Conta quitada (paga ou sem consumo) só vira mesa livre depois de liberar.
     if (tab.paidCents >= tab.totalCents) {
       out.push({ kind: 'PAID', label: tab.paidCents > 0 ? 'Paga · liberar mesa' : 'Sem consumo · liberar mesa', icon: '✅', since: tab.lastPaymentAt ?? tab.openedAt });
-    } else if (now - Date.parse(tab.openedAt) >= SALAO_STALE_HOURS * 3_600_000) {
+    } else if (isStaleTab(tab.openedAt, now)) {
       out.push({ kind: 'STALE', label: 'Mesa esquecida aberta', icon: '⏰', since: tab.openedAt });
     }
     if (tab.kitchenCount > 0) out.push({ kind: 'KITCHEN', label: `Na cozinha · ${plural(tab.kitchenCount, 'rodada', 'rodadas')}`, icon: '👨‍🍳', since: null });
