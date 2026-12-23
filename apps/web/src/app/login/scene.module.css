@@ -368,35 +368,3 @@
     background: linear-gradient(transparent, #0c0807);
   }
 }
-/* Cena pausada pela pessoa: tudo aceso e no lugar. */
-.scene[data-parada='true'][data-pronto='true'] .light { animation: none; opacity: 1; }
-.scene[data-parada='true'] .fire,
-.scene[data-parada='true'] .glow,
-.scene[data-parada='true'] .sign { animation: none; opacity: 0; }
-.scene[data-parada='true'] .sign path,
-.scene[data-parada='true'] .sun,
-.scene[data-parada='true'] .palm,
-.scene[data-parada='true'] :is(.bar, .trend, .donut, .meter, .kpi) { animation: none; }
-.scene[data-parada='true'] .trend { stroke-dashoffset: 0; }
-.scene[data-parada='true'][data-pronto='true'] :is(.tv, .neon360) { animation: none; opacity: 1; }
-.scene[data-parada='true'] .sun { opacity: 0.4; }
-.scene[data-parada='true'][data-modo='aceso'] .stage { transform: none; }
-.pause {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  border-radius: 50%;
-  background: rgb(12 8 7 / 0.6);
-  color: #fff;
-  transition: background-color 0.2s;
-}
-.pause:hover { background: rgb(12 8 7 / 0.9); }
-.pause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.pause svg { width: 1.25rem; height: 1.25rem; }
-@media (max-aspect-ratio: 6/5) {
-  .pause { inset: 0.75rem 0.75rem auto auto; }
-}
