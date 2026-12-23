@@ -8,6 +8,7 @@ import { EventsService } from '../core/events.service';
 import { BulkTablesDto, CloseTabDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto } from './cardapio.dto';
 import { nullIfRepeated, OrdersService, trackingCode } from './orders.service';
 import { activeModuleCodes } from '../access/access.rules';
+import { SalesLockService } from './sales-lock.service';
 
 /** Cliente único do salão: o pedido de mesa não tem telefone (o "cliente" é a mesa). */
 const SALAO_CUSTOMER_KEY = 'salao';
@@ -32,6 +33,7 @@ export class SalaoService {
     private readonly orders: OrdersService,
     private readonly events: EventsService,
     private readonly audit: AuditService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   // ---------- Mesas ----------
@@ -193,6 +195,7 @@ export class SalaoService {
     const requestKey = dto.requestKey ? `mesa:${table.id}:${dto.requestKey}` : null;
     const repeated = await this.orders.orderByRequestKey(tenantId, requestKey);
     if (repeated) return { orderId: repeated.id, number: repeated.number, tab: await this.tabDetail(tenantId, repeated.tabId!) };
+    await this.salesLock.assertNotOverdue(tenantId, userId ? 'STAFF' : 'CUSTOMER');
     const { priced, costOf } = await this.orders.priceStaffItems(tenantId, dto.items);
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
@@ -511,7 +514,7 @@ export class SalaoService {
 
   /**
    * Dinheiro no salão entra na gaveta do caixa do PDV (o resumo do caixa soma os pagamentos da mesa no horário dele).
-   * Com o PDV contratado, receber em dinheiro exige caixa aberto (de qualquer dia: o horário não trava); sem isso o dinheiro não entraria
+   * Com o PDV contratado, receber em dinheiro exige caixa aberto e de hoje; sem isso o dinheiro não entraria
    * em caixa nenhum e não apareceria na conferência. A trava (FOR UPDATE) impede fechar o caixa no meio.
    */
   private async requireCashDrawer(tx: Prisma.TransactionClient, tenantId: string) {
@@ -519,6 +522,7 @@ export class SalaoService {
     if (!pdv || !activeModuleCodes([pdv]).includes('pdv')) return;
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
     if (!rows.length) throw new ConflictException('Abra o caixa (PDV > Caixa) antes de receber em dinheiro na mesa.');
+    await this.salesLock.assertCashOfToday(tx, tenantId);
   }
 
   /** Desfaz um pagamento lançado errado (só com a conta aberta). */

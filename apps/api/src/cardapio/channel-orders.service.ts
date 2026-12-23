@@ -7,6 +7,7 @@ import { CatalogService } from './catalog.service';
 import { ChannelOrderDto, ChannelSettingDto, MarketplaceCode } from './cardapio.dto';
 import { normalizePhone } from './order-pricing';
 import { OrdersService } from './orders.service';
+import { SalesLockService } from './sales-lock.service';
 
 export interface OrderLinkInput {
   externalStatus: string;
@@ -32,6 +33,7 @@ export class ChannelOrdersService {
     private readonly prisma: PrismaService,
     private readonly orders: OrdersService,
     private readonly catalog: CatalogService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   listSettings(tenantId: string) {
@@ -69,6 +71,8 @@ export class ChannelOrdersService {
       select: { id: true, number: true },
     });
     if (existing) return { ...existing, duplicated: true, unmatched: [] as string[] };
+    // Decisão do Talles (22/12/2026): loja bloqueada por fatura não recebe nem pedido de app, mesmo já pago lá.
+    await this.salesLock.assertNotOverdue(tenantId, 'STAFF');
     if (dto.items.length === 0) throw new BadRequestException('O pedido não tem itens.');
     if (dto.type === 'DELIVERY' && !dto.address) throw new BadRequestException('Informe o endereço de entrega.');
 

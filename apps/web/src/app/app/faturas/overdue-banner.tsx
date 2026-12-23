@@ -16,7 +16,7 @@ export function OverdueBanner({ tenantId }: { tenantId: string }) {
   return (
     <div className={`mb-4 rounded-xl p-3 text-sm ${state.blocked ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}>
       {state.blocked
-        ? 'A loja online está pausada por fatura da Restora360 em atraso. '
+        ? 'A loja não recebe pedidos novos (site, telefone, balcão, mesas, totem, iFood, 99Food e Keeta): há fatura da Restora360 em atraso. Pedidos já abertos podem ser terminados. '
         : 'Você tem fatura da Restora360 em atraso. '}
       <Link href="/app/faturas" className="font-semibold underline">Ver faturas</Link>
     </div>

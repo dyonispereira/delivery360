@@ -11,6 +11,7 @@ import { stoneTicket } from '../payments/stone-rules';
 import { PdvStoneService } from './pdv-stone.service';
 import { SharedLocationService } from './shared-location.service';
 import type { PointChargeDto, PointRegisterDto } from './cardapio.dto';
+import { SalesLockService } from './sales-lock.service';
 
 export interface PointChargeView {
   id: string;
@@ -65,6 +66,7 @@ export class PdvPointService {
     private readonly audit: AuditService,
     private readonly locations: SharedLocationService,
     private readonly stone: PdvStoneService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   private async account(tenantId: string) {
@@ -209,6 +211,7 @@ export class PdvPointService {
     const again = () => (dto.requestKey ? this.prisma.pointCharge.findFirst({ where: { tenantId, requestKey: dto.requestKey } }) : null);
     const existing = await again();
     if (existing) return this.view(tenantId, existing.id);
+    await this.salesLock.assertCanCharge(tenantId, dto.totemOrderId);
     const stoneMachine = await this.prisma.pointTerminal.findFirst({ where: { id: dto.machineId, tenantId, provider: 'stone' } });
     try {
       return await this.view(tenantId, stoneMachine ? await this.stone.create(tenantId, userId, stoneMachine, dto) : await this.createPoint(tenantId, userId, dto));

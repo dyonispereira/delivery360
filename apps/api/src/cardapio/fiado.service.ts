@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import type { FiadoLimitDto, FiadoPaymentDto } from './cardapio.dto';
+import { SalesLockService } from './sales-lock.service';
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const asLike = (c: { id: string; amountCents: number; paidCents: number; dueDate: Date; createdAt: Date }): FiadoChargeLike => ({
@@ -40,6 +41,7 @@ export class FiadoService {
     private readonly prisma: PrismaService,
     private readonly events: EventsService,
     private readonly audit: AuditService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   private async today(tenantId: string) {
@@ -136,6 +138,8 @@ export class FiadoService {
     try {
       paymentId = await this.prisma.$transaction(
         async (tx) => {
+          // Dinheiro de hoje não entra no caixa de outro dia.
+          await this.salesLock.assertCashOfToday(tx, tenantId);
           const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId }, select: { id: true, name: true } });
           if (!customer) throw new NotFoundException('Cliente não encontrado.');
           // Trava as dívidas do cliente: dois recebimentos ao mesmo tempo não abatem a mesma parte.

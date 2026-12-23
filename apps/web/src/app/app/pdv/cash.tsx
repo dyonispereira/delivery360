@@ -87,7 +87,7 @@ function Summary({ s }: { s: CashSessionView }) {
   return (
     <section className="card space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">Caixa de hoje</h2>
+        <h2 className="font-semibold">{s.stale ? `Caixa de ${dayOf(s.openedAt)}` : 'Caixa de hoje'}</h2>
         <p className="text-sm text-zinc-500">
           Aberto às {time(s.openedAt)} por {s.openedByName ?? 'alguém da equipe'}
         </p>
