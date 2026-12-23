@@ -7,9 +7,12 @@
 }
 .stage {
   position: absolute;
-  bottom: 0;
+  /* Tela mais larga que a foto: corta um pouco do céu e da rua, mas nunca a placa (15% do alto) nem a moto.
+     Passando de 2,2 vezes a altura, a foto para de crescer e continua espelhada para o lado. */
+  --largura: max(min(100vw, 222vh), 160vh);
+  top: max(100vh - var(--largura) * 0.625, var(--largura) * -0.09375);
   left: 0;
-  width: max(100vw, 160vh);
+  width: var(--largura);
   aspect-ratio: 1440 / 900;
   transform-origin: 40% 70%;
 }
@@ -19,6 +22,10 @@
   width: 100%;
   height: 100%;
   max-width: none;
+}
+.espelho {
+  left: calc(100% - 1px);
+  transform: scaleX(-1);
 }
 /* Cada ambiente é um recorte da mesma foto acesa; o corte passa pelo meio das paredes. */
 .light {
@@ -348,7 +355,8 @@
     background: linear-gradient(#1c171c, #58302f 45%);
   }
   .stage {
-    left: 0;
+    top: auto;
+    bottom: 0;
     width: 134vw;
   }
   .photo { mask-image: linear-gradient(transparent 1%, #000 14%); }
@@ -359,36 +367,4 @@
     height: 22%;
     background: linear-gradient(transparent, #0c0807);
   }
-}
-/* Cena pausada pela pessoa: tudo aceso e no lugar. */
-.scene[data-parada='true'][data-pronto='true'] .light { animation: none; opacity: 1; }
-.scene[data-parada='true'] .fire,
-.scene[data-parada='true'] .glow,
-.scene[data-parada='true'] .sign { animation: none; opacity: 0; }
-.scene[data-parada='true'] .sign path,
-.scene[data-parada='true'] .sun,
-.scene[data-parada='true'] .palm,
-.scene[data-parada='true'] :is(.bar, .trend, .donut, .meter, .kpi) { animation: none; }
-.scene[data-parada='true'] .trend { stroke-dashoffset: 0; }
-.scene[data-parada='true'][data-pronto='true'] :is(.tv, .neon360) { animation: none; opacity: 1; }
-.scene[data-parada='true'] .sun { opacity: 0.4; }
-.scene[data-parada='true'][data-modo='aceso'] .stage { transform: none; }
-.pause {
-  position: absolute;
-  bottom: 1rem;
-  left: 1rem;
-  display: grid;
-  width: 2.75rem;
-  height: 2.75rem;
-  place-items: center;
-  border-radius: 50%;
-  background: rgb(12 8 7 / 0.6);
-  color: #fff;
-  transition: background-color 0.2s;
-}
-.pause:hover { background: rgb(12 8 7 / 0.9); }
-.pause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.pause svg { width: 1.25rem; height: 1.25rem; }
-@media (max-aspect-ratio: 6/5) {
-  .pause { inset: 0.75rem 0.75rem auto auto; }
 }

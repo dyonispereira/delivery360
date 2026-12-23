@@ -20,9 +20,6 @@ const ROOMS = ['cozinha', 'salao', 'estoque', 'gestao', 'letreiro'] as const;
 /** Palmeiras da calçada, soltas da foto para balançar com o vento: [esquerda, topo, largura, altura] no palco. */
 const PALMS = [[0, 60, 190, 668], [740, 0, 290, 728], [965, 90, 300, 638]] as const;
 
-/** Escolha de deixar a cena parada, guardada no aparelho. */
-const STILL_KEY = 'login:cena-parada';
-
 /** Rota no asfalto, da frente do restaurante até a porta do cliente. */
 const ROUTE = 'M 754 755.5 C 820 756 885 755 925 750 C 955 746 968 740 964 731';
 
@@ -37,9 +34,9 @@ const WALK_FROM = 6.9;
 const WALK_TO = WALK_FROM + FRAMES / FPS;
 /** O cliente pega a sacola neste segundo. */
 const HANDOVER = WALK_FROM + (CUSTOMER.from + 17) / FPS;
-const LOOP = WALK_TO + 4.8;
+const LOOP = WALK_TO + 5.4;
 /** Paradas da moto: [segundo, posição em px do palco]. 0 = na frente do restaurante. */
-const STOPS: [number, number][] = [[0, -780], [2.6, 0], [4.6, 0], [6.7, PARK], [WALK_TO + 0.3, PARK], [WALK_TO + 3.4, 1010], [LOOP, 1010]];
+const STOPS: [number, number][] = [[0, -780], [2.6, 0], [4.6, 0], [6.7, PARK], [WALK_TO + 0.3, PARK], [WALK_TO + 4.6, 1400], [LOOP, 1400]];
 /** Distância que a roda anda para voltar ao mesmo desenho (cinco raios, seis quadros). */
 const SPOKE = 39.6;
 
@@ -55,7 +52,6 @@ const ramp = (t: number, from: number, to: number) => Math.min(1, Math.max(0, (t
 
 export function Scene({ mode }: { mode: SceneMode }) {
   const [ready, setReady] = useState(false);
-  const [still, setStill] = useState(false);
   const bike = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const route = useRef<SVGPathElement>(null);
@@ -64,19 +60,6 @@ export function Scene({ mode }: { mode: SceneMode }) {
   const shade = useRef<HTMLDivElement>(null);
   const customer = useRef<HTMLDivElement>(null);
   const lights = useRef<HTMLImageElement>(null);
-
-  useEffect(() => {
-    try {
-      setStill(localStorage.getItem(STILL_KEY) === '1');
-    } catch {}
-  }, []);
-
-  function toggle() {
-    setStill(!still);
-    try {
-      localStorage.setItem(STILL_KEY, still ? '0' : '1');
-    } catch {}
-  }
 
   // A foto acesa precisa ter chegado antes de as luzes acenderem.
   useEffect(() => {
@@ -94,14 +77,8 @@ export function Scene({ mode }: { mode: SceneMode }) {
     if (!ready) return;
     /*
      * A cena se mexe mesmo com os "efeitos de animação" do Windows desligados, que é comum em PC de loja
-     * (pedido do Talles, 23/12/2026). Quem se incomoda usa o botão de pausar, e a escolha fica guardada.
+     * (pedido do Talles, 23/12/2026).
      */
-    if (still) {
-      if (bike.current) bike.current.style.transform = 'none';
-      if (route.current) route.current.style.opacity = '0';
-      for (const el of [door, rider, shade, customer]) if (el.current) el.current.style.opacity = '0';
-      return;
-    }
     let frame = 0;
     let start = 0;
     let last = rideAt(0);
@@ -148,16 +125,21 @@ export function Scene({ mode }: { mode: SceneMode }) {
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [ready, still]);
+  }, [ready]);
 
   return (
-    <div data-cena className={css.scene} data-pronto={ready} data-modo={mode} data-parada={still}>
+    <div data-cena className={css.scene} data-pronto={ready} data-modo={mode}>
       <div aria-hidden className={css.stage}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img className={css.photo} src={`${DIR}/apagado-1152.webp`} srcSet={set('apagado')} sizes={SIZES} alt="" fetchPriority="high" />
         {ROOMS.map((room, i) => (
           // eslint-disable-next-line @next/next/no-img-element
           <img key={room} ref={i ? undefined : lights} className={`${css.photo} ${css.light}`} data-parte={room} style={{ animationDelay: `${0.35 + i * 0.26}s` }} src={`${DIR}/aceso-1152.webp`} srcSet={set('aceso')} sizes={SIZES} alt="" />
+        ))}
+        {/* Tela muito larga: a mesma foto espelhada continua a rua para o lado. */}
+        {(['apagado', 'aceso'] as const).map((name) => (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={name} className={`${css.photo} ${css.espelho} ${name === 'aceso' ? css.light : ''}`} style={{ animationDelay: '0.35s' }} src={`${DIR}/${name}-1152.webp`} srcSet={set(name)} sizes={SIZES} alt="" />
         ))}
         <div className={css.fire} style={{ backgroundImage: `url(${DIR}/fogo.webp)` }} />
         <div className={css.glow} />
@@ -192,11 +174,6 @@ export function Scene({ mode }: { mode: SceneMode }) {
         <div ref={shade} className={css.shade} />
         <div ref={rider} className={css.rider} style={{ backgroundImage: `url(${DIR}/motoboy.webp)`, backgroundSize: `${COLS * 100}% ${ROWS * 100}%` }} />
       </div>
-      <button type="button" className={css.pause} onClick={toggle} aria-label={still ? 'Ligar a animação da tela' : 'Pausar a animação da tela'}>
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d={still ? 'M8 5.2v13.6L19 12z' : 'M7 5h3.4v14H7zM13.6 5H17v14h-3.4z'} />
-        </svg>
-      </button>
     </div>
   );
 }
