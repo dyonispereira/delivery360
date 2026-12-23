@@ -74,7 +74,11 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function OwnerLogin() {
-  const { login } = useSession();
+  const { login, verifyCode } = useSession();
+  /** Conta com 2 fatores: a senha passou e falta o código. */
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [trust, setTrust] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
@@ -87,12 +91,40 @@ function OwnerLogin() {
     setBusy(true);
     setError(null);
     try {
-      await login(email, password, true);
+      if (ticket) {
+        await verifyCode(ticket, code, trust);
+        return;
+      }
+      const res = await login(email, password, true);
+      if ('ticket' in res) {
+        setTicket(res.ticket);
+        setBusy(false);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao entrar.');
       setBusy(false);
     }
   }
+
+  if (ticket)
+    return (
+      <Shell>
+        <form onSubmit={submit} className="card space-y-4 rounded-3xl p-6">
+          <p className="text-sm text-zinc-600">Abra o app autenticador e digite os 6 números da Restora360. Sem o celular, use um código de reserva.</p>
+          <div>
+            <label className="label" htmlFor="code">Código</label>
+            <input id="code" className="input py-3 text-center text-xl font-bold tracking-widest" autoFocus autoComplete="one-time-code" autoCapitalize="characters" required value={code} onChange={(e) => setCode(e.target.value)} />
+          </div>
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" className="h-5 w-5" checked={trust} onChange={(e) => setTrust(e.target.checked)} />
+            Não pedir neste aparelho por 30 dias
+          </label>
+          <ErrorBox message={error} />
+          <button className="btn-primary w-full py-3 text-base" disabled={busy}>{busy ? 'Conferindo…' : 'Confirmar'}</button>
+          <button type="button" className="btn-ghost w-full py-3" onClick={() => { setTicket(null); setCode(''); setPassword(''); setError(null); }}>Voltar</button>
+        </form>
+      </Shell>
+    );
 
   return (
     <Shell>

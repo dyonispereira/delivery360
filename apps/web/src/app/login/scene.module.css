@@ -1,0 +1,194 @@
+/* A cena do login. O palco tem sempre a proporção 1440 x 900 e as peças ficam em % dele. */
+.scene {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #0c0807;
+}
+.stage {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: max(100vw, 160vh);
+  aspect-ratio: 1440 / 900;
+  transform-origin: 40% 70%;
+}
+.photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+/* Cada ambiente é um recorte da mesma foto acesa; o corte passa pelo meio das paredes. */
+.light {
+  opacity: 0;
+}
+.light[data-parte='gestao'] { clip-path: inset(29.1% 69% 45.5% 0); }
+.light[data-parte='estoque'] { clip-path: inset(29.1% 0 45.5% 31%); }
+.light[data-parte='cozinha'] { clip-path: inset(54.5% 69% 0 0); }
+.light[data-parte='salao'] { clip-path: inset(54.5% 0 0 31%); }
+.light[data-parte='letreiro'] { clip-path: inset(0 0 70.9% 0); }
+.scene[data-pronto='true'] .light {
+  animation: ligar 0.38s linear both;
+}
+@keyframes ligar {
+  0% { opacity: 0; }
+  18% { opacity: 0.55; }
+  34% { opacity: 0.15; }
+  100% { opacity: 1; }
+}
+.fire {
+  position: absolute;
+  left: calc(215 / 1440 * 100%);
+  top: calc(535 / 900 * 100%);
+  width: calc(90 / 1440 * 100%);
+  height: calc(90 / 900 * 100%);
+  background-size: 1200% 100%;
+  opacity: 0;
+  mask-image: radial-gradient(closest-side, #000 62%, transparent);
+}
+.scene[data-pronto='true'] .fire {
+  animation: surgir 0.3s 0.8s linear forwards, chama 0.95s steps(12, jump-none) infinite;
+}
+@keyframes surgir { to { opacity: 1; } }
+@keyframes chama {
+  from { background-position: 0 0; }
+  to { background-position: 100% 0; }
+}
+/* O clarão do fogo na coifa e nos azulejos. */
+.glow {
+  position: absolute;
+  left: 9%;
+  top: 56%;
+  width: 18%;
+  height: 20%;
+  background: radial-gradient(closest-side, rgb(255 140 50 / 0.5), transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+.scene[data-pronto='true'] .glow {
+  animation: clarao 1.9s 1s ease-in-out infinite;
+}
+@keyframes clarao {
+  0%, 100% { opacity: 0.1; }
+  22% { opacity: 0.42; }
+  40% { opacity: 0.2; }
+  63% { opacity: 0.5; }
+  80% { opacity: 0.24; }
+}
+/* Entregue: a porta do cliente responde em verde. */
+.door {
+  position: absolute;
+  left: calc(873 / 1440 * 100%);
+  top: calc(520 / 900 * 100%);
+  width: calc(200 / 1440 * 100%);
+  height: calc(200 / 900 * 100%);
+  background: radial-gradient(closest-side, rgb(60 230 140 / 0.62), rgb(26 154 92 / 0.2) 45%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+.route {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.route path {
+  fill: none;
+  stroke: #ff7a2a;
+  stroke-width: 2.6;
+  filter: drop-shadow(0 0 4px rgb(255 100 20 / 0.9));
+}
+/* Moto: seis quadros lado a lado, um para cada giro da roda. */
+.bike {
+  --quadro: 0%;
+  position: absolute;
+  left: calc(495 / 1440 * 100%);
+  top: calc(570 / 900 * 100%);
+  width: calc(270 / 1440 * 100%);
+  height: calc(220 / 900 * 100%);
+  transform: translateX(-320%);
+  will-change: transform;
+}
+.body,
+.mirror {
+  position: absolute;
+  inset: 0;
+  background-size: 600% 100%;
+  background-position: var(--quadro) 0;
+}
+.body {
+  transform-origin: 27% 84%;
+}
+/* Reflexo no asfalto molhado: a mesma moto de cabeça para baixo a partir do pneu. */
+.mirror {
+  top: 67.2%;
+  transform: scaleY(-1);
+  filter: blur(3px);
+  opacity: 0.3;
+  mask-image: linear-gradient(transparent 30%, #000 84%);
+}
+.shadow {
+  position: absolute;
+  left: 20%;
+  top: 80.5%;
+  width: 70%;
+  height: 6%;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.75);
+  filter: blur(4px);
+}
+/* Luz de LED que a moto derrama no chão. */
+.neon {
+  position: absolute;
+  left: 22%;
+  top: 78%;
+  width: 66%;
+  height: 20%;
+  background: radial-gradient(closest-side, rgb(255 90 20 / 0.6), transparent);
+  mix-blend-mode: screen;
+}
+.beam {
+  position: absolute;
+  left: 67%;
+  top: 73%;
+  width: 125%;
+  height: 24%;
+  mask-image: linear-gradient(90deg, transparent 12%, #000 34%);
+  background: radial-gradient(ellipse 62% 50% at 34% 50%, rgb(255 222 170 / 0.38), rgb(255 200 130 / 0.12) 50%, transparent);
+  mix-blend-mode: screen;
+}
+/* Entrou: a câmera chega mais perto da casa. */
+.scene[data-modo='aceso'] .stage {
+  transform: scale(1.12);
+  transition: transform 0.9s cubic-bezier(0.5, 0, 0.2, 1);
+}
+/* Em pé (celular e tablet): a cena fica em cima e o formulário embaixo. */
+@media (max-aspect-ratio: 6/5) {
+  .scene {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--cena);
+    /* O céu continua por cima da foto em celular comprido. */
+    background: #262432;
+  }
+  .stage {
+    left: 0;
+    width: 134vw;
+  }
+  .scene::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 22%;
+    background: linear-gradient(transparent, #0c0807);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene[data-pronto='true'] .light { animation: none; opacity: 1; }
+  .scene[data-pronto='true'] .fire,
+  .scene[data-pronto='true'] .glow { animation: none; opacity: 0; }
+  .bike { transform: none; }
+  .scene[data-modo='aceso'] .stage { transform: none; }
+}

@@ -14,6 +14,8 @@ import {
   UpdateTenantDto,
   UpdateTenantUserDto,
 } from './admin.dto';
+import { ResetTwoFactorDto } from '../auth/auth.dto';
+import { TwoFactorService } from '../auth/two-factor.service';
 import { AdminService } from './admin.service';
 
 /**
@@ -24,7 +26,10 @@ import { AdminService } from './admin.service';
 @StaffOnly()
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly twoFactor: TwoFactorService,
+  ) {}
 
   @Get('modules')
   listModules() {
@@ -150,6 +155,13 @@ export class AdminController {
   @Post('staff')
   createStaff(@CurrentUser() actor: AuthUser, @Body() dto: CreateStaffDto) {
     return this.admin.createStaff(actor, dto);
+  }
+
+  /** Pessoa que perdeu o celular e os códigos de reserva (equipe ou restaurante). */
+  @StaffOnly('SUPER_ADMIN')
+  @Post('two-factor/reset')
+  resetTwoFactor(@CurrentUser() actor: AuthUser, @Body() dto: ResetTwoFactorDto) {
+    return this.twoFactor.reset(actor.id, dto.email);
   }
 
   @StaffOnly('SUPER_ADMIN')

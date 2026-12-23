@@ -224,7 +224,19 @@ model User {
   active       Boolean    @default(true)
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")
+  /// Conta do Google ligada a este usuário (o "sub" do Google, que não muda quando o e-mail muda).
+  googleSub    String?    @unique @map("google_sub")
 
+  /// 2 fatores: segredo do app autenticador, cifrado (secret-box). Sem twoFactorEnabledAt = ainda não confirmado.
+  twoFactorSecret      String?   @map("two_factor_secret")
+  twoFactorEnabledAt   DateTime? @map("two_factor_enabled_at")
+  /// Último intervalo de 30 s aceito: o mesmo código não entra duas vezes.
+  twoFactorLastStep    Int?      @map("two_factor_last_step")
+  twoFactorFails       Int       @default(0) @map("two_factor_fails")
+  twoFactorLockedUntil DateTime? @map("two_factor_locked_until")
+
+  recoveryCodes     RecoveryCode[]
+  trustedDevices    TrustedDevice[]
   memberships       Membership[]
   managedTenants    AccountManagerTenant[]
   auditLogs         AuditLog[]
@@ -237,6 +249,33 @@ model User {
   sellerPayouts     SellerCommissionPayout[]
 
   @@map("users")
+}
+
+/// Código de reserva dos 2 fatores (só o hash). Cada um vale uma vez.
+model RecoveryCode {
+  id       String    @id @default(uuid()) @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  codeHash String    @map("code_hash")
+  usedAt   DateTime? @map("used_at")
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@map("recovery_codes")
+}
+
+/// Aparelho em que a pessoa marcou "não pedir por 30 dias" (só o hash da chave).
+model TrustedDevice {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  tokenHash     String   @unique @map("token_hash")
+  /// Marca da senha na hora: trocar a senha derruba a confiança.
+  passwordStamp String   @map("password_stamp")
+  expiresAt     DateTime @map("expires_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("trusted_devices")
 }
 
 /// Vínculo de um usuário com um restaurante.

@@ -68,6 +68,7 @@ export default function VendasPage() {
           </div>
           <div className="flex items-center gap-2 text-sm">
             {isAdmin && <a className="btn-ghost" href="/admin/vendas">Painel de vendas</a>}
+            <a className="text-[var(--noite-text)] underline-offset-4 hover:text-white hover:underline" href="/conta">Segurança<span className="hidden md:inline"> da conta</span></a>
             <span className="hidden text-[var(--noite-text)] md:inline">{user.name}</span>
             <button className="btn-ghost" onClick={logout}>Sair</button>
           </div>

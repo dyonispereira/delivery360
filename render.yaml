@@ -52,6 +52,11 @@ services:
       # Loja fixa de teste Lobão Burger (cria uma vez; dono dono@lobaoburger.local). Senha definida pelo Dyonis no painel do Render.
       - key: SEED_LOBAO_PASSWORD
         sync: false
+      # Login pelo Google (docs/login-google.md). Vazio = o botão não aparece.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
       # Gerente de lucro com IA (valor só no painel do Render).
       - key: ANTHROPIC_API_KEY
         sync: false
