@@ -258,7 +258,7 @@ export function Shell({
           <Icon name="logout" />
         </button>
       </div>
-      <div className="mt-1 flex gap-3 text-xs text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline">
+      <div className="mt-1 flex justify-between gap-1 whitespace-nowrap text-xs max-md:justify-start max-md:gap-4 text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline">
         {links.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
         <Link href="/conta" aria-label="Segurança da conta">Segurança</Link>
         <a href="mailto:contato@restora360.com.br">Suporte</a>
