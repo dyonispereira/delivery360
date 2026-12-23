@@ -111,3 +111,13 @@ export class CourierSettlementDto {
   /** Quando a loja é quem paga: em dinheiro ou por Pix. */
   @IsOptional() @IsIn(SETTLEMENT_PAYOUTS) payout?: SettlementPayout;
 }
+
+/** Celular que vai receber avisos com o app fechado (dados que o próprio navegador gera). */
+export class PushDeviceDto {
+  @IsString() @MaxLength(1000) endpoint: string;
+  @IsString() @Matches(/^[\w-]{87}=?$/) p256dh: string;
+  @IsString() @Matches(/^[\w-]{22}(==)?$/) auth: string;
+}
+export class PushEndpointDto {
+  @IsString() @MaxLength(1000) endpoint: string;
+}

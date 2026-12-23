@@ -2,9 +2,10 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { Prisma } from '@prisma/client';
 import {
   CALL_OFFER_MS,
+  CALL_OFFER_PUSH_MS,
   CALL_PENDING_MS,
   callPhase,
-  COURIER_LOCATION_FRESH_MS,
+  COURIER_PUSH_REACH_MS,
   nextCallCourier,
   splitBonus,
   type CallStatus,
@@ -13,6 +14,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { EntregasService } from './entregas.service';
+import { CourierPushService } from './courier-push.service';
 import { backgroundJobsEnabled } from '../config/background-jobs';
 
 type Tx = Prisma.TransactionClient;
@@ -49,7 +51,8 @@ export interface CourierOfferView {
 
 /**
  * Chamada de motoboy com aceite (itens 05 e 06), dentro da loja.
- * Uma oferta por vez; recusou ou passou o prazo (45 s), vai para o próximo mais perto. Até 5 min só os
+ * O motoboy também recebe o aviso no celular (app fechado); sem ninguém no mapa, a fila chama quem está com o app
+ * fechado e os avisos ligados (90 s para responder). Uma oferta por vez; recusou ou passou o prazo (45 s), vai para o próximo mais perto. Até 5 min só os
  * de perto; depois todos; 10 min sem aceite = pendência. O aceite é atômico: a chamada só tem um dono e
  * vira um lote travado (só o suporte troca o motoboy).
  *
@@ -65,6 +68,7 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly entregas: EntregasService,
+    private readonly push: CourierPushService,
   ) {}
 
   onModuleInit() {
@@ -176,7 +180,7 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
   async advance(tenantId: string, now = new Date()) {
     const open = await this.prisma.deliveryCall.findMany({ where: { tenantId, status: { in: ['OPEN', 'PENDING'] } }, orderBy: { createdAt: 'asc' }, select: { id: true } });
     for (const { id } of open) {
-      await this.prisma.$transaction(async (tx) => {
+      const offered = await this.prisma.$transaction(async (tx) => {
         const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM delivery_calls WHERE id = ${id}::uuid AND status IN ('OPEN', 'PENDING') FOR UPDATE SKIP LOCKED`;
         if (!locked.length) return;
         if (!(await this.dropSettledOrders(tx, tenantId, id, now))) return;
@@ -191,8 +195,11 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
         }
         const next = await this.pickCourier(tx, tenantId, call, age, now);
         if (!next) return;
-        await tx.deliveryCallOffer.create({ data: { callId: id, courierId: next.courierId, round: call.round, distanceM: next.distanceM, offeredAt: now, expiresAt: new Date(now.getTime() + CALL_OFFER_MS) } });
+        const expiresAt = new Date(now.getTime() + (next.closedApp ? CALL_OFFER_PUSH_MS : CALL_OFFER_MS));
+        return tx.deliveryCallOffer.create({ data: { callId: id, courierId: next.courierId, round: call.round, distanceM: next.distanceM, offeredAt: now, expiresAt }, include: { call: true } });
       });
+      // Só depois de gravar, e sem esperar: serviço de avisos lento não segura a fila.
+      if (offered) void this.push.call(offered).catch(() => 0);
     }
   }
 
@@ -224,8 +231,8 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
     const [store, couriers, ringing] = await Promise.all([
       tx.store.findUnique({ where: { tenantId }, select: { storeLat: true, storeLng: true } }),
       tx.courier.findMany({
-        where: { tenantId, active: true, available: true, lastLocationAt: { gte: new Date(now.getTime() - COURIER_LOCATION_FRESH_MS) } },
-        select: { id: true, active: true, available: true, lastLat: true, lastLng: true, lastLocationAt: true, batches: { where: { status: { in: ['ASSIGNED', 'OUT'] } }, select: { id: true }, take: 1 } },
+        where: { tenantId, active: true, available: true, lastLocationAt: { gte: new Date(now.getTime() - COURIER_PUSH_REACH_MS) } },
+        select: { id: true, active: true, available: true, lastLat: true, lastLng: true, lastLocationAt: true, batches: { where: { status: { in: ['ASSIGNED', 'OUT'] } }, select: { id: true }, take: 1 }, pushDevices: { where: { OR: [{ sessionId: null }, { session: { revokedAt: null, expiresAt: { gt: now } } }] }, select: { id: true }, take: 1 } },
       }),
       // Quem já está com outra oferta tocando não recebe duas ao mesmo tempo.
       tx.deliveryCallOffer.findMany({ where: { response: null, expiresAt: { gt: now }, call: { tenantId } }, select: { courierId: true } }),
@@ -236,7 +243,7 @@ export class DeliveryCallService implements OnModuleInit, OnModuleDestroy {
       now,
       store: store?.storeLat != null && store.storeLng != null ? { lat: store.storeLat, lng: store.storeLng } : null,
       tried: call.offers.filter((o) => o.round === call.round).map((o) => o.courierId),
-      couriers: couriers.map((c) => ({ id: c.id, active: c.active, available: c.available, lat: c.lastLat, lng: c.lastLng, locationAt: c.lastLocationAt, busy: c.batches.length > 0 || ringingIds.has(c.id) })),
+      couriers: couriers.map((c) => ({ id: c.id, active: c.active, available: c.available, lat: c.lastLat, lng: c.lastLng, locationAt: c.lastLocationAt, busy: c.batches.length > 0 || ringingIds.has(c.id), push: c.pushDevices.length > 0 })),
     });
   }
 

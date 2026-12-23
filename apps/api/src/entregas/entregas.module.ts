@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CourierNoticeService } from './courier-notice.service';
+import { CourierPushService } from './courier-push.service';
 import { DeliveryCallService } from './delivery-call.service';
 import { CourierPublicController, EntregasManageController } from './entregas.controller';
 import { GeocodingService } from './geocoding.service';
@@ -15,7 +16,7 @@ import { WhatsappModule } from '../whatsapp/whatsapp.module';
 @Module({
   imports: [CardapioModule, GestaoModule, WhatsappModule],
   controllers: [CourierSettlementController, EntregasManageController, CourierPublicController, DeliveryChatStoreController, DeliveryChatCourierController, DeliveryChatCustomerController],
-  providers: [EntregasService, GeocodingService, CourierNoticeService, DeliveryCallService, DeliveryChatService, CourierSettlementService],
-  exports: [EntregasService, DeliveryCallService, DeliveryChatService],
+  providers: [EntregasService, GeocodingService, CourierNoticeService, CourierPushService, DeliveryCallService, DeliveryChatService, CourierSettlementService],
+  exports: [EntregasService, CourierPushService, DeliveryCallService, DeliveryChatService],
 })
 export class EntregasModule {}

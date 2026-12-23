@@ -11,6 +11,7 @@ import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gat
 import { setStoreTz, storeTz } from '@/lib/timezone';
 import { COURIER_NOTICE_LABELS, OUT_OF_ORDER_REASONS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
 import { AvailableCard, CallOfferModal, type CallOffer } from './call-offer';
+import { PushCard, usePush } from './push-card';
 
 /**
  * Como a tela fala com a API: pelo link secreto (/public/courier/:token) ou pela sessão do app
@@ -75,6 +76,8 @@ interface CourierView {
   /** Chamada com aceite: disponível no app e a corrida tocando agora. */
   available?: boolean;
   callOffer?: CallOffer | null;
+  /** Chave pública para ligar os avisos com o app fechado. */
+  pushKey?: string;
   /** Próxima entrega sugerida pelo GPS; entregar outra pede motivo. */
   nextOrderId?: string | null;
 }
@@ -235,6 +238,8 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
   const available = !!data?.available;
   // Disponível para chamadas também envia a posição (a loja chama quem está mais perto).
   const { state: gps, retry: retryGps } = useShareLocation(client, gate === false && (hasPending || hasPickup || available), hasPending || available);
+
+  const push = usePush(client, data?.pushKey);
 
   const load = useCallback(() => {
     client.call<CourierView>('')
@@ -505,7 +510,8 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       )}
 
       {pending.length > 0 && notices}
-      {tab === 'agora' && <AvailableCard client={client} available={available} gpsOk={gps === 'on' || gps === 'ready'} onChange={load} />}
+      {tab === 'agora' && <AvailableCard client={client} available={available} gpsOk={gps === 'on' || gps === 'ready'} pushOn={push.state === 'on'} onChange={load} />}
+      {tab === 'agora' && <PushCard push={push} />}
       <InstallCourier />
 
       {data.store?.whatsapp && (

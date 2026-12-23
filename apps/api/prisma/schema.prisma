@@ -1560,6 +1560,7 @@ model Courier {
   noticeReads    CourierNoticeRead[]
   callOffers     DeliveryCallOffer[]
   settlements    CourierSettlement[]
+  pushDevices    CourierPushDevice[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -1596,9 +1597,31 @@ model CourierSession {
   expiresAt  DateTime       @map("expires_at")
   revokedAt  DateTime?      @map("revoked_at")
   account    CourierAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  pushDevices CourierPushDevice[]
 
   @@index([accountId])
   @@map("courier_sessions")
+}
+
+/// Celular do motoboy que recebe avisos com o app fechado (notificação do navegador ou do app instalado).
+model CourierPushDevice {
+  id        String          @id @default(uuid()) @db.Uuid
+  courierId String          @map("courier_id") @db.Uuid
+  /// Sessão do app que ligou os avisos: sessão encerrada não recebe mais. Vazio = ligado pelo link secreto.
+  sessionId String?         @map("session_id") @db.Uuid
+  /// Endereço e chaves dados pelo navegador (só servem para mandar aviso a este celular).
+  endpoint  String
+  p256dh    String
+  auth      String
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+  courier   Courier         @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  session   CourierSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([courierId, endpoint])
+  @@index([endpoint])
+  @@index([sessionId])
+  @@map("courier_push_devices")
 }
 
 /// Código de "Esqueci minha senha", enviado pelo WhatsApp da loja ao celular cadastrado do motoboy.
