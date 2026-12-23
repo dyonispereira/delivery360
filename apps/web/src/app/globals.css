@@ -136,6 +136,12 @@
   --menu-line: #eae3dc;
   --menu-pill: #1b1411;
   --menu-pill-text: #ffffff;
+  /* Mesas do salão: verde livre, amarela em atendimento, laranja prato pronto, azul paga. Tinta própria de cada cor. */
+  --mesa-livre: #a6dfbb;
+  --mesa-livre-tinta: #0f3c27;
+  --mesa-atendimento: #ffcc57;
+  --mesa-atendimento-tinta: #2b1a04;
+  --mesa-paga: #0069a8;
   --grad-night: radial-gradient(90% 26% at 100% 100%, rgb(35 144 90 / 0.2) 0%, transparent 100%), radial-gradient(120% 90% at 0% 0%, #43200f 0%, #1f1612 48%, #120d0b 100%);
 }
 
@@ -211,6 +217,9 @@
     --background-color-zinc-800: #4a3d34;
     --background-color-zinc-900: #5b4b40;
     --page: #15100d;
+    --mesa-livre: #1b4a31;
+    --mesa-livre-tinta: #d4f3e0;
+    --mesa-atendimento: #e8ae38;
     --brand: #ff9a55;
     --noite: #44372f;
     --noite-2: #55463c;
@@ -302,6 +311,27 @@
 }
 @utility text-fire {
   @apply bg-[image:var(--grad-fire)] bg-clip-text text-transparent;
+}
+/* Cor da mesa: o texto de dentro herda a tinta (não use text-zinc aqui). */
+@utility mesa-free {
+  background: var(--mesa-livre);
+  color: var(--mesa-livre-tinta);
+}
+@utility mesa-busy {
+  background: var(--mesa-atendimento);
+  color: var(--mesa-atendimento-tinta);
+}
+@utility mesa-ready {
+  background: var(--grad-ember);
+  color: #fff;
+}
+@utility mesa-paid {
+  background: var(--mesa-paga);
+  color: #fff;
+}
+@utility mesa-paid-btn {
+  background: #fff;
+  color: var(--mesa-paga);
 }
 /* Número de pedido, senha e mesa: pesado e junto, para ler de longe. */
 @utility num {

@@ -134,9 +134,10 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
   - o garçom só vê as mesas dele;
   - QR Code na mesa (liga em "Mesas e taxa de serviço", imprime a folha): o cliente abre `/mesa/<código>`, pede direto
     para a cozinha (entra na conta da mesa, rodada "Cliente (QR)") e vê a conta; a conta é pedida ao garçom. Trocar código invalida o QR antigo. API em `salao.service.ts`.
-  - painel (PR #126): grade verde (livre, com lugares) e vermelho suave (em atendimento: pessoas, tempo, saldo
-    `total − pago`); topo com ocupação, a receber e filtros Todas/Livres/Em atendimento/Precisam de ação; ordem por
-    prioridade (pronto para servir → paga para liberar, empate = espera mais antiga; "chamar garçom" e "pedir a conta" saíram do QR a pedido do Dyonis: o cliente pede ao garçom) ou
+  - painel (PR #126): cada cartão é a mesa vista de cima, com os lugares em volta. Verde = livre; amarela = em
+    atendimento (pessoas, tempo, saldo `total − pago`); laranja = prato pronto; azul = paga, falta liberar; aberta há
+    12 h ou mais = esquecida (faixa escura, conta em Precisam de ação); topo com ocupação, a receber e filtros Todas/Livres/Em atendimento/Precisam de ação; ordem por
+    prioridade (pronto para servir → paga para liberar → esquecida, empate = espera mais antiga; "chamar garçom" e "pedir a conta" saíram do QR a pedido do Dyonis: o cliente pede ao garçom) ou
     número; filtro por garçom. O botão do cartão é Fechar conta (mesa paga: Liberar mesa); no fechamento, "Recebimento externo" (maquininha por fora, `POST tabs/:id/close { external: true }`) registra o que falta como cartão e libera a mesa, deixando a cozinha terminar; "Na cozinha" conta **rodadas**. Regra pura em
     `shared/salao-panel.ts`. `DiningTable.capacity` opcional (nunca inventado); pessoas com +/− na abertura e corrigidas
     na mesa (`PATCH tabs/:id { people }`). Liberar a mesa encerra os chamados dela. Atualiza pelo polling de 6 s.
