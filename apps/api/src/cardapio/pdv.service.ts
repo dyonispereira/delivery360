@@ -12,12 +12,7 @@ import { normalizePhone } from './order-pricing';
 import { refundOrderPoints } from './loyalty.service';
 import { attachPdvPix } from './pdv-pix.service';
 import { attachPointCharges, PdvPointService } from './pdv-point.service';
-
-/**
- * Caixa aberto num dia anterior ao de hoje, no fuso da loja. Só serve de aviso: não trava nada, porque
- * muita loja vende depois da meia-noite e fecha o caixa no fim do expediente.
- */
-export const isStaleCash = (openedAt: Date, tz: string, now = new Date()) => localDay(openedAt, tz) < localDay(now, tz);
+import { isStaleCash, SalesLockService } from './sales-lock.service';
 
 type Db = Prisma.TransactionClient | PrismaService;
 const BALCAO_CUSTOMER_KEY = 'balcao';
@@ -44,6 +39,7 @@ export class PdvService {
     private readonly audit: AuditService,
     private readonly fiscal: FiscalService,
     private readonly point: PdvPointService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   private async userName(userId: string) {
@@ -72,10 +68,21 @@ export class PdvService {
     }
   }
 
-  /**
-   * Trava o caixa aberto para a operação. Não olha o horário: o caixa que passou da meia-noite continua
-   * vendendo até alguém fechar (a tela só avisa).
-   */
+  /** Trava o caixa aberto para receber: tem que ser o de hoje. O de outro dia só aceita sangria, suprimento e fechamento. */
+  async lockForSale(tx: Prisma.TransactionClient, tenantId: string) {
+    const session = await this.lockOpen(tx, tenantId);
+    await this.salesLock.assertCashOfToday(tx, tenantId);
+    return session;
+  }
+
+  /** Como o `lockForSale`, mas devolve null quando não há caixa aberto. */
+  async lockForSaleIfAny(tx: Prisma.TransactionClient, tenantId: string) {
+    const session = await this.lockOpenIfAny(tx, tenantId);
+    if (session) await this.salesLock.assertCashOfToday(tx, tenantId);
+    return session;
+  }
+
+  /** Trava o caixa aberto, de qualquer dia (conferir, movimentar e fechar). */
   async lockOpen(tx: Prisma.TransactionClient, tenantId: string) {
     const session = await this.lockOpenIfAny(tx, tenantId);
     if (!session) throw new ConflictException('Abra o caixa antes.');
@@ -238,6 +245,8 @@ export class PdvService {
     const requestKey = dto.requestKey ? `pdv:${dto.requestKey}` : null;
     const repeated = await this.orders.orderByRequestKey(tenantId, requestKey);
     if (repeated) return this.saleResult(tenantId, repeated.id);
+    // O cliente que já pagou o Pix ou o cartão antes do bloqueio leva a venda dele (cobrança nova é recusada antes de cobrar).
+    if (!dto.pixChargeIds?.length && !dto.pointChargeIds?.length) await this.salesLock.assertNotOverdue(tenantId, 'STAFF');
     if (dto.receipt === 'NFCE' && !(await this.fiscal.canEmit(tenantId))) {
       throw new BadRequestException('A NFC-e não está configurada. Complete os Dados fiscais ou use o cupom não fiscal.');
     }
@@ -278,7 +287,7 @@ export class PdvService {
     const now = new Date();
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
-      const session = await this.lockOpen(tx, tenantId);
+      const session = await this.lockForSale(tx, tenantId);
       const customer = fiado
         ? await tx.customer.upsert({
             where: { tenantId_phone: { tenantId, phone: fiado.phone } },

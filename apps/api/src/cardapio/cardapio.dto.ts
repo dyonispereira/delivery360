@@ -794,6 +794,8 @@ export class FiadoLimitDto {
 export class PdvPixDto {
   @IsInt() @Min(1) @Max(MAX_CENTS) amountCents: number;
   @IsOptional() @IsString() @MaxLength(20) document?: string;
+  /** Recebendo um pedido do totem que já existe. */
+  @IsOptional() @IsUUID('4') totemOrderId?: string;
 }
 
 /** Caixa da maquininha no Mercado Pago: o endereço só é usado no primeiro (cria a loja). */
@@ -817,6 +819,8 @@ export class PointChargeDto {
   @IsIn(['DEBIT', 'CREDIT']) kind: 'DEBIT' | 'CREDIT';
   /** Mandar de novo com a mesma chave devolve a mesma cobrança. */
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9-]{16,80}$/) requestKey?: string;
+  /** Recebendo um pedido do totem que já existe. */
+  @IsOptional() @IsUUID('4') totemOrderId?: string;
 }
 
 /** Conta Stone da loja (Connect). A chave só é enviada para trocar; nunca volta para a tela. */

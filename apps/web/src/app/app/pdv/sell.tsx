@@ -478,10 +478,10 @@ function Checkout({
                     </div>
                     {p.key === 'CASH' && <CashReceived amount={cents(p.amount)} received={p.received} onChange={(v) => setPay(p.id, { received: v })} />}
                     {p.key === 'PIX' && !p.pointPaid && pixQr && cents(p.amount) > 0 && (
-                      <PixQr amountCents={cents(p.amount)} document={doc} state={p} onChange={(patch) => setPay(p.id, patch)} />
+                      <PixQr totemOrderId={totem?.id} amountCents={cents(p.amount)} document={doc} state={p} onChange={(patch) => setPay(p.id, patch)} />
                     )}
                     {isCard(p.key) && machines.length > 0 && cents(p.amount) > 0 && (
-                      <PointPay machines={machines} kind={p.key} amountCents={cents(p.amount)} state={p} usedIds={pays.flatMap((x) => (x.pointId ? [x.pointId] : []))} onChange={(patch) => setPay(p.id, patch)} onPaid={(paid) => setPays((ps) => ps.flatMap((x) => (x.id === p.id ? paidLines(paid, x.label).map((l, i) => (i ? l : { ...l, id: x.id })) : [x])))} />
+                      <PointPay totemOrderId={totem?.id} machines={machines} kind={p.key} amountCents={cents(p.amount)} state={p} usedIds={pays.flatMap((x) => (x.pointId ? [x.pointId] : []))} onChange={(patch) => setPay(p.id, patch)} onPaid={(paid) => setPays((ps) => ps.flatMap((x) => (x.id === p.id ? paidLines(paid, x.label).map((l, i) => (i ? l : { ...l, id: x.id })) : [x])))} />
                     )}
                     {p.key === 'PIX' && p.pointPaid && <PaidByMachine />}
                   </li>
@@ -496,10 +496,11 @@ function Checkout({
           <MethodButtons selected={method} locked={!!single.pixId || !!single.pointId} onPick={setMethod} noFiado={!!totem} />
           {method === 'CASH' && <CashReceived amount={total} received={received} onChange={setReceived} />}
           {method === 'PIX' && !single.pointPaid && pixQr && total > 0 && (
-            <PixQr amountCents={total} document={doc} state={single} onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))} />
+            <PixQr totemOrderId={totem?.id} amountCents={total} document={doc} state={single} onChange={(patch) => setSingle((s) => ({ ...s, ...patch }))} />
           )}
           {method && isCard(method) && machines.length > 0 && total > 0 && (
             <PointPay
+              totemOrderId={totem?.id}
               machines={machines}
               kind={method}
               amountCents={total}
@@ -664,7 +665,7 @@ interface PixCharge {
  * Pix com QR Code na tela do caixa (conta Asaas da loja). Fica conferindo até o Pix cair.
  * "Recebi por fora" registra sem QR (ex.: Pix na chave da loja, conferido no app do banco).
  */
-function PixQr({ amountCents, document, state, onChange }: { amountCents: number; document: string; state: PixState; onChange: (patch: Partial<PixState>) => void }) {
+function PixQr({ amountCents, totemOrderId, document, state, onChange }: { amountCents: number; totemOrderId?: string; document: string; state: PixState; onChange: (patch: Partial<PixState>) => void }) {
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -697,7 +698,7 @@ function PixQr({ amountCents, document, state, onChange }: { amountCents: number
     setBusy(true);
     setError(null);
     try {
-      const c = await api<PixCharge>('/cardapio/pdv/pix', { method: 'POST', tenant: true, body: { amountCents, document: document.trim() || undefined } });
+      const c = await api<PixCharge>('/cardapio/pdv/pix', { method: 'POST', tenant: true, body: { amountCents, document: document.trim() || undefined, totemOrderId } });
       setCharge(c);
       onChange({ pixId: c.id, pixPaid: false, pixManual: false });
     } catch (e) {

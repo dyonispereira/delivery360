@@ -8,7 +8,7 @@ import { useCurrentTenant } from './tenant-context';
 interface DigitalMenu {
   slug: string;
   paused: boolean;
-  state: 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT';
+  state: 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT' | 'OVERDUE';
   open: boolean;
   reason: string;
 }
