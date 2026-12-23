@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { Throttle } from '@nestjs/throttler';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { CourierAvailableDto, CourierDto, CourierNoticeDto, DeliveryCallDto, DeliveryCallResendDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, UpdateCourierDto } from './entregas.dto';
+import { CourierAvailableDto, CourierDto, CourierNoticeDto, DeliveryCallDto, DeliveryCallResendDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, PushDeviceDto, PushEndpointDto, UpdateCourierDto } from './entregas.dto';
+import { CourierPushService } from './courier-push.service';
 import { EntregasService } from './entregas.service';
 import { CourierNoticeService } from './courier-notice.service';
 import { DeliveryCallService } from './delivery-call.service';
@@ -165,12 +166,34 @@ export class CourierPublicController {
   constructor(
     private readonly entregas: EntregasService,
     private readonly calls: DeliveryCallService,
+    private readonly push: CourierPushService,
   ) {}
 
   @Get(':token')
   async view(@Param('token') token: string) {
     const [view, state] = await Promise.all([this.entregas.courierView(token), this.calls.courierState(token)]);
-    return { ...view, available: state.available, callOffer: state.offer };
+    return { ...view, available: state.available, callOffer: state.offer, pushKey: this.push.publicKey() };
+  }
+
+  /** Avisos no celular com o app fechado: ligar, desligar e testar. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 20, ttl: 60_000 } })
+  @Post(':token/celular')
+  @HttpCode(200)
+  async pushOn(@Param('token') token: string, @Body() dto: PushDeviceDto) {
+    return this.push.register(await this.entregas.courierByToken(token), dto, null);
+  }
+
+  @Post(':token/celular/desligar')
+  @HttpCode(200)
+  async pushOff(@Param('token') token: string, @Body() dto: PushEndpointDto) {
+    return this.push.remove((await this.entregas.courierByToken(token)).id, dto.endpoint);
+  }
+
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 5, ttl: 60_000 } })
+  @Post(':token/celular/testar')
+  @HttpCode(200)
+  async pushTest(@Param('token') token: string, @Body() dto: PushEndpointDto) {
+    return this.push.test((await this.entregas.courierByToken(token)).id, dto.endpoint);
   }
 
   @Post(':token/disponivel')

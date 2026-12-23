@@ -15,6 +15,10 @@ export const CALL_OFFER_MS = 45_000;
 export const CALL_NEAR_METERS = 3_000;
 /** Localização do celular mais velha que isso = motoboy fora do mapa (não recebe chamada). */
 export const COURIER_LOCATION_FRESH_MS = 3 * 60_000;
+/** App fechado: quem ligou os avisos no celular e abriu o app nas últimas 4 h ainda pode ser chamado, depois dos que estão no mapa. */
+export const COURIER_PUSH_REACH_MS = 4 * 3600_000;
+/** Com o app fechado o motoboy precisa ver o aviso, desbloquear e abrir: ganha mais tempo para responder. */
+export const CALL_OFFER_PUSH_MS = 90_000;
 
 export type CallStatus = 'OPEN' | 'ACCEPTED' | 'PENDING' | 'CANCELLED';
 export type OfferResponse = 'ACCEPTED' | 'REFUSED' | 'EXPIRED' | 'CLOSED';
@@ -42,6 +46,8 @@ export interface CallCourier {
   locationAt: Date | string | null;
   /** Já está com outra corrida (lote atribuído ou na rua) ou com outra oferta tocando. */
   busy: boolean;
+  /** Ligou os avisos no celular (recebe a chamada com o app fechado). */
+  push?: boolean;
 }
 
 /** Pode receber chamada: ativo, disponível no app, sem outra corrida e com a localização recente. */
@@ -50,20 +56,33 @@ export function courierCanReceive(c: CallCourier, now: Date): boolean {
   return now.getTime() - new Date(c.locationAt).getTime() <= COURIER_LOCATION_FRESH_MS;
 }
 
+/** App fechado, mas alcançável pelo aviso no celular: disponível, livre e visto no app nas últimas 4 h. */
+export function courierReachableByPush(c: CallCourier, now: Date): boolean {
+  if (!c.active || !c.available || c.busy || !c.push || !c.locationAt) return false;
+  return now.getTime() - new Date(c.locationAt).getTime() <= COURIER_PUSH_REACH_MS;
+}
+
 /**
  * Próximo motoboy a receber a oferta. `tried` = quem já recebeu nesta rodada (recusou, deixou passar ou aceitou).
- * Antes de 5 min, só os de perto; se não sobrar ninguém de perto, já vai para os de longe.
+ * Antes de 5 min, só os de perto; se não sobrar ninguém de perto, já vai para os de longe. Sem ninguém no mapa,
+ * chama quem está com o app fechado e os avisos ligados (`closedApp`), do visto há menos tempo para o mais antigo.
  */
-export function nextCallCourier(input: { ageMs: number; store: GeoPoint | null; couriers: CallCourier[]; tried: Iterable<string>; now: Date; nearMeters?: number }): { courierId: string; distanceM: number | null } | null {
+export function nextCallCourier(input: { ageMs: number; store: GeoPoint | null; couriers: CallCourier[]; tried: Iterable<string>; now: Date; nearMeters?: number }): { courierId: string; distanceM: number | null; closedApp: boolean } | null {
   const phase = callPhase(input.ageMs);
   if (phase === 'PENDING') return null;
   const tried = new Set(input.tried);
   const near = input.nearMeters ?? CALL_NEAR_METERS;
   const ranked = input.couriers
     .filter((c) => !tried.has(c.id) && courierCanReceive(c, input.now))
-    .map((c) => ({ courierId: c.id, distanceM: isGeoPoint(input.store) ? Math.round(distanceMeters(input.store, { lat: c.lat!, lng: c.lng! })) : null }))
+    .map((c) => ({ courierId: c.id, distanceM: isGeoPoint(input.store) ? Math.round(distanceMeters(input.store, { lat: c.lat!, lng: c.lng! })) : null, closedApp: false }))
     .sort((a, b) => (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity) || a.courierId.localeCompare(b.courierId));
-  if (!ranked.length) return null;
+  if (!ranked.length) {
+    // A última posição pode estar velha: não vale como distância.
+    const closed = input.couriers
+      .filter((c) => !tried.has(c.id) && courierReachableByPush(c, input.now))
+      .sort((a, b) => new Date(b.locationAt!).getTime() - new Date(a.locationAt!).getTime() || a.id.localeCompare(b.id));
+    return closed.length ? { courierId: closed[0].id, distanceM: null, closedApp: true } : null;
+  }
   const nearOnes = ranked.filter((r) => r.distanceM != null && r.distanceM <= near);
   if (phase === 'NEAR' && nearOnes.length) return nearOnes[0];
   return ranked[0];

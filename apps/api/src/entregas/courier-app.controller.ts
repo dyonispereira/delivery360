@@ -4,9 +4,10 @@ import { IsString, Matches, MaxLength } from 'class-validator';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { clientIp } from '../core/client-ip';
-import { ChatMessageDto, CourierAvailableDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto } from './entregas.dto';
+import { ChatMessageDto, CourierAvailableDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto, PushDeviceDto, PushEndpointDto } from './entregas.dto';
 import { DeliveryCallService } from './delivery-call.service';
 import { DeliveryChatService } from './delivery-chat.service';
+import { CourierPushService } from './courier-push.service';
 import { EntregasService } from './entregas.service';
 import { CourierAppService } from './courier-app.service';
 
@@ -82,6 +83,7 @@ export class CourierAppController {
     private readonly entregas: EntregasService,
     private readonly calls: DeliveryCallService,
     private readonly chat: DeliveryChatService,
+    private readonly push: CourierPushService,
   ) {}
 
   @Throttle({ default: { limit: test ? 1000 : 10, ttl: 60_000 } })
@@ -129,7 +131,29 @@ export class CourierAppController {
   async view(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string) {
     const key = await this.app.courierKey(s, courierId);
     const [view, state] = await Promise.all([this.entregas.courierView(key), this.calls.courierState(key)]);
-    return { ...view, available: state.available, callOffer: state.offer };
+    return { ...view, available: state.available, callOffer: state.offer, pushKey: this.push.publicKey() };
+  }
+
+  /** Avisos no celular com o app fechado: ligar, desligar e testar. */
+  @Throttle({ default: { limit: test ? 1000 : 20, ttl: 60_000 } })
+  @Post('couriers/:courierId/celular')
+  @HttpCode(200)
+  async pushOn(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Body() dto: PushDeviceDto) {
+    const { courier, sessionId } = await this.app.courierSession(s, courierId);
+    return this.push.register(courier, dto, sessionId);
+  }
+
+  @Post('couriers/:courierId/celular/desligar')
+  @HttpCode(200)
+  async pushOff(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Body() dto: PushEndpointDto) {
+    return this.push.remove((await this.app.courierSession(s, courierId)).courier.id, dto.endpoint);
+  }
+
+  @Throttle({ default: { limit: test ? 1000 : 5, ttl: 60_000 } })
+  @Post('couriers/:courierId/celular/testar')
+  @HttpCode(200)
+  async pushTest(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Body() dto: PushEndpointDto) {
+    return this.push.test((await this.app.courierSession(s, courierId)).courier.id, dto.endpoint);
   }
 
   @Post('couriers/:courierId/disponivel')

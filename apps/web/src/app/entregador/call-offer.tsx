@@ -41,7 +41,7 @@ function ring() {
 }
 
 /** Chave "Disponível para chamadas" (item 05): ligada, a loja pode oferecer corridas e a posição é enviada. */
-export function AvailableCard({ client, available, gpsOk, onChange }: { client: CourierClient; available: boolean; gpsOk: boolean; onChange: () => void }) {
+export function AvailableCard({ client, available, gpsOk, pushOn, onChange }: { client: CourierClient; available: boolean; gpsOk: boolean; pushOn: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function toggle() {
@@ -64,7 +64,9 @@ export function AvailableCard({ client, available, gpsOk, onChange }: { client: 
           <p className="text-xs text-zinc-600">
             {available
               ? gpsOk
-                ? 'A loja pode te chamar. Deixe esta tela aberta para ouvir o alerta.'
+                ? pushOn
+                  ? 'Com o app aberto, você é chamado primeiro. Fechado, o aviso chega no celular.'
+                  : 'A loja pode te chamar. Deixe esta tela aberta para ouvir o alerta.'
                 : 'Ligue a localização: sem ela você não recebe chamadas.'
               : 'Ligue para receber corridas pelo app, por ordem de quem está mais perto.'}
           </p>

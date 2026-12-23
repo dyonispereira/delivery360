@@ -44,3 +44,49 @@ self.addEventListener('fetch', (event) => {
     })));
   }
 });
+
+/**
+ * Aviso no celular (chega com o app fechado): corrida nova, pedido atribuído ou aviso da loja.
+ * O texto vem pronto do servidor e não leva dados do cliente. Nada é gravado aqui.
+ */
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { /* aviso sem texto */ }
+  const call = d.kind === 'CALL';
+  // Chegou depois do prazo (celular estava sem internet): avisa que passou, sem tocar como corrida nova.
+  const late = call && d.expiresAt && d.expiresAt < Date.now();
+  event.waitUntil((async () => {
+    const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // Com o app aberto na frente, a própria tela já toca o alerta: o aviso aparece sem som.
+    const watching = pages.some((c) => c.visibilityState === 'visible' && new URL(c.url).pathname.startsWith('/entregador/'));
+    const silent = watching || !!late;
+    await self.registration.showNotification(late ? 'Uma corrida passou' : d.title || 'Restora360 Motoboy', {
+      body: late ? 'O tempo para aceitar acabou. Abra o app para ver se há outra.' : d.body || 'Abra o app para ver.',
+      icon: '/entregador/icon-192.png',
+      tag: `motoboy-${d.kind || 'aviso'}`,
+      renotify: !silent,
+      silent,
+      ...(silent ? {} : { vibrate: call ? [500, 200, 500, 200, 500, 200, 500] : [300, 150, 300] }),
+      requireInteraction: call && !late,
+      data: { url: d.url || '/entregador/app' },
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || '/entregador/app', self.location.origin);
+  // Só abre telas do motoboy deste endereço.
+  const target = url.origin === self.location.origin && url.pathname.startsWith('/entregador/') ? url.href : `${self.location.origin}/entregador/app`;
+  event.waitUntil((async () => {
+    const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = pages.find((c) => new URL(c.url).pathname === new URL(target).pathname);
+    if (open) {
+      try {
+        const page = await open.focus();
+        return page.url === target ? page : await page.navigate(target);
+      } catch { /* o navegador não deixou reaproveitar a tela: abre outra */ }
+    }
+    return self.clients.openWindow(target);
+  })());
+});

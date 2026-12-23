@@ -825,6 +825,8 @@ const methodLabel = (m: PaymentMethod) => TAB_PAYMENT_METHODS.find((x) => x.meth
  */
 function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: number; onBack: () => void; onClosed: (total: number) => void }) {
   const { tab, error: loadError, reload } = useTab(table.id);
+  // Garçom não apaga pagamento nem fecha como "Recebimento externo": isso fica com o caixa, o gerente e o dono.
+  const isWaiter = useCurrentTenant().role === 'WAITER';
   const [current, setCurrent] = useState<TabDetail | null>(null);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [amount, setAmount] = useState('');
@@ -968,7 +970,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
                   {p.label && <span className="text-zinc-500"> · {p.label}</span>}
                 </span>
                 <b>{formatBRL(p.amountCents)}</b>
-                <button
+                {!isWaiter && <button
                   className="rounded-full px-2 py-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
                   disabled={busy}
                   onClick={() => void call(`/cardapio/salao/tabs/${t.id}/payments/${p.id}`, { method: 'DELETE' })}
@@ -976,7 +978,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
                   title="Estornar (lançado errado)"
                 >
                   <Icon name="x" className="h-4 w-4" />
-                </button>
+                </button>}
               </li>
             ))}
           </ul>
@@ -985,7 +987,12 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
 
       </div>
       <div className="space-y-3">
-      {remaining > 0 && (
+      {remaining > 0 && isWaiter && (
+        <p className="card text-sm text-zinc-600">
+          Recebeu fora do sistema (maquininha avulsa)? Peça ao caixa ou ao gerente para concluir esta conta.
+        </p>
+      )}
+      {remaining > 0 && !isWaiter && (
         <div className="card space-y-2">
           <button className="btn-dark w-full py-3 text-base" disabled={busy} onClick={() => void external()}>
             {busy ? 'Concluindo...' : `Recebimento externo · concluir ${formatBRL(remaining)}`}
