@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -26,7 +27,7 @@ import { useCurrentTenant } from '../tenant-context';
 import { OrderDetailModal } from '../pedidos/order-detail';
 
 const BAND_TONE: Record<ScoreBand, 'green' | 'zinc' | 'amber' | 'red'> = { OTIMO: 'green', BOM: 'zinc', ATENCAO: 'amber', RISCO: 'red' };
-const BAND_BG: Record<ScoreBand, string> = { OTIMO: 'bg-emerald-500', BOM: 'bg-sky-500', ATENCAO: 'bg-amber-500', RISCO: 'bg-red-500' };
+const BAND_BG: Record<ScoreBand, string> = { OTIMO: 'bg-emerald-500', BOM: 'bg-orange-400', ATENCAO: 'bg-amber-400', RISCO: 'bg-red-500' };
 const STATUS: Record<string, string> = {
   AWAITING_PAYMENT: 'Aguardando pagamento',
   PAID: 'Novo',
@@ -47,6 +48,7 @@ const phoneBR = (p: string) => (p.length === 11 ? `(${p.slice(0, 2)}) ${p.slice(
 export default function ClientesPage() {
   const tenant = useCurrentTenant();
   const [rows, setRows] = useState<CustomerWalletRow[] | null>(null);
+  const [shown, setShown] = useState(50);
   const [search, setSearch] = useState('');
   const [band, setBand] = useState<ScoreBand | ''>('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -80,7 +82,7 @@ export default function ClientesPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message="A carteira de clientes é só do dono e do gerente." />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
@@ -112,12 +114,12 @@ export default function ClientesPage() {
           <span className="text-zinc-500">Mostrando:</span>
           {onlyLapsed && (
             <button type="button" className="rounded-full bg-amber-100 px-3 py-1 font-medium text-amber-900" onClick={() => setOnlyLapsed(false)}>
-              Sem pedir há mais de {days} dias ✕
+              Sem pedir há mais de {days} dias <Icon name="x" className="h-3.5 w-3.5" />
             </button>
           )}
           {product && (
             <button type="button" className="rounded-full bg-orange-100 px-3 py-1 font-medium text-orange-900" onClick={() => setProduct(null)}>
-              Quem pede {product.name} ✕
+              Quem pede {product.name} <Icon name="x" className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -162,12 +164,12 @@ export default function ClientesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
-                  {rows.map((r) => (
-                    <tr key={r.id} className={`cursor-pointer hover:bg-zinc-50 ${selected === r.id ? 'bg-orange-50' : ''}`} onClick={() => setSelected(r.id)}>
+                  {rows.slice(0, shown).map((r) => (
+                    <tr key={r.id} className={`cursor-pointer hover:bg-zinc-50 ${selected === r.id ? 'bg-zinc-100' : ''}`} onClick={() => setSelected(r.id)}>
                       <td className="min-w-40 px-3 py-2">
                         <b>{r.name}</b>
                         <span className="block whitespace-nowrap text-xs text-zinc-500">{phoneBR(r.phone)}</span>
-                        {r.favoriteItem && <span className="block text-xs text-orange-800">Mais pede: {r.favoriteItem}</span>}
+                        {r.favoriteItem && <span className="block text-xs text-zinc-600">Mais pede: {r.favoriteItem}</span>}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2">
                         <ScoreBadge score={r.score} band={r.band} />
@@ -191,8 +193,13 @@ export default function ClientesPage() {
                 </tbody>
               </table>
             )}
+            {rows.length > shown && (
+              <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
+                Mostrar mais ({shown} de {rows.length})
+              </button>
+            )}
           </div>
-          {selected ? <CustomerDetail key={selected} id={selected} /> : <div className="card flex items-center justify-center text-sm text-zinc-500">Toque num cliente para ver o score e o histórico.</div>}
+          {selected ? <CustomerDetail key={selected} id={selected} /> : <div className="card self-start py-10 text-center text-sm text-zinc-600">Toque num cliente para ver o score e o histórico.</div>}
         </div>
       )}
     </div>
@@ -270,7 +277,7 @@ function CustomerDetail({ id }: { id: string }) {
             ))}
           </ul>
         )}
-        {d.rebuy && <p className="mt-2 text-sm text-orange-900">💡 {d.rebuy.text}</p>}
+        {d.rebuy && <p className="mt-2 text-sm text-orange-900">{d.rebuy.text}</p>}
         {d.rebuy &&
           (d.rebuyMessage ? (
             <a
@@ -428,7 +435,7 @@ function Summary({ days, setDays, onLapsed, onProduct }: { days: number; setDays
                 <li key={t.key} className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate">
                     {i + 1}. {t.productId ? (
-                      <button type="button" className="text-left text-[var(--brand)] underline" onClick={() => onProduct({ id: t.productId!, name: t.name })} title="Ver quem pede">
+                      <button type="button" className="text-left text-zinc-900 underline underline-offset-4" onClick={() => onProduct({ id: t.productId!, name: t.name })} title="Ver quem pede">
                         {t.name}
                       </button>
                     ) : (
@@ -460,9 +467,9 @@ function Summary({ days, setDays, onLapsed, onProduct }: { days: number; setDays
             <div className="flex h-32 items-end gap-0.5" role="img" aria-label="Pedidos por hora">
               {shown.map((h) => (
                 <div key={h} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
-                  <span className="text-[10px] text-zinc-500">{s.hours[h] || ''}</span>
-                  <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-[var(--brand)]' : 'bg-zinc-300'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
-                  <span className="text-[10px] text-zinc-500">{h}h</span>
+                  <span className="text-xs text-zinc-500">{s.hours[h] || ''}</span>
+                  <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-orange-500' : 'bg-orange-200'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
+                  <span className="text-xs text-zinc-500">{h}h</span>
                 </div>
               ))}
             </div>

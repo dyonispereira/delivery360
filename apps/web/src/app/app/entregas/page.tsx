@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader, Tabs } from '@/components/shell';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { DELIVERY_FAIL_LABELS, formatBRL, parseBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod } from '@delivery360/shared';
@@ -71,9 +72,19 @@ const formatPhone = (p: string) => {
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : p;
 };
 
+type Aba = 'painel' | 'mapa' | 'motoboys' | 'acerto' | 'avisos' | 'gorjetas';
+const TABS: { id: Aba; label: string }[] = [
+  { id: 'painel', label: 'Saída dos motoboys' },
+  { id: 'mapa', label: 'Mapa' },
+  { id: 'motoboys', label: 'Motoboys' },
+  { id: 'acerto', label: 'Acerto' },
+  { id: 'avisos', label: 'Avisos' },
+  { id: 'gorjetas', label: 'Gorjetas' },
+];
+
 export default function EntregasPage() {
   const tenant = useCurrentTenant();
-  const [chosen, setTab] = useState<'painel' | 'mapa' | 'motoboys' | 'acerto' | 'avisos' | 'gorjetas'>(() => {
+  const [chosen, setTab] = useState<Aba>(() => {
     const aba = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('aba') : null;
     return aba === 'motoboys' || aba === 'acerto' ? aba : 'painel';
   });
@@ -92,23 +103,15 @@ export default function EntregasPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo Entregas não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Entregas</h1>
-        <div className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1">
-          {(['painel', 'mapa', 'motoboys', 'acerto', 'avisos', 'gorjetas'] as const).filter((t) => t !== 'acerto' || canManage).map((t) => (
-            <button key={t} onClick={() => setTab(t)} className={`rounded-md px-3 py-1.5 text-sm ${tab === t ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
-              {t === 'painel' ? 'Painel Motoboy' : t === 'mapa' ? 'Mapa' : t === 'motoboys' ? 'Motoboys' : t === 'acerto' ? 'Acerto' : t === 'avisos' ? 'Avisos' : 'Gorjetas'}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader title="Motoboys e mapa" />
+      <Tabs items={TABS.filter((t) => t.id !== 'acerto' || canManage)} value={tab} onChange={setTab} label="Seções das entregas" />
       <ErrorBox message={error} />
       {tab === 'mapa' ? (
         <DeliveryMap key={tenant.id} tenantId={tenant.id} canManage={canManage} />
@@ -213,7 +216,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                     </div>
                   )}
                   {canManage && (
-                    <button className="mt-1 text-xs font-medium text-[var(--brand)] underline" onClick={() => setEditing(editing === c.id ? null : c.id)}>
+                    <button className="mt-1 text-xs font-medium text-zinc-900 underline underline-offset-4" onClick={() => setEditing(editing === c.id ? null : c.id)}>
                       {editing === c.id ? 'Fechar edição' : 'Editar cadastro'}
                     </button>
                   )}
@@ -304,7 +307,7 @@ function Tips({ canManage }: { canManage: boolean }) {
         {[...byCourier.entries()].map(([id, g]) => (
           <article key={id} className="card space-y-2">
             <header className="flex items-center justify-between gap-2">
-              <b>🛵 {g.name}</b>
+              <b>{g.name}</b>
               <span className="text-sm text-zinc-500">{g.pending.length + g.paid.length} gorjeta(s)</span>
             </header>
             <p className="text-sm">

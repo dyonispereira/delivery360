@@ -419,7 +419,7 @@ function Pagamento({ proposal: p, saving, onCharge, onReload, onNew, onEdit }: {
         </div>
       )}
 
-      {p.status === 'PAID' && <p className="rounded bg-green-50 p-2 text-green-800">{free ? 'Contrato assinado!' : 'Pago!'} Negócio ganho. O restaurante foi criado aguardando implantação.</p>}
+      {p.status === 'PAID' && <p className="rounded bg-emerald-50 p-2 text-emerald-800">{free ? 'Contrato assinado!' : 'Pago!'} Negócio ganho. O restaurante foi criado aguardando implantação.</p>}
 
       <div className="flex flex-wrap gap-2 border-t border-zinc-100 pt-3">
         {['SENT', 'DRAFT'].includes(p.status) && <button className="btn-ghost" onClick={onEdit}>Mudar plano ou valores</button>}

@@ -128,7 +128,7 @@ export default function FidelidadePage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo Cardápio e pedidos não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
@@ -172,7 +172,7 @@ export default function FidelidadePage() {
 function Stat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
     <div className="card">
-      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{label}</p>
+      <p className="text-xs font-medium text-zinc-500">{label}</p>
       <p className="mt-1 text-2xl font-bold">{value}</p>
       <p className="mt-1 text-xs text-zinc-500">{hint}</p>
     </div>
@@ -607,7 +607,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="border-b border-zinc-200 text-left text-xs uppercase tracking-wide text-zinc-500">
+              <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500">
                 <th className="py-2">Cliente</th>
                 <th>Pontos</th>
                 <th>Cashback</th>

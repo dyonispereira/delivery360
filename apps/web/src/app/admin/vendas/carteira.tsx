@@ -99,7 +99,7 @@ export function LeadRulesCard() {
           </label>
         </div>
         <ErrorBox message={error} />
-        {msg && <p className="text-sm text-green-700">{msg}</p>}
+        {msg && <p className="text-sm text-emerald-700">{msg}</p>}
         <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar prazo'}</button>
       </form>
 

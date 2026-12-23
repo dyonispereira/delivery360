@@ -59,22 +59,22 @@ export function Resumo() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="lojas-total">
         <div className="card p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Hoje · {total.stores} lojas</p>
+          <p className="text-xs font-semibold text-zinc-500">Hoje · {total.stores} lojas</p>
           <p className="mt-1 text-2xl font-bold">{formatBRL(total.today.cents)}</p>
           <p className="text-sm text-zinc-600">{total.today.orders} pedidos</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Mês até agora</p>
+          <p className="text-xs font-semibold text-zinc-500">Mês até agora</p>
           <p className="mt-1 text-2xl font-bold">{formatBRL(total.month.cents)}</p>
           <p className="text-sm text-zinc-600">{total.month.orders} pedidos · ticket {formatBRL(total.ticketCents)}</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Contra o mês passado</p>
+          <p className="text-xs font-semibold text-zinc-500">Contra o mês passado</p>
           <p className="mt-1 text-2xl"><Growth bps={total.growthBps} /></p>
           <p className="text-sm text-zinc-600">mesmo período: {formatBRL(total.lastMonth.cents)}</p>
         </div>
         <div className="card p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Agora</p>
+          <p className="text-xs font-semibold text-zinc-500">Agora</p>
           <p className="mt-1 text-2xl font-bold">{total.inProgress} em andamento</p>
           <p className="text-sm text-zinc-600">{total.open} de {total.stores} lojas abertas</p>
         </div>
@@ -82,7 +82,7 @@ export function Resumo() {
 
       <div className="card overflow-x-auto p-0">
         <table className="w-full min-w-[720px] text-sm">
-          <thead className="bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500">
+          <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
             <tr>
               <th className="px-4 py-3">Loja</th>
               <th className="px-4 py-3 text-right">Hoje</th>

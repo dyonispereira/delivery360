@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useCallback, useEffect, useState } from 'react';
 import {
   DELIVERY_FAIL_LABELS,
@@ -15,7 +16,7 @@ import {
   type OrderStatus,
 } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner, CloseX } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import type { Receipt } from '@delivery360/shared';
 import type { BoardOrder } from './board';
@@ -70,22 +71,18 @@ export function OrderDetailModal({ orderId, canEdit, onClose }: { orderId: strin
   }, [orderId]);
   useEffect(load, [load]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
-  }, [onClose]);
-
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
       <div
         role="dialog"
         aria-label="Detalhes do pedido"
         className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
       >
         {!order ? (
-          error ? <ErrorBox message={error} /> : <Spinner />
+          <div className="space-y-3">
+            <div className="flex justify-end"><CloseX onClick={onClose} /></div>
+            {error ? <ErrorBox message={error} /> : <Spinner />}
+          </div>
         ) : (
           <Body order={order} canEdit={canEdit} reload={load} onClose={onClose} />
         )}
@@ -110,7 +107,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
             {(o.type === 'PICKUP' || o.type === 'COUNTER') && o.status === 'COMPLETED' ? 'Retirado' : o.type === 'DINE_IN' && o.status === 'COMPLETED' ? 'Servido' : ORDER_STATUS_LABELS[o.status]}
           </p>
         </div>
-        <button className="btn-ghost py-1" onClick={onClose} aria-label="Fechar">✕</button>
+        <CloseX onClick={onClose} />
       </header>
 
       {o.type === 'DELIVERY' && (
@@ -132,7 +129,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
           )}
           {canEdit && (o.status === 'READY' || o.status === 'IN_PREPARATION') && !o.batchId && o.statusHistory.some((h) => h.note?.startsWith('Pedido reativado')) && (
             <a href="/app/motoboy" className="mt-2 inline-block rounded-lg bg-sky-50 px-3 py-1.5 font-medium text-sky-800 underline">
-              🛵 Pedido reativado: atribuir o motoboy no Painel Motoboy
+              Pedido reativado: atribuir o motoboy no Painel Motoboy
             </a>
           )}
           {failures.length > 0 && (
@@ -171,7 +168,7 @@ function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canE
           )}
           {o.tip && (
             <p className="mt-2 rounded-lg bg-emerald-50 p-2 text-emerald-900">
-              💚 Gorjeta de <b>{formatBRL(o.tip.amountCents)}</b> para o motoboy ·{' '}
+              Gorjeta de <b>{formatBRL(o.tip.amountCents)}</b> para o motoboy ·{' '}
               {o.tip.paidOutAt ? `repassada em ${dateTime(o.tip.paidOutAt)}` : 'a repassar (tela Entregas)'}
             </p>
           )}
@@ -370,10 +367,10 @@ function ReceiptActions({ orderId, cancelled }: { orderId: string; cancelled: bo
       <h3 className="mb-2 font-semibold">Cupom e nota fiscal</h3>
       <div className="flex flex-wrap gap-2">
         <button className="btn-ghost py-1.5" disabled={busy} onClick={() => run(async () => printReceipt(await receipt()))}>
-          🖨️ Imprimir cupom
+          <Icon name="printer" className="h-4 w-4" /> Imprimir cupom
         </button>
         <button className="btn-ghost py-1.5" disabled={busy} onClick={() => run(() => openReceiptPdf(orderId))}>
-          📄 PDF
+          PDF
         </button>
         {!cancelled && (
           <button
@@ -386,7 +383,7 @@ function ReceiptActions({ orderId, cancelled }: { orderId: string; cancelled: bo
               })
             }
           >
-            🧾 Emitir NFC-e
+            Emitir NFC-e
           </button>
         )}
       </div>
@@ -399,11 +396,11 @@ function ReceiptActions({ orderId, cancelled }: { orderId: string; cancelled: bo
 /** Resultado do aviso no WhatsApp do cliente para esta etapa (o rastreio avança mesmo quando o aviso não sai). */
 function NotifyBadge({ result, note }: { result?: 'SENT' | 'FAILED' | 'SKIPPED' | null; note?: string | null }) {
   if (!result) return null;
-  if (result === 'SENT') return <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">📲 avisado no WhatsApp</span>;
+  if (result === 'SENT') return <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">avisado no WhatsApp</span>;
   if (result === 'FAILED') {
-    return <span className="ml-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700" title={note ?? undefined}>📲 aviso não saiu{note ? ` · ${note}` : ''}</span>;
+    return <span className="ml-1 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700" title={note ?? undefined}>aviso não saiu{note ? ` · ${note}` : ''}</span>;
   }
-  return note ? <span className="ml-1 text-xs text-zinc-500">📲 sem aviso: {note}</span> : null;
+  return note ? <span className="ml-1 text-xs text-zinc-500">sem aviso: {note}</span> : null;
 }
 
 /** Experiência do motoboy com o cliente (marcada no app ao entregar ou na ocorrência). */

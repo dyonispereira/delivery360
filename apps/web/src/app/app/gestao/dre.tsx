@@ -52,7 +52,7 @@ export function Dre() {
       ) : (
         <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
           <table className="w-full text-sm">
-            <thead className="bg-zinc-50 text-left text-xs uppercase text-zinc-500">
+            <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
               <tr>
                 <th className="px-4 py-2">Demonstração do resultado (competência)</th>
                 <th className="px-4 py-2 text-right">Valor</th>

@@ -1,5 +1,6 @@
 "use client";
 
+import { CloseX } from '@/components/ui';
 import { useEffect, useRef } from "react";
 
 /** Respiro (px) entre o painel e as bordas da tela, igual ao `lg:top-4`. */
@@ -81,13 +82,7 @@ export function SidePanel({
           <h2 className="font-semibold">{title}</h2>
           {subtitle && <p className="truncate text-sm text-zinc-600" title={subtitle}>{subtitle}</p>}
         </div>
-        <button
-          type="button"
-          className="ml-auto shrink-0 text-sm text-zinc-500 hover:text-zinc-800"
-          onClick={onClose}
-        >
-          Fechar
-        </button>
+        <div className="ml-auto shrink-0"><CloseX onClick={onClose} /></div>
       </header>
       <div
         ref={body}

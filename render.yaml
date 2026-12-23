@@ -1,12 +1,7 @@
 # Link de teste no Render (plano grátis): um serviço web com API + site e um banco Postgres.
 # Uso: Render > New > Blueprint > escolha este repositório. Detalhes em docs/deploy-teste.md.
-# Banco antigo do Render (grátis, expira em 25/12/2026). Não é mais usado pela produção;
-# fica aqui só até a migração para o Supabase ser conferida.
-databases:
-  - name: delivery360-db
-    plan: free
-    databaseName: delivery360
-    user: delivery360
+# O banco de produção é o Supabase (DATABASE_URL só no painel). O banco grátis antigo do Render (delivery360-db)
+# saiu daqui em 22/12/2026: tirar do Blueprint não apaga o banco, só para de recriá-lo; apague-o no painel se quiser.
 
 services:
   - type: web

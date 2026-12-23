@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import 'leaflet/dist/leaflet.css';
 import type { LatLngBounds, Map as LeafletMap, LayerGroup } from 'leaflet';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -212,7 +213,7 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
           <div ref={container} className={`isolate h-[min(65vh,42rem)] min-h-80 bg-zinc-100 ${editing ? 'cursor-crosshair' : ''}`} aria-label="Posições e trajetos das entregas" />
           <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-xs text-zinc-600">
             <span className="font-semibold text-emerald-800">● Cliente · raio visual de 80 m</span>
-            <span>🛵 Motoboy</span>
+            <span className="inline-flex items-center gap-1"><Icon name="bike" className="h-4 w-4" /> Motoboy</span>
             <span>Linha contínua: rota por ruas</span>
             <span>Tracejada: linha direta ou simulação</span>
             {snapshot?.demo && <span className="font-semibold text-amber-800">A Fornalha contém posições simuladas.</span>}
@@ -236,7 +237,7 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
                 <div className="space-y-2">
                   <p>{pin ? 'Confirme para gravar este ponto.' : 'Toque no local da entrega no mapa ou cole a localização do WhatsApp.'}</p>
                   <WhatsappLocationInput tenant={tenantId} onResolved={(p) => { setPin({ lat: p.lat, lng: p.lng }); setPinInfo(sharedPointLabel(p)); map.current?.panTo([p.lat, p.lng]); }} />
-                  {pin && pinInfo && <p className="text-xs text-zinc-600">📍 {pinInfo}</p>}
+                  {pin && pinInfo && <p className="text-xs text-zinc-600">{pinInfo}</p>}
                   <button type="button" className="btn-primary" disabled={!pin || saving} onClick={savePin}>Salvar ponto</button>
                   <button type="button" className="btn-ghost" onClick={() => { setEditing(false); setPin(null); }}>Cancelar</button>
                 </div>

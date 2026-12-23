@@ -85,9 +85,9 @@ export function LiveMap({
       if (ref.current) ref.current.setLatLng([p.lat, p.lng]);
       else ref.current = leaflet.marker([p.lat, p.lng], { icon: leaflet.divIcon({ html: pin(emoji, bg), className: '', iconSize: [40, 40], iconAnchor: [20, 20] }) }).addTo(m).bindTooltip(label);
     };
-    place(storeMarker, store, '🏪', '#6366f1', storeName ?? 'Restaurante');
-    place(homeMarker, destination, '🏠', '#10b981', 'Sua casa');
-    place(meMarker, destination ? null : me, '📍', '#10b981', 'Você');
+    place(storeMarker, store, '🏪', '#1b1411', storeName ?? 'Restaurante');
+    place(homeMarker, destination, '🏠', '#3d7053', 'Sua casa');
+    place(meMarker, destination ? null : me, '📍', '#3d7053', 'Você');
   }, [ready, store?.lat, store?.lng, destination?.lat, destination?.lng, me?.lat, me?.lng, storeName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Motoboy: anda suavemente da posição anterior até a nova.
@@ -103,7 +103,7 @@ export function LiveMap({
     }
     if (!courierMarker.current) {
       courierMarker.current = leaflet
-        .marker([courier.lat, courier.lng], { icon: leaflet.divIcon({ html: pin('🛵', '#e4572e'), className: '', iconSize: [40, 40], iconAnchor: [20, 20] }), zIndexOffset: 1000 })
+        .marker([courier.lat, courier.lng], { icon: leaflet.divIcon({ html: pin('🛵', '#cc4007'), className: '', iconSize: [40, 40], iconAnchor: [20, 20] }), zIndexOffset: 1000 })
         .addTo(m)
         .bindTooltip(courierName ?? 'Entregador');
       shown.current = courier;
@@ -133,7 +133,7 @@ export function LiveMap({
     if (!from || !home) { line.current?.remove(); line.current = null; return; }
     const latlngs: [number, number][] = [[from.lat, from.lng], [home.lat, home.lng]];
     if (line.current) line.current.setLatLngs(latlngs);
-    else line.current = leaflet.polyline(latlngs, { color: '#e4572e', weight: 3, opacity: 0.7, dashArray: '6 8' }).addTo(m);
+    else line.current = leaflet.polyline(latlngs, { color: '#cc4007', weight: 3, opacity: 0.7, dashArray: '6 8' }).addTo(m);
   }, [ready, !!courier, home?.lat, home?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Enquadra loja, motoboy e casa; se o cliente mexeu no mapa, só volta a enquadrar quando tocar em "Centralizar".
@@ -186,7 +186,7 @@ export function LiveMap({
         <p className="text-sm font-medium">{away < 150 ? 'O entregador está chegando!' : `O entregador está a ${formatDistance(away)} de você (em linha reta).`}</p>
       )}
       {!destination && !me && (
-        <button className="text-sm text-[var(--brand)] underline" onClick={showMe} disabled={meState === 'asking'}>
+        <button className="text-sm text-zinc-900 underline underline-offset-4" onClick={showMe} disabled={meState === 'asking'}>
           {meState === 'asking' ? 'Localizando você...' : meState === 'denied' ? 'Não foi possível pegar sua localização' : 'Mostrar minha localização no mapa'}
         </button>
       )}

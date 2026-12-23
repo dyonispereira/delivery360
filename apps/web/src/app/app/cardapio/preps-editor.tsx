@@ -133,7 +133,7 @@ export function PrepsEditor() {
   if (!preps) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+    <div className="grid grid-cols-1 gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
       <div className="space-y-4">
         <div className="card space-y-2 text-sm text-zinc-700">
           <h2 className="font-semibold text-zinc-900">Preparos da casa</h2>
@@ -176,7 +176,7 @@ export function PrepsEditor() {
 }
 
 /** Cores das fatias do blend (repete depois da sexta). */
-const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-yellow-800', 'bg-rose-500', 'bg-lime-600', 'bg-sky-600'];
+const SLICE = ['bg-orange-600', 'bg-amber-500', 'bg-[var(--noite)]', 'bg-red-500', 'bg-emerald-500', 'bg-sky-600'];
 
 function PrepForm({
   stock,
@@ -244,10 +244,10 @@ function PrepForm({
         </div>
 
         <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-zinc-300 text-sm" role="group" aria-label="Como montar a receita">
-          <button type="button" aria-pressed={!form.blend} className={`px-2 py-1.5 ${!form.blend ? 'bg-[var(--brand)] font-semibold text-white' : 'text-zinc-700'}`} onClick={() => setForm({ ...form, blend: false })}>
+          <button type="button" aria-pressed={!form.blend} className={`px-2 py-1.5 ${!form.blend ? 'bg-zinc-900 font-semibold text-white' : 'text-zinc-700'}`} onClick={() => setForm({ ...form, blend: false })}>
             Por quantidade (kg)
           </button>
-          <button type="button" aria-pressed={form.blend} className={`px-2 py-1.5 ${form.blend ? 'bg-[var(--brand)] font-semibold text-white' : 'text-zinc-700'}`} onClick={toBlend}>
+          <button type="button" aria-pressed={form.blend} className={`px-2 py-1.5 ${form.blend ? 'bg-zinc-900 font-semibold text-white' : 'text-zinc-700'}`} onClick={toBlend}>
             Blend por percentual
           </button>
         </div>
@@ -265,7 +265,7 @@ function PrepForm({
         <div>
           <span className="label">{form.blend ? 'Cortes do blend' : 'Matéria-prima de uma receita'}</span>
           <div className="space-y-2">
-            <div className={`grid ${cols} gap-1.5 text-[11px] text-zinc-500`}>
+            <div className={`grid ${cols} gap-1.5 text-xs text-zinc-500`}>
               <span>{form.blend ? 'Corte' : 'Item'}</span>
               <span>{form.blend ? '%' : 'Quantidade'}</span>
               <span>Medida</span>
@@ -313,7 +313,7 @@ function PrepForm({
                     </button>
                   </div>
                   {form.blend && r.name.trim() && (
-                    <p className="mt-0.5 text-[11px] text-emerald-700">
+                    <p className="mt-0.5 text-xs text-emerald-700">
                       {w ? `${gramsText(w.perUnitGrams)} por unidade${blend!.yieldQty ? ` · ${gramsText(w.batchQty)} no lote de ${blend!.yieldQty}` : ''}` : 'Informe o % e o peso de 1 unidade para ver o peso previsto'}
                       {linked && !isMassUnit(linked.unit) && <span className="text-red-700"> · este item do estoque não é medido em peso</span>}
                     </p>
@@ -328,7 +328,7 @@ function PrepForm({
                 Preço de compra por medida: ex.: R$ 42,99 o kg. Item do estoque usa o custo médio das compras e a produção dá baixa nele.
               </p>
             )}
-            <button type="button" className="text-sm text-[var(--brand)] hover:underline" onClick={() => setForm({ ...form, inputs: [...form.inputs, newRow()] })}>
+            <button type="button" className="text-sm text-zinc-900 underline underline-offset-4" onClick={() => setForm({ ...form, inputs: [...form.inputs, newRow()] })}>
               {form.blend ? '+ Corte' : '+ Matéria-prima'}
             </button>
           </div>

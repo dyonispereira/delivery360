@@ -1,6 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { PageHeader, Tabs } from '@/components/shell';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatBRL, type CashSessionView, type ReceiptKind } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
@@ -31,15 +33,28 @@ export interface PdvState {
 
 type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
 
+export default function PdvPage() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <Pdv />
+    </Suspense>
+  );
+}
+
 /**
  * PDV de balcão: o caixa abre com o fundo de troco, lança a venda, recebe (dividido, com troco)
  * e imprime o cupom não fiscal ou a NFC-e. No fim do turno, fecha o caixa contando a gaveta.
  */
-export default function PdvPage() {
+function Pdv() {
   const tenant = useCurrentTenant();
   const canManage = tenant.role === 'OWNER' || tenant.role === 'MANAGER' || tenant.role === null;
   const [state, setState] = useState<PdvState | null>(null);
+  // Atalhos do celular abrem direto na aba (?aba=caixa).
+  const wanted = useSearchParams().get('aba');
   const [tab, setTab] = useState<Tab>('vender');
+  useEffect(() => {
+    if (wanted && ['vender', 'telefone', 'caixa', 'vendas', 'fiado'].includes(wanted)) setTab(wanted as Tab);
+  }, [wanted]);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -59,7 +74,7 @@ export default function PdvPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo PDV e NFC-e não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
@@ -76,33 +91,24 @@ export default function PdvPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">PDV (balcão)</h1>
-          <p className="text-sm text-zinc-500">
-            {state.session
-              ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })} · ${state.session.summary.salesCount} vendas · ${formatBRL(state.session.summary.salesCents)}`
-              : 'Caixa fechado. Abra o caixa para começar a vender.'}
-          </p>
-        </div>
-        <nav className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-zinc-100 p-1 text-sm" aria-label="Seções do PDV">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                setTab(t.id);
-                // Ao trocar de aba, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
-                void load();
-              }}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${tab === t.id ? 'bg-white text-zinc-900 shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}
-              aria-current={tab === t.id ? 'page' : undefined}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
-      </div>
+      <PageHeader
+        title="Balcão"
+        note={
+          state.session
+            ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}. ${state.session.summary.salesCount} vendas, ${formatBRL(state.session.summary.salesCents)} até agora.`
+            : 'Caixa fechado. Abra o caixa para começar a vender.'
+        }
+      />
+      <Tabs
+        items={tabs}
+        value={tab}
+        label="Seções do balcão"
+        onChange={(t) => {
+          setTab(t);
+          // Ao trocar de aba, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
+          void load();
+        }}
+      />
       {state.session?.stale && (
         <button
           type="button"

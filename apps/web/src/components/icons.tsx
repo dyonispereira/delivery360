@@ -17,6 +17,16 @@ const paths = {
   flame: 'M12 21c-4 0-7-2.7-7-6.5 0-3 2-5 3.5-6.5.3 2 1.5 3 2.5 3.5C11 8 12 5 15 3c-.5 3 3.5 5.5 4 9 .6 4.6-2.6 9-7 9zm0 0c-1.7 0-3-1.2-3-3 0-1.5 1-2.5 2-3.5.2 1 .8 1.5 1.5 1.5.3-1 .7-2 1.5-2.5.3 1.2 1 2 1 3.5 0 2.3-1.3 4-3 4z',
   chat: 'M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm4 5h8m-8 3h5',
   ticket: 'M3 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v2h18v-2a2 2 0 0 1 0-4 2 2 0 0 1 0-4V6H3zm11-2v12',
+  more: 'M4 7h16M4 12h16M4 17h16',
+  printer: 'M7 9V3h10v6M7 17H4v-7a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v7h-3M7 14h10v7H7z',
+  plus: 'M12 5v14M5 12h14',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm5-2 5 5',
+  alert: 'M12 3 2.5 20h19zm0 6v5m0 3v.01',
+  tag: 'M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9zM8 8v.01',
+  gift: 'M4 11h16v10H4zM3 7h18v4H3zm9 0v14M12 7S10.500 3 8 3.500 8 7 12 7zm0 0s1.500-4 4-3.500S16 7 12 7z',
+  lock: 'M6 11h12v10H6zm2 0V8a4 4 0 0 1 8 0v3',
+  calendar: 'M4 6h16v15H4zM4 10h16M8 3v4m8-4v4',
+  qr: 'M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h2v2h-2zm4 4h2v2h-2zm0-4h2m-6 6h2',
   arrow: 'M5 12h14m-5-5 5 5-5 5',
   chevronLeft: 'M15 5l-7 7 7 7',
   chevronRight: 'M9 5l7 7-7 7',
@@ -62,8 +72,8 @@ export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
 
 export function Wordmark({ dark = false }: { dark?: boolean }) {
   return (
-    <span className="flex items-center gap-2.5">
-      <BrandMark />
+    <span className="flex items-center gap-2">
+      <BrandMark className="h-8 w-8" />
       <span className={`text-lg font-extrabold tracking-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
         Restora<span className="text-fire">360</span>
       </span>

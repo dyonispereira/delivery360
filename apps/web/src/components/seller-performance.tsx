@@ -121,7 +121,7 @@ function Money({ label, value, tone, sub }: { label: string; value: number; tone
     <div className="rounded-xl border border-zinc-200 bg-white p-3">
       <div className="text-xs font-medium text-zinc-500">{label}</div>
       <div className={`text-lg font-bold ${tone ?? ''}`}>{formatBRL(value)}</div>
-      {sub && <div className="text-[11px] text-zinc-500">{sub}</div>}
+      {sub && <div className="text-xs text-zinc-500">{sub}</div>}
     </div>
   );
 }
@@ -203,7 +203,7 @@ export function SellerPerformanceView({ data, rowActions }: { data: Performance;
               <tbody className="divide-y divide-zinc-100 [&_td]:px-2">
                 {data.statement.map((r) => (
                   <tr key={r.id} className="align-top">
-                    <td className="py-2 font-medium">{r.restaurantName}{r.retroactive && <div className="text-[11px] text-zinc-500">Retroativo</div>}</td>
+                    <td className="py-2 font-medium">{r.restaurantName}{r.retroactive && <div className="text-xs text-zinc-500">Retroativo</div>}</td>
                     <td>{r.planName ?? 'Módulos avulsos'}</td>
                     <td>{dateBR(r.closedAt)}</td>
                     <td>{r.billingMode === 'ANNUAL' ? 'Anual à vista' : 'Mensal'}</td>
@@ -211,7 +211,7 @@ export function SellerPerformanceView({ data, rowActions }: { data: Performance;
                     <td className="text-right" title={RATE_SOURCE_LABELS[r.rateSource]}>{rateLabel(r.rateBps)}</td>
                     <td className="text-right">
                       <div className="font-semibold">{formatBRL(r.confirmedCents)}</div>
-                      {r.forecastCents !== null && r.confirmedCents !== r.forecastCents && <div className="text-[11px] text-zinc-500">prevista {formatBRL(r.forecastCents)}</div>}
+                      {r.forecastCents !== null && r.confirmedCents !== r.forecastCents && <div className="text-xs text-zinc-500">prevista {formatBRL(r.forecastCents)}</div>}
                     </td>
                     <td><Badge tone={STATUS_TONE[r.status.code]}>{r.status.label}</Badge></td>
                     <td>{dayBR(r.paidOn)}</td>

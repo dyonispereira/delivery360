@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader, SectionNav } from '@/components/shell';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ErrorBox } from '@/components/ui';
@@ -21,22 +22,44 @@ import { CouponsEditor } from './coupons-editor';
 import { SchedulingSettings } from './scheduling-settings';
 import { ProductionSettings } from './production-settings';
 
-const TABS = [
-  { id: 'menu', label: 'Cardápio' },
-  { id: 'preparos', label: 'Preparos' },
-  { id: 'estoque', label: 'Estoque' },
-  { id: 'loja', label: 'Loja online' },
-  { id: 'cupons', label: 'Cupons' },
-  { id: 'bairros', label: 'Taxa de entrega' },
-  { id: 'canais', label: 'Canais de venda' },
-  { id: 'marketing', label: 'WhatsApp marketing' },
-  { id: 'producao', label: 'Produção e impressão' },
-] as const;
+type Aba = 'menu' | 'preparos' | 'estoque' | 'loja' | 'cupons' | 'bairros' | 'canais' | 'marketing' | 'producao';
+const GROUPS: { title: string; items: { id: Aba; label: string; manager?: boolean }[] }[] = [
+  {
+    title: 'O que você vende',
+    items: [
+      { id: 'menu', label: 'Cardápio' },
+      { id: 'cupons', label: 'Cupons' },
+    ],
+  },
+  {
+    title: 'Cozinha',
+    items: [
+      { id: 'preparos', label: 'Preparos', manager: true },
+      { id: 'estoque', label: 'Estoque', manager: true },
+      { id: 'producao', label: 'Produção e impressão', manager: true },
+    ],
+  },
+  {
+    title: 'Sua loja',
+    items: [
+      { id: 'loja', label: 'Loja online' },
+      { id: 'bairros', label: 'Taxa de entrega' },
+    ],
+  },
+  {
+    title: 'Fora da loja',
+    items: [
+      { id: 'canais', label: 'Canais de venda', manager: true },
+      { id: 'marketing', label: 'WhatsApp marketing', manager: true },
+    ],
+  },
+];
+const TABS = GROUPS.flatMap((g) => g.items);
 
 export default function CardapioPage() {
   const tenant = useCurrentTenant();
   // ?aba=canais abre direto numa aba (ex.: o link "Usar a minha taxa" da Home).
-  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('menu');
+  const [tab, setTab] = useState<Aba>('menu');
   useEffect(() => {
     const aba = new URLSearchParams(window.location.search).get('aba');
     const found = TABS.find((t) => t.id === aba);
@@ -47,7 +70,7 @@ export default function CardapioPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo Cardápio e pedidos não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
@@ -56,20 +79,8 @@ export default function CardapioPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Cardápio e loja</h1>
-        <div className="flex gap-1 overflow-x-auto rounded-lg bg-zinc-100 p-1">
-          {TABS.filter((t) => !['canais', 'marketing', 'preparos', 'estoque', 'producao'].includes(t.id) || canEdit).map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm ${tab === t.id ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader title="Cardápio e loja" />
+      <SectionNav groups={GROUPS.map((g) => ({ ...g, items: g.items.filter((t) => !t.manager || canEdit) }))} value={tab} onChange={setTab} label="Seções do cardápio e da loja">
       {tab === 'menu' && <MenuEditor canEdit={canEdit} />}
       {tab === 'preparos' && canEdit && <PrepsEditor />}
       {tab === 'estoque' && canEdit && <EstoquePanel />}
@@ -98,6 +109,7 @@ export default function CardapioPage() {
       )}
       {tab === 'canais' && canEdit && <ChannelsEditor />}
       {tab === 'marketing' && canEdit && <MarketingPanel />}
+      </SectionNav>
     </div>
   );
 }
