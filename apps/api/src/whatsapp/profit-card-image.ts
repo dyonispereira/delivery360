@@ -1,5 +1,6 @@
 import { BRAND_SIGNATURE, PROFIT_MENU, type CardTone, type ProfitCard } from '@delivery360/shared';
 import sharp from 'sharp';
+import { brandLogoSvg } from '../brand-logo';
 import { escape, renderPng } from './daily-report-image';
 
 /**
@@ -80,13 +81,8 @@ const DEFS = `<defs>
   <clipPath id="logo"><circle cx="${W - PAD - 64}" cy="116" r="60"/></clipPath>
 </defs>`;
 
-/** Marca Restora360 (mesma chama de components/icons.tsx) e nome. */
-const BRAND = `<rect x="${PAD}" y="80" width="72" height="72" rx="20" fill="url(#fire)"/>
-  <g transform="translate(${PAD + 13} 93) scale(1.92)">
-    <path fill="#fff" d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.3-5.6 4-7.2.2 2 1.3 3.2 2.4 3.8C11 8.2 12.3 5 15.5 2.8c-.4 3.4 3.8 5.9 4.2 9.6.6 5-2.9 9.6-7.7 9.6z"/>
-    <path fill="#14110f" opacity=".35" d="M12 22c-1.9 0-3.3-1.3-3.3-3.2 0-1.6 1-2.7 2.1-3.7.2 1 .8 1.6 1.6 1.6.3-1.1.8-2.1 1.6-2.7.4 1.3 1.1 2.2 1.1 3.8 0 2.4-1.4 4.2-3.1 4.2z"/>
-  </g>
-  <text x="${PAD + 92}" y="130" font-size="38" font-weight="700" fill="#fff">Restora<tspan fill="#ff8a3d">360</tspan></text>`;
+/** Logo oficial Restora360 (72 px de altura). */
+const BRAND = brandLogoSvg(PAD, 80, 328);
 
 const initials = (store: string) => {
   const words = clean(store).split(' ').filter((w) => /^[\p{L}\d]/u.test(w));
