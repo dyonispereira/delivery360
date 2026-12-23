@@ -12,6 +12,7 @@
  * - Modo demonstração: /totem/<slug> sem ?t. Não cria pedido nem cobra; pagamento simulado na tela.
  *   Opções: ?consumo=aqui | levar | ambos (padrão)   ?observacao=nao (esconde o campo de observação)
  */
+import { Icon } from '@/components/icons';
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   cartTotals,
@@ -217,7 +218,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
             <h1 className="text-5xl font-black tracking-tight landscape:text-6xl">{store.displayName}</h1>
             <p className="mt-3 text-2xl text-white/80">Peça aqui, pague e retire com a sua senha.</p>
           </div>
-          <span className="rounded-3xl bg-[var(--brand)] px-14 py-7 text-4xl font-black shadow-2xl">Começar pedido</span>
+          <span className="rounded-3xl bg-[var(--brand)] px-14 py-7 text-4xl font-black">Começar pedido</span>
           <span className="text-xl text-white/70">Toque em qualquer lugar da tela</span>
         </button>
       )}
@@ -233,9 +234,9 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
                   setConsumption(m);
                   setStep('menu');
                 }}
-                className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-3xl border-4 border-zinc-900 bg-white p-8 text-4xl font-black active:scale-[.98] active:bg-zinc-100"
+                className="flex min-h-48 flex-col items-center justify-center gap-3 rounded-3xl border-2 border-zinc-900 bg-white p-8 text-4xl font-black active:scale-[.98] active:bg-zinc-100"
               >
-                <span className="text-7xl" aria-hidden="true">{m === 'EAT_IN' ? '🍽️' : '🛍️'}</span>
+                <span className="text-7xl" aria-hidden="true"><Icon name={m === 'EAT_IN' ? 'table' : 'store'} className="h-20 w-20" strokeWidth={1.4} /></span>
                 {TOTEM_CONSUMPTION_LABELS[m]}
               </button>
             ))}
@@ -413,7 +414,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
       )}
 
       {idleLeft !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
+        <div className="veil fixed inset-0 z-50 flex items-center justify-center p-6">
           <div className="w-full max-w-xl rounded-3xl bg-white p-8 text-center">
             <p className="text-4xl font-black">Você ainda está aí?</p>
             <p className="mt-4 text-2xl text-zinc-600">O pedido será cancelado em {idleLeft} s.</p>
@@ -544,7 +545,7 @@ function ProductSheet({
   const unit = unitPrice(product, picked);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 landscape:items-center">
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center landscape:items-center">
       <div className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white landscape:rounded-3xl">
         <div className="min-h-0 flex-1 overflow-auto">
           <Photo url={product.imageUrl} name={product.name} className="aspect-[16/7] w-full" />
@@ -562,7 +563,7 @@ function ProductSheet({
                   <div className="mb-3 flex flex-wrap items-center gap-3">
                     <h3 className="text-2xl font-black">{g.name}</h3>
                     {g.minSelect > 0 ? (
-                      <span className={`rounded-xl px-3 py-1 text-lg font-bold ${missing ? 'bg-red-700 text-white' : 'bg-emerald-700 text-white'}`}>
+                      <span className={`rounded-xl px-3 py-1 text-lg font-bold ${missing ? 'bg-red-700 text-white' : 'bg-zinc-900 text-white'}`}>
                         {missing ? 'Obrigatório' : 'OK'}
                       </span>
                     ) : (
@@ -673,7 +674,7 @@ function RealPayment({ totalCents, onPlace, onBack }: { totalCents: number; onPl
       <div className="mt-6 grid w-full max-w-4xl gap-6 portrait:grid-cols-1 landscape:grid-cols-3">
         {(['CARD', 'PIX', 'CASH'] as TotemPayHint[]).map((h) => (
           <button key={h} disabled={!!busy} onClick={() => void send(h)} className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-3xl border-4 border-zinc-900 text-4xl font-black active:bg-zinc-100 disabled:opacity-50">
-            <span className="text-6xl" aria-hidden="true">{h === 'PIX' ? '⚡' : h === 'CARD' ? '💳' : '💵'}</span>
+            <span className="text-6xl" aria-hidden="true"><Icon name={h === 'PIX' ? 'qr' : h === 'CARD' ? 'wallet' : 'money'} className="h-16 w-16" strokeWidth={1.4} /></span>
             {busy === h ? 'Enviando...' : TOTEM_PAY_HINT_LABELS[h]}
           </button>
         ))}
@@ -723,7 +724,7 @@ function Payment({
           <div className="mt-6 grid w-full max-w-3xl gap-6 portrait:grid-cols-1 landscape:grid-cols-2">
             {(['PIX', 'CARD'] as TotemPayMethod[]).map((m) => (
               <button key={m} onClick={() => onChoose(m)} className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-3xl border-4 border-zinc-900 text-4xl font-black active:bg-zinc-100">
-                <span className="text-6xl" aria-hidden="true">{m === 'PIX' ? '⚡' : '💳'}</span>
+                <span className="text-6xl" aria-hidden="true"><Icon name={m === 'PIX' ? 'qr' : 'wallet'} className="h-16 w-16" strokeWidth={1.4} /></span>
                 {TOTEM_PAY_LABELS[m]}
               </button>
             ))}
@@ -743,7 +744,7 @@ function Payment({
             </>
           ) : (
             <>
-              <span className="text-8xl" aria-hidden="true">💳</span>
+              <span className="text-8xl" aria-hidden="true"><Icon name="wallet" className="h-24 w-24" strokeWidth={1.4} /></span>
               <p className="text-3xl font-black">Aproxime ou insira o cartão na maquininha</p>
             </>
           )}

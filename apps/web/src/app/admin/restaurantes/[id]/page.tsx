@@ -215,7 +215,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
             <p className="text-sm text-zinc-500">Suspenso ou cancelado: os usuários do restaurante perdem o acesso; a equipe continua entrando.</p>
             <div className="flex flex-wrap gap-2">
               {(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELLED'] as const).map((s) => (
-                <button key={s} className={tenant.status === s ? 'btn-primary' : 'btn-ghost'} disabled={busy || tenant.status === s} onClick={() => setStatus(s)}>
+                <button key={s} className={tenant.status === s ? 'btn-dark' : 'btn-ghost'} disabled={busy || tenant.status === s} onClick={() => setStatus(s)}>
                   {STATUS_LABEL[s]}
                 </button>
               ))}

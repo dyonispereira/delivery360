@@ -31,7 +31,7 @@ export function Resultado() {
           {profit && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="card p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Lucro líquido somado</p>
+                <p className="text-xs font-semibold text-zinc-500">Lucro líquido somado</p>
                 <p className={`mt-1 text-2xl font-bold ${red(profit.valueCents)}`}>{formatBRL(profit.valueCents)}</p>
                 <p className="text-sm text-zinc-600">{profit.pct === null ? 'sem receita no período' : `${profit.pct.toLocaleString('pt-BR')}% da receita`}</p>
               </div>

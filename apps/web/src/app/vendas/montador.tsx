@@ -222,7 +222,7 @@ export function Resumo({ preview }: { preview: Preview }) {
         <>
           <div className="flex justify-between"><span>Mensalidade de referência</span><span>{formatBRL(preview.monthly)}/mês</span></div>
           <div className="flex justify-between"><span>12 mensalidades</span><span>{formatBRL(preview.annual.listCents)}</span></div>
-          <div className="flex justify-between text-green-700"><span>Economia ({bpsLabel(preview.bps)})</span><span>− {formatBRL(preview.annual.savingsCents)}</span></div>
+          <div className="flex justify-between text-emerald-700"><span>Economia ({bpsLabel(preview.bps)})</span><span>− {formatBRL(preview.annual.savingsCents)}</span></div>
           <div className="flex justify-between"><span>Plano anual (12 meses)</span><b>{formatBRL(preview.annual.totalCents)}</b></div>
           <div className="flex justify-between text-xs text-zinc-500"><span>Equivale a</span><span>{formatBRL(preview.annual.perMonthCents)}/mês</span></div>
           <div className="flex justify-between"><span>Implantação</span><b>{formatBRL(preview.setupNet)}</b></div>

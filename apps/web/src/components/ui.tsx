@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { Icon } from './icons';
 
 export function Spinner({ label = 'Carregando...' }: { label?: string }) {
   return (
@@ -14,6 +15,33 @@ export function Spinner({ label = 'Carregando...' }: { label?: string }) {
 export function ErrorBox({ message }: { message: string | null }) {
   if (!message) return null;
   return <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{message}</div>;
+}
+
+/** Fechar uma janela. É o único jeito de sair dela sem usar os botões: tocar fora não fecha. */
+export function CloseX({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Fechar"
+      title="Fechar"
+      className="-mr-1 -mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-700 transition hover:rotate-90 hover:bg-orange-100 hover:text-orange-800"
+    >
+      <Icon name="x" className="h-5 w-5" />
+    </button>
+  );
+}
+
+/** Aviso que fica na tela até a pessoa fechar no X. */
+export function Notice({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md animate-rise items-center gap-3 rounded-2xl bg-[var(--noite)] py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift" role="status">
+      <span className="flex-1">{children}</span>
+      <button type="button" onClick={onClose} aria-label="Fechar aviso" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:bg-white/15">
+        <Icon name="x" className="h-5 w-5" />
+      </button>
+    </div>
+  );
 }
 
 export function Badge({ children, tone = 'zinc' }: { children: React.ReactNode; tone?: 'zinc' | 'green' | 'amber' | 'red' }) {
@@ -37,9 +65,9 @@ export function Toggle({ checked, onChange, disabled }: { checked: boolean; onCh
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${checked ? 'bg-emerald-500' : 'bg-zinc-300'}`}
+      className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${checked ? 'bg-emerald-600' : 'bg-zinc-300'}`}
     >
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition ${checked ? 'left-[22px]' : 'left-0.5'}`} />
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ease-spring ${checked ? 'left-[22px]' : 'left-0.5'}`} />
     </button>
   );
 }

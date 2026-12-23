@@ -114,7 +114,7 @@ export default function AdminVendasPage() {
   const mrr = data.closed.reduce((s, c) => s + c.monthlyNetCents, 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Vendas</h1>
@@ -130,7 +130,7 @@ export default function AdminVendasPage() {
       </div>
 
       <ErrorBox message={error} />
-      {msg && <p className="text-sm text-green-700">{msg}</p>}
+      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
       {!data.settings.asaasConfigured && (
         <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">
           {!data.settings.asaasConfigured && 'Asaas da GestorPec não configurado: cobrança só simulada (teste).'}

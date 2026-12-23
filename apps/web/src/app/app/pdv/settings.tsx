@@ -371,7 +371,7 @@ export function PrinterPick(props: { title: string; where: string; model: string
       ) : (
         <div className="grid grid-cols-2 gap-2" role="group" aria-label={`Papel: ${props.title}`}>
           {[58, 80].map((w) => (
-            <button key={w} type="button" onClick={() => props.onWidth(w)} className={`rounded-xl border px-3 py-2 text-sm ${props.width === w ? 'border-[var(--brand)] bg-orange-50 font-semibold' : 'border-zinc-200'}`}>
+            <button key={w} type="button" onClick={() => props.onWidth(w)} className={`rounded-xl border px-3 py-2 text-sm ${props.width === w ? 'border-zinc-900 bg-zinc-50 font-semibold' : 'border-zinc-200'}`}>
               {w} mm
             </button>
           ))}

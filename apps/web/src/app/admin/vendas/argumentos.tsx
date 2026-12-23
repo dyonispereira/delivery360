@@ -102,7 +102,7 @@ function PitchRow({ row, open, onToggle, onSaved }: { row: Row; open: boolean; o
             </label>
           )}
           <ErrorBox message={error} />
-          {msg && <p className="text-sm text-green-700">{msg}</p>}
+          {msg && <p className="text-sm text-emerald-700">{msg}</p>}
           <div className="flex flex-wrap gap-2">
             <button className="btn-primary" disabled={saving} onClick={() => save({ pitch, results: results.split('\n').map((l) => l.trim()).filter(Boolean), hook })}>
               {saving ? 'Salvando...' : 'Salvar texto'}

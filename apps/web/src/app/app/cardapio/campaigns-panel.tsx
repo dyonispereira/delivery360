@@ -50,7 +50,7 @@ export function CampaignsPanel({ canEdit }: { canEdit: boolean }) {
   if (!list || list.length === 0) return error ? <ErrorBox message={error} /> : null;
 
   return (
-    <div className="card max-w-3xl space-y-4">
+    <div className="card max-w-5xl space-y-3">
       <div>
         <h2 className="font-semibold">Campanhas da Restora360 na sua loja</h2>
         <p className="text-sm text-zinc-500">

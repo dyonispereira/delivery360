@@ -87,7 +87,7 @@ export function WhatsappAccount({ canDisconnect }: { canDisconnect: boolean }) {
   if (!status) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   return (
-    <div className="card max-w-3xl space-y-4">
+    <div className="card max-w-5xl space-y-3">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex-1">
           <h2 className="font-semibold">WhatsApp da loja (status do pedido)</h2>

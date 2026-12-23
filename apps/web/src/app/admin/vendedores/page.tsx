@@ -68,7 +68,7 @@ export default function VendedoresPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Vendedores</h1>
         <MonthPicker month={month} onChange={setMonth} />
@@ -269,7 +269,7 @@ function Retroactive() {
                   <div className="font-medium">{r.restaurantName} · {r.seller}</div>
                   <div className="text-xs text-zinc-500">{r.planName ?? 'Avulsos'} · {r.billingMode === 'ANNUAL' ? 'anual' : 'mensal'} · {dateBR(r.signedAt)} · base {formatBRL(r.baseCents)} · {rateLabel(r.rateBps)}</div>
                 </div>
-                <div className="text-right">{formatBRL(r.commissionCents)}<div className="text-[11px] text-zinc-500">recebido {formatBRL(r.paidCents)}</div></div>
+                <div className="text-right">{formatBRL(r.commissionCents)}<div className="text-xs text-zinc-500">recebido {formatBRL(r.paidCents)}</div></div>
               </li>
             ))}
           </ul>

@@ -218,7 +218,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
   const totals = coupons.reduce((s, c) => ({ uses: s.uses + c.uses, discount: s.discount + c.discountGivenCents, sales: s.sales + c.salesCents }), { uses: 0, discount: 0, sales: 0 });
 
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="max-w-5xl space-y-3">
       <div className="card space-y-3">
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex-1">
@@ -341,7 +341,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
                     type="button"
                     key={d}
                     onClick={() => setForm({ ...form, weekdays: on ? form.weekdays.filter((x) => x !== i) : [...form.weekdays, i] })}
-                    className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-[var(--brand)] bg-[var(--brand)] text-white' : 'border-zinc-300 text-zinc-600'}`}
+                    className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-600'}`}
                   >
                     {d}
                   </button>
@@ -433,7 +433,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
               {canEdit && (c.fundedBy !== 'PLATFORM' || platform) && (
                 <div className="flex gap-3 text-xs">
                   <button
-                    className="text-[var(--brand)] hover:underline"
+                    className="text-zinc-900 underline underline-offset-4"
                     onClick={() => {
                       setEditing(c.id);
                       setBoost(c.fundedBy === 'PLATFORM');
@@ -515,7 +515,7 @@ function ProductPicker({ menu, value, onChange }: { menu: MenuCategory[]; value:
               if (!products.length) return null;
               return (
                 <div key={c.id}>
-                  <p className="mb-1 text-xs font-semibold uppercase text-zinc-500">{c.name}</p>
+                  <p className="mb-1 text-xs font-semibold text-zinc-500">{c.name}</p>
                   <div className="flex flex-wrap gap-1.5">
                     {products.map((p) => {
                       const on = value.includes(p.id);
@@ -524,7 +524,7 @@ function ProductPicker({ menu, value, onChange }: { menu: MenuCategory[]; value:
                           type="button"
                           key={p.id}
                           onClick={() => toggle(p.id)}
-                          className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-[var(--brand)] bg-[var(--brand)] text-white' : 'border-zinc-300 text-zinc-700'}`}
+                          className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-700'}`}
                         >
                           {on ? '✓ ' : ''}
                           {p.name}

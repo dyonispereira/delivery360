@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHeader, SectionNav } from '@/components/shell';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL } from '@delivery360/shared';
@@ -19,20 +20,41 @@ import { Settings } from './settings';
 import { monthEnd, monthLabel, monthStart } from './shared';
 
 type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'promocoes' | 'gerente' | 'pessoas' | 'contas' | 'impostos';
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'resumo', label: 'Resumo' },
-  { key: 'indicadores', label: 'Indicadores' },
-  { key: 'pagar', label: 'Contas a pagar' },
-  { key: 'receber', label: 'Contas a receber' },
-  { key: 'dre', label: 'DRE (resultado)' },
-  { key: 'canais', label: 'Canais de venda' },
-  { key: 'margem', label: 'Margem dos produtos' },
-  { key: 'promocoes', label: 'Promoções e prejuízo' },
-  { key: 'gerente', label: 'Gerente de lucro' },
-  { key: 'pessoas', label: 'Pessoas e folha' },
-  { key: 'contas', label: 'Plano de contas' },
-  { key: 'impostos', label: 'Impostos e taxas' },
+const GROUPS: { title: string; items: { id: Tab; label: string }[] }[] = [
+  {
+    title: 'Resultado',
+    items: [
+      { id: 'resumo', label: 'Resumo' },
+      { id: 'indicadores', label: 'Indicadores' },
+      { id: 'dre', label: 'DRE (resultado)' },
+      { id: 'gerente', label: 'Gerente de lucro' },
+    ],
+  },
+  {
+    title: 'Contas',
+    items: [
+      { id: 'pagar', label: 'Contas a pagar' },
+      { id: 'receber', label: 'Contas a receber' },
+    ],
+  },
+  {
+    title: 'Vendas e preços',
+    items: [
+      { id: 'canais', label: 'Canais de venda' },
+      { id: 'margem', label: 'Margem dos produtos' },
+      { id: 'promocoes', label: 'Promoções e prejuízo' },
+    ],
+  },
+  { title: 'Equipe', items: [{ id: 'pessoas', label: 'Pessoas e folha' }] },
+  {
+    title: 'Configurar',
+    items: [
+      { id: 'contas', label: 'Plano de contas' },
+      { id: 'impostos', label: 'Impostos e taxas' },
+    ],
+  },
 ];
+const TABS = GROUPS.flatMap((g) => g.items);
 
 interface Bucket {
   count: number;
@@ -51,7 +73,7 @@ export default function GestaoPage() {
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get('aba') as Tab | null;
-    if (t && TABS.some((x) => x.key === t)) setTab(t);
+    if (t && TABS.some((x) => x.id === t)) setTab(t);
   }, []);
   const go = (t: Tab) => {
     setTab(t);
@@ -62,7 +84,7 @@ export default function GestaoPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo Gestão não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   }
@@ -70,16 +92,8 @@ export default function GestaoPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Gestão</h1>
-        <nav className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1">
-          {TABS.map((t) => (
-            <button key={t.key} onClick={() => go(t.key)} className={`rounded-md px-3 py-1.5 text-sm ${tab === t.key ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
-      </div>
+      <PageHeader title="Gestão" />
+      <SectionNav groups={GROUPS} value={tab} onChange={go} label="Seções da gestão">
       {tab === 'resumo' && <Resumo go={go} />}
       {tab === 'indicadores' && <Indicadores />}
       {tab === 'pagar' && <Entries type="PAYABLE" />}
@@ -92,6 +106,7 @@ export default function GestaoPage() {
       {tab === 'pessoas' && <Pessoas />}
       {tab === 'contas' && <Accounts />}
       {tab === 'impostos' && <Settings />}
+      </SectionNav>
     </div>
   );
 }
@@ -123,7 +138,7 @@ function Resumo({ go }: { go: (t: Tab) => void }) {
           <span className="ml-auto text-sm underline">Ver o que vendeu com prejuízo</span>
         </button>
       )}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-px overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-200 sm:grid-cols-2 2xl:grid-cols-4">
         <Kpi
           label={`Receita bruta em ${monthLabel(m.from).toLowerCase()}`}
           value={formatBRL(m.grossCents)}
@@ -154,12 +169,17 @@ function Resumo({ go }: { go: (t: Tab) => void }) {
 }
 
 function Kpi({ label, value, hint, tone = '', onClick }: { label: string; value: string; hint?: string; tone?: string; onClick?: () => void }) {
-  return (
-    <div className={`card space-y-1 ${onClick ? 'cursor-pointer hover:border-zinc-300' : ''}`} onClick={onClick}>
-      <p className="text-sm text-zinc-500 first-letter:uppercase">{label}</p>
-      <p className={`text-2xl font-bold ${tone}`}>{value}</p>
-      {hint && <p className="text-xs text-zinc-500">{hint}</p>}
-    </div>
+  const body = (
+    <>
+      <span className="block text-sm text-zinc-600 first-letter:uppercase">{label}</span>
+      <span className={`figure block text-2xl font-bold ${tone}`}>{value}</span>
+      {hint && <span className="mt-1 block text-xs text-zinc-500">{hint}</span>}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className="bg-white p-4 text-left hover:bg-zinc-50" onClick={onClick}>{body}</button>
+  ) : (
+    <div className="bg-white p-4">{body}</div>
   );
 }
 
@@ -176,7 +196,7 @@ function DueCard({ title, data, onOpen, danger }: { title: string; data: Summary
     <section className="card">
       <header className="mb-2 flex items-center justify-between">
         <h2 className="font-semibold">{title}</h2>
-        <button className="text-sm text-[var(--brand)] underline" onClick={onOpen}>Ver todas</button>
+        <button className="text-sm text-zinc-900 underline underline-offset-4" onClick={onOpen}>Ver todas</button>
       </header>
       <div className="divide-y divide-zinc-100 text-sm">
         {row('Vencidas', data.overdue, data.overdue.count ? (danger ? 'text-red-600' : 'text-amber-700') : '')}

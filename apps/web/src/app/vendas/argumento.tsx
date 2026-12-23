@@ -30,22 +30,22 @@ export function PitchPanel({ plan, extras, commission }: {
   return (
     <aside
       key={`${main?.name ?? ''}|${mods.map((m) => m.name).join(',')}`}
-      className="space-y-3 rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-4 text-sm motion-safe:animate-[price-pop_260ms_ease-out]"
+      className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 text-sm"
       aria-live="polite"
     >
       {main && (
         <>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--brand)]">Por que o {main.name}</p>
+            <p className="font-semibold text-zinc-900">Por que o {main.name}</p>
             <p className="mt-1 leading-relaxed text-zinc-800">{main.pitch!.pitch}</p>
           </div>
           {main.pitch!.results.length > 0 && (
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">O que o restaurante ganha</p>
+              <p className="text-xs font-semibold text-zinc-500">O que o restaurante ganha</p>
               <ul className="mt-1 space-y-1.5">
                 {main.pitch!.results.map((r) => (
                   <li key={r} className="flex gap-2">
-                    <span aria-hidden className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-ember)] text-[10px] font-bold text-white">✓</span>
+                    <span aria-hidden className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded bg-emerald-600 text-xs font-bold text-white">✓</span>
                     <span>{r}</span>
                   </li>
                 ))}
@@ -56,7 +56,7 @@ export function PitchPanel({ plan, extras, commission }: {
       )}
       {mods.length > 0 && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{main ? 'E com os avulsos' : 'O que o restaurante ganha'}</p>
+          <p className="text-xs font-semibold text-zinc-500">{main ? 'E com os avulsos' : 'O que o restaurante ganha'}</p>
           <ul className="mt-1 space-y-2">
             {mods.map((m) => (
               <li key={m.name}>
@@ -67,7 +67,7 @@ export function PitchPanel({ plan, extras, commission }: {
           </ul>
         </div>
       )}
-      <div className="rounded-xl bg-green-50 p-2 text-green-900 ring-1 ring-green-200">
+      <div className="rounded-xl bg-emerald-50 p-2 text-emerald-900 ring-1 ring-emerald-200">
         <p className="font-semibold">{fee.title}</p>
         <p>{fee.text}</p>
       </div>
@@ -76,7 +76,7 @@ export function PitchPanel({ plan, extras, commission }: {
           <span className="font-semibold">Pergunte ao cliente:</span> “{main.pitch.hook}”
         </p>
       )}
-      <p className="text-[11px] text-zinc-400">O resultado depende da operação de cada restaurante: mostre o caminho, sem prometer número.</p>
+      <p className="text-xs text-zinc-400">O resultado depende da operação de cada restaurante: mostre o caminho, sem prometer número.</p>
     </aside>
   );
 }

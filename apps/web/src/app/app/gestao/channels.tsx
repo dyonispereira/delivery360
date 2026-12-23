@@ -70,7 +70,7 @@ export function Channels() {
         <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">‹</button>
         <h2 className="min-w-44 text-center text-lg font-semibold">{monthLabel(month)}</h2>
         <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">›</button>
-        <Link href="/app/cardapio" className="ml-auto text-sm text-[var(--brand)] underline">Configurar apps (Cardápio › Canais de venda)</Link>
+        <Link href="/app/cardapio" className="ml-auto text-sm text-zinc-900 underline underline-offset-4">Configurar apps (Cardápio › Canais de venda)</Link>
       </div>
       <ErrorBox message={error} />
       {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
@@ -94,7 +94,7 @@ export function Channels() {
                     {r.toReceive.count > 0 ? (
                       <>
                         A receber do app: <b>{formatBRL(r.toReceive.netCents)}</b> ({r.toReceive.count} venda(s)), próximo repasse {br(r.toReceive.nextPayout)}.
-                        <button className="mt-1 block text-[var(--brand)] underline" onClick={() => payout(r)}>
+                        <button className="mt-1 block text-zinc-900 underline underline-offset-4" onClick={() => payout(r)}>
                           Registrar repasse recebido
                         </button>
                       </>

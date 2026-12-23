@@ -117,13 +117,12 @@ export default function MotoboyAppPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-[#f7f5f2]">
-      <header className="relative overflow-hidden rounded-b-[28px] bg-[image:var(--grad-night)] px-4 pb-6 pt-8 text-white">
-        <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-orange-500/30 blur-3xl" />
+    <div className="min-h-dvh bg-[#faf6f1]">
+      <header className="bg-[image:var(--grad-night)] px-4 py-5 text-white">
         <div className="relative mx-auto flex max-w-md items-center gap-3">
           <BrandMark className="h-12 w-12" />
           <div>
-            <p className="text-xs font-medium text-orange-200/80">Restora360</p>
+            <p className="text-xs font-medium text-[var(--noite-text)]">Restora360</p>
             <h1 className="text-2xl font-black tracking-tight">Motoboy</h1>
           </div>
         </div>
@@ -154,7 +153,7 @@ export default function MotoboyAppPage() {
                 className="flex min-h-16 w-full items-center gap-3 rounded-2xl bg-white p-4 text-left ring-1 ring-zinc-200 active:bg-zinc-50"
                 onClick={() => setStage({ name: 'work', courierId: l.courierId })}
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600"><Icon name="store" className="h-6 w-6" /></span>
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-700"><Icon name="store" className="h-6 w-6" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base font-bold">{l.storeName}</span>
                   <span className="block truncate text-xs text-zinc-500">Entrar como {l.courierName}</span>
@@ -255,7 +254,7 @@ function LoginForm({ notice, onForgot, onDone }: { notice?: string; onForgot: ()
       <PinInput id="pin" label="Senha (6 números)" value={pin} onChange={setPin} autoComplete="current-password" />
       <ErrorBox message={error} />
       <button className="btn-primary w-full rounded-2xl py-4 text-lg" disabled={saving}>{saving ? 'Entrando...' : 'Entrar'}</button>
-      <button type="button" className="w-full py-3 text-sm font-semibold text-orange-700 underline" onClick={onForgot}>Esqueci minha senha</button>
+      <button type="button" className="w-full py-3 text-sm font-semibold text-zinc-900 underline" onClick={onForgot}>Esqueci minha senha</button>
     </form>
   );
 }

@@ -368,7 +368,7 @@ export function PhoneCheckout({
           )}
           {geo ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-              <span>📍 Localização do WhatsApp: {sharedPointLabel(geo)}. A taxa por distância sai deste ponto e o motoboy vai direto nele.</span>
+              <span>Localização do WhatsApp: {sharedPointLabel(geo)}. A taxa por distância sai deste ponto e o motoboy vai direto nele.</span>
               <button type="button" className="font-semibold underline" onClick={() => setGeo(null)}>Tirar</button>
             </div>
           ) : (
@@ -462,7 +462,7 @@ export function PhoneCheckout({
           {PHONE_PAY_OPTIONS[moment]
             .filter((o) => opts.methods.includes(o.method))
             .map((o) => (
-              <label key={o.method} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${method === o.method ? 'border-[var(--brand)] bg-orange-50' : 'border-zinc-200'}`}>
+              <label key={o.method} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${method === o.method ? 'border-zinc-900 bg-zinc-50' : 'border-zinc-200'}`}>
                 <input type="radio" name="phone-method" checked={method === o.method} onChange={() => setMethod(o.method)} />
                 {o.label}
               </label>
@@ -746,7 +746,7 @@ function ReceiveForm({ row, nfceAvailable, onDone }: { row: PhoneRow; nfceAvaila
       </p>
       <div className="flex flex-wrap gap-2">
         {PDV_PAYMENT_METHODS.map((m) => (
-          <label key={m.key} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${key === m.key ? 'border-[var(--brand)] bg-orange-50' : 'border-zinc-200'}`}>
+          <label key={m.key} className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm ${key === m.key ? 'border-zinc-900 bg-zinc-50' : 'border-zinc-200'}`}>
             <input type="radio" name={`rcv-${row.id}`} checked={key === m.key} onChange={() => setKey(m.key)} />
             {m.label}
           </label>

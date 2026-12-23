@@ -123,7 +123,7 @@ export function ProductionSettings() {
               role="radio"
               aria-checked={s.productionMode === m}
               onClick={() => set({ productionMode: m })}
-              className={`rounded-xl border p-3 text-left ${s.productionMode === m ? 'border-[var(--brand)] bg-orange-50' : 'border-zinc-200'}`}
+              className={`rounded-xl border p-3 text-left ${s.productionMode === m ? 'border-zinc-900 bg-zinc-50' : 'border-zinc-200'}`}
             >
               <b>{PRODUCTION_MODE_LABELS[m]}</b>
               <span className="block text-xs text-zinc-500">
