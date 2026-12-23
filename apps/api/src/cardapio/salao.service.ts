@@ -16,6 +16,24 @@ const KITCHEN: OrderStatus[] = ['PAID', 'IN_PREPARATION'];
 /** "Ana Beatriz Souza" → "Ana Beatriz": cabe no cartão da mesa e no comprovante. */
 const shortName = (name?: string | null) => name?.trim().split(/\s+/).slice(0, 2).join(' ') || null;
 /** Código do QR da mesa: aleatório e difícil de adivinhar. */
+/** Item da rodada com preço e custo congelados (Pix antecipado do QR). */
+export interface FrozenItem {
+  productId: string;
+  name: string;
+  unitPriceCents: number;
+  listUnitPriceCents: number;
+  unitCostCents: number;
+  quantity: number;
+  notes: string | null;
+  totalCents: number;
+  options: { optionId: string; groupName: string; name: string; priceCents: number }[];
+}
+export interface FrozenRound {
+  items: FrozenItem[];
+  subtotalCents: number;
+  promoDiscountCents: number;
+}
+
 export const QR_NEEDS_OPEN_TAB = 'A mesa ainda não foi aberta. Peça ao garçom para abrir a mesa e depois faça o pedido pelo QR Code.';
 
 const newQrToken = () => randomBytes(12).toString('base64url');
@@ -197,15 +215,22 @@ export class SalaoService {
     table: { id: string; name: string },
     dto: TableOrderDto,
     actor: { userId: string | null; waiterName: string | null; roundBy: string | null; fromQr?: boolean },
+    /** Pix antecipado do QR já pago: itens e preços congelados na cobrança e o pagamento lançado junto na conta. */
+    prepaid?: { chargeId: string; frozen: FrozenRound },
   ) {
     const { userId, waiterName } = actor;
     // Rodada mandada de novo (resposta perdida, toque duplo): devolve a mesma, sem mandar outra para a cozinha.
-    const requestKey = dto.requestKey ? `mesa:${table.id}:${dto.requestKey}` : null;
+    const requestKey = prepaid ? `qrpix:${prepaid.chargeId}` : dto.requestKey ? `mesa:${table.id}:${dto.requestKey}` : null;
     const repeated = await this.orders.orderByRequestKey(tenantId, requestKey);
     if (repeated) return { orderId: repeated.id, number: repeated.number, tab: await this.tabDetail(tenantId, repeated.tabId!) };
-    await this.salesLock.assertNotOverdue(tenantId, userId ? 'STAFF' : 'CUSTOMER');
-    await this.salesLock.assertCashOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER');
-    const { priced, costOf } = await this.orders.priceStaffItems(tenantId, dto.items);
+    // O cliente já pagou o Pix do QR: a rodada entra mesmo com fatura atrasada ou caixa fechado (as travas valeram ao gerar o Pix).
+    if (!prepaid) {
+      await this.salesLock.assertNotOverdue(tenantId, userId ? 'STAFF' : 'CUSTOMER');
+      await this.salesLock.assertCashOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER');
+    }
+    const { priced, costOf } = prepaid
+      ? { priced: prepaid.frozen, costOf: () => 0 }
+      : await this.orders.priceStaffItems(tenantId, dto.items);
 
     const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
       // Uma conta aberta por mesa (open_key único): dois garçons ao mesmo tempo caem na mesma conta.
@@ -216,9 +241,12 @@ export class SalaoService {
       // tirou foto dele não pode mandar pedido de longe para a cozinha.
       if (!tab && actor.fromQr) throw new ConflictException(QR_NEEDS_OPEN_TAB);
       // Loja fechada: não abre mesa nem recebe pelo QR; a mesa já aberta segue com o garçom.
-      if (!tab || actor.fromQr) await this.salesLock.assertStoreOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER', tx);
-      // Depois da trava da mesa, na mesma ordem do recebimento (mesa e depois caixa).
-      await this.salesLock.holdCashOpen(tx, tenantId, userId ? 'STAFF' : 'CUSTOMER');
+      // Pix do QR já pago não para aqui: o dinheiro caiu, então a rodada entra (as travas valeram ao gerar o Pix).
+      if (!prepaid) {
+        if (!tab || actor.fromQr) await this.salesLock.assertStoreOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER', tx);
+        // Depois da trava da mesa, na mesma ordem do recebimento (mesa e depois caixa).
+        await this.salesLock.holdCashOpen(tx, tenantId, userId ? 'STAFF' : 'CUSTOMER');
+      }
       if (!tab) {
         tab = await tx.tableTab.create({
           data: { tenantId, tableId: table.id, tableName: table.name, openKey: table.id, people: dto.people ?? null, openedById: userId, waiterId: userId, waiterName },
@@ -231,7 +259,7 @@ export class SalaoService {
         update: {},
         create: { tenantId, phone: SALAO_CUSTOMER_KEY, name: 'Salão' },
       });
-      return tx.order.create({
+      const created = await tx.order.create({
         data: {
           tenantId,
           number,
@@ -259,7 +287,7 @@ export class SalaoService {
               name: i.name,
               unitPriceCents: i.unitPriceCents,
               listUnitPriceCents: i.listUnitPriceCents,
-              unitCostCents: costOf(i.productId, i.options.map((o) => o.optionId)),
+              unitCostCents: 'unitCostCents' in i ? (i as FrozenItem).unitCostCents : costOf(i.productId, i.options.map((o) => o.optionId)),
               quantity: i.quantity,
               notes: i.notes,
               totalCents: i.totalCents,
@@ -269,6 +297,13 @@ export class SalaoService {
           statusHistory: { create: { status: 'PAID', userId, note: `${tab.tableName}${actor.roundBy ? ` · ${actor.roundBy}` : ''}` } },
         },
       });
+      if (prepaid) {
+        // O Pix já caiu: entra como pagamento da conta, e a cobrança fica presa a esta rodada (uma só).
+        await tx.tabPayment.create({ data: { tenantId, tabId: tab.id, method: 'PIX', amountCents: priced.subtotalCents, label: 'Pix pago no QR' } });
+        const { count } = await tx.tableQrCharge.updateMany({ where: { id: prepaid.chargeId, orderId: null }, data: { orderId: created.id } });
+        if (!count) throw new ConflictException('Este Pix já virou uma rodada.');
+      }
+      return created;
     }).catch(nullIfRepeated) ?? (await this.orders.firstByRequestKey(tenantId, requestKey));
     return { orderId: order.id, number: order.number, tab: await this.tabDetail(tenantId, order.tabId!) };
   }
@@ -335,9 +370,9 @@ export class SalaoService {
     for (const t of missing) await this.prisma.diningTable.update({ where: { id: t.id }, data: { qrToken: newQrToken() } });
     const [tables, store] = await Promise.all([
       this.prisma.diningTable.findMany({ where: { tenantId, active: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, qrToken: true } }),
-      this.prisma.store.findUnique({ where: { tenantId }, select: { tableQrEnabled: true, displayName: true } }),
+      this.prisma.store.findUnique({ where: { tenantId }, select: { tableQrEnabled: true, tableQrPrepaid: true, displayName: true } }),
     ]);
-    return { enabled: !!store?.tableQrEnabled, storeName: store?.displayName ?? '', tables: tables.map((t) => ({ id: t.id, name: t.name, token: t.qrToken! })) };
+    return { enabled: !!store?.tableQrEnabled, prepaid: !!store?.tableQrPrepaid, storeName: store?.displayName ?? '', tables: tables.map((t) => ({ id: t.id, name: t.name, token: t.qrToken! })) };
   }
 
   /** Troca o código de uma mesa (ex.: o adesivo foi copiado): o QR antigo para de funcionar. */
@@ -348,7 +383,7 @@ export class SalaoService {
     return this.tableQrCodes(tenantId);
   }
 
-  private async tableByToken(token: string) {
+  async tableByToken(token: string) {
     const t = await this.prisma.diningTable.findUnique({
       where: { qrToken: token },
       include: {
@@ -356,7 +391,7 @@ export class SalaoService {
           select: {
             status: true,
             modules: { select: { moduleCode: true, active: true, startsAt: true, endsAt: true } },
-            store: { select: { slug: true, displayName: true, logoUrl: true, tableQrEnabled: true } },
+            store: { select: { slug: true, displayName: true, logoUrl: true, tableQrEnabled: true, tableQrPrepaid: true } },
           },
         },
       },
@@ -379,8 +414,13 @@ export class SalaoService {
       storeName: store.displayName,
       tableName: t.name,
       enabled: store.tableQrEnabled,
-      /** O cliente só pede pelo QR com a mesa aberta pelo garçom (e o caixa da loja aberto). */
-      canOrder: store.tableQrEnabled && !!tab && !(await this.salesLock.cashBlocksOrders(t.tenantId)) && !storeClosed,
+      /**
+       * Mesa aberta pelo garçom: o cliente pede e paga no fim. Fechada: só com o Pix antecipado, se a loja ligou.
+       * Nos dois casos, só com o caixa da loja aberto e a loja aberta.
+       */
+      canOrder: store.tableQrEnabled && (!!tab || store.tableQrPrepaid) && !(await this.salesLock.cashBlocksOrders(t.tenantId)) && !storeClosed,
+      /** Mesa fechada com o Pix antecipado ligado: o pedido só vai para a cozinha depois que o Pix cai. */
+      payFirst: store.tableQrEnabled && store.tableQrPrepaid && !tab,
       storeClosed,
       pendingCalls: calls.map((c) => c.reason),
       tab: detail
@@ -402,6 +442,21 @@ export class SalaoService {
     if (!t.tenant.store!.tableQrEnabled) throw new BadRequestException('Esta loja não recebe pedido pelo QR Code. Chame o garçom.');
     const r = await this.createRound(t.tenantId, t, dto, { userId: null, waiterName: null, roundBy: 'Cliente (QR)', fromQr: true });
     return { number: r.number, table: await this.publicTable(token) };
+  }
+
+  /**
+   * Pix antecipado do QR pago: vira a rodada da mesa (abre a conta se ninguém abriu) com o pagamento lançado.
+   * Idempotente pela cobrança: aviso repetido do banco devolve a mesma rodada.
+   */
+  async roundFromQrPix(charge: { id: string; tenantId: string; tableId: string; tableName: string; snapshot: { frozen: FrozenRound; notes?: string | null; people?: number | null } }) {
+    const { frozen, notes, people } = charge.snapshot;
+    return this.createRound(
+      charge.tenantId,
+      { id: charge.tableId, name: charge.tableName },
+      { items: [], notes: notes ?? undefined, people: people ?? undefined },
+      { userId: null, waiterName: null, roundBy: 'Cliente (QR · Pix pago)' },
+      { chargeId: charge.id, frozen },
+    );
   }
 
   /** Cliente chama o garçom ou pede a conta. Um chamado aberto por motivo (apertar de novo não repete). */

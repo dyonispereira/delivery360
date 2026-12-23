@@ -6,7 +6,7 @@ import QRCode from 'qrcode';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
-type QrInfo = { enabled: boolean; storeName: string; tables: { id: string; name: string; token: string }[] };
+type QrInfo = { enabled: boolean; prepaid?: boolean; storeName: string; tables: { id: string; name: string; token: string }[] };
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -90,6 +90,32 @@ export function TableQrSettings({ refreshKey }: { refreshKey: number }) {
           </button>
         )}
       </div>
+      {info?.enabled && (
+        <div className="flex items-start gap-3 border-t border-zinc-100 pt-3">
+          <div className="flex-1">
+            <h3 className="text-sm font-semibold">Mesa fechada: cliente paga com Pix antes</h3>
+            <p className="text-sm text-zinc-500">
+              Com a mesa aberta pelo garçom, o cliente pede e paga no fim. Com a mesa fechada, o pedido só vai para a cozinha depois que o Pix cai, e o
+              valor já entra como pago na conta da mesa. Desligado, a mesa fechada não recebe pedido pelo QR.
+            </p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={!!info.prepaid}
+            aria-label="Mesa fechada paga com Pix antes"
+            disabled={saving}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition ${info.prepaid ? 'bg-emerald-600' : 'bg-zinc-300'}`}
+            onClick={() =>
+              void call(
+                () => api<QrInfo>('/cardapio/salao/qr/pix', { method: 'PUT', tenant: true, body: { prepaid: !info.prepaid } }),
+                info.prepaid ? 'Pix antes desligado. Mesa fechada: o cliente pede ao garçom para abrir.' : 'Pix antes ligado. Mesa fechada: o cliente paga com Pix e o pedido vai para a cozinha.',
+              )
+            }
+          >
+            <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${info.prepaid ? 'left-6' : 'left-1'}`} />
+          </button>
+        </div>
+      )}
       <ErrorBox message={error} />
       {msg && <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{msg}</p>}
       {!info ? (
