@@ -258,7 +258,7 @@ function Step({ n, title, children }: { n: number | null; title: string; childre
   return (
     <div className="space-y-3 rounded-xl bg-zinc-50 p-3">
       <h3 className="text-sm font-semibold">
-        {n && <span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand)] text-xs text-white">{n}</span>}
+        {n && <span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--brand-solid)] text-xs text-white">{n}</span>}
         {title}
       </h3>
       {children}

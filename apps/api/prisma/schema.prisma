@@ -417,8 +417,9 @@ model Store {
   digitalMenuPaused     Boolean         @default(false) @map("digital_menu_paused")
   /// Gerente de lucro: celulares (55DDD...) que podem perguntar o lucro pelo WhatsApp da loja.
   profitAssistantPhones String[]        @default([]) @map("profit_assistant_phones")
-  /// Menu do gerente de lucro todo dia no WhatsApp desses celulares, na hora da loja.
+  /// Resumos do gerente de lucro ao longo do dia no WhatsApp desses celulares (PROFIT_DAY, hora da loja).
   profitMenuEnabled     Boolean         @default(true) @map("profit_menu_enabled")
+  /// Sem uso desde que os envios têm horário fixo (o menu saía nesta hora).
   profitMenuHour        Int             @default(9) @map("profit_menu_hour")
   /// Robô de pedidos: responde os clientes no WhatsApp da loja (cardápio, horário, entrega, pagamento, sugestão). Desligado por padrão.
   orderBotEnabled       Boolean         @default(false) @map("order_bot_enabled")
@@ -1490,11 +1491,13 @@ model WhatsappOutbox {
   @@map("whatsapp_outbox")
 }
 
-/// Menu diário do gerente de lucro: uma linha por loja, dia (no fuso da loja) e celular, para não mandar duas vezes.
+/// Resumos diários do gerente de lucro: uma linha por loja, dia (no fuso da loja), celular e opção, para não mandar duas vezes.
 model ProfitMenuSend {
   tenantId  String    @map("tenant_id") @db.Uuid
   date      DateTime  @db.Date
   phone     String
+  /// Número da opção em PROFIT_MENU (0 = o menu, no envio antigo).
+  item      Int       @default(0)
   /// Mesmas situações de WhatsappDailyReport: PENDING, SENT, FAILED (tenta de novo) ou UNCERTAIN (não repete).
   status    String    @default("PENDING")
   attempts  Int       @default(1)
@@ -1504,7 +1507,7 @@ model ProfitMenuSend {
   sentAt    DateTime? @map("sent_at")
   tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@id([tenantId, date, phone])
+  @@id([tenantId, date, phone, item])
   @@map("profit_menu_sends")
 }
 

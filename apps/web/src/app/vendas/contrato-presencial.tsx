@@ -187,7 +187,7 @@ export function ContractActions({ proposalId, signed, emailSent: initialEmailSen
             Li o contrato, concordo com os termos e confirmo que vou assinar como responsável.
           </label>
           <h4 className="font-semibold">Assinatura do cliente</h4>
-          <svg aria-label="Área para desenhar a assinatura" className="block aspect-[5/2] w-full max-w-lg touch-none rounded border border-zinc-300 bg-white"
+          <svg aria-label="Área para desenhar a assinatura" className="block aspect-[5/2] w-full max-w-lg touch-none rounded border border-zinc-300 bg-[#fff]"
             viewBox="0 0 500 200" preserveAspectRatio="none" onPointerDown={down} onPointerMove={move}
             onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
             {strokes.map((stroke, i) => <polyline key={i} points={stroke.map(([x, y]) => `${x * 500},${y * 200}`).join(' ')}

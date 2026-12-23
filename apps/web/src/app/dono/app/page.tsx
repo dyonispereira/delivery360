@@ -59,7 +59,7 @@ function leave() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[image:var(--grad-night)] px-4 py-10">
+    <main className="on-dark flex min-h-dvh items-center justify-center bg-[image:var(--grad-night)] px-4 py-10">
       <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center gap-3 text-center text-white">
           <h1><img src="/marca/restora360-vertical.svg" alt="Restora360" width={208} height={137} className="h-auto w-52" /></h1>

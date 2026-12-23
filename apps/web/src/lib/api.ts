@@ -14,6 +14,9 @@ export class ApiError extends Error {
   }
 }
 
+/** O servidor respondeu que não: nada foi gravado. Sem resposta ou com erro dele, pode ter sido. */
+export const wasRefused = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500;
+
 function safeGet(key: string): string | null {
   try {
     return localStorage.getItem(key);

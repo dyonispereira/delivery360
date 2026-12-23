@@ -1,5 +1,5 @@
 import {
-  ALL_SECTIONS, INTENT_SECTIONS, PROFIT_MENU, isMenuRequest, parseMenuChoice, profitCard, profitIntent, profitMenuDue, profitMenuText,
+  ALL_SECTIONS, INTENT_SECTIONS, PROFIT_DAY, PROFIT_MENU, isMenuRequest, parseMenuChoice, profitBlockDue, profitCard, profitIntent, profitMenuText,
   type ProfitFacts, type ProfitIntent,
 } from '@delivery360/shared';
 import { profitCardJpg, profitCardSvg, profitMenuJpg, squareLogo } from './profit-card-image';
@@ -27,10 +27,16 @@ describe('Menu do gerente de lucro (regras)', () => {
     expect(parseMenuChoice(text)).toBeNull();
   });
 
-  it('pedido do menu e janela de envio', () => {
+  it('envios do dia: cada opção uma vez, entre 7h e 17h, sem horário de almoço', () => {
+    expect(PROFIT_DAY.flatMap((b) => b.items).sort((a, b) => a - b)).toEqual(PROFIT_MENU.map((_, i) => i + 1));
+    const at = (h: number, m = 0) => profitBlockDue(h * 60 + m)?.time ?? null;
+    expect([at(6, 59), at(7), at(7, 59), at(8), at(9), at(10, 30), at(11, 30), at(13), at(14, 30), at(16, 30), at(17), at(17, 1)])
+      .toEqual([null, '07:00', '07:00', null, '09:00', '10:30', null, null, '14:30', '16:30', '16:30', null]);
+  });
+
+  it('pedido do menu', () => {
     expect([' Menu ', '0', 'opções'].every(isMenuRequest)).toBe(true);
     expect(isMenuRequest('cardápio')).toBe(false);
-    expect([8, 9, 12, 13].map((h) => profitMenuDue(h, 9))).toEqual([false, true, true, false]);
   });
 });
 

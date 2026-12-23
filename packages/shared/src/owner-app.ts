@@ -96,7 +96,7 @@ export function ownerAlerts(f: OwnerAlertFacts): OwnerAlert[] {
   stage('parado-novo', 'PAID', 'URGENTE', (n) => `${plural(n, 'pedido novo', 'pedidos novos')} sem ninguém aceitar`);
   stage('parado-pronto', 'READY', 'URGENTE', (n) => `${plural(n, 'pedido pronto esperando', 'pedidos prontos esperando')} motoboy`);
   if (f.deliveryIssues.length) {
-    out.push({ key: 'ocorrencia', level: 'URGENTE', title: `${plural(f.deliveryIssues.length, 'entrega', 'entregas')} com problema`, text: `Motoboy não conseguiu entregar: ${numbers(f.deliveryIssues)}.`, href: '/app/entregas' });
+    out.push({ key: 'ocorrencia', level: 'URGENTE', title: `${plural(f.deliveryIssues.length, 'entrega', 'entregas')} com problema`, text: `Motoboy não conseguiu entregar: ${numbers(f.deliveryIssues)}.`, href: '/app/motoboy' });
   }
   if (f.pendingCalls) {
     out.push({ key: 'chamada', level: 'URGENTE', title: 'Nenhum motoboy aceitou a corrida', text: `${plural(f.pendingCalls, 'chamada parada', 'chamadas paradas')}. Reenvie ou aumente o valor.`, href: '/app/motoboy' });

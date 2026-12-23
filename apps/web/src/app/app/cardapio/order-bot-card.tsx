@@ -129,11 +129,11 @@ export function OrderBotCard() {
         </span>
       </label>
       {note && <p className="text-sm text-emerald-700">{note}</p>}
-      <div className="space-y-2 rounded-lg bg-[#efeae2] p-3">
+      <div className="space-y-2 rounded-lg bg-[#efeae2] p-3 text-[#1b1411]">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-zinc-600">Testar o robô (escreva como se fosse o cliente; nada é enviado, criado nem cobrado)</p>
+          <p className="text-xs font-medium text-[#544b45]">Testar o robô (escreva como se fosse o cliente; nada é enviado, criado nem cobrado)</p>
           {chat.length > 0 && (
-            <button type="button" className="text-xs font-medium text-zinc-600 underline" onClick={() => setChat([])}>
+            <button type="button" className="text-xs font-medium text-[#544b45] underline" onClick={() => setChat([])}>
               Recomeçar
             </button>
           )}
@@ -142,7 +142,7 @@ export function OrderBotCard() {
           <div key={i} className="space-y-1">
             <div className="ml-auto w-fit max-w-[85%] rounded-lg bg-[#d9fdd3] px-3 py-1.5 text-sm">{c.q}</div>
             {c.a.map((a, j) => (
-              <div key={j} className="w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-lg bg-white px-3 py-1.5 text-sm">
+              <div key={j} className="w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-lg bg-[#fff] px-3 py-1.5 text-sm">
                 <WhatsappText text={a} />
               </div>
             ))}

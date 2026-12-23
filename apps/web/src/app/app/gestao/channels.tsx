@@ -70,7 +70,7 @@ export function Channels() {
         <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Mês anterior">‹</button>
         <h2 className="min-w-44 text-center text-lg font-semibold">{monthLabel(month)}</h2>
         <button className="btn-ghost px-3 py-1" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="Próximo mês">›</button>
-        <Link href="/app/cardapio" className="ml-auto text-sm text-zinc-900 underline underline-offset-4">Configurar apps (Cardápio › Canais de venda)</Link>
+        <Link href="/app/cardapio?aba=canais" className="ml-auto text-sm text-zinc-900 underline underline-offset-4">Configurar apps (Loja online › iFood e outros apps)</Link>
       </div>
       <ErrorBox message={error} />
       {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}

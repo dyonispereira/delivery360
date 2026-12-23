@@ -5,12 +5,13 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { TENANT_ROLE_LABELS } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
-import { Wordmark, type IconName } from '@/components/icons';
-import { Shell, type ShellGroup, type ShellItem } from '@/components/shell';
+import { Wordmark } from '@/components/icons';
+import { Shell } from '@/components/shell';
 import { api, session } from '@/lib/api';
 import { setStoreTz } from '@/lib/timezone';
 import { useSession } from '@/lib/session-context';
 import { CurrentTenant, TenantCtx } from './tenant-context';
+import { restaurantMenu } from './menu';
 import { OverdueBanner } from './faturas/overdue-banner';
 import { FreePlanBanner } from './faturas/plano-gratis';
 
@@ -94,69 +95,13 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
   if (!tenant || !user) return <Spinner />;
   if (tenant.role === 'WAITER' && !pathname.startsWith('/app/salao')) return <Spinner />;
 
-  const ICONS: Record<string, IconName> = {
-    '/app': 'home',
-    '/app/pedidos': 'orders',
-    '/app/cozinha': 'kitchen',
-    '/app/salao': 'table',
-    '/app/pdv': 'register',
-    '/app/fidelidade': 'star',
-    '/app/clientes': 'users',
-    '/app/gestao': 'wallet',
-    '/app/cardapio': 'menu',
-    '/app/entregas': 'map',
-    '/app/motoboy': 'bike',
-    '/app/trafego': 'megaphone',
-    '/app/faturas': 'orders',
-    '/app/lojas': 'store',
-    '/dono/app': 'phone',
-  };
   const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
   // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
   const waiter = tenant.role === 'WAITER';
   // Dono ou gerente de mais de uma loja: painel com todas juntas.
   const manyStores = user.tenants.filter((t) => t.role === 'OWNER' || t.role === 'MANAGER').length > 1;
   const has = (m: (typeof tenant.activeModules)[number]) => tenant.activeModules.includes(m);
-  const item = (href: string, label: string): ShellItem => ({ href, label, icon: ICONS[href] ?? 'spark' });
-  // O menu segue o dia da loja: o que está acontecendo, onde se vende, quem compra e quanto sobra.
-  const groups: ShellGroup[] = waiter
-    ? [{ items: [item('/app/salao', 'Salão')] }]
-    : [
-        { items: [item('/app', 'Início'), ...(manyStores ? [item('/app/lojas', 'Minhas lojas')] : [])] },
-        {
-          title: 'Acontecendo agora',
-          items: [
-            ...(has('cardapio') ? [item('/app/pedidos', 'Pedidos'), item('/app/cozinha', 'Cozinha')] : []),
-            ...(has('entregas') ? [item('/app/motoboy', 'Saída dos motoboys')] : []),
-          ],
-        },
-        {
-          title: 'Vender',
-          items: [
-            ...(has('pdv') ? [item('/app/pdv', 'Balcão')] : []),
-            ...(has('salao') ? [item('/app/salao', 'Salão')] : []),
-            ...(has('cardapio') ? [item('/app/cardapio', 'Cardápio e loja')] : []),
-            ...(has('entregas') ? [item('/app/entregas', 'Motoboys e mapa')] : []),
-          ],
-        },
-        {
-          title: 'Trazer de volta',
-          items: [
-            ...(has('cardapio') && ownerOrManager ? [item('/app/clientes', 'Clientes')] : []),
-            ...(has('cardapio') ? [item('/app/fidelidade', 'Fidelidade')] : []),
-            ...(has('trafego') ? [item('/app/trafego', 'Anúncios')] : []),
-          ],
-        },
-        {
-          title: 'Dinheiro',
-          items: [
-            // Financeiro (Gestão) é só do dono e do gerente.
-            ...(has('gestao') && tenant.role !== 'STAFF' ? [item('/app/gestao', 'Gestão')] : []),
-            ...(ownerOrManager ? [item('/app/faturas', 'Faturas Restora360')] : []),
-            ...(ownerOrManager && tenant.role ? [item('/dono/app', 'App do dono')] : []),
-          ],
-        },
-      ];
+  const groups = restaurantMenu(tenant, manyStores);
 
   return (
     <TenantCtx.Provider value={tenant}>
@@ -168,16 +113,16 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
             ? []
             : [
                 ...(has('pdv') ? [{ href: '/app/pdv?aba=telefone', label: 'Pedido por telefone', icon: 'chat' as const }, { href: '/app/pdv?aba=caixa', label: 'Caixa', icon: 'money' as const }] : []),
-                ...(has('cardapio') ? [item('/app/cozinha', 'Cozinha')] : []),
-                ...(has('entregas') ? [item('/app/motoboy', 'Saída dos motoboys')] : []),
-                ...(has('cardapio') ? [item('/app/cardapio', 'Cardápio e loja')] : []),
-                ...(has('cardapio') && ownerOrManager ? [item('/app/clientes', 'Clientes')] : []),
+                ...(has('cardapio') ? [{ href: '/app/cozinha', label: 'Cozinha', icon: 'kitchen' as const }] : []),
+                ...(has('entregas') ? [{ href: '/app/motoboy', label: 'Saída dos motoboys', icon: 'bike' as const }] : []),
+                ...(has('cardapio') ? [{ href: '/app/cardapio', label: 'Produtos', icon: 'menu' as const }] : []),
+                ...(has('cardapio') && ownerOrManager ? [{ href: '/app/clientes', label: 'Clientes', icon: 'users' as const }] : []),
                 ...(has('gestao') && tenant.role !== 'STAFF' ? [{ href: '/app/gestao?aba=pagar', label: 'Contas a pagar', icon: 'orders' as const }] : []),
-                ...(has('entregas') ? [item('/app/entregas', 'Mapa')] : []),
+                ...(has('entregas') ? [{ href: '/app/entregas', label: 'Mapa', icon: 'map' as const }] : []),
               ]
         }
         quick={waiter ? ['/app/salao'] : ['/app', '/app/pedidos', '/app/pdv', '/app/salao', '/app/gestao']}
-        active={(href) => (href === '/app' ? pathname === '/app' : pathname.startsWith(href))}
+        links={ownerOrManager && tenant.role ? [{ href: '/dono/app', label: 'App do dono' }] : []}
         user={user.name}
         role={tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Restora360'}
         onLogout={logout}
@@ -185,7 +130,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
           user.tenants.length > 1 ? (
             <select
               aria-label="Trocar de loja"
-              className="min-h-10 w-full rounded-xl border border-white/15 bg-white/8 px-2.5 md:min-h-9 text-sm font-medium text-white [&>option]:text-zinc-900"
+              className="min-h-10 w-full rounded-xl border border-[var(--menu-line)] bg-[var(--menu-block)] px-2.5 md:min-h-9 text-sm font-medium text-[var(--menu-strong)] [&>option]:text-zinc-900"
               value={tenant.id}
               onChange={(e) => switchTenant(e.target.value)}
             >
@@ -194,7 +139,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
               ))}
             </select>
           ) : (
-            <p className="truncate text-sm font-medium text-white">{tenant.name}</p>
+            <p className="truncate text-sm font-medium text-[var(--menu-strong)]">{tenant.name}</p>
           )
         }
       >

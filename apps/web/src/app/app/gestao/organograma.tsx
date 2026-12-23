@@ -85,7 +85,7 @@ export function Organograma() {
         </div>
       </section>
 
-      <section className="card space-y-3">
+      <section className="card print-only-area space-y-3">
         <div className="flex items-center gap-2">
           <h2 className="flex-1 font-semibold">Relação de funcionários</h2>
           <button className="btn-ghost px-3 py-1 text-sm print:hidden" onClick={() => window.print()}>Imprimir</button>

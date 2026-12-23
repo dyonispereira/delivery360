@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import {
-  formatBRL, isMenuRequest, localDay, parseMenuChoice, PROFIT_MENU, profitCard, profitMenuDue, profitMenuText, storeTimezone, tzOffsetMinutes,
-  type ProfitFacts, type ProfitIntent,
+  formatBRL, isMenuRequest, localDay, parseMenuChoice, PROFIT_DAY, PROFIT_MENU, profitAnswer, profitBlockDue, profitCard, profitMenuText, storeTimezone, tzOffsetMinutes,
+  type ProfitDayBlock, type ProfitFacts, type ProfitIntent,
 } from '@delivery360/shared';
 import { backgroundJobsEnabled } from '../config/background-jobs';
 import { ProfitAssistantService } from '../gestao/profit-assistant.service';
@@ -16,9 +16,13 @@ const WEEK = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sáb
 const greeting = (hour: number) => (hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite');
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
+type ReadyAnswer = { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> };
+/** Intervalo entre as imagens do mesmo envio. */
+const PAUSE_MS = 1500;
+
 /**
- * Menu do Gerente de lucro no WhatsApp do dono: sai em imagem todo dia na hora da loja, só para os celulares
- * autorizados em Gestão > Gerente de lucro. O dono responde com o número e recebe cada resumo em JPG.
+ * Gerente de lucro no WhatsApp do dono: os resumos saem sozinhos em imagem ao longo do dia (PROFIT_DAY), só para os
+ * celulares autorizados em Gestão > Gerente de lucro. O dono também pode mandar "menu" ou o número da opção.
  */
 @Injectable()
 export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
@@ -34,7 +38,7 @@ export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     if (!backgroundJobsEnabled() || !this.whatsapp.provider?.sendImage) return;
-    this.timer = setInterval(() => void this.tick(new Date()).catch((e: Error) => this.log.error(`Falha na fila do menu diário: ${e.message}`)), 60_000);
+    this.timer = setInterval(() => void this.tick(new Date()).catch((e: Error) => this.log.error(`Falha na fila dos resumos do dia: ${e.message}`)), 60_000);
   }
 
   onModuleDestroy() {
@@ -43,7 +47,7 @@ export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
 
   private clock(tz: string, now: Date) {
     const local = new Date(now.getTime() + tzOffsetMinutes(tz) * 60_000);
-    return { day: localDay(now, tz), hour: local.getUTCHours(), time: local.toISOString().slice(11, 16) };
+    return { day: localDay(now, tz), hour: local.getUTCHours(), minutes: local.getUTCHours() * 60 + local.getUTCMinutes(), time: local.toISOString().slice(11, 16) };
   }
 
   private async look(tenantId: string, now: Date) {
@@ -66,7 +70,7 @@ export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
     }, look.options);
   }
 
-  async answerImage(tenantId: string, ready: { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> }, now = new Date()) {
+  async answerImage(tenantId: string, ready: ReadyAnswer, now = new Date()) {
     return profitCardJpg(profitCard(ready.facts, ready.intent), (await this.look(tenantId, now)).options);
   }
 
@@ -128,29 +132,54 @@ export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
     return { account: a };
   }
 
-  /** Botão "Enviar o menu agora" do painel: vale como o envio do dia. */
-  async sendNow(tenantId: string, now = new Date()) {
+  /** Um resumo do envio: a mesma imagem para todos os celulares da loja. */
+  private async prepare(tenantId: string, block: ProfitDayBlock, item: number, now: Date) {
+    const ready = await this.assistant.ready(tenantId, PROFIT_MENU[item - 1].question);
+    const title = `*${profitCard(ready.facts, ready.intent).title}* · ${ready.facts.store}`;
+    let image: Promise<Buffer> | undefined;
+    return {
+      image: () => (image ??= this.answerImage(tenantId, ready, now)),
+      caption: item === block.items[0] ? `*${block.title}* (${PROFIT_DAY.indexOf(block) + 1} de ${PROFIT_DAY.length})\n${title}` : title,
+      text: () => profitAnswer(ready.facts, ready.intent),
+    };
+  }
+
+  private pause() {
+    return process.env.NODE_ENV === 'test' ? undefined : new Promise((r) => setTimeout(r, PAUSE_MS));
+  }
+
+  /** Botão "Enviar" do painel: manda um dos envios agora. Vale como o envio de hoje, para não repetir. */
+  async sendNow(tenantId: string, index: number, now = new Date()) {
+    const block = PROFIT_DAY[index];
+    if (!block) throw new BadRequestException('Escolha um dos envios do dia.');
     const store = await this.prisma.store.findUnique({ where: { tenantId }, select: { profitAssistantPhones: true, timezone: true, city: true } });
     if (!store?.profitAssistantPhones.length) throw new BadRequestException('Salve ao menos um celular autorizado antes de enviar.');
     const { account, problem } = await this.connection(tenantId);
     if (!account) throw new BadRequestException(problem);
-    if ((await this.whatsapp.enableIncoming(tenantId)) !== 'ON') throw new BadRequestException('O recebimento de mensagens da loja não está ligado. Salve de novo em instantes ou avise o suporte.');
+    await this.whatsapp.enableIncoming(tenantId);
     const date = new Date(`${this.clock(storeTimezone(store), now).day}T00:00:00Z`);
-    let sent = 0;
-    for (const phone of store.profitAssistantPhones) {
-      const where = { tenantId_date_phone: { tenantId, date, phone } };
-      try {
-        await this.sendMenu(tenantId, account.instanceName, phone);
-        sent++;
-        await this.prisma.profitMenuSend.upsert({ where, create: { tenantId, date, phone, status: 'SENT', sentAt: now }, update: { status: 'SENT', sentAt: now, error: null } });
-      } catch (e) {
-        this.log.warn(`Menu (envio manual) para ${maskPhone(phone)} não saiu: ${(e as Error).message}`);
+    const failed = new Set<string>();
+    for (const item of block.items) {
+      const msg = await this.prepare(tenantId, block, item, now);
+      for (const phone of store.profitAssistantPhones) {
+        try {
+          await this.send(account.instanceName, phone, msg.image, msg.caption, msg.text, 'gerente-de-lucro');
+          await this.prisma.profitMenuSend.upsert({
+            where: { tenantId_date_phone_item: { tenantId, date, phone, item } },
+            create: { tenantId, date, phone, item, status: 'SENT', sentAt: now },
+            update: { status: 'SENT', sentAt: now, error: null },
+          });
+        } catch (e) {
+          failed.add(phone);
+          this.log.warn(`Resumo ${item} (envio manual) para ${maskPhone(phone)} não saiu: ${(e as Error).message}`);
+        }
       }
+      await this.pause();
     }
-    return { sent, failed: store.profitAssistantPhones.length - sent };
+    return { sent: store.profitAssistantPhones.length - failed.size, failed: failed.size };
   }
 
-  /** Roda a cada minuto: na hora de cada loja, manda o menu uma vez por celular e dia. */
+  /** Roda a cada minuto: no horário de cada envio, manda cada resumo uma vez por celular e dia. */
   async tick(now: Date) {
     if (this.running || !this.whatsapp.provider) return 0;
     this.running = true;
@@ -166,15 +195,16 @@ export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
             modules: { some: { moduleCode: 'gestao', active: true, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gt: now } }] }] } },
           },
         },
-        select: { tenantId: true, profitAssistantPhones: true, profitMenuHour: true, timezone: true, city: true },
+        select: { tenantId: true, profitAssistantPhones: true, timezone: true, city: true },
       });
       for (const s of stores) {
-        const { day, hour } = this.clock(storeTimezone(s), now);
-        if (!profitMenuDue(hour, s.profitMenuHour)) continue;
+        const { day, minutes } = this.clock(storeTimezone(s), now);
+        const block = profitBlockDue(minutes);
+        if (!block) continue;
         try {
-          sent += await this.deliver(s.tenantId, s.profitAssistantPhones, new Date(`${day}T00:00:00Z`), now);
+          sent += await this.deliver(s.tenantId, s.profitAssistantPhones, block, new Date(`${day}T00:00:00Z`), now);
         } catch (e) {
-          this.log.error(`Menu diário da loja ${s.tenantId}: ${(e as Error).message}`);
+          this.log.error(`Resumos do dia da loja ${s.tenantId}: ${(e as Error).message}`);
         }
       }
     } finally {
@@ -183,42 +213,49 @@ export class ProfitMenuService implements OnModuleInit, OnModuleDestroy {
     return sent;
   }
 
-  private async deliver(tenantId: string, phones: string[], date: Date, now: Date) {
+  private async deliver(tenantId: string, phones: string[], block: ProfitDayBlock, date: Date, now: Date) {
     const done = await this.prisma.profitMenuSend.findMany({
-      where: { tenantId, date, OR: [{ status: { not: 'FAILED' } }, { attempts: { gte: DAILY_REPORT_MAX_ATTEMPTS } }, { updatedAt: { gte: new Date(now.getTime() - DAILY_REPORT_RETRY_MS) } }] },
-      select: { phone: true },
+      where: {
+        tenantId, date, item: { in: block.items },
+        OR: [{ status: { not: 'FAILED' } }, { attempts: { gte: DAILY_REPORT_MAX_ATTEMPTS } }, { updatedAt: { gte: new Date(now.getTime() - DAILY_REPORT_RETRY_MS) } }],
+      },
+      select: { phone: true, item: true },
     });
-    const pending = phones.filter((p) => !done.some((d) => d.phone === p));
-    if (!pending.length) return 0;
+    const isPending = (phone: string, item: number) => !done.some((d) => d.phone === phone && d.item === item);
+    if (!block.items.some((item) => phones.some((p) => isPending(p, item)))) return 0;
     const { account } = await this.connection(tenantId);
     if (!account) return 0;
-    let ready: boolean | null = null;
+    // Para o dono poder responder "menu". Se não ligar agora, os resumos saem do mesmo jeito.
+    await this.whatsapp.enableIncoming(tenantId);
     let sent = 0;
-    for (const phone of pending) {
-      // Reserva atômica, igual ao informe diário: duas versões da API no ar (deploy) não mandam em dobro.
-      const created = await this.prisma.profitMenuSend.createMany({ data: { tenantId, date, phone }, skipDuplicates: true });
-      const claimed = created.count > 0 || (await this.prisma.profitMenuSend.updateMany({
-        where: { tenantId, date, phone, status: 'FAILED', attempts: { lt: DAILY_REPORT_MAX_ATTEMPTS } },
-        data: { status: 'PENDING', attempts: { increment: 1 }, error: null },
-      })).count > 0;
-      if (!claimed) continue;
-      const where = { tenantId_date_phone: { tenantId, date, phone } };
-      try {
-        // Sem o recebimento ligado, o dono responderia e ninguém atenderia: não manda.
-        ready ??= (await this.whatsapp.enableIncoming(tenantId)) === 'ON';
-        if (!ready) {
-          await this.prisma.profitMenuSend.update({ where, data: { status: 'FAILED', error: 'Recebimento de mensagens desligado no servidor.' } });
-          continue;
-        }
-        await this.sendMenu(tenantId, account.instanceName, phone);
-        await this.prisma.profitMenuSend.update({ where, data: { status: 'SENT', sentAt: new Date() } });
-        sent++;
-      } catch (e) {
-        const status = sendOutcome(e);
-        await this.prisma.profitMenuSend.update({ where, data: { status, error: status === 'FAILED' ? 'Recusado pelo servidor de WhatsApp.' : 'Sem confirmação do servidor de WhatsApp.' } });
-        this.log.warn(`Menu diário para ${maskPhone(phone)}: ${status}.`);
-      }
+    for (const item of block.items) {
+      const pending = phones.filter((p) => isPending(p, item));
+      if (!pending.length) continue;
+      const msg = await this.prepare(tenantId, block, item, now);
+      for (const phone of pending) sent += await this.deliverOne(account.instanceName, { tenantId, date, phone, item }, msg);
+      await this.pause();
     }
     return sent;
+  }
+
+  private async deliverOne(instance: string, key: { tenantId: string; date: Date; phone: string; item: number }, msg: Awaited<ReturnType<ProfitMenuService['prepare']>>) {
+    // Reserva atômica, igual ao informe diário: duas versões da API no ar (deploy) não mandam em dobro.
+    const created = await this.prisma.profitMenuSend.createMany({ data: key, skipDuplicates: true });
+    const claimed = created.count > 0 || (await this.prisma.profitMenuSend.updateMany({
+      where: { ...key, status: 'FAILED', attempts: { lt: DAILY_REPORT_MAX_ATTEMPTS } },
+      data: { status: 'PENDING', attempts: { increment: 1 }, error: null },
+    })).count > 0;
+    if (!claimed) return 0;
+    const where = { tenantId_date_phone_item: key };
+    try {
+      await this.send(instance, key.phone, msg.image, msg.caption, msg.text, 'gerente-de-lucro');
+      await this.prisma.profitMenuSend.update({ where, data: { status: 'SENT', sentAt: new Date() } });
+      return 1;
+    } catch (e) {
+      const status = sendOutcome(e);
+      await this.prisma.profitMenuSend.update({ where, data: { status, error: status === 'FAILED' ? 'Recusado pelo servidor de WhatsApp.' : 'Sem confirmação do servidor de WhatsApp.' } });
+      this.log.warn(`Resumo ${key.item} do dia para ${maskPhone(key.phone)}: ${status}.`);
+      return 0;
+    }
   }
 }

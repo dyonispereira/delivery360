@@ -5,14 +5,16 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBRL, parseBRL, PDV_PAYMENT_METHODS, splitAmong, type FiadoCustomerRow, type PdvPayKey, type PublicProduct, type Receipt, type ReceiptKind, type TotemPendingOrder } from '@delivery360/shared';
 import { TotemQueue } from './totem-queue';
 import { PhoneCheckout, PhoneOrderDone, type PhoneOrderResult } from './phone';
-import type { PhoneOrderType } from '@delivery360/shared';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
-import { api } from '@/lib/api';
+import { api, wasRefused } from '@/lib/api';
+import { useSession } from '@/lib/session-context';
 import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, MenuPicker, type CartLine } from '../salao/menu-picker';
 import { PointPay, PointLoose, type MachinePaid, type PointState } from './point';
 import type { PdvState } from './page';
+import { useCurrentTenant } from '../tenant-context';
+import { draftOwner, forgetDraft, keepDraft, recallDraft, type SaleMode } from './sale-draft';
 
 type Menu = { categories: { id: string; name: string; products: PublicProduct[] }[]; topProductIds: string[] };
 interface PayLine extends PixState, PointState {
@@ -55,8 +57,12 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
   /** Pedido do totem sendo recebido no caixa (no lugar do carrinho). */
   const [totem, setTotem] = useState<TotemPendingOrder | null>(null);
   /** Balcão (venda presencial, atalho de sempre) ou pedido por telefone (retirada ou entrega). */
-  const [mode, setMode] = useState<'COUNTER' | PhoneOrderType>('COUNTER');
+  const [mode, setMode] = useState<SaleMode>('COUNTER');
   const [phoneDone, setPhoneDone] = useState<PhoneOrderResult | null>(null);
+  /** A venda guardada voltou com item a menos ou preço novo. */
+  const [changed, setChanged] = useState(false);
+  const owner = draftOwner(useCurrentTenant().id, useSession().user?.id ?? '', state.session?.id ?? '');
+  const open = useRef(true);
 
   useEffect(() => {
     Promise.all([
@@ -64,11 +70,37 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
       api<{ receiptAutoPrint: boolean }>('/cardapio/store', { tenant: true }).catch(() => ({ receiptAutoPrint: false })),
     ])
       .then(([m, s]) => {
+        if (!open.current) return;
+        const kept = recallDraft(owner, m.categories.flatMap((c) => c.products));
+        if (kept) {
+          setCart(kept.cart);
+          setMode(kept.mode);
+          setChanged(kept.changed);
+        }
         setMenu(m);
         setAutoPrint(s.receiptAutoPrint);
       })
       .catch((e) => setError((e as Error).message));
+    // Só ao abrir a tela: a venda guardada volta uma vez.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  // Guarda a venda em andamento para quem sai do Balcão e volta.
+  useEffect(() => {
+    if (menu) keepDraft(owner, cart, mode);
+  }, [menu, owner, cart, mode]);
+  /** Enquanto a venda é enviada ela não fica guardada: se a pessoa sair agora, não volta uma venda já feita. */
+  const sending = {
+    onSend: forgetDraft,
+    onRefused: () => {
+      if (open.current) keepDraft(owner, cart, mode);
+    },
+  };
 
   const subtotal = cart.reduce((s, l) => s + lineUnit(l) * l.quantity, 0);
 
@@ -85,6 +117,8 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
 
   return (
     <div className="space-y-3">
+    {changed && cart.length === 0 && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">Os itens da venda que estava aberta saíram do cardápio.</p>}
+    {changed && cart.length > 0 && <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900">O cardápio mudou desde que você começou esta venda. Confira os itens e o total.</p>}
     {last && <LastSale key={last.orderId} result={last} onClose={() => setLast(null)} />}
     {phoneDone && <PhoneOrderDone key={phoneDone.orderId} result={phoneDone} onClose={() => setPhoneDone(null)} />}
     {state.machines.length > 0 && <PointLoose key={`${last?.orderId ?? ''}${step}`} canUse={step === 'cart'} />}
@@ -123,7 +157,10 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
             <div className="flex items-center justify-between">
               <h2 className="font-semibold">{mode === 'COUNTER' ? 'Venda' : 'Pedido por telefone'}</h2>
               {cart.length > 0 && (
-                <button className="text-sm text-zinc-500 underline" onClick={() => setCart([])}>
+                <button className="text-sm text-zinc-500 underline" onClick={() => {
+                  setCart([]);
+                  setChanged(false);
+                }}>
                   Limpar
                 </button>
               )}
@@ -161,9 +198,11 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
           <PhoneCheckout
             cart={cart}
             initialType={mode}
+            {...sending}
             onBack={() => setStep('cart')}
             onDone={(r) => {
               setPhoneDone(r);
+              setChanged(false);
               setCart([]);
               setMode('COUNTER');
               setStep('cart');
@@ -179,6 +218,7 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
             nfce={state.nfce}
             pixQr={state.pixQr}
             machines={state.machines}
+            {...(totem ? {} : sending)}
             onBack={() => {
               setTotem(null);
               setStep('cart');
@@ -186,7 +226,10 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
             onDone={(r) => {
               // Finalizou: já volta para uma venda nova. O cupom fica no aviso do topo.
               setLast(r);
-              if (!totem) setCart([]);
+              if (!totem) {
+                setCart([]);
+                setChanged(false);
+              }
               setTotem(null);
               setStep('cart');
               onSold();
@@ -211,6 +254,8 @@ function Checkout({
   machines,
   onBack,
   onDone,
+  onSend,
+  onRefused,
 }: {
   cart: CartLine[];
   subtotal: number;
@@ -223,6 +268,10 @@ function Checkout({
   machines: PdvState['machines'];
   onBack: () => void;
   onDone: (r: SaleResult) => void;
+  /** A venda começou a ser enviada. */
+  onSend?: () => void;
+  /** O servidor recusou: a venda continua em andamento. */
+  onRefused?: () => void;
 }) {
   const [customer, setCustomer] = useState('');
   const [doc, setDoc] = useState('');
@@ -315,6 +364,7 @@ function Checkout({
     const pixChargeIds = lines.filter((p) => p.key === 'PIX' && p.pixPaid && p.pixId).map((p) => p.pixId!);
     const pointChargeIds = lines.filter((p) => p.pointPaid && p.pointId).map((p) => p.pointId!);
     const payments = lines.map((p) => ({ key: p.key, amountCents: cents(p.amount), receivedCents: p.key === 'CASH' && p.received ? cents(p.received) : undefined, label: p.label.trim() || undefined }));
+    onSend?.();
     try {
       if (totem) {
         onDone(await api<SaleResult>(`/cardapio/pdv/totem/pedidos/${totem.id}/receber`, { method: 'POST', tenant: true, body: { payments, receipt, document: doc.trim() || undefined, pixChargeIds, pointChargeIds } }));
@@ -339,6 +389,7 @@ function Checkout({
       });
       onDone(r);
     } catch (e) {
+      if (wasRefused(e)) onRefused?.();
       setError((e as Error).message);
     } finally {
       setBusy(false);

@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { SessionProvider } from '@/lib/session-context';
+import { ThemeKeeper } from '@/components/theme';
+import { THEME_BOOT } from '@/lib/theme-boot';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -9,8 +11,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" suppressHydrationWarning>
       <body>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <ThemeKeeper />
         <SessionProvider>{children}</SessionProvider>
       </body>
     </html>

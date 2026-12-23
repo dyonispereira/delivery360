@@ -65,6 +65,32 @@
   --color-emerald-800: #125032;
   --color-emerald-900: #0f3c27;
 
+  /* Fundos têm cor própria: no tema escuro o texto clareia, mas o botão cheio (texto branco) não muda. */
+  --background-color-white: #ffffff;
+  --background-color-zinc-700: #3f3732;
+  --background-color-zinc-800: #2b2420;
+  --background-color-zinc-900: #1b1411;
+  --background-color-zinc-950: #0d0b0a;
+  --background-color-orange-200: #ffcfae;
+  --background-color-orange-300: #ffab75;
+  --background-color-orange-400: #ff8a3d;
+  --background-color-orange-500: #f2581d;
+  --background-color-orange-600: #cc4007;
+  --background-color-red-500: #dc3236;
+  --background-color-red-600: #c71f27;
+  --background-color-red-700: #a81820;
+  --background-color-red-900: #661418;
+  --background-color-amber-300: #ffcc57;
+  --background-color-amber-400: #ffb81c;
+  --background-color-amber-500: #eda10a;
+  --background-color-amber-600: #b47207;
+  --background-color-emerald-400: #45a771;
+  --background-color-emerald-500: #23905a;
+  --background-color-emerald-600: #1a7a49;
+  --background-color-emerald-700: #16653d;
+  --background-color-sky-600: #0084d1;
+  --background-color-sky-700: #0069a8;
+
   --text-xs: 0.78125rem;
   --text-xs--line-height: 1.4;
 
@@ -96,7 +122,122 @@
   /* Decorativo (logo, barras). Para texto branco em cima, use o ember, que passa no contraste. */
   --grad-fire: linear-gradient(135deg, #ffb81c 0%, #ff7a1a 45%, #e5252a 100%);
   --grad-ember: linear-gradient(120deg, #d0430a 0%, #cf1f28 100%);
+  /* Botão cheio com texto branco: igual nos dois temas. */
+  --brand-solid: #cc4007;
+  --page: #faf6f1;
+  /* Menu do sistema. A parte aberta é a pílula. */
+  --menu-bg: linear-gradient(180deg, #ffffff 0%, #fffaf5 100%);
+  --menu-strong: #1b1411;
+  --menu-text: #544b45;
+  --menu-dim: #6b6059;
+  --menu-icon: #cc4007;
+  --menu-block: #f7efe8;
+  --menu-hover: #faf4ee;
+  --menu-line: #eae3dc;
+  --menu-pill: #1b1411;
+  --menu-pill-text: #ffffff;
   --grad-night: radial-gradient(90% 26% at 100% 100%, rgb(35 144 90 / 0.2) 0%, transparent 100%), radial-gradient(120% 90% at 0% 0%, #43200f 0%, #1f1612 48%, #120d0b 100%);
+}
+
+/*
+ * Tema escuro (lib/theme.ts põe data-tema="escuro" no html). As mesmas classes valem nos dois temas:
+ * aqui só trocam as cores. Fica dentro de "screen" para o papel sair sempre claro.
+ */
+@media screen {
+  [data-tema='escuro'] {
+    color-scheme: dark;
+    --color-zinc-50: #2a221d;
+    --color-zinc-100: #332a24;
+    --color-zinc-200: #40352d;
+    --color-zinc-300: #55483e;
+    --color-zinc-400: #a2958a;
+    --color-zinc-500: #b3a69b;
+    --color-zinc-600: #c8bcb2;
+    --color-zinc-700: #dacfc6;
+    --color-zinc-800: #e9e0d9;
+    --color-zinc-900: #f7f1ec;
+    --color-orange-50: #35210f;
+    --color-orange-100: #472a12;
+    --color-orange-200: #63380f;
+    --color-orange-300: #8f4a18;
+    --color-orange-400: #ff9a55;
+    --color-orange-500: #ff8a3d;
+    --color-orange-600: #ff9a5c;
+    --color-orange-700: #ffab75;
+    --color-orange-800: #ffc49c;
+    --color-orange-900: #ffe0cb;
+    --color-orange-950: #ffefe4;
+    --color-red-50: #3a1b19;
+    --color-red-100: #4b2220;
+    --color-red-200: #6b2f2c;
+    --color-red-300: #97423e;
+    --color-red-400: #f07f7b;
+    --color-red-500: #f58a86;
+    --color-red-600: #ff9b96;
+    --color-red-700: #ffaaa5;
+    --color-red-800: #ffc3bf;
+    --color-red-900: #ffdcd9;
+    --color-amber-50: #34270f;
+    --color-amber-100: #443312;
+    --color-amber-200: #604816;
+    --color-amber-300: #8a651c;
+    --color-amber-400: #ffb81c;
+    --color-amber-500: #ffc23d;
+    --color-amber-600: #ffca57;
+    --color-amber-700: #ffd67d;
+    --color-amber-800: #ffe09b;
+    --color-amber-900: #ffebbf;
+    --color-amber-950: #fff3da;
+    --color-emerald-50: #15291d;
+    --color-emerald-100: #1a3625;
+    --color-emerald-200: #25523b;
+    --color-emerald-300: #3d8059;
+    --color-emerald-400: #5fbf8a;
+    --color-emerald-500: #63c48d;
+    --color-emerald-600: #74cf9b;
+    --color-emerald-700: #8cd9ad;
+    --color-emerald-800: #aae5c2;
+    --color-emerald-900: #c9f0d8;
+    --color-sky-50: #14262f;
+    --color-sky-100: #1a3441;
+    --color-sky-200: #25495c;
+    --color-sky-600: #5bb8e6;
+    --color-sky-700: #8bd0f2;
+    --color-sky-800: #a9ddf6;
+    --color-sky-900: #cbeafa;
+    --background-color-white: #211a16;
+    --background-color-orange-200: #a35a24;
+    --background-color-zinc-700: #55483e;
+    --background-color-zinc-800: #4a3d34;
+    --background-color-zinc-900: #5b4b40;
+    --page: #15100d;
+    --brand: #ff9a55;
+    --noite: #44372f;
+    --noite-2: #55463c;
+    --noite-text: #d8ccc3;
+    --menu-bg: linear-gradient(180deg, #1f1713 0%, #17110e 100%);
+    --menu-strong: #ffffff;
+    --menu-text: #ddd2c9;
+    --menu-dim: #a89a90;
+    --menu-icon: #ffab75;
+    --menu-block: #2f2621;
+    --menu-hover: #2a211c;
+    --menu-line: #372d27;
+    --menu-pill: #faf6f1;
+    --menu-pill-text: #1b1411;
+  }
+  /* Faixas que já são escuras no tema claro (topo dos apps, cozinha): seguem com as cores claras de antes por cima. */
+  [data-tema='escuro'] .on-dark {
+    --noite: #2a201a;
+    --color-zinc-300: #d8cec5;
+    --color-red-300: #f39590;
+    --color-emerald-300: #7fc49a;
+    --color-amber-200: #ffdf94;
+  }
+  [data-tema='escuro'] .on-dark .comanda {
+    --noite: #44372f;
+    --color-zinc-300: #55483e;
+  }
 }
 
 @layer base {
@@ -112,7 +253,7 @@
     -webkit-tap-highlight-color: transparent;
   }
   body {
-    @apply bg-[#faf6f1] text-zinc-900 antialiased;
+    @apply bg-[var(--page)] text-zinc-900 antialiased;
   }
   h1,
   h2 {
@@ -263,7 +404,7 @@
   width: 10px;
 }
 .panel-scroll::-webkit-scrollbar-thumb {
-  border: 2px solid #fff;
+  border: 2px solid var(--background-color-white);
   border-radius: 9999px;
   background: #c4c4cc;
 }

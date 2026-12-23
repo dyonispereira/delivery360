@@ -501,7 +501,7 @@ function Levels({ levels, canEdit, onChange }: { levels: Level[]; canEdit: boole
           {levels.map((l) => (
             <li key={l.id} className="rounded-xl border border-zinc-200 p-3 text-sm">
               <div className="flex items-center justify-between">
-                <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-xs font-semibold text-amber-300">{l.name}</span>
+                <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-xs font-semibold text-amber-400">{l.name}</span>
                 {canEdit && (
                   <button className="text-xs text-red-600 underline" onClick={() => remove(l.id)}>
                     Excluir
@@ -627,7 +627,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
                     </td>
                     <td className="font-bold text-amber-700">{c.points.toLocaleString('pt-BR')}</td>
                     <td className={c.cashbackCents ? 'font-semibold text-emerald-700' : 'text-zinc-400'}>{c.cashbackCents ? formatBRL(c.cashbackCents) : '—'}</td>
-                    <td>{c.level ? <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-xs font-semibold text-amber-300">{c.level}</span> : <span className="text-zinc-400">—</span>}</td>
+                    <td>{c.level ? <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-xs font-semibold text-amber-400">{c.level}</span> : <span className="text-zinc-400">—</span>}</td>
                     <td>{c.orders}</td>
                     <td>{c.referrals > 0 ? `${c.referrals} ${c.referrals === 1 ? 'amigo' : 'amigos'}` : '—'}</td>
                     <td className="text-zinc-500">{c.referredBy ?? '—'}</td>

@@ -1,8 +1,8 @@
 'use client';
 
-import { PageHeader, Tabs } from '@/components/shell';
+import { PageHeader } from '@/components/shell';
+import { useAba } from '@/lib/use-aba';
 import { Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { formatBRL, type CashSessionView, type ReceiptKind } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
@@ -35,6 +35,20 @@ export interface PdvState {
 
 type Tab = 'vender' | 'telefone' | 'caixa' | 'vendas' | 'fiado' | 'totens' | 'config';
 
+/** Título de cada parte. O menu (../menu.ts) é quem mostra e leva até elas. */
+const TITLES: Record<Tab, string> = {
+  vender: 'Balcão',
+  telefone: 'Pedidos por telefone',
+  caixa: 'Caixa',
+  vendas: 'Vendas do balcão',
+  fiado: 'Fiado',
+  totens: 'Totens',
+  config: 'Nota fiscal, impressoras e maquininha',
+};
+const TABS = Object.keys(TITLES) as Tab[];
+/** Funcionário: sem as partes do dono e do gerente (pelo endereço direto, cai em Vender). */
+const STAFF_TABS = TABS.filter((t) => t !== 'totens' && t !== 'config');
+
 export default function PdvPage() {
   return (
     <Suspense fallback={<Spinner />}>
@@ -51,13 +65,10 @@ function Pdv() {
   const tenant = useCurrentTenant();
   const canManage = tenant.role === 'OWNER' || tenant.role === 'MANAGER' || tenant.role === null;
   const [state, setState] = useState<PdvState | null>(null);
-  // Atalhos do celular abrem direto na aba (?aba=caixa).
-  const wanted = useSearchParams().get('aba');
-  const [tab, setTab] = useState<Tab>('vender');
-  useEffect(() => {
-    if (wanted && ['vender', 'telefone', 'caixa', 'vendas', 'fiado'].includes(wanted)) setTab(wanted as Tab);
-  }, [wanted]);
+  const [tab, setTab] = useAba(canManage ? TABS : STAFF_TABS, 'vender');
   const [error, setError] = useState<string | null>(null);
+  /** Já abriu a tela de venda nesta visita. */
+  const [selling, setSelling] = useState(tab === 'vender');
 
   const load = useCallback(async () => {
     try {
@@ -68,8 +79,12 @@ function Pdv() {
     }
   }, []);
 
+  // Ao trocar de parte, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
   useEffect(() => {
+    if (tab === 'vender') setSelling(true);
     void load();
+  }, [load, tab]);
+  useEffect(() => {
     // A loja abre e fecha pelo horário com o PDV ligado o dia todo: o aviso acompanha.
     const timer = setInterval(() => {
       void api<PdvState>('/cardapio/pdv/caixa', { tenant: true }).then(
@@ -78,7 +93,7 @@ function Pdv() {
       );
     }, 60_000);
     return () => clearInterval(timer);
-  }, [load]);
+  }, []);
 
   if (!tenant.activeModules.includes('pdv')) {
     return (
@@ -90,34 +105,15 @@ function Pdv() {
   }
   if (!state) return error ? <ErrorBox message={error} /> : <Spinner />;
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'vender', label: 'Vender' },
-    { id: 'telefone', label: 'Pedidos por telefone' },
-    { id: 'caixa', label: 'Caixa' },
-    { id: 'vendas', label: 'Vendas' },
-    { id: 'fiado', label: 'Fiado' },
-    ...(canManage ? [{ id: 'totens' as const, label: 'Totens' }, { id: 'config' as const, label: 'Nota fiscal, impressoras e maquininha' }] : []),
-  ];
-
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Balcão"
+        title={TITLES[tab]}
         note={
           state.session
             ? `Caixa aberto por ${state.session.openedByName ?? 'alguém da equipe'} às ${new Date(state.session.openedAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}. ${state.session.summary.salesCount} vendas, ${formatBRL(state.session.summary.salesCents)} até agora.`
             : 'Caixa fechado. Abra o caixa para começar a vender.'
         }
-      />
-      <Tabs
-        items={tabs}
-        value={tab}
-        label="Seções do balcão"
-        onChange={(t) => {
-          setTab(t);
-          // Ao trocar de aba, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
-          void load();
-        }}
       />
       {state.storeClosed && (
         <Link href="/app/cardapio?aba=loja" className="block rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 hover:border-red-300">
@@ -137,7 +133,14 @@ function Pdv() {
       )}
       <ErrorBox message={error} />
 
-      {tab === 'vender' && (!state.session ? <OpenCash onOpened={load} /> : state.session.stale ? <CashPanel session={state.session} onChange={load} /> : <SellView state={state} onSold={load} />)}
+      {tab === 'vender' && !state.session && <OpenCash onOpened={load} />}
+      {tab === 'vender' && state.session?.stale && <CashPanel session={state.session} onChange={load} />}
+      {/* Fica montada nas outras partes do Balcão: olhar o caixa no meio da venda não apaga os itens. */}
+      {selling && state.session && !state.session.stale && (
+        <div className={tab === 'vender' ? '' : 'hidden'}>
+          <SellView key={state.session.id} state={state} onSold={load} />
+        </div>
+      )}
       {tab === 'telefone' && <PhoneOrders nfceAvailable={state.nfce.available} onChange={load} />}
       {tab === 'caixa' && <CashPanel session={state.session} onChange={load} />}
       {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} onChange={load} />}

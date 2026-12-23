@@ -28,9 +28,7 @@ export default function PainelMotoboyPage() {
   }
   return (
     <div className="space-y-4">
-      <PageHeader title="Saída dos motoboys" note="Só pedidos de entrega. A retirada no balcão fica na tela de pedidos.">
-        <Link href="/app/entregas?aba=motoboys" className="btn-ghost">Motoboys, mapa e gorjetas</Link>
-      </PageHeader>
+      <PageHeader title="Saída dos motoboys" note="Só pedidos de entrega. A retirada no balcão fica na tela de pedidos." />
       <ErrorBox message={error} />
       {couriers ? <MotoboyPanel couriers={couriers} canManage={canManage} /> : !error && <Spinner />}
     </div>

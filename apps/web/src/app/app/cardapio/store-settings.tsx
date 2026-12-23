@@ -139,6 +139,16 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
             <label className="label">WhatsApp da loja</label>
             <input className="input" disabled={!canEdit} value={form.whatsapp ?? ''} onChange={(e) => set('whatsapp', e.target.value)} placeholder="11987654321" />
           </div>
+          <div className="grid grid-cols-2 items-end gap-3">
+            <div>
+              <label className="label">Pedido mínimo (R$)</label>
+              <input className="input" inputMode="decimal" disabled={!canEdit} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Tempo estimado (min)</label>
+              <input className="input" type="number" min={5} max={240} disabled={!canEdit} value={form.estimatedMinutes} onChange={(e) => set('estimatedMinutes', Number(e.target.value))} />
+            </div>
+          </div>
           <div>
             <label className="label">Logo</label>
             <ImageField value={form.logoUrl ?? ''} disabled={!canEdit} onChange={(v) => set('logoUrl', v)} max={800} hint="Quadrado, de preferência com fundo." />
@@ -146,14 +156,6 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
           <div>
             <label className="label">Foto de capa</label>
             <ImageField value={form.coverUrl ?? ''} disabled={!canEdit} onChange={(v) => set('coverUrl', v)} aspect="aspect-[3/1]" max={2000} hint="Horizontal, cerca de 1200 × 400." />
-          </div>
-          <div>
-            <label className="label">Pedido mínimo (R$)</label>
-            <input className="input" inputMode="decimal" disabled={!canEdit} value={form.minOrder} onChange={(e) => set('minOrder', e.target.value)} />
-          </div>
-          <div>
-            <label className="label">Tempo estimado (minutos)</label>
-            <input className="input" type="number" min={5} max={240} disabled={!canEdit} value={form.estimatedMinutes} onChange={(e) => set('estimatedMinutes', Number(e.target.value))} />
           </div>
         </div>
         <div className="flex flex-wrap gap-3 text-sm">

@@ -386,7 +386,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
                         <span className="font-bold">{formatBRL(p.priceCents)}</span>
                         {p.comboSeparateCents != null && <span className="text-xs text-zinc-400 line-through">{formatBRL(p.comboSeparateCents)}</span>}
                         {p.comboSeparateCents != null && (
-                          <span className="rounded-md bg-[var(--brand)] px-1.5 py-0.5 text-xs font-bold text-white">−{discountPct(p.comboSeparateCents, p.priceCents)}%</span>
+                          <span className="rounded-md bg-[var(--brand-solid)] px-1.5 py-0.5 text-xs font-bold text-white">−{discountPct(p.comboSeparateCents, p.priceCents)}%</span>
                         )}
                       </p>
                     </div>
@@ -600,7 +600,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
       {count > 0 && !checkout && !paused && (
         <div className={`fixed inset-x-0 bottom-16 z-20 px-3 lg:bottom-4 ${tab === 'inicio' ? 'lg:hidden' : ''}`}>
           <button
-            className="mx-auto flex w-full max-w-2xl items-center justify-between rounded-lg bg-[var(--brand)] px-4 py-3.5 font-semibold text-white"
+            className="mx-auto flex w-full max-w-2xl items-center justify-between rounded-lg bg-[var(--brand-solid)] px-4 py-3.5 font-semibold text-white"
             onClick={() => setCheckout(true)}
           >
             <span className="flex items-center gap-2">
@@ -712,7 +712,7 @@ function Price({ product, className = '' }: { product: PublicProduct; className?
 /** Desconto especial automático deste produto (o carrinho já desconta). */
 function OfferTag({ offer }: { offer: PublicOffer | undefined }) {
   if (!offer) return null;
-  return <span className="rounded-md bg-[var(--brand)] px-1.5 py-0.5 text-xs font-bold text-white">{offer.label.replace(/ em .*/, '')} no carrinho</span>;
+  return <span className="rounded-md bg-[var(--brand-solid)] px-1.5 py-0.5 text-xs font-bold text-white">{offer.label.replace(/ em .*/, '')} no carrinho</span>;
 }
 
 /** Combo: preço dos itens separados, riscado, e quanto o cliente economiza. */
@@ -1992,7 +1992,7 @@ function Upsell({ data, cart, onAdd }: { data: PublicStore; cart: CartItem[]; on
               <Price product={p} className="text-xs" />
             </div>
             <button
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--brand)] text-lg font-semibold text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-solid)] text-lg font-semibold text-white"
               aria-label={`Adicionar ${p.name}`}
               onClick={() =>
                 onAdd({ key: newKey(), productId: p.id, name: p.name, quantity: 1, unitPriceCents: p.priceCents, optionIds: [], optionNames: [], notes: '' })

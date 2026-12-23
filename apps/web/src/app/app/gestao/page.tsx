@@ -1,6 +1,7 @@
 'use client';
 
-import { PageHeader, SectionNav } from '@/components/shell';
+import { PageHeader } from '@/components/shell';
+import { useAba } from '@/lib/use-aba';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL } from '@delivery360/shared';
@@ -20,41 +21,22 @@ import { Settings } from './settings';
 import { monthEnd, monthLabel, monthStart } from './shared';
 
 type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'promocoes' | 'gerente' | 'pessoas' | 'contas' | 'impostos';
-const GROUPS: { title: string; items: { id: Tab; label: string }[] }[] = [
-  {
-    title: 'Resultado',
-    items: [
-      { id: 'resumo', label: 'Resumo' },
-      { id: 'indicadores', label: 'Indicadores' },
-      { id: 'dre', label: 'DRE (resultado)' },
-      { id: 'gerente', label: 'Gerente de lucro' },
-    ],
-  },
-  {
-    title: 'Contas',
-    items: [
-      { id: 'pagar', label: 'Contas a pagar' },
-      { id: 'receber', label: 'Contas a receber' },
-    ],
-  },
-  {
-    title: 'Vendas e preços',
-    items: [
-      { id: 'canais', label: 'Canais de venda' },
-      { id: 'margem', label: 'Margem dos produtos' },
-      { id: 'promocoes', label: 'Promoções e prejuízo' },
-    ],
-  },
-  { title: 'Equipe', items: [{ id: 'pessoas', label: 'Pessoas e folha' }] },
-  {
-    title: 'Configurar',
-    items: [
-      { id: 'contas', label: 'Plano de contas' },
-      { id: 'impostos', label: 'Impostos e taxas' },
-    ],
-  },
-];
-const TABS = GROUPS.flatMap((g) => g.items);
+/** Título de cada parte. O menu (../menu.ts) é quem mostra e leva até elas. */
+const TITLES: Record<Tab, string> = {
+  resumo: 'Resumo financeiro',
+  indicadores: 'Indicadores',
+  dre: 'Resultado (DRE)',
+  gerente: 'Gerente de lucro',
+  pagar: 'Contas a pagar',
+  receber: 'Contas a receber',
+  canais: 'Lucro por canal',
+  margem: 'Margem dos produtos',
+  promocoes: 'Promoções e prejuízo',
+  pessoas: 'Pessoas e folha',
+  contas: 'Plano de contas',
+  impostos: 'Impostos e taxas',
+};
+const TABS = Object.keys(TITLES) as Tab[];
 
 interface Bucket {
   count: number;
@@ -69,16 +51,7 @@ interface Summary {
 
 export default function GestaoPage() {
   const tenant = useCurrentTenant();
-  const [tab, setTab] = useState<Tab>('resumo');
-
-  useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('aba') as Tab | null;
-    if (t && TABS.some((x) => x.id === t)) setTab(t);
-  }, []);
-  const go = (t: Tab) => {
-    setTab(t);
-    window.history.replaceState(null, '', `?aba=${t}`);
-  };
+  const [tab, go] = useAba(TABS, 'resumo');
 
   if (!tenant.activeModules.includes('gestao')) {
     return (
@@ -92,8 +65,8 @@ export default function GestaoPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Gestão" />
-      <SectionNav groups={GROUPS} value={tab} onChange={go} label="Seções da gestão">
+      <PageHeader title={TITLES[tab]} />
+      <div key={tab} className="enter min-w-0">
       {tab === 'resumo' && <Resumo go={go} />}
       {tab === 'indicadores' && <Indicadores />}
       {tab === 'pagar' && <Entries type="PAYABLE" />}
@@ -106,7 +79,7 @@ export default function GestaoPage() {
       {tab === 'pessoas' && <Pessoas />}
       {tab === 'contas' && <Accounts />}
       {tab === 'impostos' && <Settings />}
-      </SectionNav>
+      </div>
     </div>
   );
 }

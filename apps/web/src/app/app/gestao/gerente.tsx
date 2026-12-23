@@ -1,14 +1,13 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { PROFIT_AI_DAILY_LIMIT, PROFIT_MENU } from '@delivery360/shared';
+import { PROFIT_AI_DAILY_LIMIT, PROFIT_DAY, PROFIT_MENU } from '@delivery360/shared';
 import { CloseX, ErrorBox, Spinner } from '@/components/ui';
 import { api, apiBlobUrl } from '@/lib/api';
 
 interface Config {
   phones: string[];
   menuEnabled: boolean;
-  menuHour: number;
   whatsappConnected: boolean;
   usage: { questions: number; aiQuestions: number; costMicros: number; aiLeftToday: number; aiEnabled: boolean };
 }
@@ -18,12 +17,12 @@ interface Reply {
   aiLeft: number;
 }
 
-/** Mesmas perguntas (e a mesma ordem) do menu que chega no WhatsApp. */
+/** Mesmas perguntas (e a mesma ordem) das opções no WhatsApp. */
 export const QUICK = PROFIT_MENU.map((o) => o.question);
 
 const INCOMING: Record<string, string> = {
   ON: 'Pronto: o WhatsApp da loja já responde esses números.',
-  NO_WHATSAPP: 'Salvo. Conecte o WhatsApp da loja (Cardápio > WhatsApp) e salve de novo para ligar as respostas.',
+  NO_WHATSAPP: 'Salvo. Conecte o WhatsApp da loja (Loja online > Dados da loja) e salve de novo para ligar as respostas.',
   NOT_CONFIGURED: 'Salvo. Falta a Restora360 ligar o recebimento de mensagens no servidor; avise o suporte.',
   FAILED: 'Salvo, mas o servidor de WhatsApp não respondeu agora. Tente salvar de novo em instantes.',
   OFF: 'Salvo. Nenhum celular autorizado: o gerente responde só aqui no painel.',
@@ -63,9 +62,8 @@ export function Gerente() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [menuEnabled, setMenuEnabled] = useState(true);
-  const [menuHour, setMenuHour] = useState(9);
-  const [busy, setBusy] = useState<'previa' | 'enviar' | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ title: string; images: string[] } | null>(null);
 
   const load = useCallback(() => {
     api<Config>('/gestao/gerente', { tenant: true })
@@ -73,7 +71,6 @@ export function Gerente() {
         setCfg(c);
         setPhones(c.phones.map((p) => p.replace(/^55/, '')).join('\n'));
         setMenuEnabled(c.menuEnabled);
-        setMenuHour(c.menuHour);
       })
       .catch((e: Error) => setError(e.message));
   }, []);
@@ -101,9 +98,9 @@ export function Gerente() {
     setError(null);
     try {
       const list = phones.split(/[\n,;]/).map((p) => p.trim()).filter(Boolean);
-      const r = await api<{ phones: string[]; incoming: string }>('/gestao/gerente', { method: 'PUT', tenant: true, body: { phones: list, menuEnabled, menuHour } });
+      const r = await api<{ phones: string[]; incoming: string }>('/gestao/gerente', { method: 'PUT', tenant: true, body: { phones: list, menuEnabled } });
       setSaved(INCOMING[r.incoming] ?? 'Salvo.');
-      setCfg((c) => (c ? { ...c, phones: r.phones, menuEnabled, menuHour } : c));
+      setCfg((c) => (c ? { ...c, phones: r.phones, menuEnabled } : c));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -111,11 +108,13 @@ export function Gerente() {
     }
   };
 
-  const openPreview = async () => {
-    setBusy('previa');
+  const openPreview = async (n: number) => {
+    setBusy(`ver-${n}`);
     setError(null);
     try {
-      setPreview(await apiBlobUrl('/gestao/gerente/imagem.jpg'));
+      const { time, title, items } = PROFIT_DAY[n];
+      const images = await Promise.all(items.map((item) => apiBlobUrl(`/gestao/gerente/imagem.jpg?opcao=${item}`)));
+      setPreview({ title: `${time} · ${title}`, images });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -123,18 +122,18 @@ export function Gerente() {
     }
   };
   const closePreview = () => {
-    if (preview) URL.revokeObjectURL(preview);
+    preview?.images.forEach((url) => URL.revokeObjectURL(url));
     setPreview(null);
   };
 
-  const sendNow = async () => {
-    setBusy('enviar');
+  const sendNow = async (n: number) => {
+    setBusy(`enviar-${n}`);
     setSaved(null);
     setError(null);
     try {
-      const r = await api<{ sent: number; failed: number }>('/gestao/gerente/menu/enviar', { method: 'POST', tenant: true });
-      if (r.failed) setError(`O menu saiu para ${r.sent} celular(es) e falhou em ${r.failed}. Confira o número e o WhatsApp da loja.`);
-      else setSaved(`Menu enviado para ${r.sent} celular(es). Responda com um número para testar.`);
+      const r = await api<{ sent: number; failed: number }>('/gestao/gerente/menu/enviar', { method: 'POST', tenant: true, body: { envio: n } });
+      if (r.failed) setError(`Saiu para ${r.sent} celular(es) e falhou em ${r.failed}. Confira o número e o WhatsApp da loja.`);
+      else setSaved(`Resumos das ${PROFIT_DAY[n].time} enviados agora para ${r.sent} celular(es).`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -182,7 +181,7 @@ export function Gerente() {
         <div className="space-y-3">
           {chat.map((c, i) => (
             <div key={i} className="space-y-2">
-              <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--noite)] px-3 py-2 text-sm text-white">{c.q}</div>
+              <div className="on-dark ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--noite)] px-3 py-2 text-sm text-white">{c.q}</div>
               <div className="w-fit max-w-[90%] rounded-2xl rounded-bl-sm bg-emerald-50 px-3 py-2 ring-1 ring-emerald-100">
                 <ZapText text={c.r.answer} />
                 <p className="mt-1 text-xs text-zinc-400">{c.r.usedAi ? 'Resposta escrita pela IA com os números do sistema' : 'Resposta pronta do sistema'}</p>
@@ -207,35 +206,34 @@ export function Gerente() {
               <label className="flex items-start gap-2 text-sm font-medium">
                 <input type="checkbox" className="mt-1" checked={menuEnabled} onChange={(e) => setMenuEnabled(e.target.checked)} />
                 <span>
-                  Mandar o menu todo dia para esses celulares
-                  <span className="block font-normal text-zinc-600">Chega em imagem, com a sua logo. Responda com o número (ou vários: 1, 3 e 5) e receba cada resumo em imagem.</span>
+                  Mandar os resumos do dia para esses celulares
+                  <span className="block font-normal text-zinc-600">Cinco envios em imagem, com a sua logo, das 7h às 17h. Nada na hora do almoço.</span>
                 </span>
               </label>
-              {menuEnabled && (
-                <div className="flex items-center gap-2 text-sm">
-                  <label htmlFor="gerente-hora">Horário</label>
-                  <select id="gerente-hora" className="input w-auto" value={menuHour} onChange={(e) => setMenuHour(Number(e.target.value))}>
-                    {Array.from({ length: 15 }, (_, i) => i + 6).map((h) => (
-                      <option key={h} value={h}>
-                        {String(h).padStart(2, '0')}:00
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
             </div>
             <button className="btn-primary w-full" onClick={savePhones} disabled={saving}>
               {saving ? 'Salvando…' : 'Salvar'}
             </button>
-            <div className="grid grid-cols-2 gap-2">
-              <button className="btn-ghost" onClick={openPreview} disabled={!!busy}>
-                {busy === 'previa' ? 'Montando…' : 'Ver o menu'}
-              </button>
-              <button className="btn-ghost" onClick={sendNow} disabled={!!busy || !cfg.whatsappConnected || !cfg.phones.length}>
-                {busy === 'enviar' ? 'Enviando…' : 'Enviar agora'}
-              </button>
-            </div>
             {saved && <p className="text-sm text-emerald-700">{saved}</p>}
+          </div>
+          <div className="card space-y-3" data-testid="gerente-envios">
+            <h3 className="font-semibold">Envios do dia</h3>
+            {PROFIT_DAY.map((b, n) => (
+              <div key={b.time} className="space-y-1 border-t border-zinc-200 pt-3 text-sm">
+                <p className="font-medium">
+                  {b.time} · {b.title}
+                </p>
+                <p className="text-zinc-600">{b.items.map((i) => PROFIT_MENU[i - 1].label).join(', ')}</p>
+                <div className="flex gap-2">
+                  <button className="btn-ghost" onClick={() => openPreview(n)} disabled={!!busy}>
+                    {busy === `ver-${n}` ? 'Montando…' : 'Ver'}
+                  </button>
+                  <button className="btn-ghost" onClick={() => sendNow(n)} disabled={!!busy || !cfg.whatsappConnected || !cfg.phones.length}>
+                    {busy === `enviar-${n}` ? 'Enviando…' : 'Enviar agora'}
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
           <div className="card space-y-1 text-sm text-zinc-600">
             <h3 className="font-semibold text-zinc-900">Uso este mês</h3>
@@ -254,11 +252,11 @@ export function Gerente() {
         <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
           <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 sm:rounded-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-semibold">Como o menu chega no WhatsApp</h3>
+              <h3 className="font-semibold">{preview.title}</h3>
               <CloseX onClick={closePreview} />
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={preview} alt="Menu do gerente de lucro com as opções numeradas" className="w-full rounded-lg" />
+            {preview.images.map((url, i) => <img key={url} src={url} alt={`Resumo ${i + 1} deste envio`} className="mb-3 w-full rounded-lg" />)}
           </div>
         </div>
       )}

@@ -217,7 +217,7 @@ export class MarketingService implements OnModuleInit, OnModuleDestroy {
     const c = await this.draft(tenantId, id);
     if (c.status !== 'DRAFT') throw new BadRequestException('Esta campanha já foi enviada.');
     const account = await this.prisma.whatsappAccount.findUnique({ where: { tenantId } });
-    if (account?.status !== 'CONNECTED') throw new BadRequestException('Conecte o WhatsApp da loja primeiro (Cardápio > Loja online).');
+    if (account?.status !== 'CONNECTED') throw new BadRequestException('Conecte o WhatsApp da loja primeiro (Loja online > Dados da loja).');
     await this.checkCoupon(tenantId, c.couponCode);
     const people = await this.audienceOf(tenantId, c.audience as Audience, c.days);
     if (!people.length) throw new BadRequestException('Nenhum cliente neste público. Escolha outro público.');

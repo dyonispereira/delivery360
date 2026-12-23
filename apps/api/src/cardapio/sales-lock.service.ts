@@ -55,7 +55,7 @@ export class SalesLockService {
   async assertStoreOpen(tenantId: string, audience: LockAudience, db: Db = this.prisma) {
     if (!(await this.storeIsClosed(tenantId, db))) return;
     if (audience === 'CUSTOMER') throw new BadRequestException('A loja está fechada no momento.');
-    throw new ConflictException('A loja está fechada. Abra em Cardápio e loja > Loja, ou ajuste o horário, para receber pedidos.');
+    throw new ConflictException('A loja está fechada. Abra em Loja online > Dados da loja, ou ajuste o horário, para receber pedidos.');
   }
 
   /** Recusa se o caixa aberto é de outro dia. Sem caixa aberto, passa (quem precisa de caixa confere à parte). */
@@ -67,7 +67,7 @@ export class SalesLockService {
     const tz = storeTimezone(store);
     if (!session || !isStaleCash(session.openedAt, tz)) return;
     const day = localDay(session.openedAt, tz).split('-').reverse().join('/');
-    throw new ConflictException(`O caixa aberto é de ${day}. Feche esse caixa (PDV > Caixa) e abra o de hoje para continuar.`);
+    throw new ConflictException(`O caixa aberto é de ${day}. Feche esse caixa (Balcão > Caixa) e abra o de hoje para continuar.`);
   }
 
   /** Loja sem o PDV contratado não tem caixa para abrir: a trava do caixa fechado não vale para ela. */
@@ -93,7 +93,7 @@ export class SalesLockService {
     if (state === 'OPEN') return;
     if (audience === 'CUSTOMER') throw new ConflictException('Esta loja não está recebendo pedidos no momento. Chame a equipe.');
     if (state === 'STALE') await this.assertCashOfToday(db, tenantId);
-    throw new ConflictException('O caixa está fechado. Abra o caixa (PDV > Caixa) para lançar pedidos.');
+    throw new ConflictException('O caixa está fechado. Abra o caixa (Balcão > Caixa) para lançar pedidos.');
   }
 
   /**
