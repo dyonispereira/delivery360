@@ -77,6 +77,119 @@
   63% { opacity: 0.5; }
   80% { opacity: 0.24; }
 }
+/* O motoboy a pé e o cliente: um quadro por vez de uma folha de quadros. */
+.rider,
+.customer,
+.shade {
+  position: absolute;
+  opacity: 0;
+}
+.rider {
+  left: 0;
+  top: 0;
+  width: calc(128 / 1440 * 100%);
+  height: calc(184 / 900 * 100%);
+  will-change: transform;
+}
+.customer {
+  width: calc(84 / 1440 * 100%);
+  height: calc(122 / 900 * 100%);
+}
+.shade {
+  left: 0;
+  top: 0;
+  width: calc(60 / 1440 * 100%);
+  height: calc(14 / 900 * 100%);
+  background: radial-gradient(closest-side, rgb(10 0 20 / 0.75), transparent);
+}
+/* A tela da gestão. */
+.tv {
+  position: absolute;
+  left: calc(195 / 1440 * 100%);
+  top: calc(335 / 900 * 100%);
+  width: calc(170 / 1440 * 100%);
+  height: calc(110 / 900 * 100%);
+  mask-size: 100% 100%;
+  opacity: 0;
+}
+.scene[data-pronto='true'] .tv { animation: ligar 0.38s 1.13s linear both; }
+.tv svg {
+  position: absolute;
+  left: calc(12.2 / 170 * 100%);
+  top: calc(10.5 / 110 * 100%);
+  width: calc(144 / 170 * 100%);
+  height: calc(85.5 / 110 * 100%);
+}
+.bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--a));
+}
+.scene[data-pronto='true'] .bar { animation: crescer 1s calc(1.3s + var(--i) * 0.09s) cubic-bezier(0.2, 0.9, 0.3, 1) backwards, barras 7s calc(3s + var(--i) * 0.12s) ease-in-out infinite; }
+@keyframes crescer { from { transform: scaleY(0); } }
+@keyframes barras {
+  0%, 18%, 100% { transform: scaleY(var(--a)); }
+  35%, 52% { transform: scaleY(var(--b)); }
+  68%, 86% { transform: scaleY(var(--c)); }
+}
+.trend {
+  fill: none;
+  stroke: #4a2415;
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 1;
+  animation: tracar 7s ease-in-out infinite;
+}
+@keyframes tracar {
+  0% { stroke-dashoffset: 1; }
+  40%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  96%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.donut {
+  transform-origin: 1060px 430px;
+  animation: girar 9s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+.donut circle {
+  fill: none;
+  stroke-width: 58;
+}
+@keyframes girar { to { transform: rotate(360deg); } }
+.meter {
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  animation: medir 4.6s ease-in-out infinite;
+}
+@keyframes medir {
+  0%, 100% { transform: scaleX(0.55); }
+  50% { transform: scaleX(1); }
+}
+.kpi {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bater 2.1s ease-in-out infinite;
+}
+@keyframes bater { 50% { transform: scale(1.18); } }
+/* O 360 da placa falha como neon. No máximo três piscadas por segundo, para não fazer mal a quem é sensível. */
+.neon360 {
+  position: absolute;
+  max-width: none;
+  left: calc(478.75 / 1440 * 100%);
+  top: calc(160.0 / 900 * 100%);
+  width: calc(128.75 / 1440 * 100%);
+  height: calc(103.75 / 900 * 100%);
+  opacity: 0;
+}
+.scene[data-pronto='true'] .neon360 { animation: neon 4.4s 1.5s linear infinite; }
+@keyframes neon {
+  0%, 38% { opacity: 1; }
+  40%, 44% { opacity: 0.1; }
+  46%, 52% { opacity: 1; }
+  54%, 60% { opacity: 0.15; }
+  62%, 86% { opacity: 1; }
+  88%, 94% { opacity: 0.1; }
+  96%, 100% { opacity: 1; }
+}
 /* Um brilho correndo pelo contorno de neon da placa. */
 .sign {
   position: absolute;
@@ -176,7 +289,7 @@
 .mirror {
   position: absolute;
   inset: 0;
-  background-size: 600% 100%;
+  background-size: 700% 100%;
   background-position: var(--quadro) 0;
 }
 .body {
@@ -254,7 +367,10 @@
 .scene[data-parada='true'] .sign { animation: none; opacity: 0; }
 .scene[data-parada='true'] .sign path,
 .scene[data-parada='true'] .sun,
-.scene[data-parada='true'] .palm { animation: none; }
+.scene[data-parada='true'] .palm,
+.scene[data-parada='true'] :is(.bar, .trend, .donut, .meter, .kpi) { animation: none; }
+.scene[data-parada='true'] .trend { stroke-dashoffset: 0; }
+.scene[data-parada='true'][data-pronto='true'] :is(.tv, .neon360) { animation: none; opacity: 1; }
 .scene[data-parada='true'] .sun { opacity: 0.4; }
 .scene[data-parada='true'][data-modo='aceso'] .stage { transform: none; }
 .pause {
