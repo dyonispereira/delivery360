@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, Post, Put, Query, Res } from '@nestjs/common';
-import { PROFIT_MENU } from '@delivery360/shared';
+import { PROFIT_DAY, PROFIT_MENU } from '@delivery360/shared';
 import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Response } from 'express';
 import { CurrentTenant, RequireModule, TenantRoles } from '../access/access.decorators';
@@ -16,10 +16,13 @@ export class ProfitQuestionDto {
 
 export class ProfitPhonesDto {
   @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) @MaxLength(20, { each: true }) phones: string[];
-  /** Menu diário em imagem para esses celulares. */
+  /** Resumos em imagem ao longo do dia para esses celulares. */
   @IsOptional() @IsBoolean() menuEnabled?: boolean;
-  /** Hora do envio, no relógio da loja. */
-  @IsOptional() @IsInt() @Min(6) @Max(20) menuHour?: number;
+}
+
+export class ProfitSendDto {
+  /** Posição do envio em PROFIT_DAY. */
+  @IsInt() @Min(0) @Max(PROFIT_DAY.length - 1) envio: number;
 }
 
 /** Gerente de lucro: perguntas do dono (painel e WhatsApp) e os celulares autorizados. */
@@ -36,9 +39,9 @@ export class ProfitAssistantController {
 
   @Get()
   async config(@CurrentTenant() t: TenantContext) {
-    const store = await this.prisma.store.findUnique({ where: { tenantId: t.tenantId }, select: { profitAssistantPhones: true, profitMenuEnabled: true, profitMenuHour: true } });
+    const store = await this.prisma.store.findUnique({ where: { tenantId: t.tenantId }, select: { profitAssistantPhones: true, profitMenuEnabled: true } });
     const wa = await this.prisma.whatsappAccount.findUnique({ where: { tenantId: t.tenantId }, select: { status: true } });
-    return { phones: store?.profitAssistantPhones ?? [], menuEnabled: store?.profitMenuEnabled ?? true, menuHour: store?.profitMenuHour ?? 9, whatsappConnected: wa?.status === 'CONNECTED', usage: await this.assistant.usage(t.tenantId) };
+    return { phones: store?.profitAssistantPhones ?? [], menuEnabled: store?.profitMenuEnabled ?? true, whatsappConnected: wa?.status === 'CONNECTED', usage: await this.assistant.usage(t.tenantId) };
   }
 
   @Put()
@@ -49,7 +52,7 @@ export class ProfitAssistantController {
       if (!n) throw new BadRequestException(`Celular inválido: ${raw}. Use DDD + número.`);
       if (!phones.includes(n)) phones.push(n);
     }
-    const done = await this.prisma.store.updateMany({ where: { tenantId: t.tenantId }, data: { profitAssistantPhones: phones, profitMenuEnabled: dto.menuEnabled, profitMenuHour: dto.menuHour } });
+    const done = await this.prisma.store.updateMany({ where: { tenantId: t.tenantId }, data: { profitAssistantPhones: phones, profitMenuEnabled: dto.menuEnabled } });
     if (!done.count) throw new BadRequestException('Cadastre a loja no Cardápio antes de ligar o gerente de lucro.');
     // Liga o recebimento de mensagens no WhatsApp da loja (sem travar o salvar).
     const incoming = phones.length ? await this.whatsapp.enableIncoming(t.tenantId) : 'OFF';
@@ -64,8 +67,7 @@ export class ProfitAssistantController {
     let jpg: Buffer;
     if (!n) jpg = await this.menu.menuImage(t.tenantId);
     else {
-      const { ready } = await this.assistant.respond(t.tenantId, PROFIT_MENU[n - 1].question, 'PAINEL');
-      jpg = await this.menu.answerImage(t.tenantId, ready!);
+      jpg = await this.menu.answerImage(t.tenantId, await this.assistant.ready(t.tenantId, PROFIT_MENU[n - 1].question));
     }
     res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' });
     res.end(jpg);
@@ -73,8 +75,8 @@ export class ProfitAssistantController {
 
   @Post('menu/enviar')
   @HttpCode(200)
-  sendMenu(@CurrentTenant() t: TenantContext) {
-    return this.menu.sendNow(t.tenantId);
+  sendNow(@CurrentTenant() t: TenantContext, @Body() dto: ProfitSendDto) {
+    return this.menu.sendNow(t.tenantId, dto.envio);
   }
 
   @Post('perguntar')
