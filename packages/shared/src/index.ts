@@ -42,6 +42,7 @@ export * from './seller-performance';
 export * from './ifood-savings';
 export * from './price-alert';
 export * from './profit-assistant';
+export * from './profit-sections';
 export * from './profit-diagnosis';
 export * from './order-bot';
 export * from './order-bot-cart';

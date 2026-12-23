@@ -103,6 +103,71 @@ describe('Gerente de lucro (e2e)', () => {
     service.ai = null;
   });
 
+  it('responde estoque, dias, contas, clientes e o resto com os dados da loja, sem IA', async () => {
+    const prisma = app.get(PrismaService);
+    const text = async (q: string) => {
+      const r = (await ask(q).expect(200)).body;
+      expect([q, r.usedAi]).toEqual([q, false]);
+      return (r.answer as string).replace(/\u00a0/g, ' ');
+    };
+    // Loja vazia: diz que não há registro, sem erro.
+    expect(await text('estoque')).toContain('Nenhum item cadastrado');
+    expect(await text('análise geral')).toContain('Insumos e compras no Estoque');
+
+    const customer = await prisma.customer.create({ data: { tenantId, name: 'Bia Teste', phone: '65999990001' } });
+    const at = new Date(Date.now() - 3 * 86_400_000);
+    const order = (number: number, data: object) =>
+      prisma.order.create({
+        data: {
+          tenantId, number, trackingCode: `gerente${number}`, customerId: customer.id, customerName: 'Bia Teste', customerPhone: customer.phone, type: 'DELIVERY', status: 'COMPLETED',
+          subtotalCents: 6000, deliveryFeeCents: 500, totalCents: 6500, paymentMethod: 'PIX', createdAt: at, deliveredAt: new Date(at.getTime() + 40 * 60_000),
+          ratingStore: 5, ratingDelivery: 4, ratedAt: at,
+          items: { create: [{ name: 'Lasanha', quantity: 2, unitPriceCents: 3000, totalCents: 6000, unitCostCents: 0 }] },
+          ...data,
+        },
+      });
+    await order(9001, {});
+    await order(9002, { status: 'CANCELLED', cancelCause: 'CUSTOMER', ratedAt: null });
+    await prisma.stockItem.create({ data: { tenantId, name: 'Queijo', unit: 'KG', qtyMilli: 2000, avgCostCents: 4000, minQtyMilli: 5000 } });
+    await prisma.stockItem.create({ data: { tenantId, name: 'Molho', unit: 'L', qtyMilli: 0, avgCostCents: 1000 } });
+    await owner().get('/gestao/accounts').expect(200);
+    const rent = await prisma.account.findFirstOrThrow({ where: { tenantId, group: 5 } });
+    await prisma.financialEntry.create({ data: { tenantId, type: 'PAYABLE', accountId: rent.id, description: 'Aluguel', amountCents: 150000, competenceDate: at, dueDate: at } });
+
+    const estoque = await text('pq nao traz o estoque');
+    expect(estoque).toContain('Valor parado: *R$ 80,00* em 2 item(ns)');
+    expect(estoque).toMatch(/Sem estoque \(1\): \*Molho/);
+    expect(estoque).toMatch(/Acabando \(1\): Queijo/);
+    expect(await text('vendas por dia dos últimos 7 dias')).toContain('*R$ 60,00* em 1 pedido(s)');
+    expect(await text('qual dia menos movimento')).toContain('Movimento por dia da semana');
+    expect(await text('horário de pico')).toContain('com 1 pedido(s)');
+    expect(await text('formas de pagamento dos últimos 7 dias')).toContain('PIX: *R$ 65,00*');
+    expect(await text('origem dos pedidos dos últimos 7 dias')).toContain('Cardápio Digital');
+    expect(await text('clientes dos últimos 7 dias')).toContain('Compraram: *1* (1 novo(s), 0 que voltaram)');
+    expect(await text('entregas dos últimos 7 dias')).toContain('*40 min*');
+    expect(await text('contas a pagar')).toContain('vencidas R$ 1.500,00');
+    expect(await text('despesas dos últimos 7 dias')).toContain('Prejuízo');
+    expect(await text('cancelados dos últimos 7 dias')).toContain('Motivo do cliente: 1');
+    expect(await text('avaliações dos últimos 7 dias')).toContain('Entrega: *4 de 5*');
+    expect(await text('sem ficha dos últimos 7 dias')).toContain('• Lasanha');
+    expect(await text('comparar últimos 7 dias')).toContain('contra os 7 dias anteriores');
+    expect(await text('descontos dos últimos 7 dias')).toContain('nenhum desconto');
+    expect(await text('perdas dos últimos 7 dias')).toContain('nenhuma perda');
+
+    // Pergunta livre: a IA recebe todos os assuntos, sem nome de cliente.
+    const service = app.get(ProfitAssistantService);
+    await prisma.profitAssistantQuestion.deleteMany({ where: { tenantId, usedAi: true, question: 'x' } });
+    let sent = '';
+    service.ai = async (_system: string, user: string) => {
+      sent = user;
+      return { text: 'ok', inputTokens: 1, outputTokens: 1 };
+    };
+    await ask('o que devo comprar olhando os últimos 7 dias?').expect(200);
+    service.ai = null;
+    for (const part of ['Estoque agora: 2 itens', 'Média por dia da semana', 'Contas em aberto agora', 'DRE do período', 'Clientes: 1 compraram']) expect(sent).toContain(part);
+    expect(sent).not.toContain('Bia');
+  });
+
   it('salva os celulares autorizados (com DDD) e recusa número inválido', async () => {
     await owner().get('/cardapio/store').expect(200);
     await owner().put('/gestao/gerente').send({ phones: ['123'] }).expect(400);

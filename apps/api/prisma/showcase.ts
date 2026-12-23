@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
+import { comboMinCost, unitCost, type CostItem } from '@delivery360/shared';
 import { seedShowcaseDeliveries } from './showcase-deliveries';
 import { seedPassword } from '../src/config/env';
 
@@ -62,6 +63,7 @@ export async function seedShowcase(prisma: PrismaClient) {
   const existing = await prisma.store.findUnique({ where: { slug: SHOWCASE_SLUG } });
   if (existing) {
     await addExtras(prisma, existing.tenantId);
+    await fillDemoCosts(prisma, existing.tenantId);
     await topUpOrders(prisma, existing.tenantId);
     await seedShowcaseDeliveries(prisma, existing.tenantId);
     return seedTraffic(prisma, existing.tenantId);
@@ -425,11 +427,38 @@ async function seedTraffic(prisma: PrismaClient, tenantId: string) {
 /** Id fixo do totem da Fornalha (link de teste estável). */
 export const FORNALHA_TOTEM_ID = '7a0e0000-0000-4000-8000-000000000001';
 
+/** Custo de 1 unidade pela ficha técnica de agora; no combo, a escolha mais barata de cada etapa. */
+async function demoCosts(prisma: PrismaClient, tenantId: string) {
+  const products = await prisma.product.findMany({
+    where: { tenantId },
+    select: { id: true, isCombo: true, costItems: true, optionGroups: { select: { minSelect: true, options: { select: { costCents: true, linkedProduct: { select: { costItems: true } } } } } } },
+  });
+  const sheet = (v: unknown) => (v as CostItem[] | null) ?? [];
+  return new Map(
+    products.map((p) => [
+      p.id,
+      unitCost(sheet(p.costItems)) +
+        (p.isCombo ? comboMinCost(p.optionGroups.map((g) => ({ minSelect: g.minSelect, options: g.options.map((o) => ({ costCents: o.costCents, linkedCostItems: sheet(o.linkedProduct?.costItems) })) }))) : 0),
+    ]),
+  );
+}
+
+/**
+ * Pedidos de demonstração antigos foram criados sem o custo da ficha (lucro inflado no Gerente de lucro e na Margem).
+ * Só na loja modelo: preenche o custo que está zerado. Pode rodar de novo sem mudar nada.
+ */
+export async function fillDemoCosts(prisma: PrismaClient, tenantId: string) {
+  for (const [productId, unitCostCents] of await demoCosts(prisma, tenantId)) {
+    if (unitCostCents > 0) await prisma.orderItem.updateMany({ where: { productId, unitCostCents: 0, order: { tenantId } }, data: { unitCostCents } });
+  }
+}
+
 async function topUpOrders(prisma: PrismaClient, tenantId: string) {
   const since = new Date(Date.now() - 20 * DAY);
   const recent = await prisma.order.count({ where: { tenantId, createdAt: { gte: since } } });
   if (recent >= 30) return;
   const products = await prisma.product.findMany({ where: { tenantId, active: true }, select: { id: true, name: true, priceCents: true, promoPriceCents: true, isCombo: true } });
+  const costs = await demoCosts(prisma, tenantId);
   const zones = await prisma.deliveryZone.findMany({ where: { tenantId } });
   if (!products.length || !zones.length) return;
   // Peso de cada produto: as ofertas e as clássicas saem mais.
@@ -451,7 +480,7 @@ async function topUpOrders(prisma: PrismaClient, tenantId: string) {
     const picks = Array.from({ length: 1 + Math.floor(rnd() * 2.2) }, () => bag[Math.floor(rnd() * bag.length)]);
     const items = picks.map((p) => {
       const unit = p.promoPriceCents ?? p.priceCents;
-      return { productId: p.id, name: p.name, unitPriceCents: unit, listUnitPriceCents: p.promoPriceCents ? p.priceCents : null, quantity: 1, totalCents: unit };
+      return { productId: p.id, name: p.name, unitPriceCents: unit, listUnitPriceCents: p.promoPriceCents ? p.priceCents : null, quantity: 1, totalCents: unit, unitCostCents: costs.get(p.id) ?? 0 };
     });
     const subtotal = items.reduce((s, it) => s + it.totalCents, 0);
     const promo = items.reduce((s, it) => s + (it.listUnitPriceCents ? it.listUnitPriceCents - it.unitPriceCents : 0), 0);

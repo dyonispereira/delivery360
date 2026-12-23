@@ -16,7 +16,7 @@ interface Reply {
   aiLeft: number;
 }
 
-export const QUICK = ['lucro de ontem', 'resumo da semana', 'canais do mês', 'produtos do mês', 'prejuízo'];
+export const QUICK = ['análise geral', 'lucro de ontem', 'resumo da semana', 'canais do mês', 'produtos do mês', 'prejuízo', 'vendas por dia do mês', 'dia com menos movimento', 'horário de pico', 'estoque', 'contas a pagar', 'lucro líquido do mês', 'clientes do mês', 'entregas do mês', 'sem ficha'];
 
 const INCOMING: Record<string, string> = {
   ON: 'Pronto: o WhatsApp da loja já responde esses números.',
@@ -110,7 +110,7 @@ export function Gerente() {
         <div>
           <h2 className="text-lg font-semibold">Gerente de lucro</h2>
           <p className="text-sm text-zinc-600">
-            Pergunte como está o lucro. As contas são feitas pelo sistema com as vendas, a ficha técnica e as taxas de cada canal.
+            Pergunte sobre lucro, vendas por dia, estoque, contas, clientes e entregas. As contas são feitas pelo sistema com os dados da loja. Comece pela análise geral: ela mostra também o que falta cadastrar.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
