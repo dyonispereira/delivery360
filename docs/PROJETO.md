@@ -488,6 +488,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #218 | Maquininha Mercado Pago Point no PDV: loja, caixa e modo PDV criados pelo painel, débito/crédito na tela da máquina, venda fecha sozinha, devolução ao cancelar (`docs/mercado-pago.md`) |
 | #219 | Maquininha Stone no PDV (Connect 2.0): conta por loja, débito e crédito na máquina, pagamento em partes, conferência do estorno; desligada por padrão, falta homologar com a Stone (`docs/stone.md`) |
 | #242 | Gerente de lucro com todos os dados: vendas por dia, movimento, horários, origem, pagamentos, estoque, perdas, clientes, entregas, contas, DRE, cancelados, descontos, avaliações e análise geral com o que falta cadastrar; custo das vendas de demonstração da Fornalha corrigido |
+| #243 | Menu diário do dono: o menu do Gerente de lucro sai todo dia em JPG no WhatsApp dos celulares autorizados (hora da loja, padrão 9h); ele responde com o número (ou vários) e recebe cada resumo em imagem, com a marca Restora360 e a logo do restaurante |
 
 ---
 
