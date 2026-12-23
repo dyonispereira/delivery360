@@ -87,25 +87,40 @@ describe('Salão: pedido pelo QR Code da mesa e chamar o garçom (e2e)', () => {
     expect((await owner().put('/cardapio/salao/qr').send({ enabled: true })).body.enabled).toBe(true);
   });
 
-  it('cliente pede pela mesa: vira rodada na conta e vai para a cozinha', async () => {
+  it('mesa ainda não aberta pelo garçom: o QR não manda pedido (quem fotografou o QR não pede de longe)', async () => {
+    expect((await http().get(`/public/mesa/${ids.qr1}`)).body).toMatchObject({ enabled: true, canOrder: false, tab: null });
+    const res = await http().post(`/public/mesa/${ids.qr1}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toContain('Peça ao garçom para abrir a mesa');
+    expect(await prisma.order.count({ where: { tenantId, waiterName: 'Cliente (QR)' } })).toBe(0);
+    expect(await prisma.tableTab.count({ where: { tenantId } })).toBe(0);
+  });
+
+  it('cliente pede pela mesa aberta: vira rodada na conta e vai para a cozinha', async () => {
+    // O garçom abre a mesa com a primeira rodada.
+    const mesa1Id = (await waiter().get('/cardapio/salao/tables')).body.tables.find((t: { name: string }) => t.name === 'Mesa 1').id;
+    const aberta = await waiter().post(`/cardapio/salao/tables/${mesa1Id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] });
+    expect(aberta.status).toBe(201);
+    expect((await http().get(`/public/mesa/${ids.qr1}`)).body.canOrder).toBe(true);
+
     const res = await http()
       .post(`/public/mesa/${ids.qr1}/orders`)
       .send({ items: [{ productId: ids.prato, quantity: 1, optionIds: [ids.arroz] }, { productId: ids.refri, quantity: 2 }], notes: 'sem cebola' });
     expect(res.status).toBe(201);
-    expect(res.body.table.tab).toMatchObject({ subtotalCents: 6400 });
-    expect(res.body.table.tab.items).toHaveLength(2);
+    expect(res.body.table.tab).toMatchObject({ subtotalCents: 7100 });
+    expect(res.body.table.tab.items).toHaveLength(3);
 
     const order = await prisma.order.findFirstOrThrow({ where: { tenantId, number: res.body.number } });
     expect(order).toMatchObject({ type: 'DINE_IN', status: 'PAID', tableName: 'Mesa 1', waiterName: 'Cliente (QR)', notes: 'sem cebola' });
     const board = (await owner().get('/cardapio/orders/board')).body;
     expect(board.some((o: { id: string }) => o.id === order.id)).toBe(true);
 
-    // O garçom vê a mesa ocupada, sem responsável, e o pedido seguinte cai na mesma conta.
+    // O pedido do QR e o seguinte do garçom caem na mesma conta.
     const tables = (await waiter().get('/cardapio/salao/tables')).body.tables;
     const mesa1 = tables.find((t: { name: string }) => t.name === 'Mesa 1');
-    expect(mesa1.tab).toMatchObject({ waiterId: null, subtotalCents: 6400, rounds: 1 });
+    expect(mesa1.tab).toMatchObject({ subtotalCents: 7100, rounds: 2 });
     const garcom = await waiter().post(`/cardapio/salao/tables/${mesa1.id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] });
-    expect(garcom.body.tab.subtotalCents).toBe(7100);
+    expect(garcom.body.tab.subtotalCents).toBe(7800);
   });
 
   it('rodada repetida pela tela (resposta perdida, toque duplo) não vai duas vezes para a cozinha', async () => {

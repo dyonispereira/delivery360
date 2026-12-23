@@ -146,6 +146,9 @@ describe('Pausa do cardápio digital (e2e)', () => {
 
     await owner().post('/cardapio/salao/tables/bulk').send({ count: 1 });
     const qr = (await owner().put('/cardapio/salao/qr').send({ enabled: true })).body.tables[0].token;
+    // Pedido pelo QR só com a mesa aberta pelo garçom.
+    const mesaId = (await owner().get('/cardapio/salao/tables')).body.tables[0].id;
+    expect((await owner().post(`/cardapio/salao/tables/${mesaId}/orders`).send({ items: [{ productId: ids.burger, quantity: 1 }] })).status).toBe(201);
     const mesa = await http().post(`/public/mesa/${qr}/orders`).send({ items: [{ productId: ids.burger, quantity: 1 }] });
     expect(mesa.status).toBe(201);
   });

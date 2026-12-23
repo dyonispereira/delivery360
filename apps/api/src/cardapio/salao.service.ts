@@ -16,6 +16,8 @@ const KITCHEN: OrderStatus[] = ['PAID', 'IN_PREPARATION'];
 /** "Ana Beatriz Souza" → "Ana Beatriz": cabe no cartão da mesa e no comprovante. */
 const shortName = (name?: string | null) => name?.trim().split(/\s+/).slice(0, 2).join(' ') || null;
 /** Código do QR da mesa: aleatório e difícil de adivinhar. */
+export const QR_NEEDS_OPEN_TAB = 'A mesa ainda não foi aberta. Peça ao garçom para abrir a mesa e depois faça o pedido pelo QR Code.';
+
 const newQrToken = () => randomBytes(12).toString('base64url');
 const brl = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
 
@@ -188,7 +190,7 @@ export class SalaoService {
     tenantId: string,
     table: { id: string; name: string },
     dto: TableOrderDto,
-    actor: { userId: string | null; waiterName: string | null; roundBy: string | null },
+    actor: { userId: string | null; waiterName: string | null; roundBy: string | null; fromQr?: boolean },
   ) {
     const { userId, waiterName } = actor;
     // Rodada mandada de novo (resposta perdida, toque duplo): devolve a mesma, sem mandar outra para a cozinha.
@@ -203,6 +205,9 @@ export class SalaoService {
       // A trava é a mesma do fechamento: se o caixa está fechando a conta agora, a rodada espera e cai numa conta nova.
       const [open] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM table_tabs WHERE open_key = ${table.id}::uuid FOR UPDATE`;
       let tab = open ? await tx.tableTab.findUniqueOrThrow({ where: { id: open.id } }) : null;
+      // Pelo QR Code só entra pedido em mesa já aberta pelo garçom: o QR fica colado na mesa e quem
+      // tirou foto dele não pode mandar pedido de longe para a cozinha.
+      if (!tab && actor.fromQr) throw new ConflictException(QR_NEEDS_OPEN_TAB);
       if (!tab) {
         tab = await tx.tableTab.create({
           data: { tenantId, tableId: table.id, tableName: table.name, openKey: table.id, people: dto.people ?? null, openedById: userId, waiterId: userId, waiterName },
@@ -362,6 +367,8 @@ export class SalaoService {
       storeName: store.displayName,
       tableName: t.name,
       enabled: store.tableQrEnabled,
+      /** O cliente só pede pelo QR com a mesa aberta pelo garçom. */
+      canOrder: store.tableQrEnabled && !!tab,
       pendingCalls: calls.map((c) => c.reason),
       tab: detail
         ? {
@@ -380,7 +387,7 @@ export class SalaoService {
     if (!dto.items.length) throw new BadRequestException('Escolha pelo menos um item.');
     const t = await this.tableByToken(token);
     if (!t.tenant.store!.tableQrEnabled) throw new BadRequestException('Esta loja não recebe pedido pelo QR Code. Chame o garçom.');
-    const r = await this.createRound(t.tenantId, t, dto, { userId: null, waiterName: null, roundBy: 'Cliente (QR)' });
+    const r = await this.createRound(t.tenantId, t, dto, { userId: null, waiterName: null, roundBy: 'Cliente (QR)', fromQr: true });
     return { number: r.number, table: await this.publicTable(token) };
   }
 

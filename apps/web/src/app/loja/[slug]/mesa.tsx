@@ -12,6 +12,8 @@ export interface MesaInfo {
   storeName: string;
   tableName: string;
   enabled: boolean;
+  /** Pedido pelo QR só com a mesa aberta pelo garçom. */
+  canOrder?: boolean;
   pendingCalls: ('WAITER' | 'BILL')[];
   tab: { items: { name: string; quantity: number; totalCents: number }[]; subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number } | null;
 }
@@ -35,7 +37,11 @@ export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: M
       <div className="flex flex-wrap items-center gap-2">
         <p className="mr-auto text-sm">
           <b className="num text-xl leading-none">{info.tableName}</b>
-          <span className="block text-xs text-[var(--noite-text)]">Peça aqui: vai direto para a cozinha e entra na conta da mesa.</span>
+          <span className="block text-xs text-[var(--noite-text)]">
+            {info.canOrder === false
+              ? 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
+              : 'Peça aqui: vai direto para a cozinha e entra na conta da mesa.'}
+          </span>
         </p>
         {info.tab && (
           <button className="min-h-10 text-sm font-medium text-white underline underline-offset-4" onClick={() => setOpen(!open)}>
