@@ -5,8 +5,9 @@ import { validSignature } from '../payments/mercadopago-connect';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { ClientIp } from '../core/client-ip';
 import { Public } from '../access/access.decorators';
-import { BannerTrackDto, CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TableCallDto, TableOrderDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
+import { BannerTrackDto, CreateOrderDto, DeliveryFeeDto, PayCardDto, QuoteOrderDto, RateOrderDto, TableCallDto, TableOrderDto, TableQrPixDto, TipDto, TotemOrderDto } from '../cardapio/cardapio.dto';
 import { SalaoService } from '../cardapio/salao.service';
+import { TableQrPixService } from '../cardapio/table-qr-pix.service';
 import { CampaignsService } from '../cardapio/campaigns.service';
 import { TotemService } from '../cardapio/totem.service';
 import { OrdersService } from '../cardapio/orders.service';
@@ -29,6 +30,7 @@ export class PublicController {
     private readonly point: PdvPointService,
     private readonly stone: PdvStoneService,
     private readonly salao: SalaoService,
+    private readonly tableQrPix: TableQrPixService,
     private readonly campaigns: CampaignsService,
     private readonly accounts: PaymentAccountsService,
   ) {}
@@ -54,6 +56,28 @@ export class PublicController {
   @Post('mesa/:token/orders')
   mesaOrder(@Param('token') token: string, @Body() dto: TableOrderDto) {
     return this.salao.publicOrder(token, dto);
+  }
+
+  /** Mesa fechada com Pix antecipado: gera o Pix com os itens; o pedido só vai para a cozinha depois que o Pix cai. */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 10, ttl: 60_000 } })
+  @Post('mesa/:token/pix')
+  mesaPix(@Param('token') token: string, @Body() dto: TableQrPixDto) {
+    const { document, ...order } = dto;
+    return this.tableQrPix.create(token, order, document);
+  }
+
+  /** A tela do cliente confere se o Pix da mesa caiu (e o número do pedido na cozinha). */
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 60, ttl: 60_000 } })
+  @Get('mesa/:token/pix/:id')
+  mesaPixStatus(@Param('token') token: string, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.tableQrPix.status(token, id);
+  }
+
+  /** Só no ambiente de teste (PAYMENTS_FAKE_ENABLED): simula o pagamento do Pix de teste. */
+  @Post('mesa/:token/pix/:id/simular')
+  @HttpCode(200)
+  mesaPixSimulate(@Param('token') token: string, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.tableQrPix.simulate(token, id);
   }
 
   /** Chamar o garçom ou pedir a conta. */

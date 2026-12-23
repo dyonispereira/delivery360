@@ -2,9 +2,10 @@ import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, P
 import { CurrentTenant, CurrentUser, RequireModule, TenantRoles, WaiterAllowed } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { PrismaService } from '../prisma/prisma.service';
-import { BulkTablesDto, CloseTabDto, ServiceFeeDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto, TableQrDto } from './cardapio.dto';
+import { BulkTablesDto, CloseTabDto, ServiceFeeDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto, TableQrDto, TableQrPrepaidDto } from './cardapio.dto';
 import { OrdersService } from './orders.service';
 import { SalaoService } from './salao.service';
+import { TableQrPixService } from './table-qr-pix.service';
 
 const UUID = new ParseUUIDPipe();
 
@@ -26,6 +27,7 @@ export class SalaoController {
     private readonly salao: SalaoService,
     private readonly orders: OrdersService,
     private readonly prisma: PrismaService,
+    private readonly tableQrPix: TableQrPixService,
   ) {}
 
   @Get('tables')
@@ -80,6 +82,13 @@ export class SalaoController {
   @Put('qr')
   setQr(@CurrentTenant() t: TenantContext, @Body() dto: TableQrDto) {
     return this.salao.setTableQr(t.tenantId, dto.enabled);
+  }
+
+  /** Pix antecipado do QR (mesa fechada paga antes): liga/desliga. */
+  @TenantRoles('OWNER', 'MANAGER')
+  @Put('qr/pix')
+  setQrPix(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: TableQrPrepaidDto) {
+    return this.tableQrPix.setPrepaid(t.tenantId, u.id, dto.prepaid);
   }
 
   @TenantRoles('OWNER', 'MANAGER')
@@ -164,6 +173,7 @@ export class SalaoController {
   @Post('tabs/:id/close')
   close(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: CloseTabDto) {
     if (dto.external && isWaiter(t, u)) throw new ForbiddenException('Recebimento externo só pelo caixa, gerente ou dono.');
+    if (dto.refundExcess && isWaiter(t, u)) throw new ForbiddenException('Devolução ao cliente só pelo caixa, gerente ou dono.');
     return this.salao.closeTab(t.tenantId, u.id, id, dto);
   }
 }

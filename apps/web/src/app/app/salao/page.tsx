@@ -964,6 +964,8 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
       lines.set(key, { name: i.options.length ? `${i.name} (${i.options.map((o) => o.name).join(', ')})` : i.name, quantity: (cur?.quantity ?? 0) + i.quantity, totalCents: (cur?.totalCents ?? 0) + i.totalCents });
     }
   const remaining = t.remainingCents;
+  /** Sobra do Pix pago no QR de uma rodada cancelada: libera a mesa e lança a devolução ao cliente (caixa, gerente, dono). */
+  const refundable = remaining < 0 && -remaining <= (t.qrCreditCents ?? 0) && !isWaiter;
   const perPerson = splitBill(t.totalCents, split);
   const paidPct = t.totalCents ? Math.min(100, Math.round((t.paidCents / t.totalCents) * 100)) : 100;
   const typed = parseBRL(amount);
@@ -1006,7 +1008,8 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
   }
 
   async function release(kitchen?: 'FINISH' | 'KEEP') {
-    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body: kitchen ? { kitchen } : {} });
+    const body = { ...(kitchen ? { kitchen } : {}), ...(refundable ? { refundExcess: true } : {}) };
+    const next = await call(`/cardapio/salao/tabs/${t!.id}/close`, { method: 'POST', body });
     if (next) onClosed(next.totalCents);
   }
 
@@ -1168,8 +1171,18 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
         </p>
       )}
       <ErrorBox message={error} />
-      {remaining < 0 && <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">Pagaram {formatBRL(-remaining)} a mais (um item foi cancelado ou a taxa foi tirada). Estorne um pagamento para acertar.</p>}
-      {inKitchen.length > 0 && remaining === 0 ? (
+      {remaining < 0 && !refundable && (
+        <p className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
+          Pagaram {formatBRL(-remaining)} a mais (um item foi cancelado ou a taxa foi tirada).{' '}
+          {-remaining <= (t.qrCreditCents ?? 0) ? 'Peça ao caixa ou ao gerente para liberar a mesa com a devolução.' : 'Estorne um pagamento para acertar.'}
+        </p>
+      )}
+      {refundable && (
+        <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Sobrou {formatBRL(-remaining)} do Pix pago no QR (rodada cancelada). Devolva esse valor ao cliente pelo Pix da loja: ao liberar, a devolução fica em Contas a pagar.
+        </p>
+      )}
+      {inKitchen.length > 0 && (remaining === 0 || refundable) ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <button className="btn-primary w-full py-3 text-base" disabled={busy} onClick={() => void release('KEEP')}>
             Liberar mesa · cozinha termina
@@ -1179,8 +1192,8 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
           </button>
         </div>
       ) : (
-        <button className="btn-primary w-full py-3 text-base" disabled={busy || remaining !== 0} onClick={() => void release()}>
-          {remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
+        <button className="btn-primary w-full py-3 text-base" disabled={busy || (remaining !== 0 && !refundable)} onClick={() => void release()}>
+          {refundable ? `Liberar mesa e devolver ${formatBRL(-remaining)}` : remaining > 0 ? `Falta ${formatBRL(remaining)} para liberar a mesa` : remaining < 0 ? 'Acerte os pagamentos para liberar' : 'Conta quitada · liberar mesa'}
         </button>
       )}
       </div>

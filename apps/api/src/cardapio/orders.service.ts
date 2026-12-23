@@ -149,6 +149,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly salesLock: SalesLockService,
   ) {}
 
+  /** Quem trata o Pix antecipado do QR da mesa (o serviço dele depende deste: liga-se aqui ao subir). */
+  private tableQrPaid?: (provider: string, externalId: string, feeCents: number) => Promise<boolean>;
+  onTableQrPaid(handler: (provider: string, externalId: string, feeCents: number) => Promise<boolean>) {
+    this.tableQrPaid = handler;
+  }
+
   onModuleInit() {
     if (!backgroundJobsEnabled()) return;
     // Expira PIX não pagos a cada minuto.
@@ -1995,7 +2001,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return { received: true };
   }
 
-  /** Cobrança paga, avisada pelo gateway: pedido, gorjeta ou Pix do caixa. */
+  /** Cobrança paga, avisada pelo gateway: pedido, gorjeta, Pix do caixa ou Pix da mesa. */
   private async gatewayPaid(provider: 'asaas' | 'mercadopago', tenantId: string, id: string, feeCents: number, platformFeeCents?: number) {
     const label = GATEWAY_LABELS[provider];
     const payment = await this.prisma.payment.findUnique({ where: { provider_externalId: { provider, externalId: id } } });
@@ -2020,7 +2026,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     }
     // Pix gerado no caixa do PDV.
     const pdvPix = await this.prisma.pdvPixCharge.findUnique({ where: { provider_externalId: { provider, externalId: id } } });
-    if (pdvPix && pdvPix.tenantId === tenantId) await this.pdvPix.markPaid(provider, id, feeCents);
+    if (pdvPix && pdvPix.tenantId === tenantId) {
+      await this.pdvPix.markPaid(provider, id, feeCents);
+      return;
+    }
+    // Pix antecipado do QR da mesa.
+    const qr = await this.prisma.tableQrCharge.findUnique({ where: { provider_externalId: { provider, externalId: id } }, select: { tenantId: true } });
+    if (qr && qr.tenantId === tenantId && this.tableQrPaid) await this.tableQrPaid(provider, id, feeCents);
   }
 
   /**
