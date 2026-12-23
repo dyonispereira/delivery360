@@ -122,7 +122,7 @@ export default function EntregasPage() {
       ) : tab === 'avisos' ? (
         <CourierNotices couriers={couriers} canManage={canManage} />
       ) : (
-        <Tips canManage={canManage} />
+        <Tips canManage={canManage} onSettle={() => setTab('acerto')} />
       )}
     </div>
   );
@@ -276,7 +276,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
 }
 
 /** Gorjetas que os clientes deram: o restaurante recebe e repassa ao motoboy como prêmio. */
-function Tips({ canManage }: { canManage: boolean }) {
+function Tips({ canManage, onSettle }: { canManage: boolean; onSettle: () => void }) {
   const [tips, setTips] = useState<TipRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => api<TipRow[]>('/entregas/tips', { tenant: true }).then(setTips).catch((e) => setError(e.message)), []);
@@ -296,7 +296,7 @@ function Tips({ canManage }: { canManage: boolean }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-600">
-        O cliente dá a gorjeta pelo PIX na página do pedido. O dinheiro entra no caixa do restaurante; aqui você marca quando repassou ao motoboy.
+        O cliente dá a gorjeta pelo PIX na página do pedido. O dinheiro entra no caixa do restaurante e você repassa ao motoboy na aba Acerto, junto com as entregas.
         Gorjeta não é receita do restaurante: na Gestão ela entra como valor a repassar.
       </p>
       <ErrorBox message={error} />
@@ -321,19 +321,7 @@ function Tips({ canManage }: { canManage: boolean }) {
                 </li>
               ))}
             </ul>
-            {canManage && g.pending.length > 0 && (
-              <button
-                className="btn-primary w-full"
-                onClick={() => {
-                  if (!window.confirm(`Confirmar que ${g.name} recebeu ${formatBRL(sum(g.pending))} em gorjetas?`)) return;
-                  api(`/entregas/couriers/${id}/tips/pay-out`, { method: 'POST', tenant: true })
-                    .then(load)
-                    .catch((e) => setError(e.message));
-                }}
-              >
-                Marcar {formatBRL(sum(g.pending))} como repassado
-              </button>
-            )}
+            {canManage && g.pending.length > 0 && <button className="btn-ghost w-full" onClick={onSettle}>Pagar no acerto</button>}
           </article>
         ))}
       </div>

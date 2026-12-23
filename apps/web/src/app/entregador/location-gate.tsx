@@ -45,7 +45,7 @@ function CopyLink() {
       className="btn-ghost w-full rounded-2xl border border-zinc-200 bg-white py-3.5 text-base font-bold"
       onClick={() => void navigator.clipboard.writeText(window.location.href).then(() => setCopied(true), () => window.prompt('Copie o link:', window.location.href))}
     >
-      {copied ? '✓ Link copiado' : 'Copiar link'}
+      {copied ? 'Link copiado' : 'Copiar link'}
     </button>
   );
 }

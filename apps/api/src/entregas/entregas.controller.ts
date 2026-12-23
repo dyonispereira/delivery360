@@ -3,9 +3,10 @@ import { Throttle } from '@nestjs/throttler';
 import { isStoreBoss } from '@delivery360/shared';
 import { CurrentTenant, CurrentUser, OpenTo, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
-import { CourierAvailableDto, CourierDto, CourierNoticeDto, DeliveryCallDto, DeliveryCallResendDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, PushDeviceDto, PushEndpointDto, UpdateCourierDto } from './entregas.dto';
+import { CourierAvailableDto, CourierDto, CourierNoticeDto, DeliveryCallDto, DeliveryCallResendDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, PushDeviceDto, PushEndpointDto, CourierCashTipDto, UpdateCourierDto } from './entregas.dto';
 import { CourierPushService } from './courier-push.service';
 import { EntregasService } from './entregas.service';
+import { CourierWalletService } from './courier-wallet.service';
 import { CourierNoticeService } from './courier-notice.service';
 import { DeliveryCallService } from './delivery-call.service';
 
@@ -169,6 +170,7 @@ export class CourierPublicController {
     private readonly entregas: EntregasService,
     private readonly calls: DeliveryCallService,
     private readonly push: CourierPushService,
+    private readonly wallets: CourierWalletService,
   ) {}
 
   @Get(':token')
@@ -242,6 +244,34 @@ export class CourierPublicController {
   @HttpCode(200)
   readNotice(@Param('token') token: string, @Param('id', UUID) id: string) {
     return this.entregas.readNotice(token, id);
+  }
+
+  /** Carteira: saldo com a loja, ganhos, acertos e gorjeta em dinheiro anotada por ele. */
+  @Get(':token/carteira')
+  async wallet(@Param('token') token: string) {
+    return this.wallets.wallet(await this.entregas.courierByToken(token));
+  }
+
+  @Get(':token/carteira/dias/:day')
+  async walletDay(@Param('token') token: string, @Param('day') day: string) {
+    return this.wallets.day(await this.entregas.courierByToken(token), day);
+  }
+
+  @Get(':token/carteira/acertos/:id')
+  async walletReceipt(@Param('token') token: string, @Param('id', UUID) id: string) {
+    return this.wallets.receipt(await this.entregas.courierByToken(token), id);
+  }
+
+  @Throttle({ default: { limit: process.env.NODE_ENV === 'test' ? 1000 : 30, ttl: 60_000 } })
+  @Post(':token/carteira/gorjetas')
+  @HttpCode(200)
+  async cashTip(@Param('token') token: string, @Body() dto: CourierCashTipDto) {
+    return this.wallets.setCashTip(await this.entregas.courierByToken(token), dto.orderId, dto.amountCents);
+  }
+
+  @Delete(':token/carteira/gorjetas/:orderId')
+  async removeCashTip(@Param('token') token: string, @Param('orderId', UUID) orderId: string) {
+    return this.wallets.removeCashTip(await this.entregas.courierByToken(token), orderId);
   }
 
   @Get(':token/history')

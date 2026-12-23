@@ -51,6 +51,22 @@ botão **Mostrar**. Depois de entrar, o app abre direto em **Minhas entregas**. 
 - Código: `apps/api/src/entregas/courier-push.service.ts`, `packages/shared/src/courier-push.ts`,
   `apps/web/src/app/entregador/push-card.tsx` e `apps/web/public/entregador/sw.js`. Não precisa de variável nova.
 
+## Carteira do motoboy
+
+Aba **Carteira** no app (e no link secreto). Só mostra e anota: ninguém recebe nem saca dinheiro por ela.
+
+- **Saldo com a loja:** a mesma conta da aba Acerto (entregas + gorjetas no Pix − dinheiro dos clientes que está com ele).
+  Verde = tem a receber; laranja = tem a entregar.
+- **Ganhos** de hoje, da semana (segunda a domingo) e do mês, no fuso da loja. Tocar no dia abre as entregas.
+  O ganho não some depois do acerto; o saldo sim.
+- **Gorjeta em dinheiro:** ele anota (R$ 0,50 a R$ 200,00, entregas dos últimos 7 dias, uma por entrega; anotar de novo
+  corrige). Serve só ao controle dele: não entra no acerto, no caixa nem no financeiro.
+- **Acertos:** comprovante de cada um, com a gorjeta e o dinheiro de cada entrega.
+- Entrega de antes do acerto pelo app conta no ganho e fica fora do saldo, com o aviso na tela.
+- Gorjeta paga no Pix e acerto feito avisam no celular e abrem na carteira.
+- Código: `apps/api/src/entregas/courier-wallet.service.ts`, `packages/shared/src/courier-wallet.ts`,
+  `apps/web/src/app/entregador/wallet.tsx`; tabela `courier_cash_tips`.
+
 ## 3. No dia a dia
 
 | Etapa | O que o motoboy vê |
@@ -58,7 +74,7 @@ botão **Mostrar**. Depois de entrar, o app abre direto em **Minhas entregas**. 
 | Em preparo | Pedido atribuído a ele com o botão **Aguardar preparo** |
 | Pronto para retirar | Itens e quantidades para conferir. Ele toca em **Confirmei a retirada** |
 | A caminho | **Abrir mapa** (ou Waze), **Confirmar entrega** com os 4 números, **Tive um problema** e **Ligar para o cliente** quando o número está liberado |
-| Entregue | Confirmação e horário no **Histórico** |
+| Entregue | Confirmação e horário no **Histórico**, valor na **Carteira** |
 
 O cliente vê **A caminho** quando o servidor confirma a retirada e **Entregue** na conclusão, sem recarregar.
 Sem internet, o app avisa "Sem conexão. Tente novamente quando a internet voltar." e nada é confirmado até voltar.

@@ -13,6 +13,7 @@ import {
   type SettlementPayout,
   settlementTotals,
   settlePayments,
+  type WalletBalance,
 } from '@delivery360/shared';
 import { PdvPhoneService } from '../cardapio/pdv-phone.service';
 import { PdvService } from '../cardapio/pdv.service';
@@ -20,6 +21,7 @@ import { AuditService } from '../core/audit.service';
 import { EventsService } from '../core/events.service';
 import { GestaoSyncService } from '../gestao/gestao-sync.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { CourierPushService } from './courier-push.service';
 import { CourierSettlementDto } from './entregas.dto';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -52,6 +54,7 @@ export class CourierSettlementService {
     private readonly events: EventsService,
     private readonly audit: AuditService,
     private readonly sync: GestaoSyncService,
+    private readonly push: CourierPushService,
   ) {}
 
   async view(tenantId: string): Promise<CourierSettlementView> {
@@ -133,7 +136,7 @@ export class CourierSettlementService {
         });
         const tipIds = tips.map((t) => t.id);
         if (tipIds.length) {
-          const { count } = await tx.tip.updateMany({ where: { id: { in: tipIds }, paidOutAt: null }, data: { paidOutAt: new Date(), paidOutBy: userId } });
+          const { count } = await tx.tip.updateMany({ where: { id: { in: tipIds }, paidOutAt: null }, data: { paidOutAt: new Date(), paidOutBy: userId, settlementId: settlement.id } });
           if (count !== tipIds.length) throw new ConflictException('As gorjetas acabaram de ser repassadas em outra tela. Confira de novo antes de dar baixa.');
           await this.events.publish(tenantId, 'gorjeta.repassada', { courierId, tipIds, amountCents: totals.tipsCents }, tx);
         }
@@ -152,7 +155,25 @@ export class CourierSettlementService {
     // Baixa o 6.1 já, sem esperar a rotina: nesse meio tempo Contas a pagar deixaria pagar a mesma entrega de novo.
     // Se falhar, o acerto vale e a rotina do financeiro tenta de novo.
     await this.sync.processPending(tenantId).catch((e) => this.log.warn(`Financeiro do acerto fica para a próxima rodada: ${(e as Error).message}`));
+    void this.push.settled(tenantId, courierId, done).catch(() => 0);
     return done;
+  }
+
+  /** Saldo do motoboy com a loja, para a carteira do app: a mesma conta que a loja vê aqui. */
+  async balance(tenantId: string, courier: CourierRef): Promise<WalletBalance> {
+    const [deliveries, tips] = await Promise.all([
+      this.openDeliveries(this.prisma, tenantId, [courier]).then((m) => m.get(courier.id) ?? []),
+      this.prisma.tip.aggregate({ where: { tenantId, courierId: courier.id, status: 'PAID', paidOutAt: null }, _sum: { amountCents: true }, _count: { _all: true } }),
+    ]);
+    const bonus = await this.prisma.order.findMany({ where: { id: { in: deliveries.filter((d) => d.feeCents > 0).map((d) => d.orderId) } }, select: { courierBonusCents: true } });
+    return {
+      ...settlementTotals(deliveries, tips._sum.amountCents ?? 0),
+      since: this.since(courier.settleFrom).toISOString(),
+      deliveries: deliveries.length,
+      bonusCents: bonus.reduce((s, o) => s + (o.courierBonusCents ?? 0), 0),
+      tipsCount: tips._count._all,
+      cashOrders: deliveries.filter((d) => d.cashCents > 0).length,
+    };
   }
 
   /** Lança o acerto no caixa aberto: recebe os pedidos por telefone e registra o suprimento e a sangria. */
@@ -199,7 +220,7 @@ export class CourierSettlementService {
     }
   }
 
-  private since(settleFrom: Date) {
+  since(settleFrom: Date) {
     const oldest = new Date(Date.now() - SETTLEMENT_WINDOW_DAYS * 86_400_000);
     return settleFrom > oldest ? settleFrom : oldest;
   }

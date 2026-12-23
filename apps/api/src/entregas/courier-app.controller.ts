@@ -4,11 +4,12 @@ import { IsString, Matches, MaxLength } from 'class-validator';
 import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { clientIp } from '../core/client-ip';
-import { ChatMessageDto, CourierAvailableDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto, PushDeviceDto, PushEndpointDto } from './entregas.dto';
+import { ChatMessageDto, CourierAvailableDto, DeliverDto, FailDeliveryDto, LocationDto, PickupDto, PushDeviceDto, PushEndpointDto, CourierCashTipDto } from './entregas.dto';
 import { DeliveryCallService } from './delivery-call.service';
 import { DeliveryChatService } from './delivery-chat.service';
 import { CourierPushService } from './courier-push.service';
 import { EntregasService } from './entregas.service';
+import { CourierWalletService } from './courier-wallet.service';
 import { CourierAppService } from './courier-app.service';
 
 const UUID = new ParseUUIDPipe();
@@ -84,6 +85,7 @@ export class CourierAppController {
     private readonly calls: DeliveryCallService,
     private readonly chat: DeliveryChatService,
     private readonly push: CourierPushService,
+    private readonly wallets: CourierWalletService,
   ) {}
 
   @Throttle({ default: { limit: test ? 1000 : 10, ttl: 60_000 } })
@@ -201,6 +203,33 @@ export class CourierAppController {
     return this.entregas.readNotice(await this.app.courierKey(s, courierId), id);
   }
 
+  @Get('couriers/:courierId/carteira')
+  async wallet(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string) {
+    return this.wallets.wallet(await this.worker(s, courierId));
+  }
+
+  @Get('couriers/:courierId/carteira/dias/:day')
+  async walletDay(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('day') day: string) {
+    return this.wallets.day(await this.worker(s, courierId), day);
+  }
+
+  @Get('couriers/:courierId/carteira/acertos/:id')
+  async walletReceipt(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('id', UUID) id: string) {
+    return this.wallets.receipt(await this.worker(s, courierId), id);
+  }
+
+  @Throttle({ default: { limit: test ? 1000 : 30, ttl: 60_000 } })
+  @Post('couriers/:courierId/carteira/gorjetas')
+  @HttpCode(200)
+  async cashTip(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Body() dto: CourierCashTipDto) {
+    return this.wallets.setCashTip(await this.worker(s, courierId), dto.orderId, dto.amountCents);
+  }
+
+  @Delete('couriers/:courierId/carteira/gorjetas/:orderId')
+  async removeCashTip(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Param('orderId', UUID) orderId: string) {
+    return this.wallets.removeCashTip(await this.worker(s, courierId), orderId);
+  }
+
   @Get('couriers/:courierId/history')
   async history(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string) {
     return this.entregas.courierHistory(await this.app.courierKey(s, courierId));
@@ -225,5 +254,10 @@ export class CourierAppController {
   @HttpCode(200)
   async location(@Headers(SESSION) s: string | undefined, @Param('courierId', UUID) courierId: string, @Body() dto: LocationDto) {
     return this.entregas.updateLocation(await this.app.courierKey(s, courierId), dto);
+  }
+
+  /** Motoboy da sessão, conferido como no link: ativo e com a loja funcionando. */
+  private async worker(session: string | undefined, courierId: string) {
+    return this.entregas.courierByToken(await this.app.courierKey(session, courierId));
   }
 }

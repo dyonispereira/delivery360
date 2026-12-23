@@ -105,14 +105,14 @@ export default function MotoboyAppPage() {
         client={client}
         onAuthError={onAuthError}
         actions={
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex shrink-0 gap-2">
             {links.length > 1 && (
-              <button type="button" className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-white/10 px-3 font-semibold ring-1 ring-white/15" onClick={() => setStage({ name: 'choose' })}>
-                <Icon name="store" className="h-4 w-4" /> Trocar loja{current ? ` (${current.storeName})` : ''}
+              <button type="button" aria-label={`Trocar loja${current ? ` (${current.storeName})` : ''}`} title="Trocar loja" className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15" onClick={() => setStage({ name: 'choose' })}>
+                <Icon name="store" className="h-5 w-5" />
               </button>
             )}
-            <button type="button" className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white/10 px-4 font-semibold ring-1 ring-white/15" onClick={() => void logout()}>
-              <Icon name="logout" className="h-4 w-4" /> Sair
+            <button type="button" aria-label="Sair" title="Sair" className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15" onClick={() => void logout()}>
+              <Icon name="logout" className="h-5 w-5" />
             </button>
           </div>
         }

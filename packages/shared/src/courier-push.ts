@@ -4,7 +4,7 @@ import { formatBRL } from './orders';
  * Aviso no celular do motoboy (notificação do navegador/app instalado), que chega com o app fechado.
  * O texto aparece na tela bloqueada: nunca leva nome, telefone nem endereço do cliente.
  */
-export type CourierPushKind = 'CALL' | 'ORDER' | 'NOTICE' | 'TEST';
+export type CourierPushKind = 'CALL' | 'ORDER' | 'NOTICE' | 'TIP' | 'SETTLEMENT' | 'TEST';
 export interface CourierPush {
   kind: CourierPushKind;
   title: string;
@@ -48,6 +48,16 @@ export function assignedPush(storeName: string, numbers: number[]): CourierPush 
 
 export function noticePush(storeName: string, title: string): CourierPush {
   return { kind: 'NOTICE', title: `Aviso de ${storeName}`, body: title, ttlSeconds: 12 * 3600 };
+}
+
+export function tipPush(storeName: string, amountCents: number): CourierPush {
+  return { kind: 'TIP', title: `Gorjeta de ${formatBRL(amountCents)}`, body: `Um cliente de ${storeName} deixou uma gorjeta no Pix. A loja repassa no acerto.`, ttlSeconds: 12 * 3600 };
+}
+
+/** netCents positivo: o motoboy entregou dinheiro à loja. Negativo: a loja pagou a ele. */
+export function settlementPush(storeName: string, s: { netCents: number; payout: string | null }): CourierPush {
+  const result = s.netCents > 0 ? `Você entregou ${formatBRL(s.netCents)}.` : s.netCents < 0 ? `Você recebeu ${formatBRL(-s.netCents)} ${s.payout === 'PIX' ? 'por Pix' : 'em dinheiro'}.` : 'Ficou sem diferença.';
+  return { kind: 'SETTLEMENT', title: `Acerto feito com ${storeName}`, body: `${result} Toque para ver o comprovante.`, ttlSeconds: 12 * 3600 };
 }
 
 export function testPush(): CourierPush {
