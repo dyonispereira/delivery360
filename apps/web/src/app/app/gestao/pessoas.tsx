@@ -131,7 +131,7 @@ function Team() {
   if (!list) return error ? <ErrorBox message={error} /> : <Spinner />;
   const monthly = list.filter((e) => e.active).reduce((t, e) => t + (e.type === 'DIARISTA' ? 0 : e.salaryCents), 0);
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+    <div className="grid gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_380px]">
       <div className="card space-y-3 p-0">
         <div className="flex items-center gap-3 px-4 pt-4">
           <div className="flex-1">
@@ -520,7 +520,7 @@ function Schedule() {
                 const out = !!chosen && (d < chosen.admissionDate || (!!chosen.terminationDate && d > chosen.terminationDate));
                 const blocked = !chosen || !!c?.absence || out;
                 const tone = on
-                  ? 'border-[var(--brand)] bg-[var(--brand)] font-semibold text-white'
+                  ? 'border-zinc-900 bg-zinc-900 font-semibold text-white'
                   : c?.absence
                     ? `border-transparent ${c.tone}`
                     : c?.text === 'F'
@@ -577,7 +577,7 @@ function Schedule() {
                 <tr key={e.id} className="border-t border-zinc-100">
                   <td className="sticky left-0 whitespace-nowrap bg-white px-3 py-1.5">
                     <div className="font-medium">{e.name}</div>
-                    <div className="text-[11px] text-zinc-500">{e.role}</div>
+                    <div className="text-xs text-zinc-500">{e.role}</div>
                   </td>
                   {dates.map((d) => {
                     const c = cell(e, d);
@@ -875,7 +875,7 @@ function PayrollView() {
                       <div className="flex items-center gap-2">
                         <span className="whitespace-nowrap font-medium">{i.employee.name}</span>
                         {!open && (
-                          <button className="rounded-md border border-zinc-200 px-1.5 py-0.5 text-[11px] text-zinc-600 hover:border-orange-300" onClick={() => file(`recibos.pdf?funcionario=${i.employeeId}`)} aria-label={`Recibo de ${i.employee.name}`}>
+                          <button className="rounded-md border border-zinc-200 px-1.5 py-0.5 text-xs text-zinc-600 hover:border-orange-300" onClick={() => file(`recibos.pdf?funcionario=${i.employeeId}`)} aria-label={`Recibo de ${i.employee.name}`}>
                             Recibo
                           </button>
                         )}

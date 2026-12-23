@@ -7,7 +7,7 @@ mostrar ao restaurante piloto; não é a hospedagem de produção.
 
 1. Crie uma conta em https://render.com (pode entrar com o GitHub).
 2. Em **New > Blueprint**, conecte o GitHub e escolha o repositório `delivery360`.
-3. O Render lê o `render.yaml`, mostra o banco `delivery360-db` e o serviço `delivery360`. Clique em **Apply**.
+3. O Render lê o `render.yaml` e mostra o serviço `delivery360` (o banco é o Supabase: preencha `DATABASE_URL`, ver `docs/banco-supabase.md`). Clique em **Apply**.
 4. A primeira publicação leva uns 5 a 10 minutos. O link aparece no serviço `delivery360`
    (algo como `https://delivery360-xxxx.onrender.com`).
 

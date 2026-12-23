@@ -124,7 +124,7 @@ function Body({ d }: { d: Indicators }) {
   const vs = `vs. ${br(d.previous.from)} a ${br(d.previous.to)}`;
   return (
     <>
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Faturamento" value={formatBRL(s.revenueCents)} delta={s.delta.revenueCents} hint={vs} />
         <Kpi label="Pedidos" value={s.orders.toLocaleString('pt-BR')} delta={s.delta.orders} hint={`${s.cancelled.orders} cancelado(s) · ${formatBRL(s.cancelled.cents)}`} />
         <Kpi label="Ticket médio" value={formatBRL(s.ticketCents)} delta={s.delta.ticketCents} hint={`Descontos dados: ${formatBRL(s.discountCents)}`} />
@@ -143,7 +143,7 @@ function Body({ d }: { d: Indicators }) {
       <section className="card space-y-3">
         <h3 className="font-semibold">Vendas por origem</h3>
         <table className="w-full text-sm">
-          <thead className="text-left text-xs uppercase text-zinc-500">
+          <thead className="text-left text-xs text-zinc-500">
             <tr>
               <th className="py-1">Origem</th>
               <th className="py-1 text-right">Pedidos</th>
@@ -168,7 +168,7 @@ function Body({ d }: { d: Indicators }) {
         </table>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="card space-y-2">
           <h3 className="font-semibold">Horários de pico</h3>
           <Columns
@@ -212,7 +212,7 @@ function PeriodSales({ d }: { d: Indicators }) {
     grain === 'day' ? d.byDay.map((x) => ({ key: x.day, label: br(x.day).slice(0, 5), from: x.day, to: x.day, days: 1, ...x })) : grain === 'week' ? d.byWeek : d.byMonth;
   const best = [...d.byDay].filter((x) => x.orders > 0).sort((a, b) => b.revenueCents - a.revenueCents).slice(0, 5);
   return (
-    <section className="grid gap-4 lg:grid-cols-[1fr_18rem]">
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_18rem]">
       <div className="card space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-semibold">Vendas por {GRAINS.find((g) => g.key === grain)!.label.toLowerCase()}</h3>
@@ -259,12 +259,12 @@ export const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 export function Toggle<T extends string>({ options, value, onChange, strong }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; strong?: boolean }) {
   return (
-    <nav className={`flex gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-900/90' : 'bg-zinc-100'}`}>
+    <nav className={`flex gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-200/55' : 'bg-zinc-100'}`}>
       {options.map((o) => (
         <button
           key={o.key}
           onClick={() => onChange(o.key)}
-          className={`rounded-md px-3 py-1.5 text-sm ${value === o.key ? 'bg-white font-medium shadow-sm' : strong ? 'text-zinc-200' : 'text-zinc-600'}`}
+          className={`rounded-md px-3 py-1.5 text-sm ${value === o.key ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}
         >
           {o.label}
         </button>
@@ -288,7 +288,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
         <p className="text-sm text-zinc-500">Nenhum produto vendido no período.</p>
       ) : (
         <>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {abc.summary.map((c) => (
               <button
                 key={c.class}
@@ -305,7 +305,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
           </div>
           <div className="max-h-[28rem] overflow-auto">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white text-left text-xs uppercase text-zinc-500">
+              <thead className="sticky top-0 bg-white text-left text-xs text-zinc-500">
                 <tr>
                   <th className="py-1">#</th>
                   <th className="py-1">Produto</th>
@@ -365,7 +365,7 @@ export function Bar({ value, max, label }: { value: number; max: number; label: 
   return (
     <div className="flex items-center gap-2">
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-100">
-        <div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
+        <div className="h-full rounded-full bg-orange-500" style={{ width: `${max ? Math.min(100, (value / max) * 100) : 0}%` }} />
       </div>
       {label && <span className="w-12 text-right text-xs text-zinc-600">{label}</span>}
     </div>
@@ -380,8 +380,8 @@ export function Columns({ rows }: { rows: { key: string; label: string; value: n
     <div className="flex h-36 items-end gap-0.5">
       {rows.map((r, i) => (
         <div key={r.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={r.title}>
-          <div className="w-full rounded-t bg-[var(--brand)]" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
-          <span className="truncate text-[10px] text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
+          <div className="w-full rounded-t bg-orange-500" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
+          <span className="truncate text-xs text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
         </div>
       ))}
     </div>

@@ -5,7 +5,7 @@ Lido automaticamente em toda sessão. Mantenha curto. O panorama completo do pro
 ## Stack
 - Monorepo pnpm + Turborepo.
 - `apps/api`: NestJS 11, Prisma 6 e Postgres (centavos em `Int`). Os módulos ficam em `src/<modulo>`.
-- `apps/web`: Next 16 (app router, client components) e Tailwind 4. Utilitários `card`, `btn-primary`, `btn-ghost`, `input` e `label` em `globals.css`.
+- `apps/web`: Next 16 (app router, client components) e Tailwind 4. Utilitários `card`, `btn-primary`, `btn-ghost`, `input` e `label` em `globals.css`. Visual: as escalas de cor do Tailwind são trocadas no `@theme` do `globals.css` (use `emerald`, não `green`); moldura, menu, abas e título em `components/shell.tsx` (`Shell`, `Tabs`, `SectionNav`, `PageHeader`). Laranja = ação principal, verde = pronto, pago ou ligado. Janela (`veil`) só fecha no X (`CloseX`).
 - `site/`: site institucional estático (restora360.com.br), sem build; GSAP + ScrollTrigger + Lenis em `site/vendor`. Guia: `docs/site-institucional.md`.
 - `packages/shared`: tipos e regras puras usados pela API e pela web. **Recompile depois de mudar** (`pnpm --filter @delivery360/shared build`).
 

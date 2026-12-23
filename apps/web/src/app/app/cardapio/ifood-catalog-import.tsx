@@ -69,7 +69,7 @@ export function IfoodCatalogImport() {
   const changesPrice = preview?.rows.some((row) => row.action === 'Atualizar preço');
 
   return (
-    <section className="card max-w-3xl space-y-3">
+    <section className="card max-w-5xl space-y-3">
       <h2 className="font-semibold">Importar cardápio do iFood</h2>
       <p className="text-sm text-zinc-600">Demonstração com dados simulados. Ao confirmar, os itens de demonstração são gravados no cardápio deste restaurante.</p>
       <div className="flex flex-wrap items-center gap-3">

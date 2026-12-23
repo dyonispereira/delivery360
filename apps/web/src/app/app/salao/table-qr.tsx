@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { ErrorBox, Spinner } from '@/components/ui';
@@ -98,7 +99,7 @@ export function TableQrSettings({ refreshKey }: { refreshKey: number }) {
       ) : (
         <>
           <button className="btn-primary w-full" disabled={saving} onClick={() => void printAll()}>
-            🖨️ Imprimir QR Code das {info.tables.length} mesas
+            <Icon name="printer" className="h-4 w-4" /> Imprimir QR Code das {info.tables.length} mesas
           </button>
           <details className="text-sm">
             <summary className="cursor-pointer text-zinc-600">Ver links e trocar código de uma mesa</summary>

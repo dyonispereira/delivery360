@@ -118,7 +118,7 @@ export function OwnerDay({ store, stores, userName, onStore, onLeave }: {
                 {stores.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             ) : (
-              <h1 className="truncate text-xl font-black tracking-tight">{store.name}</h1>
+              <h1 className="truncate text-xl font-bold tracking-tight">{store.name}</h1>
             )}
           </div>
           <button className="rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold" onClick={toggleHidden} aria-pressed={hidden}>
@@ -127,7 +127,7 @@ export function OwnerDay({ store, stores, userName, onStore, onLeave }: {
         </div>
 
         {tab === 'hoje' && data && <DayNumbers data={data} money={money} hidden={hidden} />}
-        {tab !== 'hoje' && <h2 className="mt-4 text-2xl font-black tracking-tight">{tabs.find((t) => t.id === tab)?.label}</h2>}
+        {tab !== 'hoje' && <h2 className="mt-4 text-2xl font-bold tracking-tight">{tabs.find((t) => t.id === tab)?.label}</h2>}
         <button className="mt-3 flex items-center gap-1.5 text-xs text-zinc-300" onClick={() => void load()} disabled={loading}>
           <Icon name="history" className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
           {updatedAt
@@ -203,7 +203,7 @@ function DayNumbers({ data, money, hidden }: { data: OwnerSummary; money: (c: nu
     <div className="mt-5 space-y-4">
       <div>
         <p className="text-sm text-zinc-300">Vendido hoje</p>
-        <p className="text-4xl font-black tracking-tight" data-testid="dono-vendas">{money(sales.cents)}</p>
+        <p className="text-4xl font-bold tracking-tight" data-testid="dono-vendas">{money(sales.cents)}</p>
         <p className="mt-1 text-sm text-zinc-300">
           {plural(sales.orders, 'pedido', 'pedidos')}{sales.orders > 0 && ` · ticket ${money(sales.ticketCents)}`}
         </p>
@@ -219,7 +219,7 @@ function DayNumbers({ data, money, hidden }: { data: OwnerSummary; money: (c: nu
           <>
             <div className="flex items-baseline justify-between gap-3">
               <span className="text-sm text-zinc-200">Lucro dos pratos hoje</span>
-              <b className={`text-xl font-black ${profit.cents < 0 ? 'text-red-300' : 'text-white'}`}>{money(profit.cents)}</b>
+              <b className={`text-xl font-bold ${profit.cents < 0 ? 'text-red-300' : 'text-white'}`}>{money(profit.cents)}</b>
             </div>
             <p className="mt-1 text-xs text-zinc-300">
               {profit.orders
@@ -227,7 +227,7 @@ function DayNumbers({ data, money, hidden }: { data: OwnerSummary; money: (c: nu
                 : 'Entra quando o pedido é concluído'}
               {' · '}ontem {money(profit.yesterdayCents)}
             </p>
-            <p className="mt-1 text-xs text-zinc-400">Já sem ingredientes e taxas. Não desconta aluguel nem salários.</p>
+            <p className="mt-1 text-xs text-zinc-300">Já sem ingredientes e taxas. Não desconta aluguel nem salários.</p>
           </>
         ) : (
           <p className="text-sm text-zinc-200">O lucro do dia faz parte do módulo Gestão. Fale com a Restora360 para ativar.</p>
@@ -289,7 +289,7 @@ function OpenOrders({ data, money }: { data: OwnerSummary; money: (c: number) =>
       <ul className="space-y-2">
         {list.map((o) => (
           <li key={o.id} className={`card flex items-center gap-3 p-3 ${o.stuck ? 'border-red-200' : ''}`}>
-            <span className="flex h-11 min-w-11 items-center justify-center rounded-xl bg-zinc-900 px-2 text-xs font-black text-white">#{o.number}</span>
+            <span className="flex h-11 min-w-11 items-center justify-center rounded-xl bg-zinc-900 px-2 text-xs font-bold text-white">#{o.number}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">{o.customerName}</p>
               <p className="truncate text-xs text-zinc-500">{o.origin}</p>

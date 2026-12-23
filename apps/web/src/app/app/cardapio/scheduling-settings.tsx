@@ -103,7 +103,7 @@ export function SchedulingSettings({ canEdit }: { canEdit: boolean }) {
                       const next = on ? cur.filter((x) => x !== i) : [...cur, i].sort();
                       set('scheduleWeekdays', next.length === 7 ? [] : next);
                     }}
-                    className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-[var(--brand)] bg-orange-50 font-medium text-[var(--brand)]' : 'border-zinc-200 text-zinc-400'}`}
+                    className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-zinc-900 bg-zinc-50 font-medium text-[var(--brand)]' : 'border-zinc-200 text-zinc-400'}`}
                   >
                     {d}
                   </button>

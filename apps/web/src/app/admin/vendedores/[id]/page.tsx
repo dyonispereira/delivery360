@@ -56,7 +56,7 @@ export default function VendedorPage() {
   if (error) return <ErrorBox message={error} />;
   if (!seller) return <Spinner />;
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link href="/admin/vendedores" className="text-xs text-zinc-500 hover:underline">← Vendedores</Link>
@@ -160,7 +160,7 @@ function PlanRates({ sellerId }: { sellerId: string }) {
                 <tr key={p.id}>
                   <td className="py-2 font-medium">{p.name}</td>
                   <td>{p.active ? <Badge tone="green">Ativo</Badge> : <Badge>Inativo</Badge>}</td>
-                  <td>{rateLabel(p.planDefaultBps)}<div className="text-[11px] text-zinc-500">{RATE_SOURCE_LABELS[p.planDefaultSource]}</div></td>
+                  <td>{rateLabel(p.planDefaultBps)}<div className="text-xs text-zinc-500">{RATE_SOURCE_LABELS[p.planDefaultSource]}</div></td>
                   <td>
                     <div className="flex items-center gap-2">
                       <select className="input max-w-36" value={mode[p.id]} onChange={(e) => setMode({ ...mode, [p.id]: e.target.value as 'default' | 'custom' })}>
@@ -446,7 +446,7 @@ function RowActions({ row, busy, onError, onRate, onReversal }: {
   }
   return (
     <div className="flex flex-col items-end gap-1">
-      {row.status.code === 'REVIEW' && <button className="text-xs text-blue-700 hover:underline" onClick={() => setOpen('rate')}>Definir taxa</button>}
+      {row.status.code === 'REVIEW' && <button className="text-xs text-sky-700 hover:underline" onClick={() => setOpen('rate')}>Definir taxa</button>}
       {row.receivedEligibleCents > row.reversedEligibleCents && <button className="text-xs text-red-700 hover:underline" onClick={() => setOpen('reversal')}>Registrar estorno</button>}
     </div>
   );

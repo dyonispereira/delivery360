@@ -78,7 +78,7 @@ export function CourierNotices({ couriers, canManage }: { couriers: { id: string
                 role="radio"
                 aria-checked={kind === k.kind}
                 onClick={() => setKind(k.kind)}
-                className={`rounded-xl border px-2 py-2 text-sm ${kind === k.kind ? 'border-[var(--brand)] bg-orange-50 ring-1 ring-[var(--brand)]' : 'border-zinc-200 bg-white'}`}
+                className={`rounded-xl border px-2 py-2 text-sm ${kind === k.kind ? 'border-zinc-900 bg-zinc-50 ring-1 ring-zinc-900' : 'border-zinc-200 bg-white'}`}
               >
                 <span className="block text-lg">{k.icon}</span>
                 {k.label}

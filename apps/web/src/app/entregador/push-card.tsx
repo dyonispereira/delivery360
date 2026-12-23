@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { inAppBrowser, platformOf, type Platform } from '@delivery360/shared';
 import type { ApiError } from '@/lib/api';
 import { ErrorBox } from '@/components/ui';
+import { Icon } from '@/components/icons';
 import type { CourierClient } from './courier-screen';
 
 /** O motoboy desligou os avisos neste celular: não liga de novo sozinho. */
@@ -134,7 +135,7 @@ export function PushCard({ push }: { push: ReturnType<typeof usePush> }) {
     return (
       <div className="rounded-2xl bg-white px-4 py-2 ring-1 ring-zinc-200">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-semibold">🔔 Avisos ligados neste celular</p>
+          <p className="flex items-center gap-2 text-sm font-semibold"><Icon name="bell" className="h-4 w-4 shrink-0" /> Avisos ligados neste celular</p>
           <div className="flex shrink-0">
             <button type="button" className="min-h-11 px-2 text-sm font-bold text-orange-700" disabled={busy} onClick={() => run(push.test, () => setTested(true))}>Testar</button>
             <button type="button" className="min-h-11 px-2 text-sm font-semibold text-zinc-600" disabled={busy} onClick={() => run(push.disable)}>Desligar</button>
@@ -147,9 +148,9 @@ export function PushCard({ push }: { push: ReturnType<typeof usePush> }) {
   }
 
   return (
-    <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-orange-200">
+    <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-zinc-200">
       <div>
-        <h2 className="text-base font-bold">🔔 Receba corridas com o app fechado</h2>
+        <h2 className="flex items-center gap-2 text-base font-bold"><Icon name="bell" className="h-5 w-5 shrink-0" /> Receba corridas com o app fechado</h2>
         <p className="mt-1 text-sm text-zinc-600">
           {state === 'install' && 'No iPhone, primeiro instale o app: no Safari, toque em Compartilhar e em Adicionar à Tela de Início. Depois abra pelo ícone e ligue os avisos.'}
           {state === 'off' && 'O celular avisa quando chegar uma corrida, um pedido ou um aviso da loja.'}

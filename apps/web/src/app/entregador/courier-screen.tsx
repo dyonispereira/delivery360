@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel, COURIER_FEEDBACK_TAGS, type CourierFeedbackTag } from '@delivery360/shared';
 import { ApiError } from '@/lib/api';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner, CloseX, Notice } from '@/components/ui';
 import { BrandMark, Icon } from '@/components/icons';
 import { InstallCourier } from './install-courier';
 import { CourierChatButtons, type CourierChatInfo } from './courier-chat';
 import { GpsHelp, LocationGate, needsGpsGate, rememberGps } from './location-gate';
 import { setStoreTz, storeTz } from '@/lib/timezone';
-import { COURIER_NOTICE_ICONS, COURIER_NOTICE_LABELS, OUT_OF_ORDER_REASONS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
+import { COURIER_NOTICE_LABELS, OUT_OF_ORDER_REASONS, storeTimezone, type CourierNoticeView } from '@delivery360/shared';
 import { AvailableCard, CallOfferModal, type CallOffer } from './call-offer';
 import { PushCard, usePush } from './push-card';
 
@@ -308,22 +308,23 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
     .filter((o) => !o.pickedUpAt && (o.status === 'READY' || o.status === 'IN_PREPARATION' || o.status === 'PAID'))
     .map((order) => ({ ...order, batchNumber: b.number })));
 
+  // Com entrega na mão, a próxima parada vem primeiro; os avisos da loja descem.
+  const notices = tab === 'agora' && !!data.notices?.length && <Notices client={client} notices={data.notices} onRead={load} />;
+
   return (
-    <div className="min-h-dvh bg-[#f7f5f2]">
-    <header className="relative overflow-hidden rounded-b-[28px] bg-[image:var(--grad-night)] px-4 pb-4 pt-5 text-white shadow-[0_20px_40px_-24px_rgba(0,0,0,0.8)]">
-      <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-orange-500/30 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-red-600/25 blur-3xl" />
+    <div className="min-h-dvh bg-[#faf6f1]">
+    <header className="bg-[image:var(--grad-night)] px-4 pt-4 text-white">
       <div className="relative mx-auto max-w-md space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <BrandMark className="h-11 w-11" />
             <div>
-              <p className="text-xs font-medium text-orange-200/80">{data.store?.displayName}</p>
+              <p className="text-xs text-[var(--noite-text)]">{data.store?.displayName}</p>
               <h1 className="text-xl font-black tracking-tight">Olá, {data.courier.name.split(' ')[0]}!</h1>
             </div>
           </div>
           <span
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${
+            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
               pending.length === 0 ? 'bg-white/10 text-zinc-300' : gps === 'on' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'
             }`}
           >
@@ -332,22 +333,22 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
           </span>
         </div>
         {actions}
-        <div className="flex items-center justify-between rounded-2xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10">
+        <div className="flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-widest text-zinc-400">Entregas agora</div>
-            <div className="text-3xl font-black leading-none">
-              <span className="text-fire">{pending.length}</span>
+            <div className="text-sm text-[var(--noite-text)]">Entregas agora</div>
+            <div className="num text-5xl leading-none">
+              <span>{pending.length}</span>
             </div>
           </div>
-          <Icon name="bike" className="h-9 w-9 text-orange-400/80" strokeWidth={1.4} />
+          <Icon name="bike" className="h-9 w-9 text-[var(--noite-text)]" strokeWidth={1.4} />
         </div>
-        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white/5 p-1 text-sm ring-1 ring-white/10">
+        <div className="-mx-4 grid grid-cols-2 text-sm">
           {(['agora', 'historico'] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
-              className={`flex items-center justify-center gap-2 rounded-xl py-2.5 transition ${
-                tab === t ? 'bg-[image:var(--grad-ember)] font-bold text-white shadow-[0_8px_20px_-8px_rgba(229,37,42,0.9)]' : 'text-zinc-400'
+              className={`flex min-h-12 items-center justify-center gap-2 border-b-4 transition-colors ${
+                tab === t ? 'border-white font-bold text-white' : 'border-transparent text-[var(--noite-text)]'
               }`}
             >
               <Icon name={t === 'agora' ? 'pin' : 'history'} className="h-4 w-4" />
@@ -361,18 +362,15 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       <ErrorBox message={error} />
       {!online && (
         <div role="status" className="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
-          📶 {OFFLINE_TEXT} Mostrando os dados de {lastOk ? new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' }) : 'antes'}. Nada é confirmado até a conexão voltar.
+          {OFFLINE_TEXT} Mostrando os dados de {lastOk ? new Date(lastOk).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' }) : 'antes'}. Nada é confirmado até a conexão voltar.
         </div>
       )}
-      <InstallCourier />
-      {tab === 'agora' && !!data.notices?.length && <Notices client={client} notices={data.notices} onRead={load} />}
-      {tab === 'agora' && <AvailableCard client={client} available={available} gpsOk={gps === 'on' || gps === 'ready'} pushOn={push.state === 'on'} onChange={load} />}
-      {tab === 'agora' && <PushCard push={push} />}
+      {pending.length === 0 && notices}
       {data.callOffer && <CallOfferModal client={client} offer={data.callOffer} offset={offset} onDone={load} />}
 
       {fresh > 0 && (
-        <button className="w-full animate-pulse rounded-2xl bg-[image:var(--grad-ember)] px-4 py-3.5 text-left font-bold text-white shadow-lg" onClick={() => setFresh(0)}>
-          🔔 {fresh === 1 ? 'Novo pedido para você!' : `${fresh} pedidos novos para você!`} Toque para fechar o aviso.
+        <button className="w-full rounded-lg bg-[var(--brand)] px-4 py-3.5 text-left font-bold text-white" onClick={() => setFresh(0)}>
+          {fresh === 1 ? 'Novo pedido para você!' : `${fresh} pedidos novos para você!`} Toque para fechar o aviso.
         </button>
       )}
 
@@ -389,19 +387,19 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
             gps === 'on' ? 'bg-emerald-50 text-emerald-800' : gps === 'denied' || gps === 'unsupported' ? 'bg-red-50 text-red-700' : 'bg-zinc-100 text-zinc-600'
           }`}
         >
-          {gps === 'on' && '📡 Localização ativa: o cliente acompanha você no mapa. Deixe esta tela aberta.'}
-          {gps === 'asking' && '📡 Ativando a localização... Toque em "Permitir" se o celular perguntar.'}
-          {gps === 'denied' && '📡 Localização bloqueada. Libere nas configurações do navegador para o cliente acompanhar a entrega.'}
-          {gps === 'unsupported' && '📡 Use um link HTTPS e um navegador com acesso à localização.'}
-          {gps === 'paused' && '📡 Rastreamento pausado. Volte a esta tela para atualizar a posição.'}
-          {gps === 'offline' && '📡 Sem comunicação com o servidor. A posição volta a atualizar quando a conexão normalizar.'}
+          {gps === 'on' && 'Localização ativa: o cliente acompanha você no mapa. Deixe esta tela aberta.'}
+          {gps === 'asking' && 'Ativando a localização... Toque em "Permitir" se o celular perguntar.'}
+          {gps === 'denied' && 'Localização bloqueada. Libere nas configurações do navegador para o cliente acompanhar a entrega.'}
+          {gps === 'unsupported' && 'Use um link HTTPS e um navegador com acesso à localização.'}
+          {gps === 'paused' && 'Rastreamento pausado. Volte a esta tela para atualizar a posição.'}
+          {gps === 'offline' && 'Sem comunicação com o servidor. A posição volta a atualizar quando a conexão normalizar.'}
           {gps === 'on' && <p className="mt-1 text-xs">Ao abrir outro app ou bloquear a tela, o rastreamento pode pausar. Ao voltar, ele retoma automaticamente.</p>}
         </div>
       )}
 
       {pending.length === 0 && toPickup.length > 0 ? null : pending.length === 0 ? (
         <div className="card flex flex-col items-center gap-3 py-10 text-center text-zinc-500">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-orange-50 text-orange-500">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-100 text-zinc-600">
             <Icon name="bike" className="h-8 w-8" />
           </span>
           <span className="font-semibold text-zinc-800">Nenhuma entrega com você agora</span>
@@ -427,11 +425,11 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         const waze = `https://waze.com/ul?${point ? `ll=${encodeURIComponent(point)}` : `q=${dest}`}&navigate=yes`;
         const collect = toCollect(o);
         return (
-          <article key={o.id} className={`overflow-hidden rounded-[24px] bg-white ring-1 ${first ? 'shadow-lg ring-orange-200' : 'ring-zinc-200'}`}>
+          <article key={o.id} className={`overflow-hidden rounded-xl bg-white ring-1 ${first ? 'ring-2 ring-zinc-900' : 'ring-zinc-300'}`}>
             {first ? (
               <div className="flex items-center justify-between gap-2 bg-zinc-900 px-4 py-3 text-white">
                 <span className="flex items-center gap-2 text-sm font-bold">
-                  <Icon name="pin" className="h-4 w-4 text-orange-300" /> Próxima parada
+                  <Icon name="pin" className="h-4 w-4 text-white" /> Próxima parada
                 </span>
                 <span className="text-xs font-medium text-zinc-300">Lote {o.batchNumber}</span>
               </div>
@@ -447,28 +445,28 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
                   <span className="block truncate text-sm font-bold">#{o.number} · {o.customerName}</span>
                   <span className="block truncate text-xs text-zinc-600">{street || o.deliveryZoneName || 'Endereço não informado'}</span>
                 </span>
-                {!!o.chat?.unread && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">💬 {o.chat.unread}</span>}
+                {!!o.chat?.unread && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{o.chat.unread} nova(s)</span>}
                 <span className="text-xs font-semibold text-zinc-600">{expanded ? 'Fechar' : 'Detalhes'}</span>
               </button>
             )}
             {expanded && <div className="space-y-3 p-4">
               <header className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 text-sm font-black text-white">#{o.number}</span>
+                  <span className="flex h-12 min-w-14 shrink-0 items-center justify-center num rounded-lg bg-zinc-100 text-lg text-zinc-900">{o.number}</span>
                   <div>
                   <div className="text-lg font-black leading-tight">{o.customerName}</div>
                   <div className="text-xs text-zinc-500">
                     {o.channel && o.channel !== 'LOJA' ? `${CHANNEL_LABELS[o.channel]}${o.externalCode ? ` ${o.externalCode}` : ''} · ` : ''}
-                    {o.contactPhone ? <a href={`tel:${o.contactPhone}`} className="font-semibold text-orange-700 underline">Tel.: {o.contactPhone}</a> : <>Tel.: {o.phoneHint}</>}
+                    {o.contactPhone ? <a href={`tel:${o.contactPhone}`} className="font-semibold text-zinc-900 underline">Tel.: {o.contactPhone}</a> : <>Tel.: {o.phoneHint}</>}
                   </div>
                   </div>
                 </div>
-                {o.deliveryZoneName && <span className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-bold text-orange-800">{o.deliveryZoneName}</span>}
+                {o.deliveryZoneName && <span className="rounded-lg bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-800">{o.deliveryZoneName}</span>}
               </header>
               <div className="flex gap-2 rounded-2xl bg-zinc-50 p-3 text-sm">
-                <Icon name="pin" className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
+                <Icon name="pin" className="mt-0.5 h-5 w-5 shrink-0 text-zinc-700" />
                 <div>
-                <div className="font-semibold">{addr || 'Endereço não informado'}</div>
+                <div className="text-lg font-semibold leading-snug">{addr || 'Endereço não informado'}</div>
                 {(o.addressCity || o.addressPostalCode) && <div className="text-zinc-600">{[o.deliveryZoneName, o.addressCity || data.store?.city, o.addressPostalCode && `CEP ${o.addressPostalCode.replace(/^(\d{5})(\d{3})$/, '$1-$2')}`].filter(Boolean).join(' · ')}</div>}
                 {o.addressReference && <div className="text-zinc-500">Ref.: {o.addressReference}</div>}
                 {o.notes && <div className="mt-1 font-medium text-amber-700">Obs.: {o.notes}</div>}
@@ -480,10 +478,10 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
               {point && <p className="text-xs font-medium text-emerald-700">📍 O restaurante marcou o local certo no mapa. Os botões abaixo levam até ele.</p>}
               {(street || point) && <div className="grid grid-cols-[1fr_auto] gap-2">
                 <a href={maps} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl border border-zinc-200 py-3.5 text-base font-bold">
-                  <Icon name="map" className="h-5 w-5 text-orange-500" /> Abrir mapa
+                  <Icon name="map" className="h-5 w-5" /> Abrir mapa
                 </a>
                 <a href={waze} target="_blank" rel="noreferrer" className="btn-ghost rounded-2xl px-4 py-3.5" aria-label="Abrir no Waze">
-                  <Icon name="map" className="h-4 w-4 text-orange-500" /> Waze
+                  <Icon name="map" className="h-4 w-4" /> Waze
                 </a>
               </div>}
               <CourierChatButtons client={client} orderId={o.id} chat={o.chat} customerName={o.customerName} onChanged={load} />
@@ -494,11 +492,11 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
                 <div className={`grid gap-2 ${o.contactPhone ? 'grid-cols-2' : 'grid-cols-1'}`}>
                   {o.contactPhone && (
                     <a href={`tel:${o.contactPhone}`} className="btn-ghost rounded-2xl border border-zinc-200 py-3">
-                      📞 Ligar para o cliente
+                      <Icon name="phone" className="h-4 w-4" /> Ligar para o cliente
                     </a>
                   )}
                   <button className="btn-ghost rounded-2xl border border-red-100 py-3 text-red-700" onClick={() => setFailing(o)}>
-                    ⚠️ Tive um problema
+                    Tive um problema
                   </button>
                 </div>
               </div>
@@ -510,6 +508,11 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
 
         </>
       )}
+
+      {pending.length > 0 && notices}
+      {tab === 'agora' && <AvailableCard client={client} available={available} gpsOk={gps === 'on' || gps === 'ready'} pushOn={push.state === 'on'} onChange={load} />}
+      {tab === 'agora' && <PushCard push={push} />}
+      <InstallCourier />
 
       {data.store?.whatsapp && (
         <a className="btn-ghost w-full rounded-2xl py-3" target="_blank" rel="noreferrer" href={`https://wa.me/${data.store.whatsapp.replace(/\D/g, '')}`}>
@@ -594,7 +597,7 @@ function PickupCard({ client, orders, offset, onDone, gps, onRetryGps }: { clien
   return (
     <section className="overflow-hidden rounded-[24px] bg-white shadow-lg ring-1 ring-orange-200">
       <div className="bg-zinc-900 px-4 py-3 text-white">
-        <h2 className="flex items-center gap-2 text-sm font-bold"><Icon name="orders" className="h-4 w-4 text-orange-300" /> Retirar no restaurante ({orders.length})</h2>
+        <h2 className="flex items-center gap-2 text-sm font-bold"><Icon name="orders" className="h-4 w-4" /> Retirar no restaurante ({orders.length})</h2>
         <p className="text-xs text-zinc-300">Confira os itens. Marque só o que você pegou e confirme.</p>
       </div>
       <ul className="divide-y divide-zinc-100">
@@ -646,7 +649,7 @@ function PickupCard({ client, orders, offset, onDone, gps, onRetryGps }: { clien
         <ErrorBox message={error} />
         {ready.length > 0 && !gpsOk && <GpsHelp state={gps} onRetry={onRetryGps} />}
         <button className="btn-primary w-full rounded-2xl py-4 text-base" disabled={busy || chosen.size === 0 || !gpsOk} onClick={confirm}>
-          {busy ? 'Confirmando com o restaurante...' : !ready.length ? '⏳ Aguardar preparo' : !gpsOk ? '📍 Ative o GPS para confirmar a retirada' : chosen.size ? `Confirmei a retirada (${chosen.size})` : 'Marque os pedidos que pegou'}
+          {busy ? 'Confirmando com o restaurante...' : !ready.length ? 'Aguardar preparo' : !gpsOk ? '📍 Ative o GPS para confirmar a retirada' : chosen.size ? `Confirmei a retirada (${chosen.size})` : 'Marque os pedidos que pegou'}
         </button>
       </div>
     </section>
@@ -670,7 +673,6 @@ function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client:
     try {
       await client.call(`/orders/${order.id}/deliver`, { method: 'POST', body: { code, receiverName: receiver.trim(), ...feedbackBody(feedback), ...(outOfOrder && outReason ? { outOfOrderReason: outReason, outOfOrderNote: outNote.trim() || undefined } : {}) } });
       setOk(true);
-      setTimeout(onDone, 1200);
     } catch (err) {
       const e = err as ApiError;
       // Sem internet: guarda o código para tentar de novo; repetir a confirmação não duplica a entrega.
@@ -681,19 +683,23 @@ function ConfirmDialog({ client, order, outOfOrder, onClose, onDone }: { client:
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <form role="dialog" aria-label="Confirmar entrega" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
+    <div className="veil fixed inset-0 z-30 flex items-end justify-center sm:items-center">
+      <form role="dialog" aria-label="Confirmar entrega" onSubmit={submit} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         {ok ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <span className="flex h-16 w-16 animate-rise items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg">
               <Icon name="check" className="h-9 w-9" strokeWidth={3} />
             </span>
             <p className="text-xl font-black text-emerald-700">Entrega confirmada!</p>
+            <button type="button" className="btn-primary min-h-12 w-full" onClick={onDone}>Continuar</button>
           </div>
         ) : (
           <>
             <div>
-              <h2 className="text-lg font-bold">Pedido #{order.number}</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold">Pedido #{order.number}</h2>
+                <CloseX onClick={onClose} />
+              </div>
               {order.appCode ? (
                 <p className="text-sm text-zinc-600">
                   Peça ao cliente o <b>código de entrega do {CHANNEL_LABELS[order.channel ?? 'LOJA']}</b> (4 números que aparecem no app dele).
@@ -829,7 +835,6 @@ function FailDialog({ client, order, onClose, onDone }: { client: CourierClient;
     try {
       await client.call(`/orders/${order.id}/fail`, { method: 'POST', body: { reason, note: note.trim() || undefined, ...feedbackBody(feedback) } });
       setOk(true);
-      setTimeout(onDone, 2000);
     } catch (err) {
       const e = err as ApiError;
       setError(e.status ? e.message : `${OFFLINE_TEXT} O problema NÃO foi registrado.`);
@@ -838,17 +843,21 @@ function FailDialog({ client, order, onClose, onDone }: { client: CourierClient;
   }
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
-      <form role="dialog" aria-label="Tive um problema" onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
+    <div className="veil fixed inset-0 z-30 flex items-end justify-center sm:items-center">
+      <form role="dialog" aria-label="Tive um problema" onSubmit={submit} className="max-h-[92vh] w-full max-w-md space-y-4 overflow-y-auto rounded-t-[28px] bg-white p-5 sm:rounded-[28px]">
         {ok ? (
           <div className="space-y-2 py-6 text-center">
             <p className="text-xl font-bold text-zinc-800">Ocorrência registrada</p>
             <p className="text-sm text-zinc-600">Volte com o pedido para o restaurante. Eles decidem se reenviam ou cancelam.</p>
+            <button type="button" className="btn-primary min-h-12 w-full" onClick={onDone}>Continuar</button>
           </div>
         ) : (
           <>
             <div>
-              <h2 className="text-lg font-bold">Tive um problema com o #{order.number}</h2>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold">Tive um problema com o #{order.number}</h2>
+                <CloseX onClick={onClose} />
+              </div>
               <p className="text-sm text-zinc-600">Escolha o que aconteceu. O restaurante é avisado na hora.</p>
             </div>
             <div className="space-y-2">
@@ -919,7 +928,7 @@ function History({ client }: { client: CourierClient }) {
       </div>
       {(data.tips.pendingCents > 0 || data.tips.paidOutCents > 0) && (
         <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
-          💚 Gorjetas dos clientes: <b>{formatBRL(data.tips.pendingCents)}</b> a receber do restaurante
+          Gorjetas dos clientes: <b>{formatBRL(data.tips.pendingCents)}</b> a receber do restaurante
           {data.tips.paidOutCents > 0 && <> · {formatBRL(data.tips.paidOutCents)} já recebidas</>}
         </div>
       )}
@@ -945,7 +954,7 @@ function History({ client }: { client: CourierClient }) {
               )}
               <div className="flex justify-between text-xs text-zinc-500">
                 <span>{formatBRL(i.order.totalCents)} · {PAYMENT_METHOD_LABELS[i.order.paymentMethod]}</span>
-                {i.tip && <span className="font-medium text-emerald-700">💚 gorjeta {formatBRL(i.tip.amountCents)}{i.tip.paidOutAt ? ' (recebida)' : ''}</span>}
+                {i.tip && <span className="font-medium text-emerald-700">gorjeta {formatBRL(i.tip.amountCents)}{i.tip.paidOutAt ? ' (recebida)' : ''}</span>}
               </div>
             </article>
           ))}
@@ -978,13 +987,13 @@ function Notices({ client, notices, onRead }: { client: CourierClient; notices: 
   const card = (n: CourierNoticeView, highlight: boolean) => (
     <div key={n.id} className={`rounded-2xl px-4 py-3 ${highlight ? (n.kind === 'INCENTIVO' ? 'bg-emerald-50 ring-1 ring-emerald-200' : 'bg-amber-50 ring-1 ring-amber-200') : 'bg-zinc-50'}`}>
       <p className="text-xs font-semibold text-zinc-500">
-        {COURIER_NOTICE_ICONS[n.kind]} {COURIER_NOTICE_LABELS[n.kind]} · {new Date(n.createdAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit' })}
+        {COURIER_NOTICE_LABELS[n.kind]} · {new Date(n.createdAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit' })}
         {n.expiresAt ? ` · vale até ${new Date(n.expiresAt).toLocaleDateString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit' })}` : ''}
       </p>
       <p className="mt-0.5 font-bold text-zinc-900">{n.title}</p>
       <p className="whitespace-pre-line text-sm text-zinc-700">{n.body}</p>
       {!n.read && (
-        <button className="btn-primary mt-2 w-full rounded-xl py-2.5" disabled={busy === n.id} onClick={() => void ok(n.id)}>
+        <button className="btn-ghost mt-2 min-h-12 w-full" disabled={busy === n.id} onClick={() => void ok(n.id)}>
           {busy === n.id ? 'Salvando...' : 'Entendi'}
         </button>
       )}

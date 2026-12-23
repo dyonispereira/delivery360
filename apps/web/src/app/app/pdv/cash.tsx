@@ -205,7 +205,7 @@ function Movement({ onDone }: { onDone: () => void }) {
       <h2 className="font-semibold">Sangria ou suprimento</h2>
       <div className="grid grid-cols-2 gap-2">
         {(['SANGRIA', 'SUPRIMENTO'] as const).map((k) => (
-          <button key={k} type="button" onClick={() => setKind(k)} className={`rounded-xl border px-3 py-2 text-sm transition ${kind === k ? 'border-[var(--brand)] bg-orange-50 font-semibold' : 'border-zinc-200'}`}>
+          <button key={k} type="button" onClick={() => setKind(k)} className={`rounded-xl border px-3 py-2 text-sm transition ${kind === k ? 'border-zinc-900 bg-zinc-50 font-semibold' : 'border-zinc-200'}`}>
             {k === 'SANGRIA' ? 'Sangria (tirar)' : 'Suprimento (colocar)'}
           </button>
         ))}
@@ -284,9 +284,6 @@ export function OpenCash({ onOpened }: { onOpened: () => void }) {
   }
   return (
     <div className="card mx-auto max-w-md space-y-4 text-center">
-      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-orange-100 text-3xl" aria-hidden>
-        🧾
-      </div>
       <div>
         <h2 className="text-lg font-semibold">Abrir o caixa</h2>
         <p className="text-sm text-zinc-500">Conte o dinheiro que fica na gaveta para troco. No fechamento, o sistema compara com o que deveria ter.</p>

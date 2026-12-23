@@ -243,17 +243,17 @@ export function CostSheetEditor({
           ),
         )}
         <div className="flex flex-wrap gap-3 text-sm">
-          <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'INGREDIENT', text: '' }])}>
+          <button type="button" className="text-zinc-900 underline underline-offset-4" onClick={() => update([...rows, { name: '', kind: 'INGREDIENT', text: '' }])}>
             + Ingrediente
           </button>
-          <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'PRODUCT', text: '' }])}>
+          <button type="button" className="text-zinc-900 underline underline-offset-4" onClick={() => update([...rows, { name: '', kind: 'PRODUCT', text: '' }])}>
             + Produto pronto
           </button>
           {loadingDeps && <span className="text-zinc-400">Carregando estoque e preparos...</span>}
           {stock.length > 0 && (
             <button
               type="button"
-              className="text-[var(--brand)] hover:underline"
+              className="text-zinc-900 underline underline-offset-4"
               onClick={() => update([...rows, { name: stock[0].name, kind: 'INGREDIENT', text: '', stockItemId: stock[0].id, stockQty: '1' }])}
             >
               + Do estoque
@@ -262,16 +262,16 @@ export function CostSheetEditor({
           {preps.length > 0 && (
             <button
               type="button"
-              className="text-[var(--brand)] hover:underline"
+              className="text-zinc-900 underline underline-offset-4"
               onClick={() => update([...rows, { name: preps[0].name, kind: 'INGREDIENT', text: '', prepId: preps[0].id, prepQty: '1' }])}
             >
               + Preparo
             </button>
           )}
-          <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: 'Embalagem', kind: 'PACKAGING', text: '' }])}>
+          <button type="button" className="text-zinc-900 underline underline-offset-4" onClick={() => update([...rows, { name: 'Embalagem', kind: 'PACKAGING', text: '' }])}>
             + Embalagem
           </button>
-          <button type="button" className="text-[var(--brand)] hover:underline" onClick={() => update([...rows, { name: '', kind: 'OTHER', text: '' }])}>
+          <button type="button" className="text-zinc-900 underline underline-offset-4" onClick={() => update([...rows, { name: '', kind: 'OTHER', text: '' }])}>
             + Outro custo
           </button>
         </div>
@@ -353,7 +353,7 @@ export function CostSheetEditor({
         </p>
       )}
       <ChannelResults priceCents={priceCents} items={parsed(rows)} rates={r} extraBps={extraBps} prices={channelPrices} />
-      <p className="text-[11px] text-zinc-500">
+      <p className="text-xs text-zinc-500">
         CMV-alvo, CMV aceitável e meta de resultado: <Link href="/app/gestao?aba=impostos" className="underline">Gestão, Impostos e taxas</Link>.
       </p>
       {!r.configured && (
@@ -405,7 +405,7 @@ function ChannelResults({ priceCents, items, rates, extraBps, prices }: { priceC
           ))}
         </tbody>
       </table>
-      <p className="text-[11px] text-zinc-500">No app conta a comissão e a taxa de pagamento do app (configure em Cardápio, aba Canais de venda).</p>
+      <p className="text-xs text-zinc-500">No app conta a comissão e a taxa de pagamento do app (configure em Cardápio, aba Canais de venda).</p>
     </div>
   );
 }

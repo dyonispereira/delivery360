@@ -4,6 +4,8 @@
  * Cadastro do cliente no cardápio digital: convite discreto ("Agora não"), confirmação do WhatsApp por
  * código, aniversário e autorização de ofertas. Navegar e pedir nunca dependem do cadastro.
  */
+import { CloseX } from '@/components/ui';
+import { Icon } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { MARKETING_CONSENT_TEXT, maskCustomerPhone, parseBirthday } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
@@ -82,7 +84,7 @@ export async function saveProfile(
 export function BirthdayField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
   return (
     <div>
-      <label className="label" htmlFor={id}>Aniversário (opcional) 🎁</label>
+      <label className="label" htmlFor={id}>Aniversário (opcional)</label>
       <input
         id={id}
         className="input"
@@ -173,11 +175,11 @@ export function PhoneConfirm({ slug, phone, onConfirmed }: { slug: string; phone
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-label={title} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
+      <div role="dialog" aria-label={title} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white sm:rounded-2xl">
         <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <button className="rounded p-1 text-zinc-500 hover:bg-zinc-100" onClick={onClose} aria-label="Fechar">✕</button>
+          <CloseX onClick={onClose} />
         </div>
         <div className="p-4">{children}</div>
       </div>
@@ -247,7 +249,7 @@ export function SignupInvite({ slug, storeName, onToast }: { slug: string; store
     <>
       <section className="px-4 pt-4" aria-label="Cadastro para ofertas">
         <div className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
-          <span aria-hidden className="text-2xl">🎁</span>
+          <Icon name="gift" className="h-6 w-6" />
           <p className="min-w-0 flex-1 text-zinc-700">Receba ofertas e um presente no seu aniversário.</p>
           <button className="btn-primary shrink-0 px-3 py-2 text-sm" onClick={() => setOpen(true)}>Cadastrar</button>
           <button className="shrink-0 text-xs text-zinc-500 underline" onClick={later}>Agora não</button>
@@ -319,7 +321,7 @@ export function ConfirmAfterOrder({
     }
   }
   return (
-    <Modal title="Pedido feito! ✅" onClose={onFinish}>
+    <Modal title="Pedido feito!" onClose={onFinish}>
       <div className="space-y-3">
         <p className="text-sm text-zinc-700">
           Este WhatsApp já tem cadastro na loja. Para salvar {optIn && birthday ? 'seu aniversário e as ofertas' : optIn ? 'as ofertas' : 'seu aniversário'}, confirme que o número é seu.

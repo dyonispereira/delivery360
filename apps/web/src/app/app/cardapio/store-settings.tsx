@@ -81,7 +81,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm({ ...form, [k]: v });
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
       <section className="card space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
@@ -156,7 +156,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
             <input className="input" type="number" min={5} max={240} disabled={!canEdit} value={form.estimatedMinutes} onChange={(e) => set('estimatedMinutes', Number(e.target.value))} />
           </div>
         </div>
-        <div className="flex flex-wrap gap-6 text-sm">
+        <div className="flex flex-wrap gap-3 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" disabled={!canEdit} checked={form.acceptsDelivery} onChange={(e) => set('acceptsDelivery', e.target.checked)} /> Faz entrega
           </label>
@@ -197,7 +197,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
         <OpeningHoursEditor store={store} canEdit={canEdit} onSaved={setStore} />
         <div className="space-y-1 text-sm">
           <div className="label">Link da loja</div>
-          <a href={`/loja/${store.slug}`} target="_blank" className="break-all text-[var(--brand)] underline">{storeUrl}</a>
+          <a href={`/loja/${store.slug}`} target="_blank" className="break-all text-zinc-900 underline underline-offset-4">{storeUrl}</a>
           <p className="text-xs text-zinc-500">Use no Instagram, no WhatsApp e no QR Code das mesas. Pedido mínimo: {formatBRL(store.minOrderCents)}.</p>
         </div>
       </aside>

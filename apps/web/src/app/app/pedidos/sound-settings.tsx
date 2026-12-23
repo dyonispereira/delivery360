@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useEffect, useRef, useState } from 'react';
 import { ALERT_SOUNDS, DEFAULT_SOUND_PREFS, readSoundPrefs, writeSoundPrefs, type AlertSoundPrefs } from './alert-sounds';
 import { playAlert, unlockSound } from './board';
@@ -35,13 +36,13 @@ export function SoundSettings({ dark = false, onUnlocked }: { dark?: boolean; on
     onUnlocked?.();
   };
 
-  const btn = dark ? 'rounded-lg bg-zinc-700 px-3 py-2 text-sm' : 'btn-ghost py-1.5';
+  const btn = dark ? 'btn bg-white/10 text-white hover:bg-white/20' : 'btn-ghost';
   const current = ALERT_SOUNDS.find((s) => s.id === prefs.sound);
 
   return (
     <div className="relative" ref={box}>
       <button type="button" className={btn} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        🔔 Som: {current?.label}
+        <Icon name="bell" className="h-4 w-4" /> Som: {current?.label}
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-72 space-y-3 rounded-xl border border-zinc-200 bg-white p-4 text-left text-sm text-zinc-900 shadow-lg">
@@ -85,8 +86,8 @@ export function SoundSettings({ dark = false, onUnlocked }: { dark?: boolean; on
             </select>
           </label>
           <p className="text-xs text-zinc-500">O volume final também depende do volume do aparelho.</p>
-          <button type="button" className="btn-primary w-full" onClick={() => void testSound(prefs)}>
-            ▶ Testar
+          <button type="button" className="btn-dark w-full" onClick={() => void testSound(prefs)}>
+            Testar o som
           </button>
         </div>
       )}

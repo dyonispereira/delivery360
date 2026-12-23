@@ -12,7 +12,7 @@ export default function TrafegoPage() {
     return (
       <div className="card max-w-lg space-y-2">
         <ErrorBox message={`O módulo Tráfego não está contratado para ${tenant.name}.`} />
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
   if (tenant.role === 'STAFF' || tenant.role === 'WAITER') return <ErrorBox message="O resultado das campanhas é visto só pelo dono e pelo gerente." />;

@@ -170,7 +170,7 @@ export function DiagnosticoTab() {
           </button>
           {!restaurant.trim() && <p className="text-xs text-zinc-400">Preencha o nome do restaurante para gerar o PDF.</p>}
         </div>
-        <p className="px-1 text-xs text-zinc-400">É uma estimativa para a conversa: não inclui custo dos produtos, entrega e despesas fixas, e não promete resultado.</p>
+        <p className="px-1 text-xs text-zinc-500">É uma estimativa para a conversa: não inclui custo dos produtos, entrega e despesas fixas, e não promete resultado.</p>
       </aside>
     </div>
   );
