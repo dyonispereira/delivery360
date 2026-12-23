@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChannelTag } from './channel-tag';
-import { DELIVERY_FAIL_LABELS, formatBRL, ORDER_STATUS_LABELS, PAYMENT_METHOD_LABELS, type OrderStatus } from '@delivery360/shared';
+import { DELIVERY_FAIL_LABELS, formatBRL, ORDER_STATUS_LABELS, PAYMENT_METHOD_LABELS, type OrderStatus, waitLabel } from '@delivery360/shared';
 import { ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { Icon } from '@/components/icons';
 import { PageHeader } from '@/components/shell';
@@ -242,7 +242,7 @@ function OrderCard({
             <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} />
           </span>
           {!o.held && (
-            <span className={`shrink-0 text-sm tabular-nums ${late ? 'rounded-full bg-red-600 px-2 font-semibold text-white' : 'text-zinc-600'}`}>{mins} min</span>
+            <span className={`shrink-0 whitespace-nowrap text-sm tabular-nums ${late ? 'rounded-full bg-red-600 px-2 font-semibold text-white' : 'text-zinc-600'}`}>{waitLabel(mins)}</span>
           )}
         </div>
         <p className="mt-1 text-sm font-semibold">

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { STATION_LABELS, ticketLate, usesPrinter, type OrderStatus, type ProductionMode, type ProductionStation, type StationOutput } from '@delivery360/shared';
+import { STATION_LABELS, ticketLate, usesPrinter, type OrderStatus, type ProductionMode, type ProductionStation, type StationOutput, waitLabel } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { Icon } from '@/components/icons';
@@ -329,7 +329,7 @@ function StationCard(props: {
         <span className="text-right text-sm font-semibold leading-snug">
           {started ? 'Em preparo' : 'Novo'}
           <br />
-          <span className={`text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{mins} min</span>
+          <span className={`whitespace-nowrap text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{waitLabel(mins)}</span>
         </span>
       </header>
       <div className="flex-1 space-y-2 px-3.5 py-2.5">
@@ -391,7 +391,7 @@ function KitchenCard(props: {
         <span className="text-right text-sm font-semibold leading-snug">
           {label}
           <br />
-          <span className={`text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{mins} min</span>
+          <span className={`whitespace-nowrap text-lg tabular-nums ${mins >= 30 ? 'rounded bg-zinc-950 px-1.5 text-white' : ''}`}>{waitLabel(mins)}</span>
         </span>
       </header>
       <div className="flex-1 space-y-2 px-3.5 py-2.5">

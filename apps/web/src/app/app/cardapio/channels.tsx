@@ -127,7 +127,7 @@ function ChannelCard({ config, onSaved }: { config: ChannelConfig; onSaved: (lis
         <span className="text-xs text-zinc-500">{form.active ? 'Ativo' : 'Desligado'}</span>
         <Toggle checked={form.active} onChange={(v) => setForm({ ...form, active: v })} />
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 items-end gap-2">
         <div>
           <label className="text-xs text-zinc-500" htmlFor={`com-${config.channel}`}>Comissão (%)</label>
           <input id={`com-${config.channel}`} className="input" inputMode="decimal" value={form.commission} onChange={(e) => setForm({ ...form, commission: e.target.value })} />

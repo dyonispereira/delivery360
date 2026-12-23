@@ -134,7 +134,7 @@ export function Shell({
                   >
                     <Icon name={n.icon} className={`h-[18px] w-[18px] shrink-0 transition ease-spring group-hover:scale-110 ${on ? '' : 'text-[#a89a90] group-hover:text-orange-300'}`} />
                     {n.label}
-                    {on && <span aria-hidden className="ml-auto h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-emerald-900/50" />}
+                    {on && <span aria-hidden className="absolute right-2 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-emerald-300 ring-2 ring-emerald-900/50" />}
                   </Link>
                 </li>
               );

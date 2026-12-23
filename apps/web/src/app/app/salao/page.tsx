@@ -417,12 +417,12 @@ function TableCard({
       {signals.map((sg) => (
         <p key={sg.kind} className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold leading-tight ${SIGNAL_TONE[sg.kind]}`}>
           <Icon name={sg.kind === 'READY' ? 'bell' : sg.kind === 'PAID' ? 'check' : 'kitchen'} className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1">{sg.label.replace(' · ', ', ')}</span>
+          <span className="min-w-0 flex-1">{sg.label.replace(' · 1 rodada', '').replace(' · ', ', ')}</span>
           {sg.since && <span className="shrink-0 tabular-nums">{elapsedLabel(sg.since, now)}</span>}
         </p>
       ))}
       <button className="flex-1 px-3 pb-2 pt-2.5 text-left" onClick={() => onOpen(t)}>
-        <span className="flex items-baseline justify-between gap-2">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
           <span className={`num text-2xl leading-none ${free ? 'text-zinc-600' : ''}`}>{t.name}</span>
           {tab && <span className="shrink-0 text-xs text-zinc-600">{elapsedLabel(tab.openedAt, now)}</span>}
         </span>
