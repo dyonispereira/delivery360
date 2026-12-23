@@ -260,20 +260,52 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     const hist = await waiter().get('/cardapio/pdv/caixas');
     expect(hist.body[0]).toMatchObject({ id: res.body.id, differenceCents: -50 });
   });
-  it('caixa que virou o dia: só avisa, continua vendendo e fecha normalmente', async () => {
+  it('caixa de outro dia: não vende nem recebe até fechar e abrir o de hoje', async () => {
     const open = await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 });
     expect(open.status).toBe(201);
+    const sale = () => ({ items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CASH', amountCents: 700 }], kitchen: false, receipt: 'NAO_FISCAL', requestKey: 'venda-antes-do-dia-virar' });
+    expect((await owner().post('/cardapio/pdv/vendas').send(sale())).status).toBe(201);
+    // Pedido por telefone lançado antes: recebe no caixa depois.
+    const phone = await owner().post('/cardapio/pdv/telefone/pedidos').send({ type: 'PICKUP', requestKey: 'fone-caixa-velho-1', customer: { name: 'João', phone: '(65) 99111-0000' }, items: [{ productId: ids.refri, quantity: 1 }], paymentMethod: 'CASH_ON_DELIVERY' });
+    expect(phone.status).toBe(201);
+    const table = (await owner().post('/cardapio/salao/tables').send({ name: 'Mesa do caixa velho' })).body;
+    const round = await waiter().post(`/cardapio/salao/tables/${table.id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }], people: 1 });
+    expect(round.status).toBe(201);
+    const debtor = await prisma.customer.create({ data: { tenantId, name: 'Devedor', phone: '65999990001' } });
+    const debtOrder = await prisma.order.findUniqueOrThrow({ where: { id: phone.body.orderId } });
     await prisma.cashSession.update({ where: { id: open.body.id }, data: { openedAt: new Date(Date.now() - 2 * 86_400_000) } });
     expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(true);
-    const sale = await owner()
-      .post('/cardapio/pdv/vendas')
-      .send({ items: [{ productId: ids.refri, quantity: 1 }], payments: [{ key: 'CASH', amountCents: 700 }], kitchen: false, receipt: 'NAO_FISCAL' });
-    expect(sale.status).toBe(201);
-    const closed = await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 5700 });
+
+    const denied = async (r: request.Test) => {
+      const res = await r;
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/Feche esse caixa/);
+    };
+    await denied(owner().post('/cardapio/pdv/vendas').send({ ...sale(), requestKey: 'venda-com-caixa-velho' }));
+    await denied(owner().post(`/cardapio/pdv/telefone/pedidos/${debtOrder.id}/receber`).send({ payments: [{ key: 'CASH', amountCents: 700 }], receipt: 'NAO_FISCAL' }));
+    await denied(waiter().post(`/cardapio/salao/tabs/${round.body.tab.id}/payments`).send({ method: 'CASH_ON_DELIVERY', amountCents: 700 }));
+    // Antes de cobrar do cliente: nem Pix na tela, nem cartão na maquininha.
+    await denied(owner().post('/cardapio/pdv/pix').send({ amountCents: 700 }));
+    await denied(owner().post('/cardapio/pdv/maquininha/cobrancas').send({ machineId: '00000000-0000-4000-8000-000000000000', amountCents: 700, kind: 'DEBIT' }));
+    await denied(owner().post(`/cardapio/pdv/fiado/${debtor.id}/pagamentos`).send({ amountCents: 100, key: 'CASH', requestKey: 'fiado-caixa-velho-0001' }));
+    // Venda que já entrou e foi mandada de novo devolve a mesma.
+    expect((await owner().post('/cardapio/pdv/vendas').send(sale())).status).toBe(201);
+    // Pedido novo de mesa continua: quem trava é o dinheiro sem caixa do dia.
+    expect((await waiter().post(`/cardapio/salao/tables/${table.id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] })).status).toBe(201);
+
+    // Sangria e fechamento continuam, senão não dá para conferir a gaveta.
+    expect((await owner().post('/cardapio/pdv/caixa/movimento').send({ kind: 'SANGRIA', amountCents: 1000 })).status).toBe(201);
+    const closed = await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 4700 });
     expect(closed.status).toBe(201);
-    expect(closed.body).toMatchObject({ expectedCents: 5700, differenceCents: 0 });
+    expect(closed.body).toMatchObject({ expectedCents: 4700, differenceCents: 0 });
     await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 }).expect(201);
     expect((await owner().get('/cardapio/pdv/caixa')).body.session.stale).toBe(false);
+    expect((await owner().post('/cardapio/pdv/vendas').send({ ...sale(), requestKey: 'venda-caixa-de-hoje' })).status).toBe(201);
+    // Limpa o que ficou aberto, para os próximos testes começarem do caixa zerado.
+    await prisma.order.deleteMany({ where: { id: debtOrder.id } });
+    await prisma.tableTab.deleteMany({ where: { tenantId, tableId: table.id } });
+    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 5700 }).expect(201);
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 5000 }).expect(201);
   });
 
   it('venda repetida pela tela (resposta perdida, duplo clique) não grava em dobro no caixa', async () => {

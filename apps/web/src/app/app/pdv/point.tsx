@@ -53,6 +53,7 @@ export function PointPay({
   amountCents,
   state,
   usedIds,
+  totemOrderId,
   onChange,
   onPaid,
 }: {
@@ -62,6 +63,8 @@ export function PointPay({
   state: PointState;
   /** Cobranças já usadas em outras linhas desta venda. */
   usedIds: string[];
+  /** Recebendo um pedido do totem que já existe. */
+  totemOrderId?: string;
   onChange: (patch: PointState) => void;
   onPaid: (paid: MachinePaid[]) => void;
 }) {
@@ -117,7 +120,7 @@ export function PointPay({
     void run(async () => {
       const what = [machineId, amountCents, kind].join();
       if (attempt.current?.what !== what) attempt.current = { what, key: newRequestKey() };
-      const c = await api<PointCharge>(URL, { method: 'POST', tenant: true, body: { machineId, amountCents, kind, requestKey: attempt.current.key } }).catch((e) => {
+      const c = await api<PointCharge>(URL, { method: 'POST', tenant: true, body: { machineId, amountCents, kind, requestKey: attempt.current.key, totemOrderId } }).catch((e) => {
         // O servidor respondeu que não: a próxima é outra tentativa.
         if (e instanceof ApiError && e.status >= 400 && e.status < 500) attempt.current = null;
         throw e;

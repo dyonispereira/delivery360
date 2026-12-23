@@ -11,7 +11,7 @@ import {
   type OwnerSummary,
 } from '@delivery360/shared';
 import type { OrderStatus } from '@prisma/client';
-import { isStaleCash } from '../cardapio/pdv.service';
+import { isStaleCash } from '../cardapio/sales-lock.service';
 import { releaseAt } from '../cardapio/schedule';
 import { localDate, toDbDate } from '../gestao/chart';
 import { FreePlanService } from '../comissao/free-plan.service';

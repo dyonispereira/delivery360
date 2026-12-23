@@ -97,7 +97,7 @@ export class PdvController {
 
   @Post('pix')
   createPix(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() dto: PdvPixDto) {
-    return this.pix.create(t.tenantId, u.id, dto.amountCents, dto.document);
+    return this.pix.create(t.tenantId, u.id, dto.amountCents, dto.document, dto.totemOrderId);
   }
 
   @Get('pix/:id')

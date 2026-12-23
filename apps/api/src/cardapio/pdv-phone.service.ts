@@ -254,7 +254,7 @@ export class PdvPhoneService {
     await this.prisma.$transaction(async (tx) => {
       // Tudo fiado não mexe no dinheiro do caixa: lança a dívida mesmo com o caixa fechado.
       const onlyFiado = settled.every((p) => p.method === 'FIADO');
-      const session = onlyFiado ? await this.pdv.lockOpenIfAny(tx, tenantId) : await this.pdv.lockOpen(tx, tenantId);
+      const session = onlyFiado ? await this.pdv.lockForSaleIfAny(tx, tenantId) : await this.pdv.lockForSale(tx, tenantId);
       await this.registerReceipt(tx, { tenantId, userId, who, sessionId: session?.id ?? null, order, paymentId: payment.id, courier, settled, main, fiadoDue });
       if (document !== order.customerDocument) await tx.order.update({ where: { id: orderId }, data: { customerDocument: document } });
     });

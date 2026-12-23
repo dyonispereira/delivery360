@@ -22,6 +22,7 @@ import { OrdersService, trackingCode } from './orders.service';
 import { PdvService } from './pdv.service';
 import { attachPdvPix } from './pdv-pix.service';
 import { attachPointCharges } from './pdv-point.service';
+import { SalesLockService } from './sales-lock.service';
 
 const TOTEM_CUSTOMER_KEY = 'totem';
 const MAX_TOTEMS = 20;
@@ -48,6 +49,7 @@ export class TotemService {
     private readonly events: EventsService,
     private readonly audit: AuditService,
     private readonly fiscal: FiscalService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   // ---------- Cadastro (painel) ----------
@@ -100,6 +102,7 @@ export class TotemService {
     const key = `totem:${totem.id}:${dto.requestKey}`;
     const existing = await this.findByKey(tenantId, key);
     if (existing) return existing;
+    await this.salesLock.assertNotOverdue(tenantId, 'CUSTOMER');
     if (!totem.active) throw new BadRequestException('Este totem está desligado. Faça o pedido no caixa.');
     if (!store.isOpen) throw new BadRequestException('A loja está fechada agora.');
     if (!totemModes(totem).includes(dto.consumption)) throw new BadRequestException('Este totem não oferece esta opção de consumo.');
@@ -228,7 +231,7 @@ export class TotemService {
     const cashier = (await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name.trim().split(/\s+/).slice(0, 2).join(' ') || null;
 
     await this.prisma.$transaction(async (tx) => {
-      const session = await this.pdv.lockOpen(tx, tenantId);
+      const session = await this.pdv.lockForSale(tx, tenantId);
       // Condicional: dois caixas confirmando ao mesmo tempo, só um vence.
       const { count } = await tx.order.updateMany({
         where: { id: orderId, status: 'AWAITING_PAYMENT' },

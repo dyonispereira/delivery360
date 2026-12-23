@@ -98,7 +98,7 @@ export class CourierSettlementService {
         const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM couriers WHERE id = ${courierId}::uuid AND tenant_id = ${tenantId}::uuid FOR NO KEY UPDATE`;
         if (!locked.length) throw new NotFoundException('Motoboy não encontrado.');
         const courier = await tx.courier.findUniqueOrThrow({ where: { id: courierId }, select: { id: true, name: true, settleFrom: true } });
-        const session = await this.pdv.lockOpenIfAny(tx, tenantId);
+        const session = await this.pdv.lockForSaleIfAny(tx, tenantId);
         const deliveries = (await this.openDeliveries(tx, tenantId, [courier])).get(courierId) ?? [];
         const tips = await tx.tip.findMany({ where: { tenantId, courierId, status: 'PAID', paidOutAt: null }, select: { id: true, amountCents: true } });
         const totals = settlementTotals(deliveries, tips.reduce((s, t) => s + t.amountCents, 0));

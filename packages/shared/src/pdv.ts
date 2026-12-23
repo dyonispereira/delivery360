@@ -109,7 +109,7 @@ export interface CashSessionView {
   id: string;
   status: 'OPEN' | 'CLOSED';
   openedAt: string;
-  /** Aberto num dia anterior (Brasília): vendas travadas até fechar. */
+  /** De um dia que já acabou (vira às 6h da loja): vendas travadas até fechar. */
   stale?: boolean;
   openedByName: string | null;
   closedAt: string | null;

@@ -9,7 +9,7 @@ import { tzOffsetMinutes } from '@delivery360/shared';
 
 export const DIGITAL_MENU_PAUSED_MESSAGE = 'Loja fechada para pedidos pelo cardápio digital.';
 
-export type DigitalMenuState = 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT';
+export type DigitalMenuState = 'OPEN' | 'SCHEDULE_ONLY' | 'CLOSED_BY_HOURS' | 'PAUSED' | 'FREE_LIMIT' | 'OVERDUE';
 
 export interface DigitalMenuStatus {
   /** A pausa manual (o que o botão grava). */
@@ -34,8 +34,13 @@ export function digitalMenuStatus(input: {
   timezone?: string | null;
   /** Limite do plano grátis atingido e ainda não pago. */
   freeLimit?: boolean;
+  /** Loja bloqueada por fatura da Restora360 em atraso. */
+  overdue?: boolean;
 }): DigitalMenuStatus {
   const { paused } = input;
+  if (input.overdue) {
+    return { paused, state: 'OVERDUE', open: false, reason: 'Pedidos bloqueados por fatura da Restora360 em atraso. Pague em Faturas para voltar a receber.' };
+  }
   if (paused) {
     return { paused, state: 'PAUSED', open: false, reason: 'Você fechou o cardápio digital. Ninguém finaliza pedido pelo site, nem agendado, até você abrir de novo.' };
   }

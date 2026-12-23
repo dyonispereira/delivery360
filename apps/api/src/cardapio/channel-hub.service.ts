@@ -128,7 +128,7 @@ export class ChannelHubService {
         data: { status: result.ignored ? 'IGNORED' : 'PROCESSED', error: result.note ?? null, attempts: { increment: 1 }, processedAt: new Date() },
       });
     } catch (err) {
-      const message = err instanceof HubError || err instanceof IfoodPayloadError ? err.message : `Erro ao processar: ${(err as Error).message}`.slice(0, 500);
+      const message = err instanceof HubError || err instanceof IfoodPayloadError || err instanceof BadRequestException ? err.message : `Erro ao processar: ${(err as Error).message}`.slice(0, 500);
       return this.prisma.channelEvent.update({ where: { id: event.id }, data: { status: 'FAILED', error: message, attempts: { increment: 1 } } });
     }
   }

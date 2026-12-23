@@ -5,6 +5,7 @@ import { AuditService } from '../core/audit.service';
 import { AccountChangedError, PaymentAccountsService } from '../payments/payment-accounts.service';
 import { GatewayError } from '../payments/gateway-error';
 import { normalizeDocument } from './document';
+import { SalesLockService } from './sales-lock.service';
 
 export interface PdvPixView {
   id: string;
@@ -35,6 +36,7 @@ export class PdvPixService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentAccountsService,
     private readonly audit: AuditService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   /** A loja tem conta para gerar Pix no caixa? (sem conta, o Pix do balcão é só registrado, como antes) */
@@ -42,7 +44,8 @@ export class PdvPixService {
     return !!(await this.payments.gatewayFor(tenantId));
   }
 
-  async create(tenantId: string, userId: string, amountCents: number, rawDocument?: string) {
+  async create(tenantId: string, userId: string, amountCents: number, rawDocument?: string, totemOrderId?: string) {
+    await this.salesLock.assertCanCharge(tenantId, totemOrderId);
     const gateway = await this.payments.gatewayFor(tenantId);
     if (!gateway) throw new ConflictException('Conecte a conta de pagamento da loja (Pagamento online) para gerar o Pix no caixa.');
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, cnpj: true, store: { select: { displayName: true } } } });
