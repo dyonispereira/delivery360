@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { TENANT_ROLE_LABELS } from '@delivery360/shared';
+import { isStoreBoss, LIMITED_ROLE_SCREENS, roleRedirect, TENANT_ROLE_LABELS } from '@delivery360/shared';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Wordmark } from '@/components/icons';
 import { Shell } from '@/components/shell';
@@ -59,10 +59,11 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
     void loadTenant(tenantId);
   }, [user, loading, router, loadTenant]);
 
-  // Garçom que abrir outra tela volta para o salão.
+  // Garçom, cozinha e caixa que abrirem uma tela fora do cargo voltam para a deles.
+  const elsewhere = tenant ? roleRedirect(tenant.role, pathname, tenant.activeModules) : null;
   useEffect(() => {
-    if (tenant?.role === 'WAITER' && !pathname.startsWith('/app/salao')) router.replace('/app/salao');
-  }, [tenant, pathname, router]);
+    if (elsewhere) router.replace(elsewhere);
+  }, [elsewhere, router]);
 
   function switchTenant(id: string) {
     session.setTenantId(id);
@@ -93,11 +94,11 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
       </div>
     );
   if (!tenant || !user) return <Spinner />;
-  if (tenant.role === 'WAITER' && !pathname.startsWith('/app/salao')) return <Spinner />;
+  if (elsewhere) return <Spinner />;
 
-  const ownerOrManager = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
-  // Garçom: só o salão (mesas, prontos para servir e conta da mesa).
-  const waiter = tenant.role === 'WAITER';
+  const ownerOrManager = isStoreBoss(tenant.role);
+  // Garçom, cozinha e caixa: só as telas do cargo.
+  const limited = tenant.role ? LIMITED_ROLE_SCREENS[tenant.role] : undefined;
   // Dono ou gerente de mais de uma loja: painel com todas juntas.
   const manyStores = user.tenants.filter((t) => t.role === 'OWNER' || t.role === 'MANAGER').length > 1;
   const has = (m: (typeof tenant.activeModules)[number]) => tenant.activeModules.includes(m);
@@ -109,7 +110,7 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
         home="/app"
         groups={groups}
         shortcuts={
-          waiter
+          limited
             ? []
             : [
                 ...(has('pdv') ? [{ href: '/app/pdv?aba=telefone', label: 'Pedido por telefone', icon: 'chat' as const }, { href: '/app/pdv?aba=caixa', label: 'Caixa', icon: 'money' as const }] : []),
@@ -117,11 +118,11 @@ export default function RestaurantLayout({ children }: { children: React.ReactNo
                 ...(has('entregas') ? [{ href: '/app/motoboy', label: 'Saída dos motoboys', icon: 'bike' as const }] : []),
                 ...(has('cardapio') ? [{ href: '/app/cardapio', label: 'Produtos', icon: 'menu' as const }] : []),
                 ...(has('cardapio') && ownerOrManager ? [{ href: '/app/clientes', label: 'Clientes', icon: 'users' as const }] : []),
-                ...(has('gestao') && tenant.role !== 'STAFF' ? [{ href: '/app/gestao?aba=pagar', label: 'Contas a pagar', icon: 'orders' as const }] : []),
+                ...(has('gestao') && ownerOrManager ? [{ href: '/app/gestao?aba=pagar', label: 'Contas a pagar', icon: 'orders' as const }] : []),
                 ...(has('entregas') ? [{ href: '/app/entregas', label: 'Mapa', icon: 'map' as const }] : []),
               ]
         }
-        quick={waiter ? ['/app/salao'] : ['/app', '/app/pedidos', '/app/pdv', '/app/salao', '/app/gestao']}
+        quick={limited ? limited.map((s) => s.href) : ['/app', '/app/pedidos', '/app/pdv', '/app/salao', '/app/gestao']}
         links={ownerOrManager && tenant.role ? [{ href: '/dono/app', label: 'App do dono' }] : []}
         user={user.name}
         role={tenant.role ? TENANT_ROLE_LABELS[tenant.role] : 'Equipe Restora360'}

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
+import { CurrentTenant, CurrentUser, OpenTo, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { receiptPdf } from '../fiscal/receipt-pdf';
@@ -20,6 +20,7 @@ const UUID = new ParseUUIDPipe();
  * O cupom (não fiscal ou NFC-e) sai em JSON (para a impressora térmica) ou em PDF.
  */
 @RequireModule('pdv')
+@OpenTo('CASHIER')
 @Controller('cardapio/pdv')
 export class PdvController {
   constructor(

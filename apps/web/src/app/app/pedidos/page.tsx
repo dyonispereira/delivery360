@@ -104,7 +104,7 @@ export default function PainelPedidosPage() {
             Tocar alerta
           </label>
           {sound && <SoundSettings />}
-          <Link href="/app/cozinha" className="btn-ghost">Tela da cozinha</Link>
+          {tenant.role !== 'CASHIER' && <Link href="/app/cozinha" className="btn-ghost">Tela da cozinha</Link>}
         </div>
       </PageHeader>
 

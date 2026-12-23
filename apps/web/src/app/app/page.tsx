@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CHANNEL_LABELS, MODULES, MODULE_CODES, ORDER_STATUS_LABELS, formatBRL, type OrderStatus, type SalesChannel, waitLabel } from '@delivery360/shared';
+import { CHANNEL_LABELS, MODULES, MODULE_CODES, ORDER_STATUS_LABELS, formatBRL, isStoreBoss, type OrderStatus, type SalesChannel, waitLabel } from '@delivery360/shared';
 import { Icon, type IconName } from '@/components/icons';
 import { PageHeader } from '@/components/shell';
 import { api } from '@/lib/api';
@@ -55,7 +55,7 @@ const greeting = () => {
 export default function RestaurantHome() {
   const tenant = useCurrentTenant();
   const hasMenu = tenant.activeModules.includes('cardapio');
-  const canMoney = tenant.role !== 'STAFF';
+  const canMoney = isStoreBoss(tenant.role);
   const inactive = MODULE_CODES.filter((m) => !tenant.activeModules.includes(m));
   const services = tenant.activeModules.filter((m) => MODULES[m].service);
   const [orders, setOrders] = useState<OrderRow[] | null>(null);

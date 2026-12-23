@@ -1,3 +1,4 @@
+import { isStoreBoss } from '@delivery360/shared';
 import type { CurrentTenant } from './tenant-context';
 import type { ShellGroup, ShellItem, ShellSection } from '@/components/shell';
 import type { IconName } from '@/components/icons';
@@ -17,17 +18,20 @@ const s = (href: string, label: string, words?: string): ShellSection => ({ href
  */
 export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): ShellGroup[] {
   if (tenant.role === 'WAITER') return [{ items: area('Salão', 'table', [s('/app/salao', 'Salão', 'mesas garçom conta qr taxa serviço')]) }];
+  if (tenant.role === 'KITCHEN') return [{ items: area('Cozinha', 'kitchen', [s('/app/cozinha', 'Cozinha', 'bar kds comanda preparo tela')]) }];
   const has = (m: (typeof tenant.activeModules)[number]) => tenant.activeModules.includes(m);
-  const boss = !tenant.role || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
+  const boss = isStoreBoss(tenant.role);
+  // Caixa: balcão, pedidos, salão e entregas. O resto do menu some para ele.
+  const cashier = tenant.role === 'CASHIER';
   const cardapio = has('cardapio');
   const pdv = has('pdv');
   const entregas = has('entregas');
   // Financeiro (Gestão) é só do dono e do gerente.
-  const gestao = has('gestao') && tenant.role !== 'STAFF';
+  const gestao = has('gestao') && boss;
   return [
     {
       items: [
-        ...area('Início', 'home', [s('/app', 'Início', 'home painel vendas hoje resumo')]),
+        ...area('Início', 'home', [!cashier && s('/app', 'Início', 'home painel vendas hoje resumo')]),
         ...area('Minhas lojas', 'store', manyStores ? [
           s('/app/lojas', 'Resumo'),
           s('/app/lojas?aba=comparar', 'Comparar'),
@@ -41,7 +45,7 @@ export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): Shel
     {
       items: [
         ...area('Pedidos', 'orders', [cardapio && s('/app/pedidos', 'Pedidos', 'novos preparo prontos detalhes imprimir cancelar')]),
-        ...area('Cozinha', 'kitchen', [cardapio && s('/app/cozinha', 'Cozinha', 'bar kds comanda preparo tela')]),
+        ...area('Cozinha', 'kitchen', [cardapio && !cashier && s('/app/cozinha', 'Cozinha', 'bar kds comanda preparo tela')]),
         ...area('Balcão', 'register', [
           pdv && s('/app/pdv', 'Vender', 'pdv venda cobrar receber pagamento pix cartao dinheiro'),
           pdv && s('/app/pdv?aba=telefone', 'Pedidos por telefone', 'ligação whatsapp'),
@@ -62,7 +66,7 @@ export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): Shel
         ]),
       ],
     },
-    {
+    ...(cashier ? [] : [{
       items: [
         ...area('Cardápio', 'menu', [
           cardapio && s('/app/cardapio', 'Produtos', 'cardapio categoria preço prato foto combo adicional ficha tecnica'),
@@ -83,7 +87,7 @@ export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): Shel
           has('trafego') && s('/app/trafego', 'Anúncios', 'trafego pago meta facebook instagram'),
         ]),
       ],
-    },
+    }]),
     {
       items: [
         ...area('Lucro', 'chart', [
@@ -103,6 +107,8 @@ export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): Shel
           gestao && s('/app/gestao?aba=impostos', 'Impostos e taxas', 'cmv alvo simples cartao meta'),
           boss && s('/app/faturas', 'Faturas Restora360', 'mensalidade plano comissão'),
         ]),
+        // Só o dono cria e tira acessos.
+        ...area('Equipe', 'lock', [(!tenant.role || tenant.role === 'OWNER') && s('/app/equipe', 'Equipe', 'usuario usuarios acesso senha login cargo gerente caixa garçom cozinha funcionario convidar')]),
       ],
     },
   ];

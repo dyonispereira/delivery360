@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "TenantRole" ADD VALUE 'CASHIER';
+ALTER TYPE "TenantRole" ADD VALUE 'KITCHEN';

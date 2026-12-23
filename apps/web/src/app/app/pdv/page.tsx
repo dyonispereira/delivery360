@@ -115,7 +115,12 @@ function Pdv() {
             : 'Caixa fechado. Abra o caixa para começar a vender.'
         }
       />
-      {state.storeClosed && (
+      {state.storeClosed && tenant.role === 'CASHIER' && (
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <b>A loja está fechada.</b> Nenhum pedido novo entra, nem no balcão nem por telefone. O que já foi pedido pode ser recebido. Peça ao gerente para abrir a loja.
+        </p>
+      )}
+      {state.storeClosed && tenant.role !== 'CASHIER' && (
         <Link href="/app/cardapio?aba=loja" className="block rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900 hover:border-red-300">
           <b>A loja está fechada.</b> Nenhum pedido novo entra, nem no balcão nem por telefone. O que já foi pedido pode ser recebido.{' '}
           <span className="underline">Abrir a loja ou ajustar o horário</span>

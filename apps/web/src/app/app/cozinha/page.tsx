@@ -207,7 +207,7 @@ export default function CozinhaPage() {
           <button className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-4 py-2 text-sm font-medium hover:bg-white/10" onClick={() => void document.documentElement.requestFullscreen?.()}>
             Tela cheia
           </button>
-          <Link href="/app/pedidos" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-4 py-2 text-sm font-medium hover:bg-white/10">Painel</Link>
+          {tenant.role !== 'KITCHEN' && <Link href="/app/pedidos" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-4 py-2 text-sm font-medium hover:bg-white/10">Painel</Link>}
         </div>
       </div>
       {(error || actionError) && <div className="mb-3 rounded-lg bg-red-900/60 px-3 py-2 text-sm">{actionError ?? error}</div>}

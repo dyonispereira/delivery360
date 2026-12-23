@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { CurrentTenant, CurrentUser, Public, RequireModule, TenantRoles } from '../access/access.decorators';
+import { isStoreBoss } from '@delivery360/shared';
+import { CurrentTenant, CurrentUser, OpenTo, Public, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { CourierAvailableDto, CourierDto, CourierNoticeDto, DeliveryCallDto, DeliveryCallResendDto, CreateBatchDto, DeliverDto, PickupDto, ReassignDto, DeliveryDestinationDto, FailDeliveryDto, FixAttemptDto, LocationDto, PushDeviceDto, PushEndpointDto, UpdateCourierDto } from './entregas.dto';
 import { CourierPushService } from './courier-push.service';
@@ -15,6 +16,7 @@ const UUID = new ParseUUIDPipe();
 
 /** Restaurante: motoboys e lotes. Montar lote é do dia a dia (qualquer pessoa da equipe); cadastro é do dono e gerente. */
 @RequireModule('entregas')
+@OpenTo('CASHIER')
 @Controller('entregas')
 export class EntregasManageController {
   constructor(
@@ -71,7 +73,7 @@ export class EntregasManageController {
   async couriers(@CurrentTenant() t: TenantContext) {
     const list = await this.entregas.listCouriers(t.tenantId);
     // Chave Pix e observação interna: só dono e gerente.
-    return t.role === 'STAFF' ? list.map(({ pixKey: _p, notes: _n, ...c }) => c) : list;
+    return !isStoreBoss(t.role) ? list.map(({ pixKey: _p, notes: _n, ...c }) => c) : list;
   }
 
   @TenantRoles('OWNER', 'MANAGER')

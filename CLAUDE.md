@@ -30,7 +30,8 @@ Nunca use `migrate reset` nem `migrate dev`. Tabela nova precisa de RLS ligado (
 - Acesso:
   - `@RequireModule('cardapio')` e cabeçalho `x-tenant-id`;
   - papéis com `@TenantRoles('OWNER','MANAGER')`;
-  - o garçom (`WAITER`) só usa o salão (`@WaiterAllowed`).
+  - garçom (`WAITER`), cozinha (`KITCHEN`) e caixa (`CASHIER`) são fechados por padrão: rota só vale para eles com `@OpenTo(...)`; telas em `LIMITED_ROLE_SCREENS` (`shared/roles.ts`). Para saber se é dono ou gerente use `isStoreBoss(role)`, nunca `role === 'STAFF'`. A cozinha recebe o pedido por `kitchenView` (sem valor nem contato).
+  - Equipe (`/app/equipe`, `src/equipe/`, `/equipe`, só o dono): cria, edita e tira acessos, sem limite em nenhum plano; dono novo só pelo admin. A conta é uma só para todas as lojas: o dono só muda nome, e-mail e senha de quem não entra em loja de outro dono (`team-rules.ts`).
 - Financeiro por eventos de domínio:
   - `events.publish(...)` alimenta o `GestaoSyncService`, que gera `FinancialEntry` idempotente por `externalKey`;
   - `memo: true` = só DRE.
