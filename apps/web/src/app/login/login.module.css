@@ -1,7 +1,7 @@
 /* Só a tela de login. As cores e a mola (--ease-spring) vêm do globals.css. */
 .page {
   /* Altura da cena quando o formulário fica embaixo dela (celular em pé). */
-  --cena: clamp(250px, 100dvh - 440px, 112vw);
+  --cena: clamp(272px, 100dvh - 440px, 112vw);
   position: relative;
   display: flex;
   flex-direction: column;
