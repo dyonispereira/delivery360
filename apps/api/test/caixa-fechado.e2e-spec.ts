@@ -158,7 +158,7 @@ describe('Caixa fechado não recebe pedido na loja (e2e)', () => {
     await open(false);
     expect((await as(http().get('/cardapio/salao/tables'))).body.storeClosed).toBe(true);
     expect((await as(http().get('/cardapio/pdv/caixa'))).body.storeClosed).toBe(true);
-    expect((await http().get(`/public/mesa/${ids.qr1}`)).body.canOrder).toBe(false);
+    expect((await http().get(`/public/mesa/${ids.qr1}`)).body).toMatchObject({ canOrder: false, storeClosed: true });
     expect((await http().get(`/public/stores/${slug}/totem/${ids.totem}`)).body.storeClosed).toBe(true);
     const before = await count();
     const refused = [

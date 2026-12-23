@@ -46,14 +46,14 @@ export class SalesLockService {
   }
 
   /** Loja aberta agora? Pelo horário de funcionamento ou, sem ele, pelo botão "Loja aberta". */
-  async storeIsClosed(tenantId: string) {
-    const store = await this.prisma.store.findUnique({ where: { tenantId } });
+  async storeIsClosed(tenantId: string, db: Db = this.prisma) {
+    const store = await db.store.findUnique({ where: { tenantId } });
     return !!store && !openState(store).open;
   }
 
-  /** Pedido novo só com a loja aberta. Chame depois de conferir a repetição. */
-  async assertStoreOpen(tenantId: string, audience: LockAudience) {
-    if (!(await this.storeIsClosed(tenantId))) return;
+  /** Pedido novo só com a loja aberta. Chame depois de conferir a repetição. Dentro de uma transação, passe o `tx`. */
+  async assertStoreOpen(tenantId: string, audience: LockAudience, db: Db = this.prisma) {
+    if (!(await this.storeIsClosed(tenantId, db))) return;
     if (audience === 'CUSTOMER') throw new BadRequestException('A loja está fechada no momento.');
     throw new ConflictException('A loja está fechada. Abra em Cardápio e loja > Loja, ou ajuste o horário, para receber pedidos.');
   }

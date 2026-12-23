@@ -70,6 +70,14 @@ function Pdv() {
 
   useEffect(() => {
     void load();
+    // A loja abre e fecha pelo horário com o PDV ligado o dia todo: o aviso acompanha.
+    const timer = setInterval(() => {
+      void api<PdvState>('/cardapio/pdv/caixa', { tenant: true }).then(
+        ({ storeClosed }) => setState((s) => (s && s.storeClosed !== storeClosed ? { ...s, storeClosed } : s)),
+        () => undefined,
+      );
+    }, 60_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   if (!tenant.activeModules.includes('pdv')) {

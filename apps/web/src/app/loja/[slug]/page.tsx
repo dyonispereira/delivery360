@@ -108,6 +108,27 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   const [mesa, setMesa] = useState<{ token: string; info: MesaInfo } | null>(null);
   const cartStore = (s: string) => (mesa ? `${cartKey(s)}.mesa` : cartKey(s));
 
+  // Na mesa: o garçom abre a mesa ou a loja abre e fecha com a página já aberta no celular do cliente.
+  const mesaToken = mesa?.token;
+  const mesaWaiting = mesa?.info.canOrder === false;
+  useEffect(() => {
+    if (!mesaToken) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      void api<MesaInfo>(`/public/mesa/${encodeURIComponent(mesaToken)}`).then(
+        (info) => setMesa((m) => (m && m.token === mesaToken ? { ...m, info } : m)),
+        () => undefined,
+      );
+    };
+    // Só fica conferindo enquanto o pedido está parado (o Wi-Fi do salão é um IP só para todas as mesas).
+    const timer = mesaWaiting ? setInterval(refresh, 30_000) : undefined;
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [mesaToken, mesaWaiting]);
+
   // Meta Pixel e Google Analytics do restaurante (se ele preencheu).
   useEffect(() => {
     if (data) loadTracking(data.store.tracking);
@@ -263,7 +284,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
   // Fechada pelo botão da Home: o cardápio aparece, mas o site não finaliza pedido (a mesa pelo QR segue).
   const paused = !mesa && !!store.digitalMenuPaused;
   // Na mesa: com a conta aberta vale o que o servidor diz (loja ou caixa fechado pausa o QR).
-  const canOrder = mesa ? (mesa.info.tab ? mesa.info.canOrder !== false : store.isOpen) : !paused && store.isOpen;
+  const canOrder = mesa ? (mesa.info.tab ? mesa.info.canOrder !== false : !mesa.info.storeClosed) : !paused && store.isOpen;
   const offerFor = (id: string) => data.offers.find((o) => o.productIds.includes(id));
   const combos = data.categories.flatMap((c) => c.products).filter((p) => p.isCombo && p.available);
   const storeWide = data.offers.filter((o) => o.productIds.length === 0);

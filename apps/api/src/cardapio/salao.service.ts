@@ -216,7 +216,7 @@ export class SalaoService {
       // tirou foto dele não pode mandar pedido de longe para a cozinha.
       if (!tab && actor.fromQr) throw new ConflictException(QR_NEEDS_OPEN_TAB);
       // Loja fechada: não abre mesa nem recebe pelo QR; a mesa já aberta segue com o garçom.
-      if (!tab || actor.fromQr) await this.salesLock.assertStoreOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER');
+      if (!tab || actor.fromQr) await this.salesLock.assertStoreOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER', tx);
       // Depois da trava da mesa, na mesma ordem do recebimento (mesa e depois caixa).
       await this.salesLock.holdCashOpen(tx, tenantId, userId ? 'STAFF' : 'CUSTOMER');
       if (!tab) {
@@ -372,6 +372,7 @@ export class SalaoService {
     const store = t.tenant.store!;
     const tab = await this.prisma.tableTab.findUnique({ where: { openKey: t.id }, select: { id: true } });
     const detail = tab ? await this.tabDetail(t.tenantId, tab.id) : null;
+    const storeClosed = await this.salesLock.storeIsClosed(t.tenantId);
     const calls = await this.prisma.tableCall.findMany({ where: { tableId: t.id, resolvedAt: null, reason: 'BILL' }, select: { reason: true } });
     return {
       slug: store.slug,
@@ -379,7 +380,8 @@ export class SalaoService {
       tableName: t.name,
       enabled: store.tableQrEnabled,
       /** O cliente só pede pelo QR com a mesa aberta pelo garçom (e o caixa da loja aberto). */
-      canOrder: store.tableQrEnabled && !!tab && !(await this.salesLock.cashBlocksOrders(t.tenantId)) && !(await this.salesLock.storeIsClosed(t.tenantId)),
+      canOrder: store.tableQrEnabled && !!tab && !(await this.salesLock.cashBlocksOrders(t.tenantId)) && !storeClosed,
+      storeClosed,
       pendingCalls: calls.map((c) => c.reason),
       tab: detail
         ? {

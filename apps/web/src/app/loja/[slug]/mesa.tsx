@@ -14,6 +14,8 @@ export interface MesaInfo {
   enabled: boolean;
   /** Pedido pelo QR só com a mesa aberta pelo garçom. */
   canOrder?: boolean;
+  /** Loja fechada (horário ou botão). */
+  storeClosed?: boolean;
   pendingCalls: ('WAITER' | 'BILL')[];
   tab: { items: { name: string; quantity: number; totalCents: number }[]; subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number } | null;
 }
@@ -41,7 +43,9 @@ export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: M
             {info.canOrder === false
               ? info.tab
                 ? 'O pedido por aqui está pausado agora. Fale com o garçom.'
-                : 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
+                : info.storeClosed
+                  ? 'A loja está fechada agora. Você pode ver o cardápio.'
+                  : 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
               : 'Peça aqui: vai direto para a cozinha e entra na conta da mesa.'}
           </span>
         </p>
