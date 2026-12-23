@@ -39,7 +39,7 @@ export function AskProfit({ tenantId }: { tenantId: string }) {
         <button className="btn-primary" disabled={asking || !question.trim()}>{asking ? 'Vendo…' : 'Enviar'}</button>
       </form>
       <ErrorBox message={error} />
-      {!chat.length && <p className="text-sm text-zinc-600">Toque numa pergunta pronta ou escreva a sua sobre lucro e vendas.</p>}
+      {!chat.length && <p className="text-sm text-zinc-600">Toque numa pergunta pronta ou escreva a sua sobre lucro, vendas, estoque, contas e clientes.</p>}
       {chat.map((c, i) => (
         <div key={chat.length - i} className="space-y-2">
           <p className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-zinc-900 px-3 py-2 text-sm text-white">{c.q}</p>
