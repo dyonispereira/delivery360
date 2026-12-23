@@ -1,7 +1,7 @@
 # Banco de produção no Supabase
 
 Desde 12/2026 a produção (serviço `delivery360` no Render) usa o Postgres do Supabase, projeto **restora360**
-(us-east-2, plano grátis). O banco grátis do Render (`delivery360-db`) expira em 25/12/2026.
+(us-east-2, plano grátis). O banco grátis do Render (`delivery360-db`) expira em 25/12/2026 e saiu do `render.yaml` em 22/12.
 
 - Conexão: **Session pooler** (porta 5432, IPv4), usuário `postgres.<ref>`. A conexão direta `db.<ref>.supabase.co` é só IPv6 e o Render não alcança.
 - `DATABASE_URL` fica só no painel do Render (`sync: false` no `render.yaml`). Nunca no código.
