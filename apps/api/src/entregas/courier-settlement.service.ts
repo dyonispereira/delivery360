@@ -165,12 +165,15 @@ export class CourierSettlementService {
       this.openDeliveries(this.prisma, tenantId, [courier]).then((m) => m.get(courier.id) ?? []),
       this.prisma.tip.aggregate({ where: { tenantId, courierId: courier.id, status: 'PAID', paidOutAt: null }, _sum: { amountCents: true }, _count: { _all: true } }),
     ]);
-    const bonus = await this.prisma.order.findMany({ where: { id: { in: deliveries.filter((d) => d.feeCents > 0).map((d) => d.orderId) } }, select: { courierBonusCents: true } });
+    // Entrega já paga em Contas a pagar segue na lista até o acerto, mas não é mais valor a receber.
+    const feeOf = new Map(deliveries.filter((d) => d.feeCents > 0).map((d) => [d.orderId, d.feeCents]));
+    const bonus = await this.prisma.order.findMany({ where: { id: { in: [...feeOf.keys()] } }, select: { id: true, courierBonusCents: true } });
     return {
       ...settlementTotals(deliveries, tips._sum.amountCents ?? 0),
       since: this.since(courier.settleFrom).toISOString(),
-      deliveries: deliveries.length,
-      bonusCents: bonus.reduce((s, o) => s + (o.courierBonusCents ?? 0), 0),
+      deliveries: feeOf.size,
+      // Valor corrigido para menos em Contas a pagar: o acréscimo nunca passa do que ele tem a receber.
+      bonusCents: bonus.reduce((s, o) => s + Math.min(o.courierBonusCents ?? 0, feeOf.get(o.id)!), 0),
       tipsCount: tips._count._all,
       cashOrders: deliveries.filter((d) => d.cashCents > 0).length,
     };

@@ -113,6 +113,7 @@ export function walletPeriod(period: WalletPeriod, today: string, items: WalletD
 /** Saldo com a loja: igual ao que ela vê em Entregas > Acerto. */
 export interface WalletBalance extends SettlementTotals {
   since: string;
+  /** Entregas que a loja ainda deve (já paga em Contas a pagar não conta). */
   deliveries: number;
   bonusCents: number;
   tipsCount: number;

@@ -199,6 +199,21 @@ describe('Carteira do motoboy (e2e)', () => {
     expect(w.periods.dia).toMatchObject({ feesCents: 900, openCents: 0, outsideCents: 900 });
   });
 
+  it('já pago em Contas a pagar não aparece como a receber; acréscimo nunca passa do valor corrigido', async () => {
+    const courier = await newCourier('Beto Carteira');
+    const paid = await delivered(courier, 'CARD_ON_DELIVERY');
+    const cut = await delivered(courier, 'CARD_ON_DELIVERY');
+    await prisma.order.update({ where: { id: cut.id }, data: { courierBonusCents: 800 } });
+    await sync();
+    const key = (id: string) => ({ tenantId_externalKey: { tenantId, externalKey: `delivery:${id}:${courier}` } });
+    await prisma.financialEntry.update({ where: key(paid.id), data: { status: 'PAID' } });
+    await prisma.financialEntry.update({ where: key(cut.id), data: { amountCents: 500 } });
+    const w = await wallet(courier);
+    expect(w.balance).toMatchObject({ deliveries: 1, feesCents: 500, bonusCents: 500, netCents: -500 });
+    expect(w.balance.netCents).toBe((await row(courier)).netCents);
+    expect(w.periods.dia).toMatchObject({ deliveries: 2, feesCents: 1200, openCents: 500 });
+  });
+
   it('entrega mostra quanto ele ganha e o histórico traz a finalizada pela loja', async () => {
     const courier = await newCourier('Enzo Carteira');
     const done = await delivered(courier, 'CARD_ON_DELIVERY');

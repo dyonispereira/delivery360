@@ -221,7 +221,7 @@ function useShareLocation(client: CourierClient, active: boolean, delivering: bo
 
 type Tab = 'agora' | 'carteira' | 'historico';
 /** Aviso de gorjeta ou de acerto abre direto na carteira (?aba=carteira). Lido antes de o endereço ser limpo. */
-const OPENING_TAB: Tab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'carteira' ? 'carteira' : 'agora';
+let openingTab: Tab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('aba') === 'carteira' ? 'carteira' : 'agora';
 
 /**
  * Tela de trabalho do motoboy (Entregas, Carteira e Histórico). Usada pelo link secreto e pelo app.
@@ -232,7 +232,15 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<CourierOrder | null>(null);
   const [failing, setFailing] = useState<CourierOrder | null>(null);
-  const [tab, setTab] = useState<Tab>(OPENING_TAB);
+  const [tab, setTab] = useState<Tab>(openingTab);
+  // O aviso abre a carteira uma vez só: trocar de loja, recarregar ou tocar em outro aviso começa do zero.
+  useEffect(() => {
+    openingTab = 'agora';
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('aba')) return;
+    url.searchParams.delete('aba');
+    window.history.replaceState(window.history.state, '', url);
+  }, []);
   const [fresh, setFresh] = useState(0);
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null);
   const known = useRef<Set<string> | null>(null);
@@ -929,17 +937,17 @@ function History({ client }: { client: CourierClient }) {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-3 gap-2 text-center">
-        <div className="card rounded-2xl p-3">
+      <div className="grid grid-cols-[1fr_1fr_1.35fr] gap-2 text-center">
+        <div className="card rounded-2xl px-2 py-3">
           <div className="text-2xl font-black text-emerald-600">{data.today.delivered}</div>
           <div className="text-xs text-zinc-500">entregues hoje</div>
         </div>
-        <div className="card rounded-2xl p-3">
+        <div className="card rounded-2xl px-2 py-3">
           <div className="text-2xl font-black text-red-600">{data.today.failed}</div>
           <div className="text-xs text-zinc-500">ocorrências hoje</div>
         </div>
-        <div className="card rounded-2xl p-3">
-          <div className="text-lg font-black">{formatBRL(data.today.feeCents)}</div>
+        <div className="card rounded-2xl px-2 py-3">
+          <div className="whitespace-nowrap text-base font-black leading-7 min-[360px]:text-lg">{formatBRL(data.today.feeCents)}</div>
           <div className="text-xs text-zinc-500">em entregas hoje</div>
         </div>
       </div>

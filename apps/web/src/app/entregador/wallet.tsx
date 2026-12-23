@@ -28,20 +28,32 @@ const weekday = (day: string) => {
 export function useWallet(client: CourierClient, trigger: string | null) {
   const [data, setData] = useState<CourierWallet | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const last = useRef(0);
   const load = useCallback(async () => {
+    // Só a consulta mais nova vale: uma resposta atrasada não volta o saldo antigo.
+    const turn = ++last.current;
     try {
-      setData(await client.call<CourierWallet>('/carteira'));
+      const d = await client.call<CourierWallet>('/carteira');
+      if (turn !== last.current) return;
+      setData(d);
       setError(null);
     } catch (e) {
-      setError(problem(e));
+      if (turn === last.current) setError(problem(e));
     }
   }, [client]);
   // Muda quando entra, sai ou termina uma entrega: não precisa consultar a cada 5 segundos.
   useEffect(() => { if (trigger !== null) void load(); }, [load, trigger]);
   useEffect(() => {
     const resume = () => { if (!document.hidden) void load(); };
+    // Acerto feito pela loja ou gorjeta que caiu com o app aberto: aparece em até 30 segundos.
+    const timer = setInterval(resume, 30_000);
     document.addEventListener('visibilitychange', resume);
-    return () => document.removeEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+    };
   }, [load]);
   return { data, error, load };
 }
@@ -56,7 +68,7 @@ export function WalletTab({ client, wallet, storeWhatsapp }: { client: CourierCl
   // Ao abrir a carteira, busca o saldo do momento (a loja pode ter feito o acerto agora).
   useEffect(() => { void load(); }, [load]);
 
-  if (!data) return error ? <div className="space-y-3"><ErrorBox message={error} /><button className="btn-ghost min-h-12 w-full" onClick={() => void load()}>Tentar de novo</button></div> : <Spinner />;
+  if (!data) return error ? <div className="space-y-3"><ErrorBox message={error} /><Retry onClick={() => void load()} /></div> : <Spinner />;
   const settlements = all ? data.settlements : data.settlements.slice(0, 3);
 
   return (
@@ -131,7 +143,7 @@ function Balance({ balance: b, last }: { balance: WalletBalance; last: WalletSet
         </h2>
         <p className={`num text-4xl leading-tight ${owes ? 'text-orange-700' : even ? 'text-zinc-900' : 'text-emerald-700'}`}>{formatBRL(Math.abs(b.netCents))}</p>
         <p className="text-xs text-zinc-600">
-          {owes ? 'Você recebeu mais em dinheiro do que ganhou.' : even ? (b.deliveries > 0 ? 'O que você recebeu e o que ganhou deram igual.' : 'Nada a acertar agora.') : last ? `Desde o último acerto, em ${shortDate(last.createdAt)}` : `Desde ${shortDate(b.since)}`}
+          {owes ? 'Você recebeu mais em dinheiro do que ganhou.' : even ? (b.cashCents > 0 ? 'O que você recebeu e o que ganhou deram igual.' : 'Nada a acertar agora.') : last ? `Desde o último acerto, em ${shortDate(last.createdAt)}` : `Desde ${shortDate(b.since)}`}
         </p>
       </section>
       {(cash || fees || tips) && (
@@ -212,7 +224,8 @@ function FullScreen({ title, hint, onClose, children }: { title: string; hint: s
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
-    window.history.pushState({ ...window.history.state, carteira: true }, '');
+    // Uma tela que fechou sozinha (chegou pedido novo) deixa a marca no histórico: aproveita em vez de empilhar.
+    if (!window.history.state?.carteira) window.history.pushState({ ...window.history.state, carteira: true }, '');
     const back = () => close.current();
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
@@ -243,6 +256,10 @@ function useFetch<T>(client: CourierClient, path: string) {
   return { data, error, load };
 }
 
+function Retry({ onClick }: { onClick: () => void }) {
+  return <button type="button" className="btn-ghost min-h-12 w-full" onClick={onClick}>Tentar de novo</button>;
+}
+
 function DeliveryRow({ number, zone, value, children }: { number: number; zone: string | null; value: string; children: ReactNode }) {
   return (
     <li className="flex items-center gap-3 px-4 py-2.5">
@@ -259,6 +276,7 @@ const Gain = ({ children }: { children: ReactNode }) => <span className="font-se
 function DayScreen({ client, day, today, onClose, onChanged }: { client: CourierClient; day: string; today: string; onClose: () => void; onChanged: () => void }) {
   const { data, error, load } = useFetch<WalletDayView>(client, `/carteira/dias/${day}`);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   async function removeTip(d: WalletDelivery) {
     setRemoving(d.orderId);
@@ -274,9 +292,9 @@ function DayScreen({ client, day, today, onClose, onChanged }: { client: Courier
     }
   }
   return (
-    <FullScreen title={`${day === today ? 'Hoje' : weekday(day)}, ${dayLabel(day)}`} hint={data ? plural(data.deliveries, 'entrega', 'entregas') : 'Carregando'} onClose={onClose}>
+    <FullScreen title={`${day === today ? 'Hoje' : weekday(day)}, ${dayLabel(day)}`} hint={data ? plural(data.deliveries, 'entrega', 'entregas') : error ? 'Sem carregar' : 'Carregando'} onClose={onClose}>
       <ErrorBox message={error ?? failed} />
-      {!data ? !error && <Spinner /> : (
+      {!data ? (error ? <Retry onClick={() => void load()} /> : <Spinner />) : (
         <>
           <section className="card flex items-end justify-between gap-3 rounded-2xl p-4">
             <div>
@@ -300,8 +318,8 @@ function DayScreen({ client, day, today, onClose, onChanged }: { client: Courier
                 {d.tipCashCents > 0 && (
                   <>
                     <Gain>gorjeta em dinheiro {formatBRL(d.tipCashCents)}</Gain>
-                    <button type="button" className="-my-2 ml-1 min-h-10 px-1 font-semibold text-zinc-600 underline" disabled={removing !== null} onClick={() => void removeTip(d)}>
-                      {removing === d.orderId ? 'Tirando...' : 'Tirar'}
+                    <button type="button" className="-my-2 ml-1 min-h-10 px-1 font-semibold text-zinc-600 underline" disabled={removing !== null} onClick={() => (asking === d.orderId ? void removeTip(d) : setAsking(d.orderId))}>
+                      {removing === d.orderId ? 'Tirando...' : asking === d.orderId ? 'Toque de novo para tirar' : 'Tirar'}
                     </button>
                   </>
                 )}
@@ -318,16 +336,16 @@ function DayScreen({ client, day, today, onClose, onChanged }: { client: Courier
 }
 
 function ReceiptScreen({ client, id, storeWhatsapp, onClose }: { client: CourierClient; id: string; storeWhatsapp: string | null; onClose: () => void }) {
-  const { data: r, error } = useFetch<WalletReceipt>(client, `/carteira/acertos/${id}`);
+  const { data: r, error, load } = useFetch<WalletReceipt>(client, `/carteira/acertos/${id}`);
   const line = (label: string, value: string) => (
     <div className="flex justify-between gap-3 text-sm text-zinc-700"><span>{label}</span><b className="whitespace-nowrap tabular-nums text-zinc-900">{value}</b></div>
   );
   const cashOrders = r?.items.filter((i) => i.cashCents > 0).length ?? 0;
   const result = !r ? '' : r.netCents > 0 ? 'Você entregou à loja' : r.netCents < 0 ? `Você recebeu da loja ${r.payout === 'PIX' ? 'no Pix' : 'em dinheiro'}` : 'Ficou sem diferença';
   return (
-    <FullScreen title={r ? `Acerto de ${shortDate(r.createdAt)}` : 'Acerto'} hint={r ? `às ${hour(r.createdAt)}${r.userName ? `, com ${r.userName}` : ''}` : 'Carregando'} onClose={onClose}>
+    <FullScreen title={r ? `Acerto de ${shortDate(r.createdAt)}` : 'Acerto'} hint={r ? `às ${hour(r.createdAt)}${r.userName ? `, com ${r.userName}` : ''}` : error ? 'Sem carregar' : 'Carregando'} onClose={onClose}>
       <ErrorBox message={error} />
-      {!r ? !error && <Spinner /> : (
+      {!r ? (error ? <Retry onClick={() => void load()} /> : <Spinner />) : (
         <>
           <section className="card flex flex-col items-center rounded-2xl p-5 text-center">
             <span className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-white"><Icon name="check" className="h-7 w-7" strokeWidth={2.6} /></span>
@@ -415,7 +433,7 @@ function CashTipDialog({ client, options, onClose, onDone }: { client: CourierCl
           <input id="gorjeta-valor" className="input num rounded-2xl py-3 text-2xl" inputMode="decimal" autoComplete="off" placeholder="0,00" value={value} onChange={(e) => setValue(e.target.value.replace(/[^\d,.]/g, '').slice(0, 7))} />
           <div className="mt-2 grid grid-cols-4 gap-2">
             {[2, 5, 10, 20].map((n) => (
-              <button key={n} type="button" className="btn-ghost min-h-11 border border-zinc-200" onClick={() => setValue(`${n},00`)}>R$ {n}</button>
+              <button key={n} type="button" className="btn-ghost min-h-11 border border-zinc-200 px-1 whitespace-nowrap" onClick={() => setValue(`${n},00`)}>R$ {n}</button>
             ))}
           </div>
         </div>
@@ -428,7 +446,9 @@ function CashTipDialog({ client, options, onClose, onDone }: { client: CourierCl
             onChange={(e) => {
               setOrderId(e.target.value);
               const tip = options.find((o) => o.orderId === e.target.value)?.tipCashCents;
+              // O valor já anotado em uma entrega não passa para a outra; o que ele digitou fica.
               if (tip) setValue(asText(tip));
+              else if (value === asText(chosen?.tipCashCents ?? 0)) setValue('');
             }}
           >
             {options.map((o) => (
