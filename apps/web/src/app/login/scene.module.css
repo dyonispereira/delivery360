@@ -3,7 +3,7 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: #0c0807;
+  background: #16082a;
 }
 .stage {
   position: absolute;
@@ -77,6 +77,67 @@
   63% { opacity: 0.5; }
   80% { opacity: 0.24; }
 }
+/* Um brilho correndo pelo contorno de neon da placa. */
+.sign {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.sign path {
+  fill: none;
+  stroke: #ff2a8c;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.12 1.08;
+  filter: drop-shadow(0 0 6px #ff2a8c) drop-shadow(0 0 14px rgb(255 42 140 / 0.7));
+}
+.sign path + path {
+  stroke: #fff;
+  stroke-width: 1.6;
+  filter: none;
+}
+.scene[data-pronto='true'] .sign { animation: surgir 0.3s 1.7s linear forwards; }
+.scene[data-pronto='true'] .sign path { animation: correr 3.4s 1.7s linear infinite; }
+@keyframes correr {
+  from { stroke-dashoffset: 0.13; }
+  to { stroke-dashoffset: -1.07; }
+}
+/* O sol pulsa devagar atrás das palmeiras. */
+.sun {
+  position: absolute;
+  left: calc(828 / 1440 * 100%);
+  top: calc(232 / 900 * 100%);
+  width: calc(300 / 1440 * 100%);
+  height: calc(300 / 900 * 100%);
+  background: radial-gradient(closest-side, rgb(255 170 70 / 0.55), rgb(255 90 90 / 0.2) 50%, transparent);
+  mix-blend-mode: screen;
+  animation: sol 7s ease-in-out infinite;
+}
+@keyframes sol {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.85; }
+}
+/* Vento nas palmeiras: o pé do tronco fica firme na calçada. */
+.palm {
+  position: absolute;
+  max-width: none;
+  transform-origin: 40% 98%;
+  animation: vento 6.4s ease-in-out infinite;
+}
+/* A primeira encosta na borda da foto: só balança para fora dela. */
+.palm[data-n='0'] { transform-origin: 8% 98%; animation-name: vento-borda; animation-duration: 7.3s; }
+.palm[data-n='2'] { transform-origin: 66% 98%; animation-duration: 5.7s; animation-delay: -2.1s; }
+@keyframes vento {
+  0%, 100% { transform: skewX(-0.55deg) rotate(-0.25deg); }
+  38% { transform: skewX(0.7deg) rotate(0.45deg); }
+  62% { transform: skewX(0.35deg) rotate(0.1deg); }
+}
+@keyframes vento-borda {
+  0%, 100% { transform: skewX(0); }
+  45% { transform: skewX(0.9deg) rotate(-0.35deg); }
+}
 /* Entregue: a porta do cliente responde em verde. */
 .door {
   position: absolute;
@@ -96,9 +157,9 @@
 }
 .route path {
   fill: none;
-  stroke: #ff7a2a;
+  stroke: #ff4fa3;
   stroke-width: 2.6;
-  filter: drop-shadow(0 0 4px rgb(255 100 20 / 0.9));
+  filter: drop-shadow(0 0 4px rgb(255 42 140 / 0.9));
 }
 /* Moto: seis quadros lado a lado, um para cada giro da roda. */
 .bike {
@@ -146,7 +207,7 @@
   top: 78%;
   width: 66%;
   height: 20%;
-  background: radial-gradient(closest-side, rgb(255 90 20 / 0.6), transparent);
+  background: radial-gradient(closest-side, rgb(255 42 140 / 0.65), transparent);
   mix-blend-mode: screen;
 }
 .beam {
@@ -171,24 +232,47 @@
     inset: 0 0 auto;
     height: var(--cena);
     /* O céu continua por cima da foto em celular comprido. */
-    background: #262432;
+    background: linear-gradient(#1d1450, #7b379f 45%);
   }
   .stage {
     left: 0;
     width: 134vw;
   }
+  .photo { mask-image: linear-gradient(transparent 1%, #000 14%); }
   .scene::after {
     content: '';
     position: absolute;
     inset: auto 0 0;
     height: 22%;
-    background: linear-gradient(transparent, #0c0807);
+    background: linear-gradient(transparent, #16082a);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .scene[data-pronto='true'] .light { animation: none; opacity: 1; }
-  .scene[data-pronto='true'] .fire,
-  .scene[data-pronto='true'] .glow { animation: none; opacity: 0; }
-  .bike { transform: none; }
-  .scene[data-modo='aceso'] .stage { transform: none; }
+/* Cena pausada pela pessoa: tudo aceso e no lugar. */
+.scene[data-parada='true'][data-pronto='true'] .light { animation: none; opacity: 1; }
+.scene[data-parada='true'] .fire,
+.scene[data-parada='true'] .glow,
+.scene[data-parada='true'] .sign { animation: none; opacity: 0; }
+.scene[data-parada='true'] .sign path,
+.scene[data-parada='true'] .sun,
+.scene[data-parada='true'] .palm { animation: none; }
+.scene[data-parada='true'] .sun { opacity: 0.4; }
+.scene[data-parada='true'][data-modo='aceso'] .stage { transform: none; }
+.pause {
+  position: absolute;
+  bottom: 1rem;
+  left: 1rem;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(22 8 42 / 0.6);
+  color: #fff;
+  transition: background-color 0.2s;
+}
+.pause:hover { background: rgb(22 8 42 / 0.9); }
+.pause:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pause svg { width: 1.25rem; height: 1.25rem; }
+@media (max-aspect-ratio: 6/5) {
+  .pause { inset: 0.75rem 0.75rem auto auto; }
 }

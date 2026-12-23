@@ -1,7 +1,7 @@
 /* Só a tela de login. As cores e a mola (--ease-spring) vêm do globals.css. */
 .page {
   /* Altura da cena quando o formulário fica embaixo dela (celular em pé). */
-  --cena: clamp(250px, 100dvh - 440px, 112vw);
+  --cena: clamp(272px, 100dvh - 440px, 112vw);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -10,7 +10,7 @@
   min-height: 100dvh;
   padding: 1.5rem max(1.5rem, 3vw) 1.1rem;
   overflow: hidden;
-  background: #0c0807;
+  background: #16082a;
   color: var(--brand-ink);
 }
 /* Direitos autorais, no rodapé da tela. */
@@ -20,7 +20,7 @@
   text-align: center;
   font-size: 0.75rem;
   line-height: 1.5;
-  color: #d8ccc2;
+  color: #f3dcea;
   text-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
 }
 .card {
@@ -28,9 +28,11 @@
   margin-block: auto;
   width: min(23.25rem, 100%);
   border-radius: 0.875rem;
-  background: #fffaf3;
+  background: rgb(26 11 48 / 0.88);
+  backdrop-filter: blur(18px);
   padding: 1.75rem;
-  box-shadow: 0 30px 70px rgb(0 0 0 / 0.5);
+  color: #fff;
+  box-shadow: 0 30px 70px rgb(14 3 30 / 0.55);
 }
 .card[data-erro='true'] {
   animation: nudge 0.36s ease-out;
@@ -49,7 +51,7 @@
   margin: -0.6rem 0 1.1rem;
   font-size: 0.9375rem;
   line-height: 1.45;
-  color: #6b6059;
+  color: #d9c6e6;
 }
 .label {
   display: block;
@@ -60,20 +62,21 @@
 .field {
   width: 100%;
   min-height: 3rem;
-  border: 1px solid #cfc3b8;
+  border: 1px solid #8f74a8;
   border-radius: 0.625rem;
-  background: #fff;
+  background: #2c1649;
   padding: 0 0.9rem;
   /* 16px: abaixo disso o iPhone dá zoom ao tocar. */
   font-size: 1rem;
   font-weight: 500;
-  color: var(--brand-ink);
+  color: #fff;
+  color-scheme: dark;
   outline: 0 solid transparent;
   transition: box-shadow 0.2s, background-color 0.2s;
 }
 .field:focus {
   border-color: transparent;
-  box-shadow: 0 0 0 2.5px var(--brand-orange);
+  box-shadow: 0 0 0 2.5px #ff5aa8;
 }
 .eye {
   position: absolute;
@@ -82,38 +85,40 @@
   width: 3rem;
   place-items: center;
   border-radius: 0.75rem;
-  color: #6b6059;
+  color: #d9c6e6;
 }
 .hint {
   margin-top: 0.4rem;
   font-size: 0.8125rem;
-  color: #8a4b00;
+  color: #ffcf8a;
 }
 .error {
   display: flex;
   gap: 0.5rem;
   margin-top: 0.75rem;
   border-radius: 0.75rem;
-  background: #fde8e6;
+  background: #5c1230;
   padding: 0.55rem 0.75rem;
   font-size: 0.875rem;
-  color: #9a1218;
+  color: #ffdbe4;
 }
 .main {
   margin-top: 1rem;
   width: 100%;
   min-height: 3rem;
+  background: linear-gradient(100deg, #d9246f, #d8431f);
   font-size: 1rem;
+  box-shadow: none;
 }
 .main:disabled {
-  background: #e9dfd5;
-  color: #6b6059;
+  background: #45305e;
+  color: #d9c6e6;
 }
 .or {
   margin: 0.5rem 0;
   text-align: center;
   font-size: 0.8125rem;
-  color: #6b6059;
+  color: #d9c6e6;
 }
 /* Botão do Google no tema claro oficial. */
 .google {
@@ -143,13 +148,18 @@
 .quiet {
   padding: 0.35rem 0;
   font-size: 0.8125rem;
-  color: #6b6059;
+  color: #d9c6e6;
   text-decoration: underline;
-  text-decoration-color: rgb(107 96 89 / 0.45);
+  text-decoration-color: rgb(217 198 230 / 0.5);
   text-underline-offset: 4px;
 }
+/* Preenchido pelo navegador: sem isto o campo fica claro com letra branca. */
+.field:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  box-shadow: inset 0 0 0 100px #2c1649;
+}
 .quiet:hover {
-  color: var(--brand-ink);
+  color: #fff;
 }
 
 /* Um campo só por cima de seis casas: colar e preencher sozinho funcionam. */
@@ -173,10 +183,10 @@
   height: 3.5rem;
   place-items: center;
   border-radius: 0.75rem;
-  border: 1px solid #cfc3b8;
-  background: #fff;
+  border: 1px solid #8f74a8;
+  background: #2c1649;
   font-size: 1.625rem;
-  color: var(--brand-ink);
+  color: #fff;
   transition: background-color 0.2s, box-shadow 0.2s;
 }
 .digit b {
@@ -185,10 +195,10 @@
   animation: drop 0.3s var(--ease-spring) both;
 }
 .digit[data-full='true'] {
-  border-color: #a8998c;
+  border-color: #c9aee0;
 }
 .codeInput:focus ~ .digit[data-now='true'] {
-  box-shadow: 0 0 0 3px var(--brand-orange);
+  box-shadow: 0 0 0 3px #ff5aa8;
 }
 .trust {
   display: flex;

@@ -498,10 +498,11 @@
   animation: rise 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* A cena do login ([data-cena]) tem botão próprio de pausar. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *:not([data-cena] *),
+  *:not([data-cena] *)::before,
+  *:not([data-cena] *)::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
