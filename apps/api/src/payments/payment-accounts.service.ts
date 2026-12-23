@@ -113,15 +113,17 @@ export class PaymentAccountsService implements OnApplicationBootstrap {
     const { provider } = account;
     const where = { tenantId, provider, status: 'PENDING' as const };
     const recent = { expiresAt: { gt: new Date(Date.now() - OPEN_CHARGE_GRACE_MS) } };
-    const [orders, pdv, tips, machine] = await Promise.all([
+    const [orders, pdv, tips, machine, tableQr] = await Promise.all([
       // Sem olhar o prazo: cartão em análise (ou gateway sem resposta) passa do prazo e ainda pode ser aprovado.
       db.payment.count({ where: { ...where, order: { status: 'AWAITING_PAYMENT' } } }),
       db.pdvPixCharge.count({ where: { ...where, ...recent } }),
       db.tip.count({ where: { ...where, ...recent } }),
       // Cartão na maquininha Point: some da tela dela em 10 minutos.
       provider === 'mercadopago' ? db.pointCharge.count({ where: { tenantId, status: 'PENDING', createdAt: { gt: new Date(Date.now() - POINT_OPEN_MS) } } }) : 0,
+      // Pix antecipado do QR da mesa.
+      db.tableQrCharge.count({ where: { ...where, ...recent } }),
     ]);
-    const open = orders + pdv + tips + machine;
+    const open = orders + pdv + tips + machine + tableQr;
     if (!open) return;
     throw new ConflictException(
       `Há ${open} pagamento${open > 1 ? 's' : ''} em aberto na conta atual. Se trocar agora, o cliente paga e o pedido não confirma. ` +

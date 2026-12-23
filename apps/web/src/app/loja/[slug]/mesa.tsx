@@ -1,7 +1,7 @@
 'use client';
 
 import { CloseX } from '@/components/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
 import { api, type ApiError } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
@@ -16,6 +16,8 @@ export interface MesaInfo {
   canOrder?: boolean;
   /** Loja fechada (horário ou botão). */
   storeClosed?: boolean;
+  /** Mesa fechada com Pix antecipado: o pedido só vai para a cozinha depois que o Pix cai. */
+  payFirst?: boolean;
   pendingCalls: ('WAITER' | 'BILL')[];
   tab: { items: { name: string; quantity: number; totalCents: number }[]; subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number } | null;
 }
@@ -45,8 +47,12 @@ export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: M
                 ? 'O pedido por aqui está pausado agora. Fale com o garçom.'
                 : info.storeClosed
                   ? 'A loja está fechada agora. Você pode ver o cardápio.'
-                  : 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
-              : 'Peça aqui: vai direto para a cozinha e entra na conta da mesa.'}
+                  : info.payFirst
+                    ? 'O pedido por aqui está pausado agora. Fale com o garçom.'
+                    : 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
+              : info.payFirst
+                ? 'Peça aqui e pague com Pix: o pedido vai para a cozinha assim que o Pix cair.'
+                : 'Peça aqui: vai direto para a cozinha e entra na conta da mesa.'}
           </span>
         </p>
         {info.tab && (
@@ -89,6 +95,9 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
   onClose: () => void;
 }) {
   const [notes, setNotes] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [pix, setPix] = useState<MesaPix | null>(null);
+  const [copied, setCopied] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const subtotal = cart.reduce((s, i) => s + i.unitPriceCents * i.quantity, 0);
@@ -99,7 +108,59 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
     if (!next.length) onClose();
   };
 
+  // Pix na tela: confere a cada 4 segundos até cair (ou vencer).
+  useEffect(() => {
+    if (!pix || pix.status !== 'PENDING') return;
+    const timer = setInterval(() => {
+      api<MesaPix>(`/public/mesa/${encodeURIComponent(token)}/pix/${pix.id}`)
+        .then(setPix)
+        .catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [pix, token]);
+  useEffect(() => {
+    if (pix?.status !== 'PAID' || !pix.orderNumber) return;
+    const number = pix.orderNumber;
+    api<MesaInfo>(`/public/mesa/${encodeURIComponent(token)}`)
+      .then((table) => onSent(table, number))
+      .catch(() => onSent(info, number));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pix?.status, pix?.orderNumber]);
+
+  async function payPix() {
+    if (sending || !cart.length) return;
+    setSending(true);
+    setError(null);
+    try {
+      setPix(
+        await api<MesaPix>(`/public/mesa/${encodeURIComponent(token)}/pix`, {
+          method: 'POST',
+          body: {
+            items: cart.map((i) => ({ productId: i.productId, quantity: i.quantity, optionIds: i.optionIds, notes: i.notes || undefined })),
+            notes: notes.trim() || undefined,
+            document: cpf.replace(/\D/g, '') || undefined,
+            requestKey,
+          },
+        }),
+      );
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function simulate() {
+    if (!pix) return;
+    try {
+      setPix(await api<MesaPix>(`/public/mesa/${encodeURIComponent(token)}/pix/${pix.id}/simular`, { method: 'POST' }));
+    } catch (e) {
+      setError((e as ApiError).message);
+    }
+  }
+
   async function send() {
+    if (info.payFirst) return payPix();
     if (sending || !cart.length) return;
     setSending(true);
     setError(null);
@@ -126,6 +187,13 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
           <h2 className="text-lg font-bold">Pedido da {info.tableName}</h2>
           <CloseX onClick={onClose} />
         </div>
+        {pix ? (
+          <PixBox pix={pix} copied={copied} onCopy={() => {
+            if (!pix.pixCopyPaste) return;
+            void navigator.clipboard?.writeText(pix.pixCopyPaste).then(() => setCopied(true));
+          }} onSimulate={() => void simulate()} onAgain={() => setPix(null)} />
+        ) : (
+        <>
         <ul className="divide-y divide-zinc-100">
           {cart.map((i) => (
             <li key={i.key} className="flex items-start gap-3 py-3">
@@ -145,13 +213,63 @@ export function MesaCheckout({ token, info, cart, onCart, onSent, onClose }: {
         </ul>
         <label className="label mt-3" htmlFor="m-notes">Observação para a cozinha (opcional)</label>
         <input id="m-notes" className="input" placeholder="Ex.: sem cebola, bem passado" maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        {info.payFirst && (
+          <>
+            <label className="label mt-3" htmlFor="m-doc">CPF (opcional)</label>
+            <input id="m-doc" className="input" inputMode="numeric" placeholder="Só se quiser o Pix no seu nome" maxLength={14} value={cpf} onChange={(e) => setCpf(e.target.value)} />
+          </>
+        )}
         {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
         <button className="btn-primary mt-4 flex w-full items-center justify-between py-3.5 text-base" disabled={sending || !cart.length} onClick={() => void send()}>
-          <span>{sending ? 'Enviando...' : 'Enviar para a cozinha'}</span>
+          <span>{sending ? (info.payFirst ? 'Gerando o Pix...' : 'Enviando...') : info.payFirst ? 'Pagar com Pix' : 'Enviar para a cozinha'}</span>
           <span>{formatBRL(subtotal)}</span>
         </button>
-        <p className="mt-2 text-center text-xs text-zinc-500">Entra na conta da mesa. Você paga no fim, com o garçom.</p>
+        <p className="mt-2 text-center text-xs text-zinc-500">
+          {info.payFirst
+            ? 'A mesa ainda não foi aberta: pague o Pix e o pedido vai para a cozinha. A taxa de serviço, se houver, é cobrada no fim.'
+            : 'Entra na conta da mesa. Você paga no fim, com o garçom.'}
+        </p>
+        </>
+        )}
       </div>
+    </div>
+  );
+}
+
+interface MesaPix {
+  id: string;
+  amountCents: number;
+  status: 'PENDING' | 'PAID' | 'EXPIRED';
+  pixCopyPaste: string | null;
+  pixQrImage: string | null;
+  expiresAt: string | null;
+  orderNumber: number | null;
+  test: boolean;
+}
+
+/** Pix da mesa na tela: QR, copia e cola e a espera até o pagamento cair. */
+function PixBox({ pix, copied, onCopy, onSimulate, onAgain }: { pix: MesaPix; copied: boolean; onCopy: () => void; onSimulate: () => void; onAgain: () => void }) {
+  if (pix.status === 'EXPIRED') {
+    return (
+      <div className="space-y-3 text-center">
+        <p className="text-sm text-zinc-600">O Pix venceu sem pagamento. Nada foi para a cozinha.</p>
+        <button className="btn-primary w-full" onClick={onAgain}>Gerar outro Pix</button>
+      </div>
+    );
+  }
+  if (pix.status === 'PAID') return <p className="py-6 text-center font-semibold text-emerald-700">Pix recebido! Mandando o pedido para a cozinha...</p>;
+  return (
+    <div className="space-y-3 text-center">
+      <p className="text-sm text-zinc-600">Pague {formatBRL(pix.amountCents)} pelo app do seu banco. O pedido vai para a cozinha assim que o Pix cair.</p>
+      {pix.pixQrImage && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={pix.pixQrImage.startsWith('data:') ? pix.pixQrImage : `data:image/png;base64,${pix.pixQrImage}`} alt="QR Code do Pix" className="mx-auto h-52 w-52 rounded-xl bg-white p-2" />
+      )}
+      {pix.pixCopyPaste && (
+        <button className="btn-ghost w-full" onClick={onCopy}>{copied ? 'Código copiado!' : 'Copiar código Pix (copia e cola)'}</button>
+      )}
+      <p className="flex items-center justify-center gap-2 text-xs text-zinc-500"><span className="h-2 w-2 animate-pulse rounded-full bg-amber-500" /> Esperando o pagamento...</p>
+      {pix.test && <button className="btn-ghost w-full text-xs" onClick={onSimulate}>Simular pagamento (Pix de teste)</button>}
     </div>
   );
 }

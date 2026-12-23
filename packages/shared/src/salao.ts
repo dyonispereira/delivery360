@@ -130,6 +130,8 @@ export interface TabDetail {
   paidCents: number;
   /** Quanto falta pagar (negativo = pagaram a mais, por exemplo depois de cancelar um item). */
   remainingCents: number;
+  /** Pago pelo Pix do QR em rodadas que foram canceladas: crédito na mesa; o que sobrar no fim é devolvido ao cliente. */
+  qrCreditCents: number;
   /** Forma de pagamento de maior valor (fechada). */
   paymentMethod: PaymentMethod | null;
 }

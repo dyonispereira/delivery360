@@ -449,6 +449,9 @@ model Store {
   serviceFeeBps         Int             @default(1000) @map("service_fee_bps")
   /// Salão: o cliente pede pelo QR Code da mesa (vai direto para a cozinha) e chama o garçom.
   tableQrEnabled        Boolean         @default(false) @map("table_qr_enabled")
+  /// Mesa pelo QR com a mesa fechada (ninguém abriu): o cliente paga o Pix antes e só então o pedido vai para a cozinha.
+  /// Desligado = com a mesa fechada o cliente pede ao garçom para abrir.
+  tableQrPrepaid        Boolean         @default(false) @map("table_qr_prepaid")
   /// Pedido agendado: o cliente escolhe dia e horário (vale também com a loja fechada agora).
   schedulingEnabled     Boolean         @default(false) @map("scheduling_enabled")
   /// Janela de horários para agendar, no fuso da loja (ex.: 18:00 às 23:00; fechar antes de abrir = passa da meia-noite).
@@ -3203,6 +3206,37 @@ model PdvPixCharge {
   @@index([tenantId, createdAt])
   @@index([orderId])
   @@map("pdv_pix_charges")
+}
+
+/// Pix antecipado do QR da mesa: o pedido fica congelado aqui (itens e preços) até o Pix cair; pago, vira uma
+/// rodada da conta da mesa com o pagamento já lançado. Cobrança na conta da própria loja, sem split (salão não paga comissão).
+model TableQrCharge {
+  id           String        @id @default(uuid()) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  tableId      String        @map("table_id") @db.Uuid
+  tableName    String        @map("table_name")
+  /// Chave da tela do cliente: mandar de novo devolve o mesmo Pix (sem gerar outro).
+  requestKey   String?       @map("request_key")
+  /// Itens com preço e custo congelados, observação e pessoas (o que vira a rodada).
+  snapshot     Json
+  amountCents  Int           @map("amount_cents")
+  provider     String
+  status       PaymentStatus @default(PENDING)
+  externalId   String        @map("external_id")
+  pixCopyPaste String?       @map("pix_copy_paste")
+  pixQrImage   String?       @map("pix_qr_image")
+  expiresAt    DateTime?     @map("expires_at")
+  paidAt       DateTime?     @map("paid_at")
+  feeCents     Int           @default(0) @map("fee_cents")
+  /// Rodada criada depois do pagamento.
+  orderId      String?       @unique @map("order_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  @@unique([provider, externalId])
+  @@unique([tableId, requestKey])
+  @@index([tenantId, createdAt])
+  @@map("table_qr_charges")
 }
 
 /// Maquininha ligada ao caixa: Point (Mercado Pago) ou Stone. Na Stone, `terminalId` é o número de série e não há caixa a criar.
