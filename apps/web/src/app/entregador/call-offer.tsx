@@ -80,7 +80,7 @@ export function AvailableCard({ client, available, gpsOk, pushOn, onChange }: { 
           onClick={toggle}
           className={`relative h-8 w-14 shrink-0 rounded-full transition-colors ${available ? 'bg-emerald-600' : 'bg-zinc-300'}`}
         >
-          <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${available ? 'left-7' : 'left-1'}`} />
+          <span className={`absolute top-1 h-6 w-6 rounded-full bg-[#fff] shadow transition-all ${available ? 'left-7' : 'left-1'}`} />
         </button>
       </div>
       <ErrorBox message={error} />

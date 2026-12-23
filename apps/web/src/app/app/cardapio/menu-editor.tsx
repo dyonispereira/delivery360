@@ -197,7 +197,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                     <div className="text-xs text-zinc-500">
                       {formatBRL(p.priceCents)}
                       {activePromoPrice(p) != null && (
-                        <span className="ml-1 rounded bg-[var(--brand)]/10 px-1.5 py-0.5 font-medium text-orange-700">
+                        <span className="ml-1 rounded bg-[var(--brand-solid)]/10 px-1.5 py-0.5 font-medium text-orange-700">
                           por {formatBRL(activePromoPrice(p)!)} (−{discountPct(p.priceCents, activePromoPrice(p)!)}%)
                         </span>
                       )}

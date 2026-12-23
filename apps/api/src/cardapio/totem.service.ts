@@ -87,7 +87,7 @@ export class TotemService {
   private async findTotem(slug: string, totemId: string) {
     const store = await this.orders.findPublicStore(slug);
     const totem = await this.prisma.totem.findFirst({ where: { id: totemId, tenantId: store.tenantId } });
-    if (!totem) throw new NotFoundException('Totem não encontrado. Confira o endereço no painel (PDV > Totens).');
+    if (!totem) throw new NotFoundException('Totem não encontrado. Confira o endereço no painel (Balcão > Totens).');
     return { store, totem };
   }
 

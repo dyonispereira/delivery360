@@ -46,7 +46,7 @@ export function ChannelsEditor() {
         <h2 className="font-semibold text-zinc-900">Como funciona</h2>
         <ol className="list-decimal space-y-1 pl-5">
           <li>
-            Cadastre o <b>código PDV</b> em cada produto (aba Cardápio) e use o mesmo código no portal do iFood, da 99Food e da Keeta.
+            Cadastre o <b>código PDV</b> em cada produto (Cardápio, Produtos) e use o mesmo código no portal do iFood, da 99Food e da Keeta.
           </li>
           <li>Ative abaixo os apps em que você vende e informe a comissão, a taxa do pagamento online e em quantos dias o app repassa.</li>
           <li>

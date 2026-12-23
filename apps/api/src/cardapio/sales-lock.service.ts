@@ -49,7 +49,7 @@ export class SalesLockService {
     const tz = storeTimezone(store);
     if (!session || !isStaleCash(session.openedAt, tz)) return;
     const day = localDay(session.openedAt, tz).split('-').reverse().join('/');
-    throw new ConflictException(`O caixa aberto é de ${day}. Feche esse caixa (PDV > Caixa) e abra o de hoje para continuar.`);
+    throw new ConflictException(`O caixa aberto é de ${day}. Feche esse caixa (Balcão > Caixa) e abra o de hoje para continuar.`);
   }
 
   /**

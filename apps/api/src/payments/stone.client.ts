@@ -76,7 +76,7 @@ export class StoneClient {
       /* resposta que não é JSON: cai na mensagem geral */
     }
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) throw new StoneError('A Stone não aceitou a chave da loja. Confira a chave secreta em PDV, Maquininha Stone.', res.status);
+      if (res.status === 401 || res.status === 403) throw new StoneError('A Stone não aceitou a chave da loja. Confira a chave secreta em Balcão, Nota e maquininha.', res.status);
       throw new StoneError('A Stone recusou o pedido.', res.status, text.slice(0, 500));
     }
     // Resposta cortada: não dá para saber o que aconteceu.

@@ -528,7 +528,7 @@ export class SalaoService {
     const pdv = await tx.tenantModule.findUnique({ where: { tenantId_moduleCode: { tenantId, moduleCode: 'pdv' } } });
     if (!pdv || !activeModuleCodes([pdv]).includes('pdv')) return;
     const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR UPDATE`;
-    if (!rows.length) throw new ConflictException('Abra o caixa (PDV > Caixa) antes de receber em dinheiro na mesa.');
+    if (!rows.length) throw new ConflictException('Abra o caixa (Balcão > Caixa) antes de receber em dinheiro na mesa.');
     await this.salesLock.assertCashOfToday(tx, tenantId);
   }
 

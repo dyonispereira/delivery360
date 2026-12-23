@@ -677,7 +677,7 @@ function TableView({ table, me, onBack, onAdd, onClose }: { table: SalaoTable; m
           </article>
         ))}
       </div>
-      <div className="fixed inset-x-2.5 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-zinc-200 bg-white/95 p-2.5 shadow-lift backdrop-blur md:inset-x-0 md:bottom-0 md:left-56 md:rounded-none md:border-x-0 md:border-b-0 md:px-5">
+      <div className="fixed inset-x-2.5 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 rounded-2xl border border-zinc-200 bg-white/95 p-2.5 shadow-lift backdrop-blur md:inset-x-0 md:bottom-0 md:left-[14.5rem] md:rounded-none md:border-x-0 md:border-b-0 md:px-5">
         <div className="flex max-w-3xl items-center gap-3">
           <div className="mr-auto">
             <div className="text-xs text-zinc-500">{tab.paidCents > 0 ? `Total · ${formatBRL(tab.paidCents)} pago` : 'Consumo'}</div>
@@ -765,7 +765,7 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
       )}
 
       {count > 0 && !review && (
-        <div className="fixed inset-x-2.5 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 md:inset-x-0 md:bottom-0 md:left-56 md:px-5 md:pb-3">
+        <div className="fixed inset-x-2.5 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-20 md:inset-x-0 md:bottom-0 md:left-[14.5rem] md:px-5 md:pb-3">
           <button className="btn-primary flex w-full max-w-3xl justify-between py-3 text-base max-md:py-3.5" onClick={() => setReview(true)}>
             <span>Ver pedido · {count} {count > 1 ? 'itens' : 'item'}</span>
             <span>{formatBRL(total)}</span>

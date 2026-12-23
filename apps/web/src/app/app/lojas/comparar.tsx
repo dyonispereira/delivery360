@@ -44,7 +44,7 @@ export function Comparar() {
                     <td className="px-4 py-3 font-semibold">
                       {r.name}
                       <div className="mt-1 h-1.5 w-40 rounded-full bg-zinc-100">
-                        <div className="h-1.5 rounded-full bg-[var(--brand)]" style={{ width: `${(r.cents / best) * 100}%` }} />
+                        <div className="h-1.5 rounded-full bg-[var(--brand-solid)]" style={{ width: `${(r.cents / best) * 100}%` }} />
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right font-semibold">{formatBRL(r.cents)}</td>

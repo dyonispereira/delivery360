@@ -328,7 +328,7 @@ export function CostSheetEditor({
       </dl>
       {s.profitAfterOpCents !== null && (
         <p className="text-xs text-zinc-500">
-          O custo operacional é o rateio de aluguel, pessoal, luz etc. por unidade vendida (Gestão, Impostos e taxas). É uma estimativa: não entra no CMV nem na DRE.
+          O custo operacional é o rateio de aluguel, pessoal, luz etc. por unidade vendida (Financeiro, Impostos e taxas). É uma estimativa: não entra no CMV nem na DRE.
           {extraBps > 0 && <span className="font-medium text-amber-700"> Atenção: com &quot;outras despesas&quot; e rateio juntos, confira se o mesmo custo não está sendo contado duas vezes.</span>}
         </p>
       )}
@@ -354,7 +354,7 @@ export function CostSheetEditor({
       )}
       <ChannelResults priceCents={priceCents} items={parsed(rows)} rates={r} extraBps={extraBps} prices={channelPrices} />
       <p className="text-xs text-zinc-500">
-        CMV-alvo, CMV aceitável e meta de resultado: <Link href="/app/gestao?aba=impostos" className="underline">Gestão, Impostos e taxas</Link>.
+        CMV-alvo, CMV aceitável e meta de resultado: <Link href="/app/gestao?aba=impostos" className="underline">Financeiro, Impostos e taxas</Link>.
       </p>
       {!r.configured && (
         <p className="text-xs text-amber-800">
@@ -405,7 +405,7 @@ function ChannelResults({ priceCents, items, rates, extraBps, prices }: { priceC
           ))}
         </tbody>
       </table>
-      <p className="text-xs text-zinc-500">No app conta a comissão e a taxa de pagamento do app (configure em Cardápio, aba Canais de venda).</p>
+      <p className="text-xs text-zinc-500">No app conta a comissão e a taxa de pagamento do app (configure em Loja online, iFood e outros apps).</p>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeButton } from '@/components/theme';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { bpsLabel, CONTACT_SITUATIONS, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
@@ -60,7 +61,7 @@ export default function VendasPage() {
 
   return (
     <div className="min-h-screen">
-      <header className="bg-[var(--noite)] text-white">
+      <header className="on-dark bg-[var(--noite)] text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-3">
             <Wordmark dark />
@@ -69,6 +70,7 @@ export default function VendasPage() {
           <div className="flex items-center gap-2 text-sm">
             {isAdmin && <a className="btn-ghost" href="/admin/vendas">Painel de vendas</a>}
             <span className="hidden text-[var(--noite-text)] md:inline">{user.name}</span>
+            <ThemeButton className="text-white hover:bg-white/10" />
             <button className="btn-ghost" onClick={logout}>Sair</button>
           </div>
         </div>

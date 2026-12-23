@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeButton } from '@/components/theme';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CHANNEL_LABELS, DELIVERY_FAIL_LABELS, formatBRL, PAYMENT_METHOD_LABELS, type DeliveryFailReason, type OrderStatus, type PaymentMethod, type SalesChannel, COURIER_FEEDBACK_TAGS, type CourierFeedbackTag } from '@delivery360/shared';
 import { ApiError } from '@/lib/api';
@@ -292,7 +293,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
 
   if (!data)
     return (
-      <main className="min-h-screen bg-[#0d0b0a] p-4 text-white">
+      <main className="on-dark min-h-screen bg-[#0d0b0a] p-4 text-white">
         <div className="mx-auto max-w-md space-y-3">{error ? <ErrorBox message={error} /> : <Spinner />}{actions}</div>
       </main>
     );
@@ -312,8 +313,8 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
   const notices = tab === 'agora' && !!data.notices?.length && <Notices client={client} notices={data.notices} onRead={load} />;
 
   return (
-    <div className="min-h-dvh bg-[#faf6f1]">
-    <header className="bg-[image:var(--grad-night)] px-4 pt-4 text-white">
+    <div className="min-h-dvh bg-[var(--page)]">
+    <header className="on-dark bg-[image:var(--grad-night)] px-4 pt-4 text-white">
       <div className="relative mx-auto max-w-md space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -323,14 +324,17 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
               <h1 className="text-xl font-black tracking-tight">Olá, {data.courier.name.split(' ')[0]}!</h1>
             </div>
           </div>
-          <span
-            className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-              pending.length === 0 ? 'bg-white/10 text-zinc-300' : gps === 'on' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'
-            }`}
-          >
-            <span className={`h-2 w-2 rounded-full ${pending.length === 0 ? 'bg-zinc-400' : gps === 'on' ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'}`} />
-            {pending.length === 0 ? 'Aguardando' : gps === 'on' ? 'No mapa' : 'Sem GPS'}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+                pending.length === 0 ? 'bg-white/10 text-zinc-300' : gps === 'on' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${pending.length === 0 ? 'bg-zinc-400' : gps === 'on' ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'}`} />
+              {pending.length === 0 ? 'Aguardando' : gps === 'on' ? 'No mapa' : 'Sem GPS'}
+            </span>
+            <ThemeButton className="bg-white/10" />
+          </div>
         </div>
         {actions}
         <div className="flex items-center justify-between">
@@ -369,7 +373,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
       {data.callOffer && <CallOfferModal client={client} offer={data.callOffer} offset={offset} onDone={load} />}
 
       {fresh > 0 && (
-        <button className="w-full rounded-lg bg-[var(--brand)] px-4 py-3.5 text-left font-bold text-white" onClick={() => setFresh(0)}>
+        <button className="w-full rounded-lg bg-[var(--brand-solid)] px-4 py-3.5 text-left font-bold text-white" onClick={() => setFresh(0)}>
           {fresh === 1 ? 'Novo pedido para você!' : `${fresh} pedidos novos para você!`} Toque para fechar o aviso.
         </button>
       )}
@@ -427,7 +431,7 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
         return (
           <article key={o.id} className={`overflow-hidden rounded-xl bg-white ring-1 ${first ? 'ring-2 ring-zinc-900' : 'ring-zinc-300'}`}>
             {first ? (
-              <div className="flex items-center justify-between gap-2 bg-zinc-900 px-4 py-3 text-white">
+              <div className="on-dark flex items-center justify-between gap-2 bg-zinc-900 px-4 py-3 text-white">
                 <span className="flex items-center gap-2 text-sm font-bold">
                   <Icon name="pin" className="h-4 w-4 text-white" /> Próxima parada
                 </span>
@@ -596,7 +600,7 @@ function PickupCard({ client, orders, offset, onDone, gps, onRetryGps }: { clien
 
   return (
     <section className="overflow-hidden rounded-[24px] bg-white shadow-lg ring-1 ring-orange-200">
-      <div className="bg-zinc-900 px-4 py-3 text-white">
+      <div className="on-dark bg-zinc-900 px-4 py-3 text-white">
         <h2 className="flex items-center gap-2 text-sm font-bold"><Icon name="orders" className="h-4 w-4" /> Retirar no restaurante ({orders.length})</h2>
         <p className="text-xs text-zinc-300">Confira os itens. Marque só o que você pegou e confirme.</p>
       </div>
@@ -921,7 +925,7 @@ function History({ client }: { client: CourierClient }) {
           <div className="text-2xl font-black text-red-600">{data.today.failed}</div>
           <div className="text-xs text-zinc-500">ocorrências hoje</div>
         </div>
-        <div className="card rounded-2xl bg-zinc-900 p-3 text-white">
+        <div className="on-dark card rounded-2xl bg-zinc-900 p-3 text-white">
           <div className="text-fire text-lg font-black">{formatBRL(data.today.feeCents)}</div>
           <div className="text-xs text-zinc-400">ganhou hoje</div>
         </div>

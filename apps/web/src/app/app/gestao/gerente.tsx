@@ -20,7 +20,7 @@ export const QUICK = ['lucro de ontem', 'resumo da semana', 'canais do mês', 'p
 
 const INCOMING: Record<string, string> = {
   ON: 'Pronto: o WhatsApp da loja já responde esses números.',
-  NO_WHATSAPP: 'Salvo. Conecte o WhatsApp da loja (Cardápio > WhatsApp) e salve de novo para ligar as respostas.',
+  NO_WHATSAPP: 'Salvo. Conecte o WhatsApp da loja (Loja online > Dados da loja) e salve de novo para ligar as respostas.',
   NOT_CONFIGURED: 'Salvo. Falta a Restora360 ligar o recebimento de mensagens no servidor; avise o suporte.',
   FAILED: 'Salvo, mas o servidor de WhatsApp não respondeu agora. Tente salvar de novo em instantes.',
   OFF: 'Salvo. Nenhum celular autorizado: o gerente responde só aqui no painel.',
@@ -142,7 +142,7 @@ export function Gerente() {
         <div className="space-y-3">
           {chat.map((c, i) => (
             <div key={i} className="space-y-2">
-              <div className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--noite)] px-3 py-2 text-sm text-white">{c.q}</div>
+              <div className="on-dark ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-sm bg-[var(--noite)] px-3 py-2 text-sm text-white">{c.q}</div>
               <div className="w-fit max-w-[90%] rounded-2xl rounded-bl-sm bg-emerald-50 px-3 py-2 ring-1 ring-emerald-100">
                 <ZapText text={c.r.answer} />
                 <p className="mt-1 text-xs text-zinc-400">{c.r.usedAi ? 'Resposta escrita pela IA com os números do sistema' : 'Resposta pronta do sistema'}</p>

@@ -1,5 +1,6 @@
 'use client';
 
+import { ThemeButton } from '@/components/theme';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, ORDER_STATUS_LABELS, waitLabel, type MeTenant, type OrderStatus, type OwnerAlertLevel, type OwnerSummary } from '@delivery360/shared';
@@ -104,8 +105,8 @@ export function OwnerDay({ store, stores, userName, onStore, onLeave }: {
   ];
 
   return (
-    <div className="mx-auto min-h-dvh max-w-lg bg-[#faf6f1] pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-      <header className="bg-[image:var(--grad-night)] px-4 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white">
+    <div className="mx-auto min-h-dvh max-w-lg bg-[var(--page)] pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+      <header className="on-dark bg-[image:var(--grad-night)] px-4 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white">
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             {stores.length > 1 ? (
@@ -124,6 +125,7 @@ export function OwnerDay({ store, stores, userName, onStore, onLeave }: {
           <button className="rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold" onClick={toggleHidden} aria-pressed={hidden}>
             {hidden ? 'Mostrar valores' : 'Esconder valores'}
           </button>
+          <ThemeButton className="bg-white/10" />
         </div>
 
         {tab === 'hoje' && data && <DayNumbers data={data} money={money} hidden={hidden} />}

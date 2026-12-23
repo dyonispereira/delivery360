@@ -162,7 +162,7 @@ export default function CozinhaPage() {
   };
 
   return (
-    <div className="-mx-3 -my-3 min-h-screen bg-[#17110e] p-4 text-white md:-mx-5 md:-my-4 md:p-4">
+    <div className="on-dark -mx-3 -my-3 min-h-screen bg-[#17110e] p-4 text-white md:-mx-5 md:-my-4 md:p-4">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-bold">{station ? STATION_LABELS[station] : split ? 'Todas as estações' : 'Cozinha'}</h1>
         <span className="text-lg text-zinc-300"><b className="num text-2xl text-white">{list.length}</b> na fila</span>
@@ -322,7 +322,7 @@ function StationCard(props: {
   const others = partsOf(o).filter((p) => p.station !== station);
   return (
     <article className="comanda flex flex-col text-zinc-900">
-      <header className={`flex items-center justify-between px-4 py-2 ${started ? 'bg-amber-400 text-zinc-950' : 'bg-[var(--brand)] text-white'}`}>
+      <header className={`flex items-center justify-between px-4 py-2 ${started ? 'bg-amber-400 text-zinc-950' : 'bg-[var(--brand-solid)] text-white'}`}>
         <span className="num text-4xl leading-none">
           {o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" />
         </span>

@@ -251,7 +251,7 @@ export function DeliveryMap({ tenantId, canManage }: { tenantId: string; canMana
             <ul className="divide-y divide-zinc-100 text-sm">
               {visibleCouriers.map((courier) => (
                 <li key={courier.id} className="flex items-center justify-between gap-2 py-2">
-                  <span className="font-medium" style={{ color: colorOf(courier.id) }}>{courier.name}</span>
+                  <span className="font-medium" style={{ color: `color-mix(in oklab, ${colorOf(courier.id)} 55%, var(--color-zinc-900))` }}>{courier.name}</span>
                   <span className="text-xs text-zinc-600">{!courier.active ? 'Inativo' : courier.simulated ? 'Simulado' : courier.point ? 'GPS recente' : 'Sem posição'}</span>
                 </li>
               ))}

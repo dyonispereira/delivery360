@@ -406,7 +406,7 @@ export function PhoneCheckout({
                 <input className={`input ${zoneMode && cityZones.length > 0 ? 'mt-2' : ''}`} placeholder={zoneMode ? 'Digite o bairro' : ''} value={address.neighborhood} onChange={set('neighborhood')} />
               )}
               {zoneMode && !distanceMode && cityZones.length === 0 && (
-                <p className="mt-1 text-sm text-red-600">Nenhum bairro cadastrado para {cityLabel}. A loja não entrega nessa cidade (cadastre em Cardápio › Bairros).</p>
+                <p className="mt-1 text-sm text-red-600">Nenhum bairro cadastrado para {cityLabel}. A loja não entrega nessa cidade (cadastre em Loja online › Taxa de entrega).</p>
               )}
               {zoneMode && distanceMode && cityZones.length === 0 && (
                 <p className="mt-1 text-xs text-zinc-500">Sem bairros cadastrados para {cityLabel}: a taxa sai pela distância.</p>
@@ -570,7 +570,7 @@ export function PhoneOrderDone({ result, onClose }: { result: PhoneOrderResult; 
       )}
       {remote && pay?.pixQrImage && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={pay.pixQrImage.startsWith('data:') ? pay.pixQrImage : `data:image/png;base64,${pay.pixQrImage}`} alt="QR Code do Pix" className="h-40 w-40 rounded-lg bg-white p-2" />
+        <img src={pay.pixQrImage.startsWith('data:') ? pay.pixQrImage : `data:image/png;base64,${pay.pixQrImage}`} alt="QR Code do Pix" className="h-40 w-40 rounded-lg bg-[#fff] p-2" />
       )}
       {remote && pay?.pixCopyPaste && (
         <div className="space-y-1">

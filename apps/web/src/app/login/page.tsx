@@ -31,14 +31,14 @@ export default function LoginPage() {
   return (
     <main className="grid min-h-screen lg:grid-cols-[minmax(0,1.15fr)_minmax(26rem,1fr)]">
       {/* Os pedidos do dia: o mesmo que a pessoa vai encontrar do lado de dentro. */}
-      <section className="flex flex-col justify-between gap-10 bg-[image:var(--grad-night)] px-6 py-6 text-white lg:p-12">
+      <section className="on-dark flex flex-col justify-between gap-10 bg-[image:var(--grad-night)] px-6 py-6 text-white lg:p-12">
         <Wordmark dark />
         <div className="hidden lg:block">
           <div aria-hidden className="mb-12 flex max-w-xl gap-4 text-zinc-900">
             {[
               ['718', 'Retirada', ['1 Frango com Catupiry', '2 Suco natural'], 'bg-emerald-600 text-white', 'Pronto'],
-              ['719', 'Mesa 4', ['1 Quatro Queijos', '4 Cerveja'], 'bg-amber-400', 'Em preparo'],
-              ['720', 'Entrega', ['1 Calabresa', '1 Refrigerante 2L'], 'bg-[var(--brand)] text-white', 'Novo'],
+              ['719', 'Mesa 4', ['1 Quatro Queijos', '4 Cerveja'], 'bg-amber-400 text-zinc-950', 'Em preparo'],
+              ['720', 'Entrega', ['1 Calabresa', '1 Refrigerante 2L'], 'bg-[var(--brand-solid)] text-white', 'Novo'],
             ].map(([n, where, items, tone, label]) => (
               <div key={n as string} className="comanda flex-1">
                 <p className={`flex items-baseline justify-between px-3 py-1.5 ${tone}`}>

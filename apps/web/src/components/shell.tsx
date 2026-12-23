@@ -1,19 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ThemeButton } from './theme';
 import { BrandMark, Icon, Wordmark, type IconName } from './icons';
 
 /** Parte de uma área (Balcão tem Vender, Caixa, Fiado...). O endereço pode ter ?aba=. */
 export interface ShellSection {
   href: string;
   label: string;
+  /** Outras palavras que levam até aqui na pesquisa do menu. */
+  words?: string;
 }
 export interface ShellItem {
   href: string;
   label: string;
   icon: IconName;
+  words?: string;
   /** Abrem dentro do próprio menu, embaixo da área. */
   sections?: ShellSection[];
 }
@@ -41,6 +45,25 @@ const readUse = (): Record<string, number> => {
     return {};
   }
 };
+
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Pesquisa do menu: pelo nome da tela, da área ou por palavras parecidas ("sangria" acha o Caixa). Nome vem antes. */
+function findPlaces(items: ShellItem[], query: string) {
+  const asked = plain(query).split(/\s+/).filter(Boolean);
+  if (!asked.length) return [];
+  return items
+    .flatMap((item) => (item.sections ?? [{ href: item.href, label: item.label, words: item.words }]).map((section) => ({ item, section })))
+    .map((p, k) => {
+      const name = plain(p.section.label).split(/\s+/);
+      const all = [...name, ...plain(`${p.item.label} ${p.section.words ?? ''}`).split(/\s+/)];
+      const hit = asked.every((a) => all.some((w) => w.startsWith(a)));
+      return { ...p, k, hit, first: asked.every((a) => name.some((w) => w.startsWith(a))) ? 0 : 1 };
+    })
+    .filter((p) => p.hit)
+    .sort((a, b) => a.first - b.first || a.k - b.k)
+    .slice(0, 8);
+}
 
 /**
  * Moldura do sistema (loja e equipe), com um menu só. No computador ele fica ao lado e a área aberta
@@ -81,8 +104,14 @@ export function Shell({
   /** Área aberta no menu do celular, antes de escolher a parte. */
   const [peek, setPeek] = useState<string | null>(null);
   const [use, setUse] = useState<Record<string, number>>({});
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState(0);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const sideNav = useRef<HTMLElement>(null);
+  const router = useRouter();
   const all = groups.flatMap((g) => g.items);
   const here = whereIs(all, pathname, aba);
+  const found = findPlaces(all, query);
   const bar = quick.map((h) => all.find((i) => i.href === h)).filter((i): i is ShellItem => !!i).slice(0, 4);
   // Os mais usados neste aparelho vêm primeiro; a barra de baixo não muda de lugar, para a mão decorar.
   const extra = (shortcuts ?? all.filter((i) => !bar.includes(i)))
@@ -95,7 +124,22 @@ export function Shell({
   useEffect(() => {
     setMenu(false);
     setTray(false);
+    setQuery('');
   }, [pathname, aba]);
+  // Janela muito baixa: a parte aberta nunca fica escondida no fim do menu.
+  useEffect(() => {
+    const t = setTimeout(() => sideNav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }), 400);
+    return () => clearTimeout(t);
+  }, [here?.section.href]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || !searchBox.current?.offsetParent) return;
+      e.preventDefault();
+      searchBox.current.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   function count(href: string) {
     const next = { ...readUse() };
@@ -122,7 +166,60 @@ export function Shell({
     count(href);
     setMenu(false);
     setTray(false);
+    setQuery('');
   };
+
+  const search = (id: string, wide: boolean) => (
+    <div className="relative">
+      <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--menu-dim)]" />
+      <input
+        ref={wide ? searchBox : undefined}
+        type="search"
+        role="combobox"
+        aria-label="Pesquisar no menu"
+        aria-expanded={!!query}
+        aria-controls={id}
+        aria-activedescendant={found[picked] ? `${id}-${picked}` : undefined}
+        autoComplete="off"
+        placeholder="Pesquisar"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setPicked(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setQuery('');
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (found.length) setPicked((picked + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length);
+          } else if (e.key === 'Enter' && found[picked]) {
+            const { href } = found[picked].section;
+            go(href)();
+            e.currentTarget.blur();
+            router.push(href);
+          }
+        }}
+        className={`w-full rounded-xl border border-[var(--menu-line)] bg-[var(--menu-block)] pl-8 text-[var(--menu-strong)] outline-none transition placeholder:text-[var(--menu-dim)] focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand)]/15 [&::-webkit-search-cancel-button]:hidden ${wide ? 'h-[clamp(2rem,4.4vh,2.25rem)] pr-14 text-sm' : 'h-11 pr-3 text-base'}`}
+      />
+      {wide && !query && <kbd aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-sans text-xs text-[var(--menu-dim)]">Ctrl K</kbd>}
+    </div>
+  );
+  const results = (id: string) => (
+    <ul id={id} role="listbox" aria-label="Resultados da pesquisa" className="space-y-0.5">
+      {found.map((p, k) => (
+        <li key={p.section.href} id={`${id}-${k}`} role="option" aria-selected={k === picked}>
+          <Link href={p.section.href} onClick={go(p.section.href)} tabIndex={-1} onMouseEnter={() => setPicked(k)} className={`flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 py-1 text-sm leading-tight ${k === picked ? 'bg-[var(--menu-block)] text-[var(--menu-strong)]' : 'text-[var(--menu-text)]'}`}>
+            <Icon name={p.item.icon} className="h-[18px] w-[18px] shrink-0 text-[var(--menu-icon)]" />
+            <span>
+              <b className="block font-semibold">{p.section.label}</b>
+              {p.item.sections && <span className="text-xs text-[var(--menu-dim)]">{p.item.label}</span>}
+            </span>
+          </Link>
+        </li>
+      ))}
+      {!found.length && <li className="px-2.5 py-2 text-sm text-[var(--menu-dim)]">Nenhuma tela com esse nome. Tente outra palavra, como caixa, estoque ou pix.</li>}
+    </ul>
+  );
 
   const sectionLink = (s: ShellSection, size: string) => {
     const on = here?.section.href === s.href;
@@ -164,8 +261,8 @@ export function Shell({
   const dockItem = (n: ShellItem) => {
     const on = here?.item.href === n.href;
     return (
-      <Link key={n.href} href={n.href} onClick={() => count(n.href)} aria-current={on ? 'page' : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs transition active:scale-90 ${on ? 'font-semibold text-white' : 'text-[var(--noite-text)]'}`}>
-        <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${on ? 'bg-[image:var(--grad-ember)]' : ''}`}>
+      <Link key={n.href} href={n.href} onClick={() => count(n.href)} aria-current={on ? 'page' : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs transition active:scale-90 ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)]'}`}>
+        <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${on ? 'bg-[image:var(--grad-ember)] text-white' : ''}`}>
           <Icon name={n.icon} className="h-5 w-5" />
         </span>
         {n.label.replace(/ \(.*\)$/, '')}
@@ -177,15 +274,19 @@ export function Shell({
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       {/* As alturas seguem a altura da janela: o menu cabe inteiro, sem barra de rolagem. */}
-      <aside className="hidden bg-[image:var(--menu-bg)] md:sticky md:top-0 md:flex md:h-screen md:w-[14.5rem] md:shrink-0 md:flex-col">
-        <div className="space-y-2.5 px-4 pb-2.5 pt-3.5">
-          <Link href={home} className="inline-block rounded-lg">
-            <Wordmark dark />
-          </Link>
+      <aside className="hidden border-r border-[var(--menu-line)] bg-[image:var(--menu-bg)] md:sticky md:top-0 md:flex md:h-screen md:w-[14.5rem] md:shrink-0 md:flex-col">
+        <div className="space-y-[clamp(0.375rem,1vh,0.625rem)] px-3.5 pb-2.5 pt-2.5">
+          <div className="flex items-center justify-between">
+            <Link href={home} className="inline-block rounded-lg">
+              <Wordmark />
+            </Link>
+            <ThemeButton className="text-[var(--menu-text)] hover:bg-[var(--menu-hover)]" />
+          </div>
           {place}
+          {search('achados', true)}
         </div>
-        <nav className="min-h-0 flex-1 space-y-[clamp(0.25rem,0.8vh,0.75rem)] overflow-y-auto px-2.5 pb-2 [scrollbar-width:none]" aria-label="Menu principal">
-          {groups.filter((g) => g.items.length).map((g) => (
+        <nav ref={sideNav} className="min-h-0 flex-1 space-y-[clamp(0.25rem,0.8vh,0.75rem)] overflow-y-auto px-2.5 pb-2 [scrollbar-width:none]" aria-label="Menu principal">
+          {query ? results('achados') : groups.filter((g) => g.items.length).map((g) => (
             <ul key={g.items[0].href}>
               {g.items.map((n) => {
                 const on = here?.item === n;
@@ -195,7 +296,7 @@ export function Shell({
                       href={n.href}
                       onClick={go(n.href)}
                       aria-current={on && !n.sections ? 'page' : undefined}
-                      className={`group flex h-[clamp(1.625rem,4vh,2.375rem)] items-center gap-2.5 rounded-xl px-2 text-sm transition ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]'}`}
+                      className={`group flex h-[clamp(1.625rem,3.8vh,2.375rem)] items-center gap-2.5 rounded-xl px-2 text-sm transition ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]'}`}
                     >
                       <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition ${on ? 'bg-[image:var(--grad-ember)] text-white' : 'text-[var(--menu-dim)] group-hover:text-[var(--menu-icon)]'}`}>
                         <Icon name={n.icon} className="h-4 w-4" />
@@ -205,7 +306,7 @@ export function Shell({
                     {n.sections && (
                       <div className="unfold" data-open={on} inert={!on}>
                         <div>
-                          <div className="pb-1.5 pl-9 pr-1.5">{n.sections.map((s) => sectionLink(s, 'h-[clamp(1.375rem,3.45vh,1.875rem)] text-[0.8125rem]'))}</div>
+                          <div className="pb-1.5 pl-9 pr-1.5">{n.sections.map((s) => sectionLink(s, 'h-[clamp(1.375rem,3.25vh,1.875rem)] text-[0.8125rem]'))}</div>
                         </div>
                       </div>
                     )}
@@ -218,7 +319,7 @@ export function Shell({
         <div className="mx-4 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot}</div>
       </aside>
 
-      <header className="bg-[image:var(--menu-bg)] md:hidden">
+      <header className="border-b border-[var(--menu-line)] bg-[image:var(--menu-bg)] md:hidden">
         <div className="flex items-center gap-2.5 px-3 py-2">
           <Link href={home} className="shrink-0" aria-label="Início">
             <BrandMark className="h-9 w-9" />
@@ -239,7 +340,15 @@ export function Shell({
         <div id="menu-celular" className="unfold" data-open={menu} inert={!menu}>
           <div>
             <nav className="px-3 pt-1" aria-label="Menu principal">
-              <div className="mb-2">{place}</div>
+              <div className="mb-2 space-y-2">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">{place}</div>
+                  <ThemeButton className="text-[var(--menu-text)]" />
+                </div>
+                {search('achados-celular', false)}
+              </div>
+              {query ? results('achados-celular') : (
+              <>
               <ul className="grid grid-cols-4 gap-1">
                 {all.map((n) => {
                   const on = opened ? opened === n : here?.item === n;
@@ -266,6 +375,8 @@ export function Shell({
                   {opened.sections.map((s) => sectionLink(s, 'min-h-11 text-sm'))}
                 </div>
               )}
+              </>
+              )}
             </nav>
             <div className="mx-3 mt-2.5 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot}</div>
           </div>
@@ -277,14 +388,14 @@ export function Shell({
       </div>
 
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] md:hidden">
-        <div className="pointer-events-auto mx-auto max-w-md rounded-3xl bg-[image:var(--grad-night)] p-1 shadow-[0_16px_36px_-12px_rgb(27_20_17/0.65)]">
+        <div className="pointer-events-auto mx-auto max-w-md rounded-3xl border border-[var(--menu-line)] bg-[image:var(--menu-bg)] p-1 shadow-[0_16px_36px_-12px_rgb(27_20_17/0.65)]">
           {extra.length > 0 && (
             <div id="atalhos" className="unfold" data-open={tray} inert={!tray}>
               <ul className="grid grid-cols-4 gap-1 pb-1">
                 {extra.map((n) => (
                   <li key={n.href}>
-                    <Link href={n.href} onClick={() => { count(n.href); setTray(false); }} className="flex h-full min-h-[4.75rem] flex-col items-center justify-start gap-1.5 rounded-2xl px-1 pt-2.5 text-center text-xs leading-tight text-[var(--noite-text)] transition active:scale-95 active:bg-white/10">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-orange-300"><Icon name={n.icon} className="h-5 w-5" /></span>
+                    <Link href={n.href} onClick={() => { count(n.href); setTray(false); }} className="flex h-full min-h-[4.75rem] flex-col items-center justify-start gap-1.5 rounded-2xl px-1 pt-2.5 text-center text-xs leading-tight text-[var(--menu-text)] transition active:scale-95 active:bg-[var(--menu-block)]">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--menu-block)] text-[var(--menu-icon)]"><Icon name={n.icon} className="h-5 w-5" /></span>
                       {n.label}
                     </Link>
                   </li>
@@ -295,8 +406,8 @@ export function Shell({
           <nav className="flex items-center gap-0.5" aria-label="Barra de baixo">
             {bar.slice(0, half).map(dockItem)}
             {extra.length > 0 && (
-              <button type="button" onClick={() => { setMenu(false); setTray(!tray); }} aria-expanded={tray} aria-controls="atalhos" className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs text-white transition active:scale-90">
-                <span className="flex h-7 w-12 items-center justify-center rounded-full bg-white text-zinc-900">
+              <button type="button" onClick={() => { setMenu(false); setTray(!tray); }} aria-expanded={tray} aria-controls="atalhos" className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs text-[var(--menu-strong)] transition active:scale-90">
+                <span className="flex h-7 w-12 items-center justify-center rounded-full bg-[var(--menu-pill)] text-[var(--menu-pill-text)]">
                   <Icon name="plus" className={`h-5 w-5 transition duration-[320ms] ease-spring ${tray ? 'rotate-[135deg]' : ''}`} strokeWidth={2.4} />
                 </span>
                 {tray ? 'Fechar' : 'Atalhos'}
