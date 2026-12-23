@@ -4,6 +4,7 @@ import { localDay, storeTimezone } from '@delivery360/shared';
 import { activeModuleCodes } from '../access/access.rules';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { openState } from './opening-hours';
 
 /** O dia do caixa vira às 6h da loja: o turno da noite que passa da meia-noite fecha com calma. */
 export const CASH_DAY_STARTS_AT_HOUR = 6;
@@ -19,6 +20,8 @@ type Db = Prisma.TransactionClient | PrismaService;
 
 /**
  * As travas de venda (decisões do Talles, 22 e 23/12/2026):
+ * - loja fechada (horário ou botão "Loja aberta"): nenhum pedido novo da própria loja; mesa já aberta segue com o garçom.
+ *   Os apps (iFood, 99Food, Keeta) seguem o horário de cada app;
  * - caixa fechado: a loja não lança pedido (balcão, telefone, mesa, QR da mesa e totem). Site e apps não entram aqui;
  * - caixa de outro dia: nada entra nele até fechar e abrir o de hoje;
  * - fatura da Restora360 em atraso (se o bloqueio está ligado no admin): nenhum pedido novo, em canal nenhum, nem dos apps
@@ -40,6 +43,19 @@ export class SalesLockService {
         ? 'Esta loja não está recebendo pedidos no momento. Fale direto com o restaurante.'
         : 'Pedidos bloqueados: há fatura da Restora360 em atraso. O dono paga em Faturas e a loja volta a vender.',
     );
+  }
+
+  /** Loja aberta agora? Pelo horário de funcionamento ou, sem ele, pelo botão "Loja aberta". */
+  async storeIsClosed(tenantId: string) {
+    const store = await this.prisma.store.findUnique({ where: { tenantId } });
+    return !!store && !openState(store).open;
+  }
+
+  /** Pedido novo só com a loja aberta. Chame depois de conferir a repetição. */
+  async assertStoreOpen(tenantId: string, audience: LockAudience) {
+    if (!(await this.storeIsClosed(tenantId))) return;
+    if (audience === 'CUSTOMER') throw new BadRequestException('A loja está fechada no momento.');
+    throw new ConflictException('A loja está fechada. Abra em Cardápio e loja > Loja, ou ajuste o horário, para receber pedidos.');
   }
 
   /** Recusa se o caixa aberto é de outro dia. Sem caixa aberto, passa (quem precisa de caixa confere à parte). */
@@ -98,6 +114,8 @@ export class SalesLockService {
     const existing = totemOrderId
       ? await this.prisma.order.count({ where: { id: totemOrderId, tenantId, totemId: { not: null }, status: 'AWAITING_PAYMENT' } })
       : 0;
-    if (!existing) await this.assertNotOverdue(tenantId, 'STAFF');
+    if (existing) return;
+    await this.assertNotOverdue(tenantId, 'STAFF');
+    await this.assertStoreOpen(tenantId, 'STAFF');
   }
 }

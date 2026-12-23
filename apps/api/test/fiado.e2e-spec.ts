@@ -55,6 +55,8 @@ describe('Fiado: venda a prazo no balcão (e2e)', () => {
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@fiado.test', password: 'senha-forte-1' })).body.accessToken;
     waiterToken = (await http().post('/auth/login').send({ email: 'caixa@fiado.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pratos' })).body.id;
     ids.prato = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Marmita', priceCents: 3000 })).body.id;
     await owner().put('/gestao/settings').send({ salesTaxBps: 0, pixFeeBps: 100, cardOnDeliveryFeeBps: 250, taxDueDay: 20 });

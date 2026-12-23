@@ -58,6 +58,8 @@ describe('Salão: pedido pelo QR Code da mesa e chamar o garçom (e2e)', () => {
     ids.biaToken = (await http().post('/auth/login').send({ email: 'bia@qr.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pratos' })).body.id;
     ids.prato = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Parmegiana', priceCents: 5000 })).body.id;
     ids.ponto = (await owner().post(`/cardapio/products/${ids.prato}/groups`).send({ name: 'Acompanhamento', minSelect: 1, maxSelect: 1 })).body.id;

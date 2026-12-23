@@ -159,13 +159,13 @@ describe('Pausa do cardápio digital (e2e)', () => {
     expect((await order()).status).toBe(201);
     expect((await http().get(`/public/stores/${slug}`)).body.store.schedule.days.length).toBeGreaterThan(0);
 
-    // Loja marcada como fechada na configuração (sem pausa): só agendado, e a Home explica o motivo.
+    // Loja marcada como fechada na configuração (sem pausa): nem agendado, e a Home explica o motivo.
     await owner().put('/cardapio/store').send({ isOpen: false });
     const status = (await owner().get('/cardapio/store/digital-menu')).body;
-    expect(status).toMatchObject({ paused: false, state: 'SCHEDULE_ONLY', open: false });
+    expect(status).toMatchObject({ paused: false, state: 'CLOSED_BY_HOURS', open: false });
     expect(status.reason).toContain('Fora do horário');
     const res = await order();
     expect(res.status).toBe(400);
-    expect(res.body.message).toContain('Escolha um horário');
+    expect(res.body.message).toContain('fechada');
   });
 });

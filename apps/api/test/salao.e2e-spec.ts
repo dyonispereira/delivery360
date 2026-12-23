@@ -58,6 +58,8 @@ describe('Salão: garçom lança na mesa, cozinha recebe, caixa fecha (e2e)', ()
     ids.biaToken = (await http().post('/auth/login').send({ email: 'bia@salao.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pratos' })).body.id;
     ids.prato = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Parmegiana', priceCents: 5000 })).body.id;
     ids.ponto = (await owner().post(`/cardapio/products/${ids.prato}/groups`).send({ name: 'Acompanhamento', minSelect: 1, maxSelect: 1 })).body.id;

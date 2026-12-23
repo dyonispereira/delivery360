@@ -89,6 +89,7 @@ export default function SalaoPage() {
   const [tables, setTables] = useState<SalaoTable[] | null>(null);
   const [feeBps, setFeeBps] = useState(0);
   const [cashClosed, setCashClosed] = useState(false);
+  const [storeClosed, setStoreClosed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   // Relógio único da tela: todos os cartões mostram o tempo de espera pelo mesmo "agora".
@@ -101,7 +102,7 @@ export default function SalaoPage() {
   const loadTables = useCallback(async () => {
     try {
       const [res, readyNow] = await Promise.all([
-        api<{ tables: SalaoTable[]; serviceFeeBps: number; cashClosed: boolean }>('/cardapio/salao/tables', { tenant: true }),
+        api<{ tables: SalaoTable[]; serviceFeeBps: number; cashClosed: boolean; storeClosed: boolean }>('/cardapio/salao/tables', { tenant: true }),
         api<ReadyRound[]>('/cardapio/salao/ready', { tenant: true }),
       ]);
       // Alerta: prato novo pronto na cozinha (som + vibração). Na primeira leitura não avisa.
@@ -122,6 +123,7 @@ export default function SalaoPage() {
       setNow(Date.now());
       setFeeBps(res.serviceFeeBps);
       setCashClosed(res.cashClosed);
+      setStoreClosed(res.storeClosed);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
@@ -146,6 +148,12 @@ export default function SalaoPage() {
   return (
     <div className={view.kind === 'tables' ? 'pb-10' : view.kind === 'add' ? 'pb-28' : view.kind === 'close' ? 'max-w-5xl pb-6' : 'max-w-3xl pb-28'}>
       {toast && <Notice onClose={() => setToast(null)}>{toast}</Notice>}
+      {storeClosed && view.kind !== 'close' && (
+        <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <b>A loja está fechada.</b> Não dá para abrir mesa nova. As mesas já abertas continuam.{' '}
+          {tenant.role === 'WAITER' ? 'Peça ao gerente para abrir a loja.' : <Link href="/app/cardapio?aba=loja" className="underline">Abrir a loja ou ajustar o horário</Link>}
+        </div>
+      )}
       {cashClosed && view.kind !== 'close' && (
         <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           <b>O caixa de hoje não está aberto.</b> As mesas não recebem pedido novo até abrir o caixa.{' '}

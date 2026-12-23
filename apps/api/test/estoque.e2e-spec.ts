@@ -56,6 +56,8 @@ describe('Estoque: compra, produção do preparo, venda pela ficha técnica (e2e
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@estoque.test', password: 'senha-forte-1' })).body.accessToken;
     staffToken = (await http().post('/auth/login').send({ email: 'caixa@estoque.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
   });
 

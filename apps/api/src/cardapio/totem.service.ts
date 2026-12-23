@@ -93,7 +93,7 @@ export class TotemService {
 
   async publicTotem(slug: string, totemId: string): Promise<PublicTotem> {
     const { totem } = await this.findTotem(slug, totemId);
-    return { id: totem.id, name: totem.name, active: totem.active, modes: totemModes(totem), cashClosed: await this.salesLock.cashBlocksOrders(totem.tenantId) };
+    return { id: totem.id, name: totem.name, active: totem.active, modes: totemModes(totem), cashClosed: await this.salesLock.cashBlocksOrders(totem.tenantId), storeClosed: await this.salesLock.storeIsClosed(totem.tenantId) };
   }
 
   async createOrder(slug: string, totemId: string, dto: TotemOrderDto): Promise<TotemOrderResult> {

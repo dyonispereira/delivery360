@@ -54,6 +54,8 @@ describe('Fiado no pedido de entrega por telefone (e2e)', () => {
     await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Dono Fiado', email: 'dono@fiadoentrega.test', password: 'senha-forte-1', role: 'OWNER' });
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@fiadoentrega.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     await owner().put('/gestao/settings').send({ salesTaxBps: 0, pixFeeBps: 0, cardOnDeliveryFeeBps: 0, taxDueDay: 20 });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Marmitas' })).body.id;
     ids.marmita = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'Marmita', priceCents: 2000 })).body.id;

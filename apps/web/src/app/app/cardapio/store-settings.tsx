@@ -35,7 +35,7 @@ export function StoreSettings({ canEdit }: { canEdit: boolean }) {
   const statusText = !auto
     ? openNow
       ? 'Recebendo pedidos agora.'
-      : 'O cardápio aparece, mas ninguém consegue pedir.'
+      : 'Nenhum pedido novo entra: site, totem, telefone, balcão e mesa nova. iFood, 99Food e Keeta seguem o horário do app.'
     : openNow
       ? `Pelo horário, fecha ${store.hours?.closesAt ? whenLabel(store.hours.closesAt) : 'no fim do turno'}. Desligue para fechar agora até o próximo horário.`
       : store.hours?.closedEarly

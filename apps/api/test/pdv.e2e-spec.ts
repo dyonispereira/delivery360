@@ -56,6 +56,8 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     waiterToken = (await http().post('/auth/login').send({ email: 'garcom@pdv.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pratos' })).body.id;
     ids.prato = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Parmegiana', priceCents: 5000 })).body.id;
     ids.refri = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Refrigerante lata', priceCents: 700 })).body.id;

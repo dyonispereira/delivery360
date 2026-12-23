@@ -42,7 +42,7 @@ describe('Pedido agendado (e2e)', () => {
     await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Dono', email: 'dono@agenda.test', password: 'senha-forte-1', role: 'OWNER' });
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@agenda.test', password: 'senha-forte-1' })).body.accessToken;
     slug = (await owner().get('/cardapio/store')).body.slug;
-    await owner().put('/cardapio/store').send({ isOpen: false, minOrderCents: 0, paymentMethods: ['CASH_ON_DELIVERY'], estimatedMinutes: 40 });
+    await owner().put('/cardapio/store').send({ isOpen: true, minOrderCents: 0, paymentMethods: ['CASH_ON_DELIVERY'], estimatedMinutes: 40 });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Pizzas' })).body.id;
     pizza = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'Margherita', priceCents: 5000 })).body.id;
   });
@@ -52,11 +52,13 @@ describe('Pedido agendado (e2e)', () => {
   });
 
   it('sem agendamento, loja fechada não recebe pedido', async () => {
+    await owner().put('/cardapio/store').send({ isOpen: false });
     const store = await http().get(`/public/stores/${slug}`);
     expect(store.body.store.schedule).toBeNull();
     const res = await order();
     expect(res.status).toBe(400);
     expect(res.body.message).toContain('fechada');
+    await owner().put('/cardapio/store').send({ isOpen: true });
   });
 
   it('dono liga o agendamento; a loja mostra os horários', async () => {
@@ -72,11 +74,18 @@ describe('Pedido agendado (e2e)', () => {
     expect(first).toBeGreaterThanOrEqual(Date.now() + 59 * 60_000);
   });
 
-  it('loja fechada: pede para escolher horário; com horário válido, o pedido entra agendado', async () => {
-    const none = await order();
-    expect(none.status).toBe(400);
-    expect(none.body.message).toContain('Escolha um horário');
+  it('loja fechada: não recebe pedido, nem agendado', async () => {
+    const slot = (await http().get(`/public/stores/${slug}`)).body.store.schedule.days[1].slots[2];
+    await owner().put('/cardapio/store').send({ isOpen: false });
+    expect((await http().get(`/public/stores/${slug}`)).body.store.schedule).toBeNull();
+    for (const res of [await order(), await order({ scheduledFor: slot }), await http().post(`/public/stores/${slug}/quote`).send({ type: 'PICKUP', items: [{ productId: pizza, quantity: 1 }], scheduledFor: slot })]) {
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe('A loja está fechada no momento.');
+    }
+    await owner().put('/cardapio/store').send({ isOpen: true });
+  });
 
+  it('loja aberta: com horário válido, o pedido entra agendado', async () => {
     const bad = await order({ scheduledFor: new Date(Date.now() + 10 * 60_000).toISOString() });
     expect(bad.status).toBe(400);
     expect(bad.body.message).toContain('antecedência');

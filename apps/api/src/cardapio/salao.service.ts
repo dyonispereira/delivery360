@@ -40,9 +40,10 @@ export class SalaoService {
 
   // ---------- Mesas ----------
 
-  async listTables(tenantId: string, includeInactive = false): Promise<{ tables: SalaoTable[]; serviceFeeBps: number; cashClosed: boolean }> {
-    const [cashClosed, tables, store] = await Promise.all([
+  async listTables(tenantId: string, includeInactive = false): Promise<{ tables: SalaoTable[]; serviceFeeBps: number; cashClosed: boolean; storeClosed: boolean }> {
+    const [cashClosed, storeClosed, tables, store] = await Promise.all([
       this.salesLock.cashBlocksOrders(tenantId),
+      this.salesLock.storeIsClosed(tenantId),
       this.prisma.diningTable.findMany({
         where: { tenantId, ...(includeInactive ? {} : { active: true }) },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
@@ -69,6 +70,8 @@ export class SalaoService {
     return {
       /** Caixa fechado (ou de outro dia): a mesa não recebe pedido novo; a tela avisa. */
       cashClosed,
+      /** Loja fechada: não abre mesa nova. */
+      storeClosed,
       serviceFeeBps: store?.serviceFeeBps ?? 0,
       tables: tables.map((t) => {
         const tab = t.tabs[0];
@@ -212,6 +215,8 @@ export class SalaoService {
       // Pelo QR Code só entra pedido em mesa já aberta pelo garçom: o QR fica colado na mesa e quem
       // tirou foto dele não pode mandar pedido de longe para a cozinha.
       if (!tab && actor.fromQr) throw new ConflictException(QR_NEEDS_OPEN_TAB);
+      // Loja fechada: não abre mesa nem recebe pelo QR; a mesa já aberta segue com o garçom.
+      if (!tab || actor.fromQr) await this.salesLock.assertStoreOpen(tenantId, userId ? 'STAFF' : 'CUSTOMER');
       // Depois da trava da mesa, na mesma ordem do recebimento (mesa e depois caixa).
       await this.salesLock.holdCashOpen(tx, tenantId, userId ? 'STAFF' : 'CUSTOMER');
       if (!tab) {
@@ -374,7 +379,7 @@ export class SalaoService {
       tableName: t.name,
       enabled: store.tableQrEnabled,
       /** O cliente só pede pelo QR com a mesa aberta pelo garçom (e o caixa da loja aberto). */
-      canOrder: store.tableQrEnabled && !!tab && !(await this.salesLock.cashBlocksOrders(t.tenantId)),
+      canOrder: store.tableQrEnabled && !!tab && !(await this.salesLock.cashBlocksOrders(t.tenantId)) && !(await this.salesLock.storeIsClosed(t.tenantId)),
       pendingCalls: calls.map((c) => c.reason),
       tab: detail
         ? {

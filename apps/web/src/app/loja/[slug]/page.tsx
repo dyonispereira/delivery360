@@ -259,11 +259,11 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
         .map((c) => ({ ...c, products: c.products.filter((p) => `${p.name} ${p.description ?? ''}`.toLowerCase().includes(q)) }))
         .filter((c) => c.products.length > 0)
     : data.categories;
-  const canSchedule = !!store.schedule?.days.length;
-  // Loja fechada que agenda: o cliente monta o pedido e escolhe o horário no carrinho.
+  // Loja fechada não recebe pedido, nem agendado.
   // Fechada pelo botão da Home: o cardápio aparece, mas o site não finaliza pedido (a mesa pelo QR segue).
   const paused = !mesa && !!store.digitalMenuPaused;
-  const canOrder = !!mesa || (!paused && (store.isOpen || canSchedule));
+  // Na mesa: com a conta aberta vale o que o servidor diz (loja ou caixa fechado pausa o QR).
+  const canOrder = mesa ? (mesa.info.tab ? mesa.info.canOrder !== false : store.isOpen) : !paused && store.isOpen;
   const offerFor = (id: string) => data.offers.find((o) => o.productIds.includes(id));
   const combos = data.categories.flatMap((c) => c.products).filter((p) => p.isCombo && p.available);
   const storeWide = data.offers.filter((o) => o.productIds.length === 0);
@@ -835,7 +835,7 @@ function StoreHeader({ store, paused }: { store: PublicStore['store']; paused: b
         )}
         {!!store.schedule?.days.length && (
           <p className="ml-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700">
-            <Icon name="calendar" className="h-4 w-4" /> {store.isOpen ? 'Também agenda pedidos' : `Agende para ${store.schedule.days[0].label.toLowerCase()} a partir das ${hourLabel(store.schedule.days[0].slots[0])}`}
+            <Icon name="calendar" className="h-4 w-4" /> Também agenda pedidos
           </p>
         )}
       </div>
@@ -1266,7 +1266,7 @@ function Checkout({
   const [useCashback, setUseCashback] = useState(false);
   // Quando: o quanto antes (loja aberta) ou um horário agendado.
   const days = store.schedule?.days ?? [];
-  const [when, setWhen] = useState<'now' | 'later'>(store.isOpen || !days.length ? 'now' : 'later');
+  const [when, setWhen] = useState<'now' | 'later'>('now');
   const [day, setDay] = useState(days[0]?.date ?? '');
   const [slot, setSlot] = useState('');
   const scheduledFor = when === 'later' && slot ? slot : undefined;
@@ -1589,8 +1589,8 @@ function Checkout({
           <div>
             <span className="label">Quando?</span>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" className={when === 'now' ? 'btn-dark' : 'btn-ghost'} disabled={!store.isOpen} onClick={() => setWhen('now')}>
-                {store.isOpen ? `Agora (~${store.estimatedMinutes} min)` : 'Agora (fechado)'}
+              <button type="button" className={when === 'now' ? 'btn-dark' : 'btn-ghost'} onClick={() => setWhen('now')}>
+                {`Agora (~${store.estimatedMinutes} min)`}
               </button>
               <button type="button" className={when === 'later' ? 'btn-dark' : 'btn-ghost'} onClick={() => setWhen('later')}>
                 Agendar

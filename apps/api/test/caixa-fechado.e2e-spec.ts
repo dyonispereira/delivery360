@@ -143,6 +143,44 @@ describe('Caixa fechado não recebe pedido na loja (e2e)', () => {
     expect(await count()).toBe(before);
   });
 
+  it('loja fechada, com o caixa aberto: nada entra, nem agendado; mesa já aberta segue com o garçom e os apps seguem', async () => {
+    const open = (isOpen: boolean) => as(http().put('/cardapio/store')).send({ isOpen }).expect(200);
+    const site = (extra = {}) =>
+      http().post(`/public/stores/${slug}/orders`).send({ type: 'PICKUP', customer: { name: 'Ana', phone: '(11) 98765-4321' }, items: items(), paymentMethod: 'CASH_ON_DELIVERY', ...extra });
+    await as(http().post('/cardapio/pdv/caixa/abrir')).send({ openingCents: 0 }).expect(201);
+    await as(http().put('/cardapio/store')).send({ schedulingEnabled: true, scheduleOpensAt: '00:00', scheduleClosesAt: '23:30' }).expect(200);
+    const slot = (await http().get(`/public/stores/${slug}`)).body.store.schedule.days.at(-1).slots[0];
+    // Pix cobrado no balcão com a loja aberta: a venda do cliente que já pagou fecha depois.
+    const charge = await as(http().post('/cardapio/pdv/pix')).send({ amountCents: 3000, document: '529.982.247-25' });
+    await as(http().post(`/cardapio/pdv/pix/${charge.body.id}/simular`)).expect(201);
+    ids.mesa3 = (await as(http().post('/cardapio/salao/tables')).send({ name: 'Mesa livre' })).body.id;
+
+    await open(false);
+    expect((await as(http().get('/cardapio/salao/tables'))).body.storeClosed).toBe(true);
+    expect((await as(http().get('/cardapio/pdv/caixa'))).body.storeClosed).toBe(true);
+    expect((await http().get(`/public/mesa/${ids.qr1}`)).body.canOrder).toBe(false);
+    expect((await http().get(`/public/stores/${slug}/totem/${ids.totem}`)).body.storeClosed).toBe(true);
+    const before = await count();
+    const refused = [
+      await site(), await site({ scheduledFor: slot }), await totem('totem-loja-fechada'), await qr('qr-loja-fechada-1'),
+      await phone('fone-loja-fechada-1'), await phone('fone-loja-fechada-2', 'PIX'), await sale('balcao-loja-fechada'), await round('mesa-loja-fechada', ids.mesa3),
+      await as(http().post('/cardapio/pdv/pix')).send({ amountCents: 3000, document: '529.982.247-25' }),
+    ];
+    for (const r of refused) {
+      expect([400, 409]).toContain(r.status);
+      expect(r.body.message).toMatch(/loja está fechada/);
+    }
+    expect(await count()).toBe(before);
+
+    expect((await round('mesa-aberta-loja-fechada')).status).toBe(201);
+    expect((await as(http().post('/cardapio/pdv/vendas')).send({ items: items(), payments: [{ key: 'PIX', amountCents: 3000 }], pixChargeIds: [charge.body.id], kitchen: true, receipt: 'NAO_FISCAL', requestKey: 'balcao-pix-ja-pago' })).status).toBe(201);
+    const ifood = await as(http().post('/cardapio/canais/pedidos')).send({ channel: 'IFOOD', externalId: 'ifood-loja-fechada', type: 'PICKUP', customer: { name: 'Cliente do app', phone: '0800 000 0000' }, items: [{ name: 'Prato feito', quantity: 1, unitPriceCents: 3000 }], paymentMethod: 'APP_ONLINE' });
+    expect(ifood.status).toBe(200);
+
+    await open(true);
+    for (const r of [await site(), await totem('totem-reabriu-001'), await phone('fone-reabriu-001'), await sale('balcao-reabriu-001'), await round('mesa-reabriu-001', ids.mesa3)]) expect(r.status).toBe(201);
+  });
+
   it('loja sem o PDV contratado não tem caixa para abrir: o salão segue lançando', async () => {
     await admin(http().put(`/admin/tenants/${tenantId}/modules/pdv`)).send({ active: false });
     expect(await cashClosed()).toBe(false);
