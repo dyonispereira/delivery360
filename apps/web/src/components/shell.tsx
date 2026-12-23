@@ -149,19 +149,24 @@ export function Shell({
         <i className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#1f1612] bg-emerald-400" />
         {user.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
       </span>
-      <div className="min-w-0 flex-1 leading-tight">
-        <div className="truncate font-semibold text-white">{user}</div>
+      <Link href="/conta" title="Segurança da conta" className="group min-w-0 flex-1 rounded-lg leading-tight">
+        <div className="truncate font-semibold text-white group-hover:underline">{user}</div>
         <div className="truncate text-xs text-[#a89a90]">{role}</div>
-      </div>
+      </Link>
       <button className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--noite-text)] transition hover:bg-white/10 hover:text-white" onClick={onLogout} title="Sair" aria-label="Sair">
         <Icon name="logout" />
       </button>
     </div>
   );
   const support = (
+    <span className="flex flex-wrap gap-x-3">
+    <Link href="/conta" className="inline-block text-xs text-[#a89a90] underline-offset-4 hover:text-white hover:underline">
+      Segurança da conta
+    </Link>
     <a href="mailto:contato@restora360.com.br" className="inline-block text-xs text-[#a89a90] underline-offset-4 hover:text-white hover:underline">
       Falar com o suporte
     </a>
+    </span>
   );
   const half = Math.ceil(bar.length / 2);
   const dockItem = (n: ShellItem) => {

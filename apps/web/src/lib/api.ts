@@ -3,6 +3,7 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333';
 const TOKEN_KEY = 'd360.token';
 const TENANT_KEY = 'd360.tenant';
+const DEVICE_KEY = 'd360.aparelho';
 
 export class ApiError extends Error {
   constructor(
@@ -34,6 +35,9 @@ export const session = {
   setToken: (t: string | null) => safeSet(TOKEN_KEY, t),
   getTenantId: () => safeGet(TENANT_KEY),
   setTenantId: (id: string | null) => safeSet(TENANT_KEY, id),
+  /** Chave de "não pedir o código neste aparelho". Fica depois de sair: só pula o código, nunca a senha. */
+  getDevice: () => safeGet(DEVICE_KEY),
+  setDevice: (t: string | null) => safeSet(DEVICE_KEY, t),
   clear: () => {
     safeSet(TOKEN_KEY, null);
     safeSet(TENANT_KEY, null);

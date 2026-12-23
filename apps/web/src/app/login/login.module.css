@@ -1,0 +1,254 @@
+/* Só a tela de login. As cores e a mola (--ease-spring) vêm do globals.css. */
+.page {
+  /* Altura da cena quando o formulário fica embaixo dela (celular em pé). */
+  --cena: clamp(250px, 100dvh - 440px, 112vw);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1rem;
+  min-height: 100dvh;
+  padding: 1.5rem max(1.5rem, 3vw) 1.1rem;
+  overflow: hidden;
+  background: #0c0807;
+  color: var(--brand-ink);
+}
+/* Direitos autorais, no rodapé da tela. */
+.rights {
+  position: relative;
+  width: min(23.25rem, 100%);
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #d8ccc2;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 0.8);
+}
+.card {
+  position: relative;
+  margin-block: auto;
+  width: min(23.25rem, 100%);
+  border-radius: 0.875rem;
+  background: #fffaf3;
+  padding: 1.75rem;
+  box-shadow: 0 30px 70px rgb(0 0 0 / 0.5);
+}
+.card[data-erro='true'] {
+  animation: nudge 0.36s ease-out;
+}
+.step {
+  animation: arrive 0.36s var(--ease-fluid) both;
+}
+.title {
+  margin: 0 0 1.1rem;
+  font-size: 1.5rem;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.text {
+  margin: -0.6rem 0 1.1rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: #6b6059;
+}
+.label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.field {
+  width: 100%;
+  min-height: 3rem;
+  border: 1px solid #cfc3b8;
+  border-radius: 0.625rem;
+  background: #fff;
+  padding: 0 0.9rem;
+  /* 16px: abaixo disso o iPhone dá zoom ao tocar. */
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--brand-ink);
+  outline: 0 solid transparent;
+  transition: box-shadow 0.2s, background-color 0.2s;
+}
+.field:focus {
+  border-color: transparent;
+  box-shadow: 0 0 0 2.5px var(--brand-orange);
+}
+.eye {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  width: 3rem;
+  place-items: center;
+  border-radius: 0.75rem;
+  color: #6b6059;
+}
+.hint {
+  margin-top: 0.4rem;
+  font-size: 0.8125rem;
+  color: #8a4b00;
+}
+.error {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  border-radius: 0.75rem;
+  background: #fde8e6;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.875rem;
+  color: #9a1218;
+}
+.main {
+  margin-top: 1rem;
+  width: 100%;
+  min-height: 3rem;
+  font-size: 1rem;
+}
+.main:disabled {
+  background: #e9dfd5;
+  color: #6b6059;
+}
+.or {
+  margin: 0.5rem 0;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: #6b6059;
+}
+/* Botão do Google no tema claro oficial. */
+.google {
+  display: flex;
+  width: 100%;
+  min-height: 3rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  border: 1px solid #747775;
+  border-radius: 0.75rem;
+  background: #fff;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #1f1f1f;
+  transition: background-color 0.2s, transform 0.2s;
+}
+.google:hover {
+  background: #f6f1ea;
+}
+.google:active {
+  transform: scale(0.97);
+}
+.google:disabled {
+  opacity: 0.5;
+}
+.quiet {
+  padding: 0.35rem 0;
+  font-size: 0.8125rem;
+  color: #6b6059;
+  text-decoration: underline;
+  text-decoration-color: rgb(107 96 89 / 0.45);
+  text-underline-offset: 4px;
+}
+.quiet:hover {
+  color: var(--brand-ink);
+}
+
+/* Um campo só por cima de seis casas: colar e preencher sozinho funcionam. */
+.code {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.45rem;
+}
+.codeInput {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  cursor: text;
+  opacity: 0;
+  font-size: 1rem;
+}
+.digit {
+  display: grid;
+  height: 3.5rem;
+  place-items: center;
+  border-radius: 0.75rem;
+  border: 1px solid #cfc3b8;
+  background: #fff;
+  font-size: 1.625rem;
+  color: var(--brand-ink);
+  transition: background-color 0.2s, box-shadow 0.2s;
+}
+.digit b {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  animation: drop 0.3s var(--ease-spring) both;
+}
+.digit[data-full='true'] {
+  border-color: #a8998c;
+}
+.codeInput:focus ~ .digit[data-now='true'] {
+  box-shadow: 0 0 0 3px var(--brand-orange);
+}
+.trust {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.75rem;
+  margin-top: 0.35rem;
+  font-size: 0.875rem;
+}
+.trust input {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.done {
+  display: inline-grid;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin: 1rem 0 1.25rem;
+  color: #fff;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-emerald-600);
+  animation: pop 0.38s var(--ease-spring) both;
+}
+/* O claro do painel abre de dentro do restaurante. */
+.open {
+  position: absolute;
+  inset: 0;
+  background: #faf6f1;
+  z-index: 2;
+  animation: open 0.4s 0.55s cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+@keyframes open {
+  from { clip-path: circle(0 at 30% 65%); }
+  to { clip-path: circle(125% at 30% 65%); }
+}
+@keyframes arrive {
+  from { opacity: 0; filter: blur(6px); transform: scale(0.96); }
+}
+@keyframes drop {
+  from { opacity: 0; transform: scale(1.7); }
+}
+@keyframes pop {
+  from { transform: scale(0.3); }
+}
+@keyframes nudge {
+  25% { transform: translateX(-7px); }
+  60% { transform: translateX(5px); }
+}
+/* Em pé (celular e tablet): formulário logo abaixo da cena. */
+@media (max-aspect-ratio: 6/5) {
+  .page {
+    align-items: center;
+    padding: calc(var(--cena) - 2.75rem) 0.875rem 1rem;
+  }
+  .card { padding: 1.5rem 1.375rem; width: min(26rem, 100%); margin-block: 0; }
+}
+/* Teclado aberto ou tela baixa: aperta os espaços e o formulário continua inteiro. */
+@media (max-height: 700px) {
+  .card { padding-block: 1.1rem; }
+  .title { margin-bottom: 0.7rem; font-size: 1.3rem; }
+  .field, .main, .google { min-height: 2.75rem; }
+}
