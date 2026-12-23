@@ -43,6 +43,8 @@ export * from './ifood-savings';
 export * from './price-alert';
 export * from './profit-assistant';
 export * from './profit-sections';
+export * from './profit-menu';
+export * from './profit-card';
 export * from './profit-diagnosis';
 export * from './order-bot';
 export * from './order-bot-cart';

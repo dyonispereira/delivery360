@@ -2,10 +2,10 @@ import { Body, Controller, Headers, HttpCode, NotFoundException, Post, Unauthori
 import { parseWhatsappAdCode, whatsappPhoneKey } from '@delivery360/shared';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Public } from '../access/access.decorators';
-import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { OrderBotService } from './order-bot.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { publicWebUrl, whatsappNumber } from './order-messages';
+import { ProfitMenuService } from './profit-menu.service';
 import { findConnectionOwner } from './shared-connection';
 import { WhatsappService } from './whatsapp.service';
 
@@ -24,7 +24,7 @@ export class WhatsappPilotController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly whatsapp: WhatsappService,
-    private readonly assistant: ProfitAssistantService,
+    private readonly menu: ProfitMenuService,
     private readonly bot: OrderBotService,
   ) {}
 
@@ -67,15 +67,19 @@ export class WhatsappPilotController {
     const account = numberOwner && await this.prisma.whatsappAccount.findUnique({
       where: { tenantId: numberOwner.tenantId },
       select: {
-        id: true, status: true, tenantId: true,
+        id: true, status: true, tenantId: true, phone: true,
         tenant: { select: { store: { select: { slug: true, displayName: true, profitAssistantPhones: true, orderBotEnabled: true, orderBotCheckout: true } } } },
       },
     });
     const store = account?.tenant.store;
 
+    const owner = store?.profitAssistantPhones?.some((p) => whatsappPhoneKey(p) === whatsappPhoneKey(recipient));
+    // Dono que usa o próprio número da loja: a conversa "Você" chega como enviada pela loja. Ali só vale escolha do menu.
+    const selfChat = key.fromMe && owner && !!account?.phone && whatsappPhoneKey(account.phone) === whatsappPhoneKey(recipient) && this.menu.isMenuMessage(text);
+
     // Mensagem enviada pelo número da loja: se foi alguém da equipe (não o próprio robô, que acabou de responder),
     // o robô de pedidos fica quieto nesta conversa por um tempo.
-    if (key.fromMe) {
+    if (key.fromMe && !selfChat) {
       if (account && store?.orderBotEnabled) {
         const chat = await this.prisma.whatsappBotChat.findUnique({ where: { tenantId_phone: { tenantId: account.tenantId, phone: recipient } } });
         if (!chat?.lastBotAt || Date.now() - chat.lastBotAt.getTime() > 60_000) await this.bot.humanReplied(account.tenantId, recipient);
@@ -85,13 +89,11 @@ export class WhatsappPilotController {
 
     if (isPin && !store?.orderBotCheckout) return { accepted: false };
 
-    // Gerente de lucro: o dono (celular autorizado na loja) pergunta e recebe o lucro no mesmo WhatsApp.
-    const owner = store?.profitAssistantPhones?.some((p) => whatsappPhoneKey(p) === whatsappPhoneKey(recipient));
+    // Gerente de lucro: o dono (celular autorizado na loja) escolhe no menu ou pergunta e recebe o resumo no mesmo WhatsApp.
     if (account?.status === 'CONNECTED' && owner && !isPin) {
       const claimed = await this.prisma.whatsappPilotReceipt.createMany({ data: { accountId: account.id, messageId: id }, skipDuplicates: true });
       if (!claimed.count) return { accepted: false };
-      const reply = await this.assistant.ask(account.tenantId, text, 'WHATSAPP');
-      await provider.sendText(instanceName, recipient, reply.answer);
+      await this.menu.reply(account.tenantId, instanceName, recipient, text);
       return { accepted: true };
     }
 

@@ -119,11 +119,17 @@ export class ProfitAssistantService {
 
   /** Responde a pergunta do dono. Pergunta comum = resposta pronta; livre = IA (se ligada e dentro do limite do dia). */
   async ask(tenantId: string, rawQuestion: string, source: ProfitSource): Promise<ProfitReply> {
+    return (await this.respond(tenantId, rawQuestion, source)).reply;
+  }
+
+  /** Igual ao `ask`, com os números da resposta pronta (`ready`) para virar imagem no WhatsApp. */
+  async respond(tenantId: string, rawQuestion: string, source: ProfitSource): Promise<{ reply: ProfitReply; intent: ProfitIntent | null; ready?: { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> } }> {
     const question = rawQuestion.trim().slice(0, 500);
     const intent = profitIntent(question);
     const period = profitPeriod(question, localDate(new Date()), intent);
     let left = await this.aiLeft(tenantId);
     let answer: string;
+    let card: { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> } | undefined;
     let usage = { usedAi: false, inputTokens: 0, outputTokens: 0 };
 
     if (intent === 'ajuda') answer = PROFIT_HELP;
@@ -133,8 +139,10 @@ export class ProfitAssistantService {
       // Sem IA (desligada, no limite ou fora do ar), responde pelo assunto citado na pergunta.
       const ready: ProfitIntent = intent ?? topicOf(question) ?? 'resumo';
       const facts = await this.facts(tenantId, period, useAi ? ALL_SECTIONS : INTENT_SECTIONS[ready as SectionIntent]);
-      if (intent) answer = profitAnswer(facts, intent);
-      else {
+      if (intent) {
+        answer = profitAnswer(facts, intent);
+        card = { facts, intent };
+      } else {
         const r = useAi
           ? await this.ai!(SYSTEM, `Resumo calculado pelo sistema:\n${profitFactsText(facts)}\n\nPergunta do dono: ${question}`).catch((e: unknown) => {
               this.log.warn(`IA indisponível: ${e instanceof Error ? e.message : String(e)}`);
@@ -155,7 +163,7 @@ export class ProfitAssistantService {
     await this.prisma.profitAssistantQuestion.create({
       data: { tenantId, source, question: question || '-', answer, ...usage, costMicros: profitAiCostMicros(usage.inputTokens, usage.outputTokens) },
     });
-    return { answer, usedAi: usage.usedAi, aiLeft: left };
+    return { reply: { answer, usedAi: usage.usedAi, aiLeft: left }, intent, ready: card };
   }
 
   /** Gasto de IA da loja no mês (Brasília). */
