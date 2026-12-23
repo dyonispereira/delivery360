@@ -9,6 +9,19 @@ export interface LoginResponse {
   user: MeResponse;
 }
 
+/** Senha (ou Google) certa, mas a conta tem 2 fatores: falta o código. A chave vale 5 minutos e não abre nada sozinha. */
+export interface TwoFactorChallenge {
+  twoFactor: { ticket: string };
+}
+
+/** Tela Segurança da conta (/conta). */
+export interface AccountSecurity {
+  email: string;
+  twoFactor: { enabled: boolean; since: string | null; recoveryLeft: number; trustedDevices: number };
+  /** `available` = as chaves do Google estão configuradas no servidor. */
+  google: { available: boolean; linked: boolean };
+}
+
 export interface MeTenant {
   id: string;
   name: string;

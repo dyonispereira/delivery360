@@ -61,6 +61,9 @@ export function checkEnv(env: Env = process.env): EnvCheck {
   if (!!env.MERCADOPAGO_CLIENT_ID?.trim() !== !!env.MERCADOPAGO_CLIENT_SECRET?.trim()) {
     warnings.push('MERCADOPAGO_CLIENT_ID e MERCADOPAGO_CLIENT_SECRET andam juntas: sem uma delas a loja não conecta o Mercado Pago.');
   }
+  if (!!env.GOOGLE_CLIENT_ID?.trim() !== !!env.GOOGLE_CLIENT_SECRET?.trim()) {
+    warnings.push('GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET andam juntas: sem uma delas o login pelo Google fica desligado.');
+  }
   if (env.MERCADOPAGO_CLIENT_ID && !env.MERCADOPAGO_WEBHOOK_SECRET) warnings.push('MERCADOPAGO_WEBHOOK_SECRET não foi definida: a assinatura dos avisos do Mercado Pago não será conferida.');
   if (prod && !env.RESEND_API_KEY?.trim()) warnings.push('RESEND_API_KEY não foi definida: o PDF do contrato ficará disponível para download e o envio por e-mail ficará pendente.');
   if (prod && !env.ASAAS_PLATFORM_WALLET_ID) warnings.push('ASAAS_PLATFORM_WALLET_ID não foi definida: a comissão da Restora360 não será cobrada nas vendas online.');

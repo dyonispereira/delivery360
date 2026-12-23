@@ -395,7 +395,9 @@ export class AdminService {
         if (membership.user.staffRole) throw new ForbiddenException('Esta conta pertence à equipe interna.');
 
         await tx.membership.update({ where, data: { role: dto.role } });
-        await tx.user.update({ where: { id: userId }, data: { name, email, passwordHash } });
+        // E-mail trocado = a conta pode ter mudado de mãos: o Google e os aparelhos de antes deixam de valer.
+        const moved = await tx.user.count({ where: { id: userId, email: { not: email } } });
+        await tx.user.update({ where: { id: userId }, data: { name, email, passwordHash, ...(moved ? { googleSub: null, trustedDevices: { deleteMany: {} } } : {}) } });
         await this.audit.log({
           tenantId, userId: actor.id, action: 'membership.update', entity: 'membership', entityId: userId,
           after: { name, email, role: dto.role, passwordChanged: Boolean(passwordHash) },

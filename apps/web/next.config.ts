@@ -29,7 +29,7 @@ function panelCsp() {
     "frame-ancestors 'self'",
   ].join('; ');
 }
-const PANEL_PATHS = ['/app', '/admin', '/vendas', '/dono', '/entregador', '/login'];
+const PANEL_PATHS = ['/app', '/admin', '/vendas', '/dono', '/entregador', '/login', '/conta'];
 
 const nextConfig: NextConfig = {
   transpilePackages: ['@delivery360/shared'],
