@@ -68,7 +68,7 @@ export function LoyaltyCard({ data, referral }: { data: PublicLoyalty; referral:
                 {c?.known ? (
                   <p className="text-lg font-bold text-zinc-900">
                     Você tem {points} {points === 1 ? 'ponto' : 'pontos'}
-                    {c.level && <span className="ml-2 rounded-full bg-zinc-900 px-2 py-0.5 align-middle text-xs font-semibold text-amber-300">{c.level.name}</span>}
+                    {c.level && <span className="ml-2 rounded-full bg-zinc-900 px-2 py-0.5 align-middle text-xs font-semibold text-amber-400">{c.level.name}</span>}
                   </p>
                 ) : (
                   <p className="text-lg font-bold text-zinc-900">Ganhe {p.pointsPerReal} {p.pointsPerReal === 1 ? 'ponto' : 'pontos'} a cada R$ 1</p>

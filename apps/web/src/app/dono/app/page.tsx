@@ -60,7 +60,7 @@ function leave() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[image:var(--grad-night)] px-4 py-10">
+    <main className="on-dark flex min-h-dvh items-center justify-center bg-[image:var(--grad-night)] px-4 py-10">
       <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center gap-3 text-center text-white">
           <BrandMark className="h-14 w-14 rounded-2xl" />

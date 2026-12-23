@@ -11,7 +11,7 @@ import { useCurrentTenant } from '../tenant-context';
 const ROADMAP: Record<string, string> = {
   cardapio: 'Loja online, pagamento, painel de pedidos, impressão e cozinha: Sprints 1 a 3.',
   entregas: 'Motoboys, lotes de entrega e app do entregador: Sprints 4 e 5.',
-  gestao: 'Funcionários, folha e folgas: próximas sprints (o financeiro e a DRE já estão em Gestão).',
+  gestao: 'Funcionários, folha e folgas: próximas sprints (o financeiro e a DRE já estão em Lucro e Financeiro).',
 };
 
 export default function ModulePage({ params }: { params: Promise<{ modulo: string }> }) {

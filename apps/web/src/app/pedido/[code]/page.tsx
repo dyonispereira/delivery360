@@ -545,7 +545,7 @@ function TipCard({ order, code, onSaved }: { order: OrderTracking; code: string;
           <button
             key={c}
             type="button"
-            className={`rounded-lg border py-2 text-sm font-semibold ${amount === c ? 'border-[var(--brand)] bg-[var(--brand)] text-white' : 'border-zinc-300'}`}
+            className={`rounded-lg border py-2 text-sm font-semibold ${amount === c ? 'border-[var(--brand)] bg-[var(--brand-solid)] text-white' : 'border-zinc-300'}`}
             onClick={() => {
               setAmount(c);
               setCustom('');

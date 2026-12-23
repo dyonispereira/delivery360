@@ -282,7 +282,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
       {data.whatsapp && (!data.whatsapp.connected || !data.whatsapp.notifyEnabled) && (
         <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">
           <b>WhatsApp da loja {data.whatsapp.connected ? 'com os avisos desligados' : 'desconectado'}.</b> Os clientes não estão recebendo o status da entrega e os
-          motoboys não recebem o link. {data.whatsapp.connected ? 'Religue os avisos' : 'Leia o QR Code de novo'} em <b>Cardápio › Loja online › WhatsApp</b>.
+          motoboys não recebem o link. {data.whatsapp.connected ? 'Religue os avisos' : 'Leia o QR Code de novo'} em <b>Loja online › Dados da loja</b>.
         </div>
       )}
       {notice && (

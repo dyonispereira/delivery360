@@ -52,7 +52,7 @@ export function BillingChoice({
         <div className={`h-full rounded-lg bg-white p-4`}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-base font-bold">Anual à vista</span>
-            <span className="rounded bg-[var(--brand)] px-2 py-0.5 text-xs font-semibold text-white">Melhor preço</span>
+            <span className="rounded bg-[var(--brand-solid)] px-2 py-0.5 text-xs font-semibold text-white">Melhor preço</span>
           </div>
           <p className="mt-2 text-sm text-zinc-500">
             De <s>{formatBRL(q.listCents)}</s> por

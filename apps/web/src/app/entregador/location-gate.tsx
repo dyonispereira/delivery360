@@ -83,8 +83,8 @@ export function LocationGate({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="min-h-dvh bg-[#faf6f1]">
-      <header className="bg-[var(--noite)] px-4 py-5 text-white">
+    <div className="min-h-dvh bg-[var(--page)]">
+      <header className="on-dark bg-[var(--noite)] px-4 py-5 text-white">
         <div className="mx-auto flex max-w-md items-center gap-3">
           <BrandMark className="h-12 w-12" />
           <div>

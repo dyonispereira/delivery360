@@ -173,7 +173,7 @@ export function WhatsappAccount({ canDisconnect }: { canDisconnect: boolean }) {
         <div className="flex flex-col gap-4 rounded-xl border border-zinc-200 p-4 sm:flex-row sm:items-start">
           {qr.image && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={qr.image} alt="QR Code para conectar o WhatsApp" className="h-56 w-56 shrink-0 self-center rounded-lg border border-zinc-200 bg-white p-2" />
+            <img src={qr.image} alt="QR Code para conectar o WhatsApp" className="h-56 w-56 shrink-0 self-center rounded-lg border border-zinc-200 bg-[#fff] p-2" />
           )}
           <div className="space-y-2 text-sm text-zinc-600">
             <ol className="list-decimal space-y-1 pl-5">

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { CHANNEL_LABELS, MODULES, MODULE_CODES, ORDER_STATUS_LABELS, formatBRL, type OrderStatus, type SalesChannel } from '@delivery360/shared';
+import { CHANNEL_LABELS, MODULES, MODULE_CODES, ORDER_STATUS_LABELS, formatBRL, type OrderStatus, type SalesChannel, waitLabel } from '@delivery360/shared';
 import { Icon, type IconName } from '@/components/icons';
 import { PageHeader } from '@/components/shell';
 import { api } from '@/lib/api';
@@ -40,6 +40,13 @@ const STAGES: { status: OrderStatus; label: string; empty: string; icon: IconNam
 const LATE_MIN = 30;
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+/** Hora do pedido; se não for de hoje (no fuso da loja), mostra também o dia. */
+const orderTime = (iso: string) => {
+  const day = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: storeTz(), day: '2-digit', month: '2-digit' });
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' });
+  return day(at) === day(new Date()) ? time : `${day(at)} às ${time}`;
+};
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
@@ -144,7 +151,7 @@ export default function RestaurantHome() {
                     <Icon name={st.icon} className={`h-5 w-5 transition ease-spring group-hover:scale-125 ${call ? 'text-[var(--brand)]' : done ? 'text-emerald-600' : 'text-zinc-400'}`} />
                   </span>
                   <span key={st.count} className={`num pulse-ok block w-fit origin-left text-4xl leading-tight ${call ? 'text-[var(--brand)]' : done ? 'text-emerald-700' : ''} ${stats ? '' : 'opacity-20'}`}>{stats ? st.count : '0'}</span>
-                  <span className={`text-xs ${late ? 'font-semibold text-red-700' : 'text-zinc-500'}`}>{st.count ? `Mais antigo: ${st.oldest} min` : st.empty}</span>
+                  <span className={`text-xs ${late ? 'font-semibold text-red-700' : 'text-zinc-500'}`}>{st.count ? `Mais antigo: ${waitLabel(st.oldest)}` : st.empty}</span>
                 </Link>
               );
             })}
@@ -187,7 +194,7 @@ export default function RestaurantHome() {
                     <div className="min-w-0 flex-1 leading-tight">
                       <div className="truncate text-sm font-medium">{o.customerName}</div>
                       <div className="text-xs text-zinc-500">
-                        {new Date(o.createdAt).toLocaleTimeString('pt-BR', { timeZone: storeTz(), hour: '2-digit', minute: '2-digit' })}
+                        {orderTime(o.createdAt)}
                         {o.channel && o.channel !== 'LOJA' ? ` pelo ${CHANNEL_LABELS[o.channel]}` : ''}
                       </div>
                     </div>

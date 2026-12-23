@@ -6,7 +6,7 @@
  * Usa o cardápio público da loja (fotos, preços, adicionais e disponibilidade). Nada fica guardado no
  * aparelho; ao finalizar, cancelar ou ficar parado, a sessão é apagada e o próximo cliente começa do zero.
  *
- * - Modo real: /totem/<slug>?t=<id do totem> (cadastro em PDV > Totens). Cria o pedido "aguardando
+ * - Modo real: /totem/<slug>?t=<id do totem> (cadastro em Balcão > Totens). Cria o pedido "aguardando
  *   pagamento" e mostra a senha; o cliente paga no caixa e o caixa confirma no PDV (sem maquininha integrada).
  *   Comer aqui/levar vem do cadastro do totem. O envio usa uma chave por pedido: repetir não duplica.
  * - Modo demonstração: /totem/<slug> sem ?t. Não cria pedido nem cobra; pagamento simulado na tela.
@@ -92,7 +92,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
           setModes(t.modes);
         }
       })
-      .catch((e: ApiError) => setError(e.status === 404 ? (totemId ? 'Totem não encontrado. Confira o endereço no painel (PDV > Totens).' : 'Loja não encontrada.') : e.message));
+      .catch((e: ApiError) => setError(e.status === 404 ? (totemId ? 'Totem não encontrado. Confira o endereço no painel (Balcão > Totens).' : 'Loja não encontrada.') : e.message));
   }, [slug]);
 
   /** Apaga tudo do cliente anterior e volta para a tela de boas-vindas. */
@@ -236,7 +236,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
             <h1 className="text-5xl font-black tracking-tight landscape:text-6xl">{store.displayName}</h1>
             <p className="mt-3 text-2xl text-white/80">Peça aqui, pague e retire com a sua senha.</p>
           </div>
-          <span className="rounded-3xl bg-[var(--brand)] px-14 py-7 text-4xl font-black">Começar pedido</span>
+          <span className="rounded-3xl bg-[var(--brand-solid)] px-14 py-7 text-4xl font-black">Começar pedido</span>
           <span className="text-xl text-white/70">Toque em qualquer lugar da tela</span>
         </button>
       )}
@@ -360,7 +360,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
                     setPay(PAY_IDLE);
                     setStep('payment');
                   }}
-                  className="rounded-2xl bg-[var(--brand)] py-6 text-2xl font-black text-white disabled:opacity-40"
+                  className="rounded-2xl bg-[var(--brand-solid)] py-6 text-2xl font-black text-white disabled:opacity-40"
                 >
                   Ir para o pagamento
                 </button>
@@ -437,7 +437,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
             <p className="text-4xl font-black">Você ainda está aí?</p>
             <p className="mt-4 text-2xl text-zinc-600">O pedido será cancelado em {idleLeft} s.</p>
             <div className="mt-8 grid gap-3">
-              <button onClick={() => setIdleLeft(null)} className="rounded-2xl bg-[var(--brand)] py-6 text-3xl font-black text-white">
+              <button onClick={() => setIdleLeft(null)} className="rounded-2xl bg-[var(--brand-solid)] py-6 text-3xl font-black text-white">
                 Continuar pedido
               </button>
               <button onClick={reset} className="rounded-2xl py-4 text-2xl font-bold text-zinc-600 underline">
@@ -470,7 +470,7 @@ function Center({ children }: { children: React.ReactNode }) {
 
 function Logo({ store, size }: { store: PublicStore['store']; size: string }) {
   if (store.logoUrl) return <img src={store.logoUrl} alt={store.displayName} className={`${size} rounded-full bg-white object-cover shadow-xl`} />;
-  return <div className={`${size} flex items-center justify-center rounded-full bg-[var(--brand)] font-black text-white`}>{store.displayName.slice(0, 1)}</div>;
+  return <div className={`${size} flex items-center justify-center rounded-full bg-[var(--brand-solid)] font-black text-white`}>{store.displayName.slice(0, 1)}</div>;
 }
 
 function Photo({ url, name, className }: { url: string | null; name: string; className: string }) {
@@ -520,7 +520,7 @@ function CartButton({ items, totalCents, onClick }: { items: number; totalCents:
       <button
         onClick={onClick}
         disabled={items === 0}
-        className="flex w-full items-center justify-between rounded-2xl bg-[var(--brand)] px-6 py-5 text-2xl font-black text-white disabled:bg-zinc-300 disabled:text-zinc-600"
+        className="flex w-full items-center justify-between rounded-2xl bg-[var(--brand-solid)] px-6 py-5 text-2xl font-black text-white disabled:bg-zinc-300 disabled:text-zinc-600"
       >
         <span>{items === 0 ? 'Carrinho vazio' : `Ver carrinho · ${items} ${items === 1 ? 'item' : 'itens'}`}</span>
         <span>{formatBRL(totalCents)}</span>
@@ -649,7 +649,7 @@ function ProductSheet({
                   unitPriceCents: unit,
                 })
               }
-              className="flex flex-1 items-center justify-between rounded-2xl bg-[var(--brand)] px-6 py-5 text-2xl font-black text-white disabled:bg-zinc-300 disabled:text-zinc-600"
+              className="flex flex-1 items-center justify-between rounded-2xl bg-[var(--brand-solid)] px-6 py-5 text-2xl font-black text-white disabled:bg-zinc-300 disabled:text-zinc-600"
             >
               <span>{line ? 'Salvar' : 'Adicionar'}</span>
               <span>{formatBRL(unit * qty)}</span>
@@ -701,7 +701,7 @@ function RealPayment({ totalCents, onPlace, onBack }: { totalCents: number; onPl
         <div className="mt-6 w-full max-w-2xl rounded-3xl bg-red-50 p-5 text-center" role="alert">
           <p className="text-2xl font-black text-red-700">Não deu para enviar o pedido</p>
           <p className="mt-1 text-xl text-zinc-700">{failed.message}</p>
-          <button onClick={() => void send(failed.hint)} className="mt-4 rounded-2xl bg-[var(--brand)] px-10 py-5 text-2xl font-black text-white">
+          <button onClick={() => void send(failed.hint)} className="mt-4 rounded-2xl bg-[var(--brand-solid)] px-10 py-5 text-2xl font-black text-white">
             Tentar de novo
           </button>
         </div>
@@ -789,7 +789,7 @@ function Payment({
           <p className="text-4xl font-black text-red-700">Pagamento não aprovado</p>
           <p className="text-2xl text-zinc-600">Nada foi cobrado. Tente de novo ou escolha outra forma.</p>
           <div className="mt-4 grid w-full grid-cols-2 gap-3">
-            <button onClick={onRetry} className="rounded-2xl bg-[var(--brand)] py-6 text-2xl font-black text-white">
+            <button onClick={onRetry} className="rounded-2xl bg-[var(--brand-solid)] py-6 text-2xl font-black text-white">
               Tentar de novo
             </button>
             <button onClick={onChange} className="rounded-2xl border-4 border-zinc-900 py-6 text-2xl font-black">

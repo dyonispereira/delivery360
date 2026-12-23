@@ -115,7 +115,7 @@ export default function AccountPage() {
   const on = data?.twoFactor.enabled;
   return (
     <div className="min-h-dvh">
-      <header className="bg-[image:var(--grad-night)]">
+      <header className="on-dark bg-[image:var(--grad-night)]">
         <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-3">
           <Wordmark dark />
           <Link href={homeFor(user)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-sm font-medium text-[var(--noite-text)] hover:text-white">

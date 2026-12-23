@@ -308,7 +308,7 @@ function CustomerDetail({ id }: { id: string }) {
       {d.fiadoOpenCents > 0 && (
         <p className={`rounded-lg px-3 py-2 text-sm ${d.fiadoOverdueCents > 0 ? 'bg-red-50 text-red-800' : 'bg-amber-50 text-amber-900'}`}>
           Fiado em aberto: {formatBRL(d.fiadoOpenCents)}
-          {d.fiadoOverdueCents > 0 ? ` (${formatBRL(d.fiadoOverdueCents)} vencido)` : ''}. Receba em PDV &gt; Fiado.
+          {d.fiadoOverdueCents > 0 ? ` (${formatBRL(d.fiadoOverdueCents)} vencido)` : ''}. Receba em Balcão &gt; Fiado.
         </p>
       )}
 

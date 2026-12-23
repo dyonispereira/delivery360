@@ -35,7 +35,7 @@ export function CloseX({ onClick }: { onClick: () => void }) {
 /** Aviso que fica na tela até a pessoa fechar no X. */
 export function Notice({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
   return (
-    <div className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md animate-rise items-center gap-3 rounded-2xl bg-[var(--noite)] py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift" role="status">
+    <div className="on-dark fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md animate-rise items-center gap-3 rounded-2xl bg-[var(--noite)] py-2 pl-4 pr-2 text-sm font-medium text-white shadow-lift" role="status">
       <span className="flex-1">{children}</span>
       <button type="button" onClick={onClose} aria-label="Fechar aviso" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition hover:bg-white/15">
         <Icon name="x" className="h-5 w-5" />
@@ -67,7 +67,7 @@ export function Toggle({ checked, onChange, disabled }: { checked: boolean; onCh
       onClick={() => onChange(!checked)}
       className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${checked ? 'bg-emerald-600' : 'bg-zinc-300'}`}
     >
-      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-[left] ease-spring ${checked ? 'left-[22px]' : 'left-0.5'}`} />
+      <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-[#fff] shadow transition-[left] ease-spring ${checked ? 'left-[22px]' : 'left-0.5'}`} />
     </button>
   );
 }
