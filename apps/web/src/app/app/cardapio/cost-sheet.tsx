@@ -359,7 +359,7 @@ export function CostSheetEditor({
       {!r.configured && (
         <p className="text-xs text-amber-800">
           Impostos e taxas ainda não configurados (contando 0%).{' '}
-          <Link href="/app/gestao?aba=impostos" className="underline">Configurar em Gestão</Link>
+          <Link href="/app/gestao?aba=impostos" className="underline">Configurar em Financeiro</Link>
         </p>
       )}
     </section>

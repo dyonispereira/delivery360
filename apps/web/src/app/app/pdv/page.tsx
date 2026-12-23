@@ -44,6 +44,8 @@ const TITLES: Record<Tab, string> = {
   config: 'Nota fiscal, impressoras e maquininha',
 };
 const TABS = Object.keys(TITLES) as Tab[];
+/** Funcionário: sem as partes do dono e do gerente (pelo endereço direto, cai em Vender). */
+const STAFF_TABS = TABS.filter((t) => t !== 'totens' && t !== 'config');
 
 export default function PdvPage() {
   return (
@@ -61,8 +63,10 @@ function Pdv() {
   const tenant = useCurrentTenant();
   const canManage = tenant.role === 'OWNER' || tenant.role === 'MANAGER' || tenant.role === null;
   const [state, setState] = useState<PdvState | null>(null);
-  const [tab, setTab] = useAba(TABS, 'vender');
+  const [tab, setTab] = useAba(canManage ? TABS : STAFF_TABS, 'vender');
   const [error, setError] = useState<string | null>(null);
+  /** Já abriu a tela de venda nesta visita. */
+  const [selling, setSelling] = useState(tab === 'vender');
 
   const load = useCallback(async () => {
     try {
@@ -75,6 +79,7 @@ function Pdv() {
 
   // Ao trocar de parte, busca o caixa de novo (outra pessoa pode ter vendido ou cancelado).
   useEffect(() => {
+    if (tab === 'vender') setSelling(true);
     void load();
   }, [load, tab]);
 
@@ -110,7 +115,14 @@ function Pdv() {
       )}
       <ErrorBox message={error} />
 
-      {tab === 'vender' && (!state.session ? <OpenCash onOpened={load} /> : state.session.stale ? <CashPanel session={state.session} onChange={load} /> : <SellView state={state} onSold={load} />)}
+      {tab === 'vender' && !state.session && <OpenCash onOpened={load} />}
+      {tab === 'vender' && state.session?.stale && <CashPanel session={state.session} onChange={load} />}
+      {/* Fica montada nas outras partes do Balcão: olhar o caixa no meio da venda não apaga os itens. */}
+      {selling && state.session && !state.session.stale && (
+        <div className={tab === 'vender' ? '' : 'hidden'}>
+          <SellView key={state.session.id} state={state} onSold={load} />
+        </div>
+      )}
       {tab === 'telefone' && <PhoneOrders nfceAvailable={state.nfce.available} onChange={load} />}
       {tab === 'caixa' && <CashPanel session={state.session} onChange={load} />}
       {tab === 'vendas' && <SalesList canManage={canManage} nfceAvailable={state.nfce.available} onChange={load} />}

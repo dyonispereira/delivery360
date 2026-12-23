@@ -26,13 +26,13 @@ export interface ShellGroup {
   items: ShellItem[];
 }
 
-/** Onde a pessoa está: primeiro o endereço com a mesma aba; sem ela, a tela de endereço mais próximo. */
+/** Onde a pessoa está: primeiro o endereço com a mesma aba; sem ela, a tela de endereço mais próximo (o Início só vale nele mesmo). */
 function whereIs(items: ShellItem[], pathname: string, aba: string | null) {
   const spots = items.flatMap((item) => (item.sections ?? [{ href: item.href, label: item.label }]).map((section) => ({ item, section })));
   return (
     spots.find((s) => s.section.href === `${pathname}?aba=${aba}`) ??
     spots
-      .filter((s) => !s.section.href.includes('?') && (pathname === s.section.href || pathname.startsWith(`${s.section.href}/`)))
+      .filter((s) => !s.section.href.includes('?') && (pathname === s.section.href || (s.section.href !== '/app' && pathname.startsWith(`${s.section.href}/`))))
       .sort((a, b) => b.section.href.length - a.section.href.length)[0]
   );
 }
@@ -46,17 +46,22 @@ const readUse = (): Record<string, number> => {
   }
 };
 
-const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Palavras de um texto, sem acento, maiúscula nem pontuação: "Resultado (DRE)" vira resultado e dre. */
+const wordsOf = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Palavrinhas que não ajudam a achar ("fechar o caixa" procura fechar e caixa). */
+const SMALL = new Set(['a', 'o', 'e', 'as', 'os', 'de', 'da', 'do', 'das', 'dos', 'em', 'na', 'no', 'por', 'para', 'com']);
 
 /** Pesquisa do menu: pelo nome da tela, da área ou por palavras parecidas ("sangria" acha o Caixa). Nome vem antes. */
 function findPlaces(items: ShellItem[], query: string) {
-  const asked = plain(query).split(/\s+/).filter(Boolean);
+  const typed = wordsOf(query);
+  const useful = typed.filter((w) => !SMALL.has(w));
+  const asked = useful.length ? useful : typed;
   if (!asked.length) return [];
   return items
     .flatMap((item) => (item.sections ?? [{ href: item.href, label: item.label, words: item.words }]).map((section) => ({ item, section })))
     .map((p, k) => {
-      const name = plain(p.section.label).split(/\s+/);
-      const all = [...name, ...plain(`${p.item.label} ${p.section.words ?? ''}`).split(/\s+/)];
+      const name = wordsOf(p.section.label);
+      const all = [...name, ...wordsOf(`${p.item.label} ${p.section.words ?? ''}`)];
       const hit = asked.every((a) => all.some((w) => w.startsWith(a)));
       return { ...p, k, hit, first: asked.every((a) => name.some((w) => w.startsWith(a))) ? 0 : 1 };
     })
@@ -134,6 +139,8 @@ export function Shell({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || !searchBox.current?.offsetParent) return;
+      // Com uma janela aberta, o teclado continua nela.
+      if (document.querySelector('.veil')) return;
       e.preventDefault();
       searchBox.current.focus();
     };

@@ -36,10 +36,13 @@ const TITLES: Record<Aba, string> = {
   marketing: 'WhatsApp marketing',
 };
 const TABS = Object.keys(TITLES) as Aba[];
+/** Funcionário: sem as partes do dono e do gerente (pelo endereço direto, cai nos produtos). */
+const STAFF_TABS: Aba[] = ['menu', 'cupons', 'loja', 'bairros'];
 
 export default function CardapioPage() {
   const tenant = useCurrentTenant();
-  const [tab] = useAba(TABS, 'menu');
+  const canEdit = tenant.role === null || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
+  const [tab] = useAba(canEdit ? TABS : STAFF_TABS, 'menu');
 
   if (!tenant.activeModules.includes('cardapio')) {
     return (
@@ -49,8 +52,6 @@ export default function CardapioPage() {
       </div>
     );
   }
-
-  const canEdit = tenant.role === null || tenant.role === 'OWNER' || tenant.role === 'MANAGER';
 
   return (
     <div className="space-y-5">

@@ -65,7 +65,7 @@ export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): Shel
     {
       items: [
         ...area('Cardápio', 'menu', [
-          cardapio && s('/app/cardapio', 'Produtos', 'cardapio categoria preço prato foto combo adicional ficha'),
+          cardapio && s('/app/cardapio', 'Produtos', 'cardapio categoria preço prato foto combo adicional ficha tecnica'),
           cardapio && s('/app/cardapio?aba=cupons', 'Cupons', 'desconto promoção campanha'),
           cardapio && boss && s('/app/cardapio?aba=preparos', 'Preparos', 'receita blend molho massa'),
           cardapio && boss && s('/app/cardapio?aba=estoque', 'Estoque', 'insumo compra contagem perda fornecedor'),

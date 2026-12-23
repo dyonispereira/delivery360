@@ -64,6 +64,8 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       { source: '/motoboy', destination: '/entregador/app', permanent: false },
+      // O painel dos motoboys era uma aba de Entregas.
+      { source: '/app/entregas', has: [{ type: 'query', key: 'aba', value: 'painel' }], destination: '/app/motoboy', permanent: false },
       { source: '/dono', destination: '/dono/app', permanent: false },
     ];
   },
