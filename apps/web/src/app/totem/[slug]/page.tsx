@@ -125,6 +125,23 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
     };
   }, []);
 
+  // Na tela inicial, confere de tempos em tempos se o caixa abriu ou fechou (o totem fica ligado o dia todo).
+  const totemKey = totem?.id;
+  useEffect(() => {
+    if (!totemKey || step !== 'welcome') return;
+    const check = () =>
+      void api<PublicTotem>(`/public/stores/${encodeURIComponent(slug)}/totem/${totemKey}`).then(
+        (t) => {
+          setTotem(t);
+          setModes(t.modes);
+        },
+        () => undefined,
+      );
+    check();
+    const timer = setInterval(check, 20_000);
+    return () => clearInterval(timer);
+  }, [slug, totemKey, step]);
+
   const watchIdle = step !== 'welcome' && step !== 'done' && pay.status !== 'pending';
   useEffect(() => {
     if (!watchIdle) {
@@ -204,6 +221,7 @@ export default function TotemPage({ params }: { params: Promise<{ slug: string }
   if (!data) return <Shell><Center><p className="text-2xl text-zinc-500">Carregando o cardápio...</p></Center></Shell>;
   const store = data.store;
   if (totem && !totem.active) return <Shell><Center><p className="text-4xl font-black">Totem fora de uso</p><p className="mt-4 text-2xl text-zinc-600">Faça o seu pedido no caixa.</p></Center></Shell>;
+  if (totem?.cashClosed && step === 'welcome') return <Shell><Center><p className="text-4xl font-black">Ainda não estamos recebendo pedidos</p><p className="mt-4 text-2xl text-zinc-600">Aguarde um instante ou chame a equipe.</p></Center></Shell>;
 
   return (
     <Shell demo={!totem}>

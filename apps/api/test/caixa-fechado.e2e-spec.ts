@@ -36,6 +36,7 @@ describe('Caixa fechado não recebe pedido na loja (e2e)', () => {
   const round = (requestKey: string, table = ids.mesa1) => as(http().post(`/cardapio/salao/tables/${table}/orders`)).send({ items: items(), requestKey });
   const qr = (requestKey: string) => http().post(`/public/mesa/${ids.qr1}/orders`).send({ items: items(), requestKey });
   const cashClosed = async () => (await as(http().get('/cardapio/salao/tables'))).body.cashClosed;
+  const totemClosed = async () => (await http().get(`/public/stores/${slug}/totem/${ids.totem}`)).body.cashClosed;
   const count = () => prisma.order.count({ where: { tenantId } });
 
   beforeAll(async () => {
@@ -81,6 +82,7 @@ describe('Caixa fechado não recebe pedido na loja (e2e)', () => {
 
   it('nunca abriu o caixa: recusa tudo o que é lançado na loja, sem gravar nada', async () => {
     expect(await cashClosed()).toBe(true);
+    expect(await totemClosed()).toBe(true);
     await refusesAll(/Abra o caixa/, 'nunca');
     expect(await prisma.tableTab.count({ where: { tenantId } })).toBe(0);
   });
@@ -88,6 +90,7 @@ describe('Caixa fechado não recebe pedido na loja (e2e)', () => {
   it('com o caixa de hoje aberto, tudo entra', async () => {
     await as(http().post('/cardapio/pdv/caixa/abrir')).send({ openingCents: 0 }).expect(201);
     expect(await cashClosed()).toBe(false);
+    expect(await totemClosed()).toBe(false);
     for (const r of [await sale('balcao-aberto-01'), await phone('fone-aberto-01'), await round('mesa-aberto-01'), await qr('qr-aberto-0001'), await totem('totem-aberto-01')]) expect(r.status).toBe(201);
   });
 
@@ -95,8 +98,41 @@ describe('Caixa fechado não recebe pedido na loja (e2e)', () => {
     const s = await prisma.cashSession.findUniqueOrThrow({ where: { openKey: tenantId } });
     await prisma.cashSession.update({ where: { id: s.id }, data: { openedAt: new Date(Date.now() - 2 * 86_400_000) } });
     expect(await cashClosed()).toBe(true);
+    expect(await totemClosed()).toBe(true);
     expect((await http().get(`/public/mesa/${ids.qr1}`)).body).toMatchObject({ canOrder: false });
     await refusesAll(/O caixa aberto é de/, 'velho');
+  });
+
+  it('fechou o caixa: Pix do telefone não pago não vira "pagar no local" (só então iria para a cozinha); com o caixa aberto, vira', async () => {
+    await as(http().post('/cardapio/pdv/caixa/fechar')).send({ countedCents: 0 }).expect(201);
+    await as(http().post('/cardapio/pdv/caixa/abrir')).send({ openingCents: 0 }).expect(201);
+    const pix = await phone('fone-pix-espera-01', 'PIX');
+    expect(pix.status).toBe(201);
+    await as(http().post('/cardapio/pdv/caixa/fechar')).send({ countedCents: 0 }).expect(201);
+    const toSite = () => as(http().post(`/cardapio/pdv/telefone/pedidos/${pix.body.orderId}/pagar-no-local`)).send({ method: 'CASH_ON_DELIVERY' });
+    const no = await toSite();
+    expect([no.status, no.body.message]).toEqual([409, expect.stringMatching(/Abra o caixa/)]);
+    // A cobrança online continua valendo: o cliente ainda pode pagar o Pix.
+    expect(await prisma.payment.findFirst({ where: { orderId: pix.body.orderId } })).toMatchObject({ status: 'PENDING' });
+    await as(http().post('/cardapio/pdv/caixa/abrir')).send({ openingCents: 0 }).expect(201);
+    expect((await toSite()).status).toBe(201);
+  });
+
+  it('fechar no mesmo instante: nenhum pedido entra depois do fechamento', async () => {
+    for (let i = 0; i < 6; i++) {
+      const wait = new Promise((ok) => setTimeout(ok, i * 15));
+      const [closed, ...rounds] = await Promise.all([
+        wait.then(() => as(http().post('/cardapio/pdv/caixa/fechar')).send({ countedCents: 0 })),
+        ...Array.from({ length: 4 }, (_, n) => round(`corrida-${i}-${n}-01`, n % 2 ? ids.mesa1 : ids.mesa2)),
+      ]);
+      expect(closed.status).toBe(201);
+      const session = await prisma.cashSession.findFirstOrThrow({ where: { tenantId }, orderBy: { openedAt: 'desc' } });
+      for (const r of rounds) {
+        expect([201, 409]).toContain(r.status);
+        if (r.status === 201) expect((await prisma.order.findUniqueOrThrow({ where: { id: r.body.orderId } })).createdAt.getTime()).toBeLessThanOrEqual(session.closedAt!.getTime() + 5);
+      }
+      await as(http().post('/cardapio/pdv/caixa/abrir')).send({ openingCents: 0 }).expect(201);
+    }
   });
 
   it('fechou o caixa: para de receber, e repetir um pedido já aceito devolve o mesmo', async () => {

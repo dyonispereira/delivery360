@@ -55,11 +55,11 @@ export class SalesLockService {
   }
 
   /** Loja sem o PDV contratado não tem caixa para abrir: a trava do caixa fechado não vale para ela. */
-  private async cashState(tenantId: string): Promise<'OPEN' | 'CLOSED' | 'STALE'> {
+  private async cashState(db: Db, tenantId: string): Promise<'OPEN' | 'CLOSED' | 'STALE'> {
     const [session, store, pdv] = await Promise.all([
-      this.prisma.cashSession.findUnique({ where: { openKey: tenantId }, select: { openedAt: true } }),
-      this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } }),
-      this.prisma.tenantModule.findUnique({ where: { tenantId_moduleCode: { tenantId, moduleCode: 'pdv' } } }),
+      db.cashSession.findUnique({ where: { openKey: tenantId }, select: { openedAt: true } }),
+      db.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } }),
+      db.tenantModule.findUnique({ where: { tenantId_moduleCode: { tenantId, moduleCode: 'pdv' } } }),
     ]);
     if (!pdv || !activeModuleCodes([pdv]).includes('pdv')) return 'OPEN';
     if (!session) return 'CLOSED';
@@ -68,16 +68,25 @@ export class SalesLockService {
 
   /** Para a tela avisar antes de montar o pedido. */
   async cashBlocksOrders(tenantId: string) {
-    return (await this.cashState(tenantId)) !== 'OPEN';
+    return (await this.cashState(this.prisma, tenantId)) !== 'OPEN';
   }
 
   /** Pedido novo lançado na loja: só com o caixa de hoje aberto. Chame depois de conferir a repetição. */
-  async assertCashOpen(tenantId: string, audience: LockAudience) {
-    const state = await this.cashState(tenantId);
+  async assertCashOpen(tenantId: string, audience: LockAudience, db: Db = this.prisma) {
+    const state = await this.cashState(db, tenantId);
     if (state === 'OPEN') return;
     if (audience === 'CUSTOMER') throw new ConflictException('Esta loja não está recebendo pedidos no momento. Chame a equipe.');
-    if (state === 'STALE') await this.assertCashOfToday(this.prisma, tenantId);
+    if (state === 'STALE') await this.assertCashOfToday(db, tenantId);
     throw new ConflictException('O caixa está fechado. Abra o caixa (PDV > Caixa) para lançar pedidos.');
+  }
+
+  /**
+   * De novo dentro da transação que grava o pedido: segura o caixa aberto (vários pedidos ao mesmo tempo passam,
+   * o fechamento espera), para nenhum pedido entrar depois de o caixa fechar no mesmo instante.
+   */
+  async holdCashOpen(tx: Prisma.TransactionClient, tenantId: string, audience: LockAudience) {
+    await tx.$queryRaw`SELECT id FROM cash_sessions WHERE open_key = ${tenantId}::uuid FOR SHARE`;
+    await this.assertCashOpen(tenantId, audience, tx);
   }
 
   /**

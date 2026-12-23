@@ -1057,6 +1057,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     let preferencesPending = false;
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
       if (gateway) await this.payments.assertSameAccount(tx, tenantId, gateway);
+      if (staff) await this.salesLock.holdCashOpen(tx, tenantId, 'STAFF');
       // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
       await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
       // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda

@@ -10,6 +10,7 @@ import { normalizeDocument } from './document';
 import { normalizePhone } from './order-pricing';
 import { OrdersService, type PhoneStaff } from './orders.service';
 import { PdvService } from './pdv.service';
+import { SalesLockService } from './sales-lock.service';
 import { PhoneOrderDto, PhoneQuoteDto, PhoneReceiveDto } from './cardapio.dto';
 
 const brl = (c: number) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
@@ -34,6 +35,7 @@ export class PdvPhoneService {
     private readonly audit: AuditService,
     private readonly fiscal: FiscalService,
     private readonly payments: PaymentAccountsService,
+    private readonly salesLock: SalesLockService,
   ) {}
 
   private async slug(tenantId: string) {
@@ -359,6 +361,8 @@ export class PdvPhoneService {
     if (method === 'CASH_ON_DELIVERY' && changeForCents != null && changeForCents < order.totalCents) {
       throw new BadRequestException(`O troco precisa ser para um valor maior que o total (${brl(order.totalCents)}).`);
     }
+    // Só agora o pedido iria para a cozinha: vale a trava do caixa. Antes de cancelar a cobrança do cliente.
+    await this.salesLock.assertCashOpen(tenantId, 'STAFF');
     if (payment.externalId && payment.provider !== 'offline') {
       const gateway = await this.payments.gatewayFor(tenantId);
       if (gateway && gateway.name === payment.provider) await gateway.cancelCharge(payment.externalId);

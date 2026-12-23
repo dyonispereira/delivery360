@@ -212,6 +212,8 @@ export class SalaoService {
       // Pelo QR Code só entra pedido em mesa já aberta pelo garçom: o QR fica colado na mesa e quem
       // tirou foto dele não pode mandar pedido de longe para a cozinha.
       if (!tab && actor.fromQr) throw new ConflictException(QR_NEEDS_OPEN_TAB);
+      // Depois da trava da mesa, na mesma ordem do recebimento (mesa e depois caixa).
+      await this.salesLock.holdCashOpen(tx, tenantId, userId ? 'STAFF' : 'CUSTOMER');
       if (!tab) {
         tab = await tx.tableTab.create({
           data: { tenantId, tableId: table.id, tableName: table.name, openKey: table.id, people: dto.people ?? null, openedById: userId, waiterId: userId, waiterName },
