@@ -106,10 +106,10 @@ export function bestAndWorstDay(days: NonNullable<ProfitSections['days']>): { be
   return sold.length ? { best: sold[0], worst: sold[sold.length - 1] } : null;
 }
 
-const dayText = (d: DayRow) => `${WEEK[weekdayOf(d.day)]} ${dm(d.day)}`;
+export const dayText = (d: DayRow) => `${WEEK[weekdayOf(d.day)]} ${dm(d.day)}`;
 /** Variação em %, ou null sem base para comparar. */
 const change = (now: number, before: number) => (before > 0 ? ((now - before) / before) * 100 : null);
-const changeText = (now: number, before: number) => {
+export const changeText = (now: number, before: number) => {
   const c = change(now, before);
   if (c === null) return 'sem base para comparar';
   return Math.abs(c) < 0.05 ? 'igual' : `${c > 0 ? 'subiu' : 'caiu'} ${pct1(Math.abs(c))}`;

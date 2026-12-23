@@ -1,7 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
-import { ProfitAssistantService } from '../gestao/profit-assistant.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrderBotService } from './order-bot.service';
+import { ProfitMenuService } from './profit-menu.service';
 import { WhatsappPilotController } from './whatsapp-pilot.controller';
 import { WhatsappService } from './whatsapp.service';
 
@@ -13,14 +13,15 @@ describe('Piloto do WhatsApp', () => {
   const createMany = jest.fn();
   const findFirst = jest.fn();
   const update = jest.fn();
-  const ask = jest.fn();
+  const ownerReply = jest.fn();
+  const isMenuMessage = ProfitMenuService.prototype.isMenuMessage;
   const answer = jest.fn();
   const humanReplied = jest.fn();
   const chatFind = jest.fn();
   const controller = new WhatsappPilotController(
     { whatsappAccount: { findUnique, findMany }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
     { provider: { sendText } } as unknown as WhatsappService,
-    { ask } as unknown as ProfitAssistantService,
+    { reply: ownerReply, isMenuMessage } as unknown as ProfitMenuService,
     { answer, humanReplied } as unknown as OrderBotService,
   );
   const event = {
@@ -119,13 +120,26 @@ describe('Piloto do WhatsApp', () => {
       id: 'account-id', status: 'CONNECTED', tenantId: 'tenant-1',
       tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha', profitAssistantPhones: ['5565988887777'] } },
     });
-    ask.mockResolvedValue({ answer: '*Lucro ontem*', usedAi: false, aiLeft: 20 });
     const ownerEvent = { ...event, data: { key: { ...event.data.key, remoteJid: '556588887777@s.whatsapp.net' }, message: { conversation: 'lucro de ontem' } } };
     await expect(controller.receive('segredo-piloto', ownerEvent)).resolves.toEqual({ accepted: true });
     await expect(controller.receive('segredo-piloto', ownerEvent)).resolves.toEqual({ accepted: false });
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(ask).toHaveBeenCalledWith('tenant-1', 'lucro de ontem', 'WHATSAPP');
-    expect(sendText).toHaveBeenCalledWith('loja-teste', '556588887777', '*Lucro ontem*');
+    expect(ownerReply).toHaveBeenCalledTimes(1);
+    expect(ownerReply).toHaveBeenCalledWith('tenant-1', 'loja-teste', '556588887777', 'lucro de ontem');
+  });
+
+  it('gerente de lucro: dono que usa o número da própria loja escolhe no menu, e o robô nunca responde a si mesmo', async () => {
+    createMany.mockReset().mockResolvedValue({ count: 1 });
+    findUnique.mockResolvedValue({
+      id: 'account-id', status: 'CONNECTED', tenantId: 'tenant-1', phone: '556588887777',
+      tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha', profitAssistantPhones: ['5565988887777'] } },
+    });
+    const self = (text: string, jid = '5565988887777') => controller.receive('segredo-piloto', { ...event, data: { key: { id: text, fromMe: true, remoteJid: `${jid}@s.whatsapp.net` }, message: { conversation: text } } });
+    await expect(self('1, 3 e 5')).resolves.toEqual({ accepted: true });
+    await expect(self('menu')).resolves.toEqual({ accepted: true });
+    // Texto comum (inclusive o que o próprio sistema mandou) e número digitado na conversa de um cliente: nada.
+    await expect(self('*Lucro ontem* · Fornalha')).resolves.toEqual({ accepted: false });
+    await expect(self('2', '5565977776666')).resolves.toEqual({ accepted: false });
+    expect(ownerReply).toHaveBeenCalledTimes(2);
   });
 
   it('gerente de lucro: número que não está na lista não recebe o lucro', async () => {
@@ -135,7 +149,7 @@ describe('Piloto do WhatsApp', () => {
       tenant: { store: { slug: 'fornalha-teste', displayName: 'Fornalha', profitAssistantPhones: ['5565988887777'] } },
     });
     await expect(controller.receive('segredo-piloto', { ...event, data: { ...event.data, message: { conversation: 'lucro de ontem' } } })).resolves.toEqual({ accepted: false });
-    expect(ask).not.toHaveBeenCalled();
+    expect(ownerReply).not.toHaveBeenCalled();
     expect(sendText).not.toHaveBeenCalled();
   });
 

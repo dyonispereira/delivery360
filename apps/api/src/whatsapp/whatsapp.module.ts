@@ -2,6 +2,7 @@ import { OrderBotController } from './order-bot.controller';
 import { OrderBotCheckoutService } from './order-bot-checkout.service';
 import { OrderBotService } from './order-bot.service';
 import { ProfitAssistantController } from './profit-assistant.controller';
+import { ProfitMenuService } from './profit-menu.service';
 import { Module } from '@nestjs/common';
 import { CardapioModule } from '../cardapio/cardapio.module';
 import { EstoqueModule } from '../estoque/estoque.module';
@@ -19,7 +20,7 @@ import { CustomerAccountService } from './customer-account.service';
 @Module({
   imports: [GestaoModule, EstoqueModule, CardapioModule],
   controllers: [WhatsappController, OrderBotController, ProfitAssistantController, DailyReportController, WhatsappPilotController, MarketingController, OptOutController, CustomerAccountController],
-  providers: [OrderBotService, OrderBotCheckoutService, WhatsappService, MarketingService, WhatsappDailyReportService, CustomerAccountService],
+  providers: [ProfitMenuService, OrderBotService, OrderBotCheckoutService, WhatsappService, MarketingService, WhatsappDailyReportService, CustomerAccountService],
   exports: [WhatsappService, MarketingService],
 })
 export class WhatsappModule {}
