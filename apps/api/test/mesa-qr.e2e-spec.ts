@@ -63,6 +63,8 @@ describe('Salão: pedido pelo QR Code da mesa e chamar o garçom (e2e)', () => {
     ids.ponto = (await owner().post(`/cardapio/products/${ids.prato}/groups`).send({ name: 'Acompanhamento', minSelect: 1, maxSelect: 1 })).body.id;
     ids.arroz = (await owner().post(`/cardapio/groups/${ids.ponto}/options`).send({ name: 'Arroz e fritas', priceCents: 0 })).body.id;
     ids.refri = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Refrigerante lata', priceCents: 700 })).body.id;
+    // Mesa só recebe pedido com o caixa aberto.
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
   });
 
   afterAll(async () => {

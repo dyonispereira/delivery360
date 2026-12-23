@@ -103,6 +103,7 @@ export class TotemService {
     const existing = await this.findByKey(tenantId, key);
     if (existing) return existing;
     await this.salesLock.assertNotOverdue(tenantId, 'CUSTOMER');
+    await this.salesLock.assertCashOpen(tenantId, 'CUSTOMER');
     if (!totem.active) throw new BadRequestException('Este totem está desligado. Faça o pedido no caixa.');
     if (!store.isOpen) throw new BadRequestException('A loja está fechada agora.');
     if (!totemModes(totem).includes(dto.consumption)) throw new BadRequestException('Este totem não oferece esta opção de consumo.');

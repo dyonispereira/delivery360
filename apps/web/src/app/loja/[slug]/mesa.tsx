@@ -39,7 +39,9 @@ export function MesaBar({ info }: { token: string; info: MesaInfo; onInfo: (i: M
           <b className="num text-xl leading-none">{info.tableName}</b>
           <span className="block text-xs text-[var(--noite-text)]">
             {info.canOrder === false
-              ? 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
+              ? info.tab
+                ? 'O pedido por aqui está pausado agora. Fale com o garçom.'
+                : 'Peça ao garçom para abrir a mesa. Depois disso, é só pedir por aqui.'
               : 'Peça aqui: vai direto para a cozinha e entra na conta da mesa.'}
           </span>
         </p>

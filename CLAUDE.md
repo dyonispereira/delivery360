@@ -95,7 +95,7 @@ Nunca use `migrate reset` nem `migrate dev`. Tabela nova precisa de RLS ligado (
 4. **Todo cupom (fiscal ou não, térmica ou PDF) mostra a ORIGEM do pedido:**
    - PDV (balcão), Cardápio Digital, Salão, iFood, 99Food ou Keeta;
    - use `orderOrigin()` de `@delivery360/shared`.
-5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. Caixa de outro dia trava (decisão do Talles, 22/12/2026, `cardapio/sales-lock.service.ts`): o dia do caixa vira às 6h da loja, então o turno que passa da meia-noite segue; depois disso venda, recebimento em dinheiro, Pix/maquininha do balcão, fiado e acerto do motoboy dão 409 até fechar e abrir o de hoje (sangria, suprimento e fechamento continuam). O pagamento pode ter vários cartões e rateio entre clientes.
+5. No PDV, cada venda escolhe **cupom não fiscal ou NFC-e**. Caixa de outro dia trava (decisão do Talles, 22/12/2026, `cardapio/sales-lock.service.ts`): o dia do caixa vira às 6h da loja, então o turno que passa da meia-noite segue; depois disso venda, recebimento em dinheiro, Pix/maquininha do balcão, fiado e acerto do motoboy dão 409 até fechar e abrir o de hoje (sangria, suprimento e fechamento continuam). Caixa fechado ou de outro dia também não lança pedido novo na loja (decisão do Talles, 23/12/2026, `assertCashOpen`): balcão, telefone, mesa, QR da mesa e totem dão 409; o que já existia termina; loja sem o módulo `pdv` não entra na regra; site e apps não dependem do caixa. O pagamento pode ter vários cartões e rateio entre clientes.
    - Emissor de NFC-e: **Focus NFe** (`fiscal/focus-nfe.ts`, conta GestorPec), um token por loja ou o geral `FOCUS_NFE_TOKEN_*`. Guia: `docs/nfce-focus.md`.
 
 ## Fluxo de trabalho

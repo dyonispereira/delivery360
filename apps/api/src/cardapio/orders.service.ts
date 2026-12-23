@@ -1001,6 +1001,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     // Fatura da Restora360 em atraso (se o bloqueio está ligado no admin): nem site, nem telefone.
     await this.salesLock.assertNotOverdue(tenantId, staff ? 'STAFF' : 'CUSTOMER');
+    // Pedido por telefone: só com o caixa de hoje aberto (o site não depende do caixa).
+    if (staff) await this.salesLock.assertCashOpen(tenantId, 'STAFF');
     // Depois da repetição: um pedido aceito antes de fechar devolve o mesmo; pedido novo fica recusado.
     this.assertDigitalMenuOpen(store, staff);
     // Plano grátis no limite do mês e sem pagamento: só pedido novo do cardápio digital é recusado.

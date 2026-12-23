@@ -290,8 +290,8 @@ describe('PDV: caixa, venda de balcão, cupom e NFC-e (e2e)', () => {
     await denied(owner().post(`/cardapio/pdv/fiado/${debtor.id}/pagamentos`).send({ amountCents: 100, key: 'CASH', requestKey: 'fiado-caixa-velho-0001' }));
     // Venda que já entrou e foi mandada de novo devolve a mesma.
     expect((await owner().post('/cardapio/pdv/vendas').send(sale())).status).toBe(201);
-    // Pedido novo de mesa continua: quem trava é o dinheiro sem caixa do dia.
-    expect((await waiter().post(`/cardapio/salao/tables/${table.id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] })).status).toBe(201);
+    // Pedido novo de mesa também espera o caixa de hoje (decisão do Talles, 23/12/2026).
+    await denied(waiter().post(`/cardapio/salao/tables/${table.id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] }));
 
     // Sangria e fechamento continuam, senão não dá para conferir a gaveta.
     expect((await owner().post('/cardapio/pdv/caixa/movimento').send({ kind: 'SANGRIA', amountCents: 1000 })).status).toBe(201);

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { localDay, storeTimezone } from '@delivery360/shared';
+import { activeModuleCodes } from '../access/access.rules';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -17,7 +18,8 @@ export type LockAudience = 'STAFF' | 'CUSTOMER';
 type Db = Prisma.TransactionClient | PrismaService;
 
 /**
- * As duas travas de venda (decisão do Talles, 22/12/2026):
+ * As travas de venda (decisões do Talles, 22 e 23/12/2026):
+ * - caixa fechado: a loja não lança pedido (balcão, telefone, mesa, QR da mesa e totem). Site e apps não entram aqui;
  * - caixa de outro dia: nada entra nele até fechar e abrir o de hoje;
  * - fatura da Restora360 em atraso (se o bloqueio está ligado no admin): nenhum pedido novo, em canal nenhum, nem dos apps
  *   (iFood, 99Food, Keeta: o evento fica com erro e o dono reprocessa depois de pagar; o pedido no app não é cancelado por nós).
@@ -52,12 +54,38 @@ export class SalesLockService {
     throw new ConflictException(`O caixa aberto é de ${day}. Feche esse caixa (PDV > Caixa) e abra o de hoje para continuar.`);
   }
 
+  /** Loja sem o PDV contratado não tem caixa para abrir: a trava do caixa fechado não vale para ela. */
+  private async cashState(tenantId: string): Promise<'OPEN' | 'CLOSED' | 'STALE'> {
+    const [session, store, pdv] = await Promise.all([
+      this.prisma.cashSession.findUnique({ where: { openKey: tenantId }, select: { openedAt: true } }),
+      this.prisma.store.findUnique({ where: { tenantId }, select: { timezone: true, city: true } }),
+      this.prisma.tenantModule.findUnique({ where: { tenantId_moduleCode: { tenantId, moduleCode: 'pdv' } } }),
+    ]);
+    if (!pdv || !activeModuleCodes([pdv]).includes('pdv')) return 'OPEN';
+    if (!session) return 'CLOSED';
+    return isStaleCash(session.openedAt, storeTimezone(store)) ? 'STALE' : 'OPEN';
+  }
+
+  /** Para a tela avisar antes de montar o pedido. */
+  async cashBlocksOrders(tenantId: string) {
+    return (await this.cashState(tenantId)) !== 'OPEN';
+  }
+
+  /** Pedido novo lançado na loja: só com o caixa de hoje aberto. Chame depois de conferir a repetição. */
+  async assertCashOpen(tenantId: string, audience: LockAudience) {
+    const state = await this.cashState(tenantId);
+    if (state === 'OPEN') return;
+    if (audience === 'CUSTOMER') throw new ConflictException('Esta loja não está recebendo pedidos no momento. Chame a equipe.');
+    if (state === 'STALE') await this.assertCashOfToday(this.prisma, tenantId);
+    throw new ConflictException('O caixa está fechado. Abra o caixa (PDV > Caixa) para lançar pedidos.');
+  }
+
   /**
    * Antes de cobrar o cliente no caixa (Pix na tela ou maquininha): se a venda não vai poder ser gravada, não cobra.
    * `totemOrderId`: recebendo um pedido do totem que já existia, que a fatura em atraso não trava.
    */
   async assertCanCharge(tenantId: string, totemOrderId?: string) {
-    await this.assertCashOfToday(this.prisma, tenantId);
+    await this.assertCashOpen(tenantId, 'STAFF');
     const existing = totemOrderId
       ? await this.prisma.order.count({ where: { id: totemOrderId, tenantId, totemId: { not: null }, status: 'AWAITING_PAYMENT' } })
       : 0;
