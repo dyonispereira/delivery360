@@ -22,7 +22,7 @@ import {
 import { CityField } from '@/components/city-field';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
-import { api } from '@/lib/api';
+import { api, wasRefused } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { lineOptions, lineUnit, type CartLine } from '../salao/menu-picker';
 import { storeTz } from '@/lib/timezone';
@@ -119,11 +119,16 @@ export function PhoneCheckout({
   initialType,
   onBack,
   onDone,
+  onSend,
+  onRefused,
 }: {
   cart: CartLine[];
   initialType: PhoneOrderType;
   onBack: () => void;
   onDone: (r: PhoneOrderResult) => void;
+  onSend: () => void;
+  /** O servidor recusou: o pedido continua em andamento. */
+  onRefused: () => void;
 }) {
   const [opts, setOpts] = useState<PhoneOptions | null>(null);
   const [type, setType] = useState<PhoneOrderType>(initialType);
@@ -258,6 +263,7 @@ export function PhoneCheckout({
     if (saving || missing.length || !quote) return;
     setSaving(true);
     setError(null);
+    onSend();
     try {
       const r = await api<PhoneOrderResult>('/cardapio/pdv/telefone/pedidos', {
         method: 'POST',
@@ -291,6 +297,7 @@ export function PhoneCheckout({
       });
       onDone({ ...r, customerPhone: digits(phone) });
     } catch (e) {
+      if (wasRefused(e)) onRefused();
       setError((e as Error).message);
     } finally {
       setSaving(false);
