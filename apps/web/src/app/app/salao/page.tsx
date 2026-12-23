@@ -11,15 +11,18 @@ import {
   needsAction,
   ORDER_STATUS_LABELS,
   parseBRL,
+  SALAO_STALE_HOURS,
   salaoSummary,
   sortTables,
   splitBill,
   TAB_PAYMENT_METHODS,
   tableRemainingCents,
   tableSignals,
+  tableState,
   type SalaoFilter,
   type SalaoSignal,
   type SalaoSort,
+  type SalaoTableState,
   type PaymentMethod,
   type PublicProduct,
   type ReadyRound,
@@ -46,9 +49,9 @@ const LATE_MIN = 5;
 
 type View = { kind: 'tables' } | { kind: 'table'; table: SalaoTable } | { kind: 'add'; table: SalaoTable } | { kind: 'close'; table: SalaoTable } | { kind: 'setup' };
 
-const sinceLabel = (iso: string) => {
-  const m = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+const openedLabel = (iso: string) => {
+  const since = elapsedLabel(iso, Date.now());
+  return since === 'agora' ? 'Aberta agora' : `Aberta há ${since}`;
 };
 
 /**
@@ -224,22 +227,25 @@ export default function SalaoPage() {
 
 // ---------- Mesas ----------
 
-const FILTERS: { key: SalaoFilter; label: string }[] = [
-  { key: 'all', label: 'Todas' },
-  { key: 'free', label: 'Livres' },
-  { key: 'busy', label: 'Em atendimento' },
-  { key: 'action', label: 'Precisam de ação' },
+/** Os filtros são também a legenda: a quantidade vem na cor da mesa. */
+const FILTERS: { key: SalaoFilter; label: string; tone: string }[] = [
+  { key: 'all', label: 'Todas', tone: 'bg-zinc-200 text-zinc-900' },
+  { key: 'free', label: 'Livres', tone: 'mesa-free' },
+  { key: 'busy', label: 'Em atendimento', tone: 'mesa-busy' },
+  { key: 'action', label: 'Precisam de ação', tone: 'mesa-ready' },
 ];
 const SORT_KEY = 'salao.sort';
-const SIGNAL_TONE: Record<SalaoSignal['kind'], string> = {
-  READY: 'bg-[image:var(--grad-ember)] text-white',
-  PAID: 'bg-emerald-600 text-white',
-  KITCHEN: 'bg-amber-100 text-amber-900',
-};
+const TONE: Record<SalaoTableState, string> = { free: 'mesa-free', busy: 'mesa-busy', ready: 'mesa-ready', paid: 'mesa-paid' };
+const STATE_LABEL: Record<SalaoTableState, string> = { free: 'livre', busy: 'em atendimento', ready: 'pronto para servir', paid: 'paga, falta liberar' };
+const STATE_TITLE: Record<SalaoTableState, string> = { free: 'Livre', busy: 'Em atendimento', ready: 'Pronto para servir', paid: 'Paga' };
+const GRID = 'grid grid-cols-2 gap-x-2.5 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]';
+/** Mesa livre só precisa do nome: cabem mais por linha. */
+const GRID_FREE = 'grid grid-cols-3 gap-x-2.5 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))]';
 
 /**
- * Tela inicial do salão: grade de mesas com o que cada uma precisa agora e há quanto tempo espera.
- * Tracejada = livre; papel branco = em atendimento; só a faixa cheia (cor + ícone + texto) pede ação agora.
+ * Tela inicial do salão: cada cartão é a mesa vista de cima, e a cor dela diz a situação.
+ * Verde = livre; amarela = em atendimento; laranja = prato pronto; azul = paga, falta liberar.
+ * Quem pede ação leva também uma faixa com ícone, texto e tempo, para não depender só da cor.
  */
 function TablesGrid({
   scope,
@@ -293,7 +299,7 @@ function TablesGrid({
   };
 
   const all = tables ?? [];
-  const summary = salaoSummary(all);
+  const summary = salaoSummary(all, now);
   const mineBusy = all.filter((t) => t.tab && isMine(t.tab.waiterId));
   const waiters = [...new Map(all.filter((t) => t.tab?.waiterId).map((t) => [t.tab!.waiterId!, t.tab!.waiterName ?? 'Sem nome'])).entries()];
   // Base da tela: "Minhas" = as mesas do garçom + as livres (para abrir mesa nova); garçom escolhido = só as dele.
@@ -302,11 +308,22 @@ function TablesGrid({
     if (waiter) return !t.tab || t.tab.waiterId === waiter;
     return true;
   });
-  const counts = salaoSummary(base).counts;
+  const counts = salaoSummary(base, now).counts;
   const shown = sortTables(
-    base.filter((t) => matchesFilter(t, filter)),
+    base.filter((t) => matchesFilter(t, filter, now)),
     sort,
+    now,
   );
+  // Por prioridade, a tela separa o que fazer agora, quem está sendo atendido e as mesas livres.
+  const groups = (
+    sort === 'priority'
+      ? [
+          { title: 'Precisam de ação', list: shown.filter((t) => needsAction(t, now)) },
+          { title: 'Em atendimento', list: shown.filter((t) => t.tab && !needsAction(t, now)) },
+          { title: 'Livres', list: shown.filter((t) => !t.tab) },
+        ]
+      : [{ title: '', list: shown }]
+  ).filter((g) => g.list.length > 0);
   const shownReady = scope === 'all' ? ready : ready.filter((r) => isMine(r.tabWaiterId));
 
 
@@ -315,7 +332,7 @@ function TablesGrid({
       <div className="mb-3">
         <PageHeader
           title="Salão"
-          note={tables && tables.length > 0 ? `${summary.busy} de ${summary.active} mesas ocupadas, ${formatBRL(summary.toReceiveCents)} a receber.` : 'Toque na mesa para abrir o atendimento.'}
+          note={tables && tables.length > 0 ? `${summary.busy} de ${summary.active} mesas ocupadas, ${formatBRL(summary.toReceiveCents)} a receber.${shownReady.length === 0 ? ' Nenhum prato esperando.' : ''}` : 'Toque na mesa para abrir o atendimento.'}
         >
           <SoundSettings />
           {canManage && (
@@ -326,30 +343,33 @@ function TablesGrid({
         </PageHeader>
       </div>
       {!soundOn && (
-        <button className="mb-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-amber-100 px-3 py-2 text-sm font-semibold text-amber-900" onClick={onSound}>
+        <button className="mb-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-semibold text-zinc-800 transition hover:border-orange-300" onClick={onSound}>
           <Icon name="bell" className="h-4 w-4" /> Ativar o som dos avisos de prato pronto
         </button>
       )}
-      <div className="gap-3 xl:grid xl:grid-cols-[minmax(0,1fr)_18rem]">
-      <div className="xl:order-2">
-        <ReadyPanel ready={shownReady} showWaiter={scope === 'all'} onServed={onServed} />
-      </div>
+      <div className={shownReady.length > 0 ? 'gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_18rem]' : ''}>
+      {shownReady.length > 0 && (
+        <div className="xl:order-2">
+          <ReadyPanel ready={shownReady} showWaiter={scope === 'all'} onServed={onServed} />
+        </div>
+      )}
       <div className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="-mx-3 flex gap-1 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:px-0" role="tablist" aria-label="Filtrar mesas">
+        <div className="grid w-full grid-cols-4 gap-1.5 md:flex md:w-auto md:gap-0.5" role="tablist" aria-label="Filtrar mesas">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               role="tab"
               aria-selected={filter === f.key}
-              className={`min-h-10 shrink-0 rounded-full px-3.5 text-sm font-medium transition md:min-h-8 ${filter === f.key ? 'bg-[var(--noite)] text-white' : 'text-zinc-700 hover:bg-zinc-200'}`}
+              className={`flex min-h-11 flex-col items-center gap-1 rounded-xl border p-1.5 text-center text-xs font-medium leading-tight transition active:scale-[0.97] md:flex-row md:gap-1.5 md:pr-2.5 md:text-sm ${filter === f.key ? 'border-zinc-900 bg-white text-zinc-900 shadow-soft' : 'border-transparent text-zinc-700 hover:bg-zinc-100'}`}
               onClick={() => setFilter(f.key)}
             >
-              {f.label} <span className="num ml-0.5">{counts[f.key]}</span>
+              <span className={`num grid h-8 min-w-8 place-items-center rounded-lg px-1.5 text-base max-md:w-full ${f.tone}`}>{counts[f.key]}</span>
+              {f.label}
             </button>
           ))}
         </div>
-        <div className="flex flex-1 flex-wrap items-center gap-2 text-sm md:justify-end">
+        <div className="flex flex-wrap items-center gap-2 text-sm md:ml-auto">
           <select className="input w-auto" aria-label="De quem são as mesas" value={scope} onChange={(e) => onScope(e.target.value as Scope)}>
             <option value="mine">Minhas mesas ({mineBusy.length})</option>
             <option value="all">Todos os garçons ({summary.busy})</option>
@@ -386,9 +406,16 @@ function TablesGrid({
       ) : shown.length === 0 ? (
         <p className="rounded-xl border border-zinc-200 bg-white px-3 py-6 text-center text-sm text-zinc-500">Nenhuma mesa neste filtro.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(9.75rem,1fr))]">
-          {shown.map((t) => (
-            <TableCard key={t.id} t={t} now={now} showWaiter={scope === 'all'} onOpen={onOpen} onAdd={onAdd} onCloseTab={onCloseTab} />
+        <div className="space-y-5">
+          {groups.map((g) => (
+            <section key={g.title}>
+              {g.title && filter === 'all' && <h2 className="mb-2 text-sm font-semibold text-zinc-700">{g.title}</h2>}
+              <div className={g.list.every((t) => !t.tab) ? GRID_FREE : GRID}>
+                {g.list.map((t) => (
+                  <TableCard key={t.id} t={t} now={now} showWaiter={scope === 'all'} onOpen={onOpen} onAdd={onAdd} onCloseTab={onCloseTab} />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}
@@ -398,11 +425,31 @@ function TablesGrid({
   );
 }
 
-/** Ação principal do cartão: mesa livre abre; ocupada vai direto para fechar a conta (paga = liberar). */
-function primaryAction(t: SalaoTable, signals: SalaoSignal[]): { label: string; kind: 'close' | 'add' } {
-  if (!t.tab) return { label: 'Abrir mesa', kind: 'add' };
-  if (signals.some((s) => s.kind === 'PAID')) return { label: 'Liberar mesa', kind: 'close' };
-  return { label: 'Fechar conta', kind: 'close' };
+/** Lugares da mesa vistos de cima: cheio = tem gente. Sem lugares nem pessoas informados fica vazio (nada inventado). */
+function Chairs({ t, side }: { t: SalaoTable; side: 'top' | 'bottom' }) {
+  const people = t.tab?.people ?? 0;
+  const total = Math.min(12, Math.max(t.capacity ?? 0, people));
+  const chairs = Array.from({ length: total }, (_, i) => i).filter((i) => (i % 2 === 0) === (side === 'top'));
+  return (
+    <span className={`flex h-2 justify-evenly gap-1 px-4 ${side === 'top' ? 'items-end' : 'items-start'}`} aria-hidden="true">
+      {chairs.map((i) => (
+        <span key={i} className={`h-1.5 w-full max-w-7 ${side === 'top' ? 'rounded-t-md' : 'rounded-b-md'} ${i < people ? 'bg-(--color-zinc-800)' : 'bg-zinc-300'}`} />
+      ))}
+    </span>
+  );
+}
+
+const STRIP_LABEL: Record<SalaoSignal['kind'], string> = { READY: 'Prato pronto', PAID: 'Paga', STALE: 'Esquecida', KITCHEN: 'Na cozinha' };
+
+/** Faixa do que a mesa precisa agora, com o tempo de espera. */
+function SignalStrip({ sg, now, paidCents }: { sg: SalaoSignal; now: number; paidCents: number }) {
+  return (
+    <p className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold leading-tight ${sg.kind === 'STALE' ? 'bg-[var(--noite)] text-white' : 'bg-black/20'}`}>
+      <Icon name={sg.kind === 'READY' ? 'bell' : sg.kind === 'PAID' ? 'check' : 'clock'} className="h-4 w-4 shrink-0" />
+      <span className="min-w-0 flex-1">{sg.kind === 'PAID' && !paidCents ? 'Sem consumo' : STRIP_LABEL[sg.kind]}</span>
+      {sg.since && <span className="shrink-0 tabular-nums">{elapsedLabel(sg.since, now)}</span>}
+    </p>
+  );
 }
 
 function TableCard({
@@ -420,47 +467,66 @@ function TableCard({
   onAdd: (t: SalaoTable) => void;
   onCloseTab: (t: SalaoTable) => void;
 }) {
-  const signals = tableSignals(t);
-  const action = primaryAction(t, signals);
-  const urgent = needsAction(t);
   const tab = t.tab;
-  const free = !tab;
-  const run = () => (action.kind === 'close' ? onCloseTab(t) : onAdd(t));
-  return (
-    <article
-      className={`flex flex-col overflow-hidden rounded-2xl border transition ${free ? 'border-dashed border-zinc-300 hover:border-orange-400 hover:bg-white' : 'border-zinc-200/70 bg-white shadow-soft hover:-translate-y-0.5 hover:shadow-lift'}`}
-      aria-label={`${t.name}${free ? ', livre' : ', em atendimento'}`}
-    >
-      {signals.map((sg) => (
-        <p key={sg.kind} className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold leading-tight ${SIGNAL_TONE[sg.kind]}`}>
-          <Icon name={sg.kind === 'READY' ? 'bell' : sg.kind === 'PAID' ? 'check' : 'kitchen'} className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1">{sg.label.replace(' · 1 rodada', '').replace(' · ', ', ')}</span>
-          {sg.since && <span className="shrink-0 tabular-nums">{elapsedLabel(sg.since, now)}</span>}
-        </p>
-      ))}
-      <button className="flex-1 px-3 pb-2 pt-2.5 text-left" onClick={() => onOpen(t)}>
-        <span className="flex flex-wrap items-baseline justify-between gap-x-2">
-          <span className={`num text-2xl leading-none ${free ? 'text-zinc-600' : ''}`}>{t.name}</span>
-          {tab && <span className="shrink-0 text-xs text-zinc-600">{elapsedLabel(tab.openedAt, now)}</span>}
-        </span>
-        {free ? (
-          <span className="mt-1 block text-sm text-zinc-600">Livre{t.capacity ? `, ${t.capacity} lugares` : ''}</span>
-        ) : (
-          <>
-            <span className="figure mt-1 block text-lg leading-tight">{formatBRL(tableRemainingCents(t))}</span>
-            <span className="block text-xs text-zinc-600">{tab.paidCents > 0 ? `a receber, ${formatBRL(tab.paidCents)} já pago` : 'a receber'}</span>
-            <span className="mt-1 block truncate text-xs text-zinc-600">
-              {tab.people ? `${tab.people} ${tab.people === 1 ? 'pessoa' : 'pessoas'}` : 'Pessoas não informadas'}
-              {showWaiter && tab.waiterName ? `, ${tab.waiterName}` : ''}
-            </span>
-          </>
-        )}
-      </button>
-      <div className="px-3 pb-3">
-        <button className={urgent && signals.some((s) => s.kind === 'PAID') ? 'btn-dark w-full' : `btn-ghost w-full ${free ? 'bg-transparent' : ''}`} onClick={run}>
-          {action.label}
+  const state = tableState(tab && { ready: tab.readyCount > 0, paidCents: tab.paidCents, totalCents: tab.totalCents });
+  const box = `flex flex-1 flex-col overflow-hidden rounded-2xl ${TONE[state]}`;
+
+  // Mesa livre: o cartão inteiro abre a mesa.
+  if (!tab) {
+    return (
+      <article className="flex flex-col">
+        <Chairs t={t} side="top" />
+        <button className={`${box} items-start p-3 text-left transition hover:brightness-95 active:scale-[0.97]`} onClick={() => onAdd(t)} aria-label={`Abrir ${t.name}, livre${t.capacity ? `, ${t.capacity} lugares` : ''}`}>
+          <span className="num block text-xl leading-tight [overflow-wrap:anywhere]">{t.name}</span>
+          <span className="text-sm">Livre{t.capacity ? `, ${t.capacity} lugares` : ''}</span>
+          <span className="mt-auto flex items-center gap-1 pt-2 text-sm font-semibold">
+            <Icon name="plus" className="h-4 w-4" /> Abrir
+          </span>
         </button>
+        <Chairs t={t} side="bottom" />
+      </article>
+    );
+  }
+
+  const signals = tableSignals(t, now);
+  const strips = signals.filter((s) => s.kind !== 'KITCHEN');
+  const paid = signals.some((s) => s.kind === 'PAID');
+  const stale = signals.some((s) => s.kind === 'STALE');
+  return (
+    <article className="flex flex-col" aria-label={`${t.name}, ${STATE_LABEL[state]}`}>
+      <Chairs t={t} side="top" />
+      <div className={box}>
+        {strips.map((sg) => (
+          <SignalStrip key={sg.kind} sg={sg} now={now} paidCents={tab.paidCents} />
+        ))}
+        <button className="flex flex-1 flex-col px-3 pb-2 pt-2.5 text-left transition hover:bg-current/5" onClick={() => onOpen(t)}>
+          <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2">
+            <span className="num text-2xl leading-tight [overflow-wrap:anywhere]">{t.name}</span>
+            {/* Esquecida já mostra o tempo na faixa. */}
+            {!stale && <span className="shrink-0 text-sm font-medium tabular-nums">{elapsedLabel(tab.openedAt, now)}</span>}
+          </span>
+          <span className="figure mt-1 block text-lg leading-tight">{formatBRL(paid ? tab.paidCents : tableRemainingCents(t))}</span>
+          <span className="block text-xs">{paid ? (tab.paidCents > 0 ? 'tudo pago' : 'sem consumo') : tab.paidCents > 0 ? `a receber, ${formatBRL(tab.paidCents)} já pago` : 'a receber'}</span>
+          <span className="mt-1.5 block w-full space-y-0.5 text-xs">
+            {tab.kitchenCount > 0 && (
+              <span className="flex items-center gap-1 font-semibold">
+                <Icon name="kitchen" className="h-3.5 w-3.5 shrink-0" /> {tab.kitchenCount === 1 ? 'Na cozinha' : `Na cozinha, ${tab.kitchenCount} rodadas`}
+              </span>
+            )}
+            {tab.people ? <span className="block">{`${tab.people} ${tab.people === 1 ? 'pessoa' : 'pessoas'}`}</span> : null}
+            {showWaiter && tab.waiterName ? <span className="block truncate">{tab.waiterName}</span> : null}
+          </span>
+        </button>
+        <div className="px-2 pb-2">
+          <button
+            className={`min-h-11 w-full rounded-xl px-3 text-sm font-semibold transition active:scale-[0.97] md:min-h-10 ${paid ? 'mesa-paid-btn hover:brightness-95' : state === 'ready' ? 'bg-black/20 hover:bg-black/30' : 'bg-current/12 hover:bg-current/20'}`}
+            onClick={() => onCloseTab(t)}
+          >
+            {paid ? 'Liberar mesa' : 'Fechar conta'}
+          </button>
+        </div>
       </div>
+      <Chairs t={t} side="bottom" />
     </article>
   );
 }
@@ -474,9 +540,6 @@ function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; show
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const LIMIT = 3;
-  if (ready.length === 0) {
-    return <p className="mb-3 rounded-2xl border border-zinc-200/70 bg-white p-3 text-sm text-zinc-600">Nenhum prato esperando. Quando ficar pronto, aparece aqui com aviso.</p>;
-  }
   const sorted = [...ready].sort((a, b) => a.readyAt.localeCompare(b.readyAt));
   const list = all ? sorted : sorted.slice(0, LIMIT);
   return (
@@ -500,7 +563,7 @@ function ReadyPanel({ ready, showWaiter, onServed }: { ready: ReadyRound[]; show
                     {' '}
                     · {qty} {qty === 1 ? 'item' : 'itens'} ·{' '}
                   </span>
-                  <span className={`text-sm ${late ? 'font-bold text-red-600' : 'text-zinc-500'}`}>{sinceLabel(r.readyAt)}</span>
+                  <span className={`text-sm ${late ? 'font-bold text-red-600' : 'text-zinc-500'}`}>{elapsedLabel(r.readyAt, Date.now())}</span>
                   {showWaiter && r.tabWaiterName && <span className="block truncate text-xs text-zinc-500">{r.tabWaiterName}</span>}
                 </button>
                 <button
@@ -554,10 +617,11 @@ function Header({ title, subtitle, onBack }: { title: string; subtitle?: string;
 
 // ---------- Mesa aberta ----------
 
+/** Mesmas cores da grade: amarelo = andando, laranja = levar agora. */
 const ROUND_TONE: Record<string, string> = {
-  PAID: 'bg-red-100 text-red-700',
+  PAID: 'bg-amber-100 text-amber-800',
   IN_PREPARATION: 'bg-amber-100 text-amber-800',
-  READY: 'bg-emerald-100 text-emerald-800',
+  READY: 'mesa-ready',
   COMPLETED: 'bg-zinc-100 text-zinc-600',
   CANCELLED: 'bg-zinc-100 text-zinc-400 line-through',
 };
@@ -636,32 +700,54 @@ function TableView({ table, me, onBack, onAdd, onClose }: { table: SalaoTable; m
       </>
     );
 
+  const state = tableState({ ready: tab.rounds.some((r) => r.status === 'READY'), paidCents: tab.paidCents, totalCents: tab.totalCents });
+  const stale = state !== 'paid' && Date.now() - Date.parse(tab.openedAt) >= SALAO_STALE_HOURS * 3_600_000;
+
   return (
     <>
-      <Header title={table.name} subtitle={`Aberta há ${sinceLabel(tab.openedAt)}`} onBack={onBack} />
-      <ErrorBox message={error ?? assumeError} />
-      <div className="mb-3 flex items-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 text-sm">
-        <span className="mr-auto">
-          {tab.people ? (
-            <>
-              <b>{tab.people}</b> {tab.people === 1 ? 'pessoa' : 'pessoas'}
-            </>
-          ) : (
-            'Pessoas não informadas'
-          )}
-          {table.capacity ? <span className="text-zinc-500"> · mesa de {table.capacity} lugares</span> : null}
-        </span>
-        <PeopleStepper value={tab.people} disabled={busy === 'people'} onChange={(n) => n && void setPeople(n)} />
-      </div>
-      <div className="mb-3 flex items-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 text-sm">
-        <span className="mr-auto">
-          Garçom: <b>{tab.waiterId && tab.waiterId === me ? 'você' : (tab.waiterName ?? 'sem responsável')}</b>
-        </span>
-        {tab.waiterId !== me && (
-          <button className="btn-ghost bg-white py-1.5 text-xs" disabled={busy === 'assume'} onClick={() => void assume()}>
-            Assumir mesa
+      <section className={`mb-3 overflow-hidden rounded-2xl ${TONE[state]}`} aria-label={`${table.name}, ${STATE_LABEL[state]}`}>
+        <div className="flex items-center gap-2 p-2 pr-3.5">
+          <button className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-current/12 transition hover:bg-current/20 active:scale-[0.97]" onClick={onBack} aria-label="Voltar">
+            <Icon name="chevronLeft" />
           </button>
+          <h1 className="num min-w-0 flex-1 truncate text-2xl leading-tight">{table.name}</h1>
+          <span className="shrink-0 text-right text-sm font-medium leading-tight">
+            <span className="block font-semibold">{STATE_TITLE[state]}</span>
+            {openedLabel(tab.openedAt)}
+          </span>
+        </div>
+        {stale && (
+          <p className="flex items-center gap-2 bg-[var(--noite)] px-3.5 py-2 text-sm text-white">
+            <Icon name="clock" className="h-4 w-4 shrink-0" />
+            <span><b>Mesa esquecida?</b> Se não tem mais cliente, confira e feche a conta.</span>
+          </p>
         )}
+      </section>
+      <ErrorBox message={error ?? assumeError} />
+      <div className="mb-3 divide-y divide-zinc-200/70 rounded-2xl border border-zinc-200/70 bg-white px-3.5 text-sm">
+        <div className="flex items-center gap-2 py-2">
+          <span className="mr-auto">
+            {tab.people ? (
+              <>
+                <b>{tab.people}</b> {tab.people === 1 ? 'pessoa' : 'pessoas'}
+              </>
+            ) : (
+              'Quantas pessoas?'
+            )}
+            {table.capacity ? <span className="block text-xs text-zinc-600">Mesa de {table.capacity} lugares</span> : null}
+          </span>
+          <PeopleStepper value={tab.people} disabled={busy === 'people'} onChange={(n) => n && void setPeople(n)} />
+        </div>
+        <div className="flex min-h-12 items-center gap-2 py-2">
+          <span className="mr-auto">
+            Garçom: <b>{tab.waiterId && tab.waiterId === me ? 'você' : (tab.waiterName ?? 'sem responsável')}</b>
+          </span>
+          {tab.waiterId !== me && (
+            <button className="btn-ghost" disabled={busy === 'assume'} onClick={() => void assume()}>
+              Assumir mesa
+            </button>
+          )}
+        </div>
       </div>
       <div className="space-y-3">
         {tab.rounds.map((r) => (
@@ -921,7 +1007,7 @@ function CloseTab({ table, onBack, onClosed }: { table: SalaoTable; feeBps: numb
 
   return (
     <>
-      <Header title={`Conta · ${table.name}`} subtitle={`Aberta há ${sinceLabel(t.openedAt)}`} onBack={onBack} />
+      <Header title={`Conta · ${table.name}`} subtitle={openedLabel(t.openedAt)} onBack={onBack} />
       <ErrorBox message={loadError} />
       <div className="grid items-start gap-3 lg:grid-cols-2">
       <div className="space-y-3">

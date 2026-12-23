@@ -163,7 +163,7 @@ function TableRow({ table, onSave, onRemove }: { table: SalaoTable; onSave: (bod
             {table.name}
             {table.capacity ? <span className="ml-1 text-xs font-normal text-zinc-500">· {table.capacity} lugares</span> : null}
           </span>
-          {table.tab && <span className="text-xs text-orange-700">conta aberta</span>}
+          {table.tab && <span className="mesa-busy rounded-full px-2 py-0.5 text-xs font-semibold">Em atendimento</span>}
           <button className="btn-ghost py-1.5 text-xs" onClick={() => setEdit(true)}>
             Editar
           </button>
