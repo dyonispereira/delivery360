@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import { ErrorBox, Spinner } from '@/components/ui';
-import { BrandMark } from '@/components/icons';
 import { session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { InstallCourier } from '../../entregador/install-courier';
@@ -63,9 +62,8 @@ function Shell({ children }: { children: React.ReactNode }) {
     <main className="on-dark flex min-h-dvh items-center justify-center bg-[image:var(--grad-night)] px-4 py-10">
       <div className="w-full max-w-sm space-y-5">
         <div className="flex flex-col items-center gap-3 text-center text-white">
-          <BrandMark className="h-14 w-14 rounded-2xl" />
+          <h1><img src="/marca/restora360-vertical.svg" alt="Restora360" width={208} height={137} className="h-auto w-52" /></h1>
           <div>
-            <h1 className="text-3xl font-bold tracking-tight">Restora<span className="text-fire">360</span></h1>
             <p className="text-sm text-zinc-300">O dia da sua loja no celular.</p>
           </div>
         </div>

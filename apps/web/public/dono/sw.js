@@ -2,7 +2,7 @@
  * Service worker do app do dono (escopo /dono/).
  * Guarda só ícones e o manifesto. Vendas, lucro e respostas da API NUNCA são gravados no celular.
  */
-const CACHE = 'r360-dono-v1';
+const CACHE = 'r360-dono-v2';
 const STATIC = ['/dono/icon-192.png', '/dono/icon-512.png', '/dono/app.webmanifest'];
 
 self.addEventListener('install', (event) => {

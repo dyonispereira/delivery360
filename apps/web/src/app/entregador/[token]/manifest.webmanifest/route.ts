@@ -13,8 +13,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ tok
     theme_color: '#171515',
     background_color: '#f7f5f2',
     icons: [
-      { src: '/entregador/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-      { src: '/entregador/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+      { src: '/entregador/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/entregador/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/entregador/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   }), { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'private, no-store' } });
 }

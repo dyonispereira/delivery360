@@ -4,7 +4,7 @@ export const metadata: Metadata = {
   title: 'Restora360 Motoboy',
   manifest: '/entregador/app.webmanifest',
   appleWebApp: { capable: true, title: 'Restora360 Motoboy', statusBarStyle: 'black-translucent' },
-  icons: { apple: '/entregador/icon-192.png' },
+  icons: { icon: '/marca/icone.svg', apple: '/entregador/apple-touch-icon.png' },
   robots: { index: false, follow: false },
   referrer: 'no-referrer',
 };

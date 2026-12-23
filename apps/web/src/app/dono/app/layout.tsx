@@ -4,7 +4,7 @@ export const metadata: Metadata = {
   title: 'Restora360 Dono',
   manifest: '/dono/app.webmanifest',
   appleWebApp: { capable: true, title: 'Restora360', statusBarStyle: 'black-translucent' },
-  icons: { apple: '/dono/icon-192.png' },
+  icons: { icon: '/marca/icone.svg', apple: '/dono/apple-touch-icon.png' },
   robots: { index: false, follow: false },
 };
 

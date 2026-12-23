@@ -241,6 +241,14 @@
 }
 
 @layer base {
+  /* Logo (Wordmark): a versão preta no fundo claro e a laranja e branca no tema escuro. */
+  .marca-escuro,
+  [data-tema='escuro'] .marca-claro {
+    display: none;
+  }
+  [data-tema='escuro'] .marca-escuro {
+    display: block;
+  }
   html {
     -webkit-tap-highlight-color: transparent;
   }
