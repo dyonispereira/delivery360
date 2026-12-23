@@ -511,6 +511,7 @@ export class SalaoService {
 
   async tabDetail(tenantId: string, tabId: string): Promise<TabDetail> {
     const { tab, feeBps, subtotalCents, serviceFeeCents, totalCents, paidCents, remainingCents } = await this.loadTab(this.prisma, tenantId, tabId);
+    const qrCreditCents = await this.qrPixCreditCents(this.prisma, tab.orders);
     return {
       id: tab.id,
       tableId: tab.tableId,
@@ -539,6 +540,7 @@ export class SalaoService {
       payments: tab.payments.map((p) => ({ id: p.id, method: p.method, amountCents: p.amountCents, label: p.label, createdAt: p.createdAt.toISOString() })),
       paidCents,
       remainingCents,
+      qrCreditCents,
       paymentMethod: tab.paymentMethod,
     };
   }
@@ -562,8 +564,9 @@ export class SalaoService {
       }
       if (dto.serviceFee === undefined) return;
       await tx.tableTab.update({ where: { id: tabId }, data: { serviceFee: dto.serviceFee } });
-      const { paidCents, totalCents } = await this.loadTab(tx, tenantId, tabId);
-      if (paidCents > totalCents) {
+      const { tab, paidCents, totalCents } = await this.loadTab(tx, tenantId, tabId);
+      // O crédito do Pix do QR (rodada paga e cancelada) pode passar do total: sai como devolução no fechamento.
+      if (paidCents > totalCents && paidCents - totalCents > (await this.qrPixCreditCents(tx, tab.orders))) {
         throw new ConflictException(`Já foram pagos ${brl(paidCents)}, mais que o novo total (${brl(totalCents)}). Estorne um pagamento antes.`);
       }
       await this.audit.log({ tenantId, userId, action: 'tab.service_fee', entity: 'table_tab', entityId: tabId, after: { serviceFee: dto.serviceFee } }, tx);
@@ -634,7 +637,17 @@ export class SalaoService {
       }
       const { tab, subtotalCents, serviceFeeCents, totalCents, paidCents, remainingCents } = state;
       if (remainingCents > 0) throw new ConflictException(`Ainda falta receber ${brl(remainingCents)} para liberar a mesa.`);
-      if (remainingCents < 0) throw new ConflictException(`Os pagamentos passam do total em ${brl(-remainingCents)}. Estorne o pagamento a mais antes de liberar.`);
+      if (remainingCents < 0) {
+        // Rodada paga pelo Pix do QR e depois cancelada: o valor ficou de crédito na mesa. Na saída, o que sobrou
+        // vira devolução ao cliente (Contas a pagar), só até o valor dessas rodadas canceladas.
+        const credit = await this.qrPixCreditCents(tx, tab.orders);
+        if (!credit || -remainingCents > credit) {
+          throw new ConflictException(`Os pagamentos passam do total em ${brl(-remainingCents)}. Estorne o pagamento a mais antes de liberar.`);
+        }
+        if (!dto.refundExcess) {
+          throw new ConflictException(`Sobrou ${brl(-remainingCents)} do Pix pago no QR (rodada cancelada). Devolva ao cliente e confirme para liberar a mesa.`);
+        }
+      }
 
       // Pagamento e produção são coisas separadas: com pedido ainda na cozinha, a equipe decide o que fazer.
       const inKitchen = tab.orders.filter((o) => o.status === 'PAID' || o.status === 'IN_PREPARATION');
@@ -684,6 +697,14 @@ export class SalaoService {
       );
     });
     return this.tabDetail(tenantId, tabId);
+  }
+
+  /** Quanto das rodadas canceladas desta conta o cliente já tinha pago pelo Pix do QR (vira crédito na mesa). */
+  private async qrPixCreditCents(db: Prisma.TransactionClient | PrismaService, orders: { id: string; status: string }[]) {
+    const cancelled = orders.filter((o) => o.status === 'CANCELLED').map((o) => o.id);
+    if (!cancelled.length) return 0;
+    const r = await db.tableQrCharge.aggregate({ where: { orderId: { in: cancelled }, status: 'PAID' }, _sum: { amountCents: true } });
+    return r._sum.amountCents ?? 0;
   }
 
   /** Contas fechadas hoje (para o caixa conferir). */

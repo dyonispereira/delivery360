@@ -173,6 +173,7 @@ export class SalaoController {
   @Post('tabs/:id/close')
   close(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Body() dto: CloseTabDto) {
     if (dto.external && isWaiter(t, u)) throw new ForbiddenException('Recebimento externo só pelo caixa, gerente ou dono.');
+    if (dto.refundExcess && isWaiter(t, u)) throw new ForbiddenException('Devolução ao cliente só pelo caixa, gerente ou dono.');
     return this.salao.closeTab(t.tenantId, u.id, id, dto);
   }
 }

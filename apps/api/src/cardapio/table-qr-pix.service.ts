@@ -34,6 +34,9 @@ interface Snapshot {
 const RECHECK_MS = 5_000;
 /** A rotina de fundo confere os Pix em aberto destas últimas horas (aviso do banco perdido, cliente fechou a tela). */
 const SWEEP_WINDOW_MS = 3 * 60 * 60 * 1000;
+/** Pix em aberto por mesa ao mesmo tempo (dentro desta janela). */
+const MAX_OPEN_PIX_PER_TABLE = 3;
+const OPEN_PIX_WINDOW_MS = 30 * 60 * 1000;
 
 /**
  * Pix antecipado do QR da mesa: com a mesa fechada (ninguém abriu), o cliente paga antes e o pedido só vai
@@ -94,6 +97,13 @@ export class TableQrPixService implements OnModuleInit, OnModuleDestroy {
     // Caixa fechado ou loja fechada: não gera o Pix (depois de pago, a rodada entra mesmo assim).
     await this.salesLock.assertCashOpen(t.tenantId, 'CUSTOMER');
     await this.salesLock.assertStoreOpen(t.tenantId, 'CUSTOMER');
+    // Cada Pix vira uma cobrança no banco da loja: poucos em aberto por mesa, para ninguém encher a conta de cobranças.
+    const waiting = await this.prisma.tableQrCharge.count({
+      where: { tableId: t.id, status: 'PENDING', createdAt: { gt: new Date(Date.now() - OPEN_PIX_WINDOW_MS) }, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+    });
+    if (waiting >= MAX_OPEN_PIX_PER_TABLE) {
+      throw new ConflictException('Já tem Pix esperando pagamento nesta mesa. Pague o que está na tela ou chame o garçom.');
+    }
 
     const { priced, costOf } = await this.orders.priceStaffItems(t.tenantId, dto.items);
     if (priced.subtotalCents <= 0) throw new BadRequestException('O pedido está sem valor. Chame o garçom.');
@@ -218,6 +228,8 @@ export class TableQrPixService implements OnModuleInit, OnModuleDestroy {
 
   /** Rotina: confere os Pix em aberto das últimas horas e lança a rodada dos pagos que ficaram sem rodada. */
   async sweep() {
+    // Esquece as consultas antigas (a tela do cliente já fechou).
+    for (const [id, at] of this.lastCheck) if (Date.now() - at > 10 * 60 * 1000) this.lastCheck.delete(id);
     const since = new Date(Date.now() - SWEEP_WINDOW_MS);
     const pending = await this.prisma.tableQrCharge.findMany({ where: { status: 'PENDING', createdAt: { gt: since }, provider: { not: 'fake' } }, take: 50 });
     for (const row of pending) await this.check(row);

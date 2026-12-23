@@ -75,10 +75,11 @@ describe('Salão: QR da mesa com Pix antecipado (e2e)', () => {
   const item = (n = 1) => ({ items: [{ productId: ids.prato, quantity: n, optionIds: [ids.arroz] }, { productId: ids.refri, quantity: 1 }] });
 
   it('dono liga o Pix antecipado (garçom não mexe); a mesa fechada mostra "pague antes"', async () => {
-    await owner().post('/cardapio/salao/tables/bulk').send({ count: 2 });
+    await owner().post('/cardapio/salao/tables/bulk').send({ count: 3 });
     const qr = await owner().put('/cardapio/salao/qr').send({ enabled: true });
     ids.qr1 = qr.body.tables[0].token;
     ids.qr2 = qr.body.tables[1].token;
+    ids.qr3 = qr.body.tables[2].token;
     expect(qr.body.prepaid).toBe(false);
     // Desligado: mesa fechada não pede nem gera Pix.
     expect((await http().get(`/public/mesa/${ids.qr1}`)).body).toMatchObject({ canOrder: false, payFirst: false });
@@ -168,5 +169,63 @@ describe('Salão: QR da mesa com Pix antecipado (e2e)', () => {
 
   it('o Pix de uma mesa não aparece pelo QR de outra; trocar a conta de pagamento espera o Pix em aberto', async () => {
     expect((await http().get(`/public/mesa/${ids.qr2}/pix/${ids.pix1}`)).status).toBe(404);
+  });
+
+  it('rodada paga no QR e cancelada: vira crédito na mesa; o que sobra sai como devolução ao cliente', async () => {
+    const pix = await http().post(`/public/mesa/${ids.qr3}/pix`).send({ ...item(), requestKey: 'pix-mesa-3001' });
+    const paid = (await http().post(`/public/mesa/${ids.qr3}/pix/${pix.body.id}/simular`).send({})).body;
+    const order = await prisma.order.findFirstOrThrow({ where: { tenantId, number: paid.orderNumber } });
+    expect((await owner().patch(`/cardapio/orders/${order.id}/status`).send({ status: 'CANCELLED' })).status).toBe(200);
+    const tab = await prisma.tableTab.findFirstOrThrow({ where: { tenantId, tableName: 'Mesa 3', status: 'OPEN' } });
+    let detail = (await owner().get(`/cardapio/salao/tabs/${tab.id}`)).body;
+    expect(detail).toMatchObject({ subtotalCents: 0, paidCents: 5900, remainingCents: -5900, qrCreditCents: 5900 });
+
+    // O crédito vale para a rodada seguinte (refri a R$ 9,00 + 10% de serviço).
+    expect((await waiter().post(`/cardapio/salao/tables/${tab.tableId}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] })).status).toBe(201);
+    detail = (await owner().get(`/cardapio/salao/tabs/${tab.id}`)).body;
+    expect(detail.remainingCents).toBe(900 + 90 - 5900);
+
+    // Sem confirmar a devolução, não libera; garçom não confirma.
+    const blocked = await owner().post(`/cardapio/salao/tabs/${tab.id}/close`).send({ kitchen: 'FINISH' });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.message).toContain('Devolva ao cliente');
+    expect((await as(ids.biaToken).post(`/cardapio/salao/tabs/${tab.id}/close`).send({ kitchen: 'FINISH', refundExcess: true })).status).toBe(403);
+
+    const closed = await owner().post(`/cardapio/salao/tabs/${tab.id}/close`).send({ kitchen: 'FINISH', refundExcess: true });
+    expect(closed.status).toBe(201);
+    await app.get(GestaoSyncService).processPending(tenantId);
+    const refund = await prisma.financialEntry.findFirstOrThrow({ where: { tenantId, externalKey: `tab:${tab.id}:refund` }, include: { account: true } });
+    expect(refund).toMatchObject({ type: 'PAYABLE', status: 'OPEN', amountCents: 5900 - 990 });
+    expect(refund.account.code).toBe('2.5');
+    // O Pix entrou inteiro no caixa (o que o cliente pagou de fato).
+    const sale = await prisma.financialEntry.findMany({ where: { tenantId, type: 'RECEIVABLE', externalKey: { startsWith: 'tabpay:' }, description: { contains: 'Mesa 3' } } });
+    expect(sale.reduce((sum: number, e: { amountCents: number }) => sum + e.amountCents, 0)).toBe(5900);
+  });
+
+  it('pagamento a mais que não veio do Pix do QR continua travando a mesa', async () => {
+    const tables = await prisma.diningTable.findMany({ where: { tenantId }, orderBy: { position: 'asc' } });
+    const t1 = tables[0];
+    expect((await waiter().post(`/cardapio/salao/tables/${t1.id}/orders`).send({ items: [{ productId: ids.refri, quantity: 1 }] })).status).toBe(201);
+    const tab = await prisma.tableTab.findFirstOrThrow({ where: { tenantId, tableId: t1.id, status: 'OPEN' } });
+    await owner().post(`/cardapio/salao/tabs/${tab.id}/payments`).send({ method: 'CARD_ON_DELIVERY', amountCents: 990 });
+    await owner().patch(`/cardapio/salao/tabs/${tab.id}`).send({ serviceFee: false }).expect(409);
+    const order = await prisma.order.findFirstOrThrow({ where: { tabId: tab.id } });
+    await owner().patch(`/cardapio/orders/${order.id}/status`).send({ status: 'CANCELLED' });
+    const r = await owner().post(`/cardapio/salao/tabs/${tab.id}/close`).send({ refundExcess: true });
+    expect(r.status).toBe(409);
+    expect(r.body.message).toContain('Estorne o pagamento a mais');
+  });
+
+  it('no máximo 3 Pix esperando pagamento por mesa (cada um é uma cobrança no banco)', async () => {
+    await owner().post('/cardapio/salao/tables/bulk').send({ count: 4 });
+    const tok = (await owner().get('/cardapio/salao/qr')).body.tables[3].token;
+    for (let i = 0; i < 3; i++) expect((await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: `pix-limite-${1000 + i}` })).status).toBe(201);
+    // O mesmo toque repetido devolve o Pix que já existe, sem contar no limite.
+    expect((await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: 'pix-limite-1000' })).status).toBe(201);
+    const fourth = await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: 'pix-limite-1003' });
+    expect(fourth.status).toBe(409);
+    // Vencido não conta.
+    await prisma.tableQrCharge.updateMany({ where: { requestKey: 'pix-limite-1000' }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    expect((await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: 'pix-limite-1004' })).status).toBe(201);
   });
 });

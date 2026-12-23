@@ -669,6 +669,8 @@ export class CloseTabDto {
   @IsOptional() @IsIn(['FINISH', 'KEEP']) kitchen?: 'FINISH' | 'KEEP';
   /** Recebimento externo (maquininha fora do sistema): registra o que falta como cartão e libera a mesa. */
   @IsOptional() @IsBoolean() external?: boolean;
+  /** Sobrou crédito do Pix do QR (rodada paga e cancelada): libera a mesa e lança a devolução ao cliente. */
+  @IsOptional() @IsBoolean() refundExcess?: boolean;
 }
 
 /** Um pagamento da conta da mesa (um cartão, um Pix, dinheiro). */

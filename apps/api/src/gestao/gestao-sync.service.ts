@@ -31,7 +31,8 @@ const PAYMENT_METHOD_LABELS_SALAO: Partial<Record<PaymentMethod, string>> = Obje
  * - acerto.motoboy → baixa as entregas (6.1) acertadas com o motoboy
  * - pdv.venda_paga   → cada pagamento do balcão: 1.8 Balcão (já recebido) + taxa 2.3; do totem: 1.9 Totem
  * - fiado.pagamento → recebimento do fiado: pedaço pago (competência da venda, caixa no dia) e o aberto diminui
- * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe
+ * - salao.conta_fechada → cada pagamento da mesa: 1.1 Salão + 11.3 taxa de serviço (fora da DRE) + taxa 2.3; a pagar 11.4 à equipe;
+ *   sobra do Pix do QR de rodada cancelada = devolução 2.5 a pagar
  * - gorjeta.recebida  → entrada 11.1 + a pagar 11.2 ao motoboy (fora da DRE)
  * - gorjeta.repassada → baixa do 11.2
  * - estoque.baixa     → perda/uso e consumo: memo que tira o custo de 3.1/3.2/3.3 e põe em 3.4 ou 8.6
@@ -733,6 +734,20 @@ export class GestaoSyncService implements OnModuleInit, OnModuleDestroy {
           if (fee > 0) {
             await this.upsert(tx, t, `tabpay:${pay.id}:fee`, { ...base, type: 'PAYABLE', code: '2.3', description: `Taxa ${PAYMENT_METHOD_LABELS_SALAO[method] ?? method} · ${tab.tableName}`, amountCents: fee });
           }
+        }
+        // Pagaram a mais: sobra do Pix do QR de uma rodada cancelada (crédito na mesa). Fica a devolução ao cliente.
+        const excess = tab.payments.reduce((sum, x) => sum + x.amountCents, 0) - tab.totalCents;
+        if (excess > 0) {
+          await this.upsert(tx, t, `tab:${tab.id}:refund`, {
+            type: 'PAYABLE',
+            code: '2.5',
+            description: `Devolução ao cliente · ${tab.tableName} (Pix do QR de rodada cancelada)`,
+            amountCents: excess,
+            day,
+            status: 'OPEN',
+            source: 'cardapio',
+            channel: 'LOJA',
+          });
         }
         if (tab.serviceFeeCents > 0) {
           await this.upsert(tx, t, `tab:${tab.id}:service-out`, {
