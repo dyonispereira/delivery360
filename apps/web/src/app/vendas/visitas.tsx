@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { VISIT_NEEDS_NOTES, VISIT_RESULTS, visitFormError, visitResultLabel, visitResultTone, type CommercialStatus, type VisitResultCode } from '@delivery360/shared';
 import { CityField } from '@/components/city-field';
-import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { brDateTime, fromLocalInput, ORIGIN_LABEL, PROPOSAL_STATUS, STATUS, toLocalInput, type LeadStatus, type Origin, type ProposalStatus, type Route } from './tipos';
 
@@ -82,8 +82,10 @@ export function VisitasTab({ route, go, isAdmin }: { route: Route; go: (r: Route
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-2">
         <input className="input w-full sm:w-64" placeholder="Buscar estabelecimento, contato ou WhatsApp" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="text-xs text-zinc-500">De<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-xs text-zinc-500">Até<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="text-xs text-zinc-500">De<input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-xs text-zinc-500">Até<input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
         <select className="input w-full sm:w-56" value={result} onChange={(e) => setResult(e.target.value)} aria-label="Resultado">
           <option value="">Todos os resultados</option>
           {VISIT_RESULTS.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
@@ -134,7 +136,7 @@ export function VisitasTab({ route, go, isAdmin }: { route: Route; go: (r: Route
           )}
         </div>
         {selected ? (
-          <VisitPanel key={selected} id={selected} go={go} onEdit={(v) => setEditing(v)} />
+          <Reveal key={selected}><VisitPanel id={selected} go={go} onEdit={(v) => setEditing(v)} /></Reveal>
         ) : (
           <div className="card text-sm text-zinc-500">Escolha uma visita para ver o histórico, editar o resultado e gerar a proposta.</div>
         )}

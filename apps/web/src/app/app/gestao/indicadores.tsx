@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { Entregas } from './indicadores-entregas';
@@ -106,12 +107,16 @@ export function Indicadores() {
             </button>
           ))}
         </nav>
-        <label className="flex items-center gap-1 text-sm text-zinc-600">
-          de
-          <input type="date" className="input w-auto py-1" value={range[0]} max={range[1]} onChange={(e) => custom([e.target.value, range[1]])} />
-          até
-          <input type="date" className="input w-auto py-1" value={range[1]} min={range[0]} onChange={(e) => custom([range[0], e.target.value])} />
-        </label>
+        <div className="dates text-sm text-zinc-600 md:items-center">
+          <label className="items-center gap-1 md:flex">
+            De
+            <input type="date" className="input w-auto py-1" value={range[0]} max={range[1]} onChange={(e) => custom([e.target.value, range[1]])} />
+          </label>
+          <label className="items-center gap-1 md:flex">
+            Até
+            <input type="date" className="input w-auto py-1" value={range[1]} min={range[0]} onChange={(e) => custom([range[0], e.target.value])} />
+          </label>
+        </div>
       </div>
       <ErrorBox message={error} />
       {view === 'entregas' ? <Entregas from={range[0]} to={range[1]} /> : !data ? !error && <Spinner /> : <Body d={data} />}
@@ -124,7 +129,7 @@ function Body({ d }: { d: Indicators }) {
   const vs = `vs. ${br(d.previous.from)} a ${br(d.previous.to)}`;
   return (
     <>
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="kpis sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Faturamento" value={formatBRL(s.revenueCents)} delta={s.delta.revenueCents} hint={vs} />
         <Kpi label="Pedidos" value={s.orders.toLocaleString('pt-BR')} delta={s.delta.orders} hint={`${s.cancelled.orders} cancelado(s) · ${formatBRL(s.cancelled.cents)}`} />
         <Kpi label="Ticket médio" value={formatBRL(s.ticketCents)} delta={s.delta.ticketCents} hint={`Descontos dados: ${formatBRL(s.discountCents)}`} />
@@ -142,7 +147,7 @@ function Body({ d }: { d: Indicators }) {
 
       <section className="card space-y-3">
         <h3 className="font-semibold">Vendas por origem</h3>
-        <table className="w-full text-sm">
+        <CardTable className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500">
             <tr>
               <th className="py-1">Origem</th>
@@ -165,7 +170,7 @@ function Body({ d }: { d: Indicators }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </CardTable>
       </section>
 
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -214,7 +219,7 @@ function PeriodSales({ d }: { d: Indicators }) {
   return (
     <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_18rem]">
       <div className="card space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Vendas por {GRAINS.find((g) => g.key === grain)!.label.toLowerCase()}</h3>
           <Toggle options={GRAINS} value={grain} onChange={setGrain} />
         </div>
@@ -259,7 +264,7 @@ export const WEEKDAY_SHORT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
 export function Toggle<T extends string>({ options, value, onChange, strong }: { options: { key: T; label: string }[]; value: T; onChange: (v: T) => void; strong?: boolean }) {
   return (
-    <nav className={`flex gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-200/55' : 'bg-zinc-100'}`}>
+    <nav className={`flex flex-wrap gap-1 rounded-lg p-1 ${strong ? 'bg-zinc-200/55' : 'bg-zinc-100'}`}>
       {options.map((o) => (
         <button
           key={o.key}
@@ -304,7 +309,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
             ))}
           </div>
           <div className="max-h-[28rem] overflow-auto">
-            <table className="w-full text-sm">
+            <CardTable titleCol={1} leadCol={0} className="w-full text-sm">
               <thead className="sticky top-0 bg-white text-left text-xs text-zinc-500">
                 <tr>
                   <th className="py-1">#</th>
@@ -335,7 +340,7 @@ function Abc({ abc }: { abc: Indicators['abc'] }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
           <p className="text-xs text-zinc-500">A = produtos que somam até 80% do faturamento; B = até 95%; C = o resto. Clique numa classe para filtrar.</p>
         </>
@@ -372,16 +377,25 @@ export function Bar({ value, max, label }: { value: number; max: number; label: 
   );
 }
 
+/** Nome embaixo da coluna do gráfico. Com muitas colunas (ex.: 90 dias) sai só parte deles, e menos ainda no celular, para não embolar. */
+export function ColumnLabel({ i, total, children }: { i: number; total: number; children: string }) {
+  const wide = i % Math.ceil(total / 16) === 0;
+  const narrow = i % Math.ceil(total / 6) === 0;
+  return (
+    <span className="relative h-4 w-full text-xs text-zinc-500">
+      <span className={`absolute left-1/2 top-0 -translate-x-1/2 whitespace-nowrap ${narrow ? '' : 'max-md:hidden'} ${wide ? '' : 'md:hidden'}`}>{children}</span>
+    </span>
+  );
+}
+
 export function Columns({ rows }: { rows: { key: string; label: string; value: number; title: string }[] }) {
   const max = Math.max(...rows.map((r) => r.value), 1);
-  // Muitas colunas (ex.: 90 dias): mostra só parte dos nomes para não embolar.
-  const every = Math.ceil(rows.length / 16);
   return (
     <div className="flex h-36 items-end gap-0.5">
       {rows.map((r, i) => (
         <div key={r.key} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1" title={r.title}>
           <div className="w-full rounded-t bg-orange-500" style={{ height: `${(r.value / max) * 100}%`, minHeight: r.value ? 2 : 0 }} />
-          <span className="truncate text-xs text-zinc-500">{i % every === 0 ? r.label : '\u00a0'}</span>
+          <ColumnLabel i={i} total={rows.length}>{r.label}</ColumnLabel>
         </div>
       ))}
     </div>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, orgTree, sectorSummary, type OrgNode } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from '../tenant-context';
@@ -91,7 +92,7 @@ export function Organograma() {
           <button className="btn-ghost px-3 py-1 text-sm print:hidden" onClick={() => window.print()}>Imprimir</button>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1">Nome</th>
@@ -128,7 +129,7 @@ export function Organograma() {
                 <td className="py-2 text-right">{formatBRL(sum(monthly))}</td>
               </tr>
             </tfoot>
-          </table>
+          </CardTable>
         </div>
         <p className="text-xs text-zinc-500">
           Custo/mês = salário + vale-transporte + vale-alimentação, sem encargos (FGTS, férias e 13º aparecem na folha).

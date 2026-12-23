@@ -29,6 +29,7 @@ import {
   type CostItemKind,
   type FinanceRates,
 } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { api } from '@/lib/api';
 
 export type RatesInfo = FinanceRates & { configured: boolean; channels?: ChannelConfig[] };
@@ -143,7 +144,7 @@ export function CostSheetEditor({
       <div className="space-y-2">
         {rows.map((row, i) =>
           row.stockItemId ? (
-            <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
+            <div key={i} className="item-row grid grid-cols-[1fr_7.5rem_5.5rem_auto] [--item-cols:2] items-center gap-1.5">
               <select
                 className="input px-2 py-1.5 text-sm"
                 aria-label={`Item do estoque ${i + 1}`}
@@ -180,7 +181,7 @@ export function CostSheetEditor({
               </button>
             </div>
           ) : row.prepId ? (
-            <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
+            <div key={i} className="item-row grid grid-cols-[1fr_7.5rem_5.5rem_auto] [--item-cols:2] items-center gap-1.5">
               <select
                 className="input px-2 py-1.5 text-sm"
                 aria-label={`Preparo do item ${i + 1}`}
@@ -210,7 +211,7 @@ export function CostSheetEditor({
               </button>
             </div>
           ) : (
-          <div key={i} className="grid grid-cols-[1fr_7.5rem_5.5rem_auto] items-center gap-1.5">
+          <div key={i} className="item-row grid grid-cols-[1fr_7.5rem_5.5rem_auto] [--item-cols:2] items-center gap-1.5">
             <input
               className="input px-2 py-1.5 text-sm"
               aria-label={`Item ${i + 1}`}
@@ -383,7 +384,7 @@ function ChannelResults({ priceCents, items, rates, extraBps, prices }: { priceC
   return (
     <div className="space-y-1">
       <h4 className="text-sm font-semibold">Resultado por canal</h4>
-      <table className="w-full text-xs">
+      <CardTable className="w-full text-xs">
         <thead className="text-zinc-500">
           <tr>
             <th className="py-1 text-left font-normal">Canal</th>
@@ -404,7 +405,7 @@ function ChannelResults({ priceCents, items, rates, extraBps, prices }: { priceC
             </tr>
           ))}
         </tbody>
-      </table>
+      </CardTable>
       <p className="text-xs text-zinc-500">No app conta a comissão e a taxa de pagamento do app (configure em Loja online, iFood e outros apps).</p>
     </div>
   );

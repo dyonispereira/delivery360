@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, STOCK_UNIT_SHORT, type ProportionRow, type StockUnit } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
@@ -60,8 +61,10 @@ export function ProportionReport({ revision }: { revision: number }) {
         <p className="text-xs text-zinc-500">Compara o blend da receita com o peso que a cozinha usou de verdade. Informe o peso real ao registrar a produção.</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
       </div>
       <ErrorBox message={error} />
       {!rows && !error && <Spinner />}
@@ -78,7 +81,7 @@ export function ProportionReport({ revision }: { revision: number }) {
             <p className="text-sm text-zinc-500">Nenhum lote com peso real no período. Na próxima produção, preencha "Usou de verdade".</p>
           ) : (
             <>
-              <table className="w-full text-sm">
+              <CardTable className="w-full text-sm">
                 <thead className="text-xs text-zinc-500">
                   <tr>
                     <th className="text-left font-normal">Corte</th>
@@ -101,7 +104,7 @@ export function ProportionReport({ revision }: { revision: number }) {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CardTable>
               {r.adherencePct !== null && (
                 <div className="space-y-1 text-xs text-zinc-500">
                   <p>Meta</p>

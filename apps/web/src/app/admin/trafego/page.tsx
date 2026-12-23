@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, whatsappAdLink } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { TrafficReportView } from '@/components/traffic-report';
 import { api } from '@/lib/api';
@@ -161,7 +162,7 @@ function Manage({ tenantId }: { tenantId: string }) {
           {data.campaigns.map((c) => (
             <div key={c.id} className="card space-y-3">
               <div className="flex flex-wrap items-start gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-md:basis-full">
                   <p className="font-semibold">
                     {c.name} {!c.active && <Badge>pausada</Badge>} {c.metaCampaignId && <Badge>números da Meta</Badge>}
                   </p>
@@ -171,7 +172,7 @@ function Manage({ tenantId }: { tenantId: string }) {
                     {c.startsAt || c.endsAt ? ` · ${br(c.startsAt)} a ${br(c.endsAt)}` : ''}
                   </p>
                 </div>
-                <div className="text-right text-sm">
+                <div className="text-sm md:text-right">
                   <p className="font-semibold">{formatBRL(c.totals.spendCents)} investidos</p>
                   <p className="text-xs text-zinc-500">
                     {c.totals.clicks.toLocaleString('pt-BR')} cliques · {c.totals.reach.toLocaleString('pt-BR')} alcance
@@ -492,7 +493,7 @@ function Metrics({ campaign, onChange }: { campaign: AdCampaign; onChange: () =>
       <ErrorBox message={error} />
       {campaign.metrics.length > 0 && (
         <div className="max-h-64 overflow-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1 font-normal">Dia</th>
@@ -517,7 +518,7 @@ function Metrics({ campaign, onChange }: { campaign: AdCampaign; onChange: () =>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </div>

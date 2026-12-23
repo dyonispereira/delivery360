@@ -23,6 +23,8 @@ const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
 export function MenuEditor({ canEdit }: { canEdit: boolean }) {
   const [menu, setMenu] = useState<Category[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Celular: mostra as setas de ordem no lugar do liga e desliga. */
+  const [sorting, setSorting] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [editing, setEditing] = useState<{ product: Partial<Product> & { categoryId: string } } | null>(null);
   const [rates, setRates] = useState<RatesInfo | null>(null);
@@ -90,17 +92,17 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
         <ErrorBox message={error} />
         {canEdit && (
           <form
-            className="flex gap-2"
+            className="flex flex-wrap gap-2 md:flex-nowrap"
             onSubmit={(e) => {
               e.preventDefault();
               void run(() => api('/cardapio/categories', { method: 'POST', body: { name: newCategory }, tenant: true })).then(() => setNewCategory(''));
             }}
           >
             <input className="input" placeholder="Nova categoria (ex.: Pizzas, Bebidas)" required value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
-            <button className="btn-ghost whitespace-nowrap">Criar categoria</button>
+            <button className="btn-ghost flex-1 whitespace-nowrap">Criar categoria</button>
             <button
               type="button"
-              className="btn-primary whitespace-nowrap"
+              className="btn-primary flex-1 whitespace-nowrap"
               onClick={() => {
                 setEditing(null);
                 setCombo({ product: null });
@@ -110,12 +112,18 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
             </button>
           </form>
         )}
+        {canEdit && menu.length > 0 && (
+          <button type="button" className={`${sorting ? 'btn-dark' : 'btn-ghost'} w-full md:hidden`} aria-pressed={sorting} onClick={() => setSorting(!sorting)}>
+            {sorting ? 'Pronto, voltar ao cardápio' : 'Mudar a ordem dos itens'}
+          </button>
+        )}
         {menu.length === 0 && <div className="card text-sm text-zinc-500">Comece criando uma categoria e depois os produtos.</div>}
         {menu.map((c, ci) => (
           <section key={c.id} className="card space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               {canEdit && menu.length > 1 && (
                 <OrderArrows
+                  sorting={sorting}
                   label={`categoria ${c.name}`}
                   disabled={ordering}
                   first={ci === 0}
@@ -142,7 +150,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                 <h2 className="font-semibold">{c.name}</h2>
               )}
               {!c.active && <Badge tone="amber">Oculta</Badge>}
-              <div className="ml-auto flex items-center gap-3 text-xs">
+              <div className="ml-auto flex items-center gap-3 text-xs max-md:ml-0 max-md:w-full max-md:gap-5 max-md:text-sm">
                 {canEdit && (
                   <>
                     <label className="flex items-center gap-2 text-zinc-600">
@@ -166,6 +174,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                 <li key={p.id} className="flex items-center gap-3 py-2">
                   {canEdit && c.products.length > 1 && (
                     <OrderArrows
+                      sorting={sorting}
                       label={p.name}
                       disabled={ordering}
                       first={pi === 0}
@@ -209,7 +218,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                       {canEdit && !p.isCombo && <MarginChip product={p} rates={rates ?? DEFAULT_RATES} />}
                     </div>
                   </button>
-                  <label className="flex items-center gap-2 text-xs text-zinc-600">
+                  <label className={`flex items-center gap-2 text-xs text-zinc-600 max-md:flex-col max-md:gap-1 ${sorting ? 'max-md:hidden' : ''}`}>
                     {p.available ? 'Disponível' : 'Esgotado'}
                     <Toggle checked={p.available} onChange={(v) => run(() => api(`/cardapio/products/${p.id}/available`, { method: 'PATCH', body: { available: v }, tenant: true }))} />
                   </label>
@@ -261,11 +270,11 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-/** Botões ↑ ↓ para mudar a ordem (categoria ou produto). */
-function OrderArrows({ label, first, last, disabled, onMove }: { label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
-  const cls = 'flex h-6 w-6 items-center justify-center rounded text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
+/** Botões ↑ ↓ para mudar a ordem (categoria ou produto). No celular só aparecem, e maiores, com "Mudar a ordem" ligado. */
+function OrderArrows({ sorting, label, first, last, disabled, onMove }: { sorting: boolean; label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
+  const cls = 'flex h-10 w-10 items-center justify-center rounded bg-zinc-100 text-sm md:h-6 md:w-6 md:bg-transparent md:text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
   return (
-    <div className="flex shrink-0 flex-col">
+    <div className={`shrink-0 gap-1 md:flex md:flex-col md:gap-0 ${sorting ? 'flex' : 'hidden'}`}>
       <button type="button" className={cls} aria-label={`Subir ${label}`} title="Subir" disabled={disabled || first} onClick={() => onMove(-1)}>
         ▲
       </button>
@@ -669,7 +678,7 @@ function GroupsEditor({
       )}
       {canEdit && (
         <form
-          className="grid grid-cols-[1fr_64px_64px_auto] items-end gap-2"
+          className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 max-md:[&>:first-child]:col-span-full md:grid-cols-[1fr_64px_64px_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             void run(() =>
@@ -957,7 +966,7 @@ function OptionForm({
           <input className="input" aria-label="Custo (R$)" inputMode="decimal" placeholder="0,00" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} />
         )}
         {f.source === 'STOCK' && (
-          <div className="grid grid-cols-[1fr_4.5rem_4rem] gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 max-md:[&>:first-child]:col-span-full md:grid-cols-[1fr_4.5rem_4rem]">
             <select className="input" aria-label="Item do estoque" value={f.stockItemId} onChange={(e) => setF({ ...f, stockItemId: e.target.value, stockUnit: (stock.find((x) => x.id === e.target.value)?.unit ?? 'UN') as StockUnit })}>
               <option value="">Escolha o item</option>
               {stock.map((x) => (

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { blendProblem, blendTotalPct, blendWeights, formatBRL, isMassUnit, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, stockUnitCost, stockMeasureOptions, unitCostLabel, convertStockQty, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
 import { Combobox } from '@/components/combobox';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
 interface InputRow {
@@ -169,7 +169,7 @@ export function PrepsEditor() {
           ))}
         </div>
       </div>
-      {form && <PrepForm stock={stock} form={form} setForm={setForm} onSubmit={save} onRemove={remove} prep={preps.find((p) => p.id === form.id)} saving={saving} error={error} />}
+      {form && <Reveal key={form.id ?? 'novo'}><PrepForm stock={stock} form={form} setForm={setForm} onSubmit={save} onRemove={remove} prep={preps.find((p) => p.id === form.id)} saving={saving} error={error} /></Reveal>}
       {!form && <ErrorBox message={error} />}
     </div>
   );
@@ -265,7 +265,7 @@ function PrepForm({
         <div>
           <span className="label">{form.blend ? 'Cortes do blend' : 'Matéria-prima de uma receita'}</span>
           <div className="space-y-2">
-            <div className={`grid ${cols} gap-1.5 text-xs text-zinc-500`}>
+            <div className={`item-row grid ${cols} gap-1.5 text-xs text-zinc-500`}>
               <span>{form.blend ? 'Corte' : 'Item'}</span>
               <span>{form.blend ? '%' : 'Quantidade'}</span>
               <span>Medida</span>
@@ -280,7 +280,7 @@ function PrepForm({
               const unitOptions = linked ? stockMeasureOptions(linked.unit) : (Object.keys(PREP_UNIT_LABELS) as PrepUnit[]).filter((u) => !form.blend || isMassUnit(u));
               return (
                 <div key={i}>
-                  <div className={`grid ${cols} items-center gap-1.5`}>
+                  <div className={`item-row grid ${cols} items-center gap-1.5`}>
                     {stock.size > 0 ? (
                       <Combobox id={`prep-input-${i}`} placeholder={form.blend ? 'Ex.: Patinho' : 'Ex.: Coxão duro'} value={r.name} onChange={(v) => setRow(i, { name: v, stockUnit: undefined })} options={[...stock.values()].map((x) => x.name)} />
                     ) : (

@@ -123,7 +123,7 @@ export function OwnerDay({ store, stores, userName, onStore, onLeave }: {
             )}
           </div>
           <button className="rounded-xl bg-white/10 px-3 py-2.5 text-xs font-semibold" onClick={toggleHidden} aria-pressed={hidden}>
-            {hidden ? 'Mostrar valores' : 'Esconder valores'}
+            {hidden ? 'Mostrar' : 'Esconder'}<span className="max-[430px]:sr-only"> valores</span>
           </button>
           <ThemeButton className="bg-white/10" />
         </div>
@@ -151,7 +151,7 @@ export function OwnerDay({ store, stores, userName, onStore, onLeave }: {
               >
                 <Icon name="bell" className="h-5 w-5 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <b className="block truncate text-sm">{data.alerts[0].title}</b>
+                  <b className="line-clamp-2 text-sm">{data.alerts[0].title}</b>
                   <span className="text-xs">{data.alerts.length > 1 ? `e mais ${plural(data.alerts.length - 1, 'alerta', 'alertas')}` : 'Toque para ver'}</span>
                 </span>
                 <Icon name="chevronRight" className="h-4 w-4 shrink-0" />

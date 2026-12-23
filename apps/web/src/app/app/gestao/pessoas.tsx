@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL } from '@delivery360/shared';
-import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { CardTable } from '@/components/card-table';
+import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { api, apiBlobUrl } from '@/lib/api';
 import { br, monthLabel, shiftMonth, todayStr } from './shared';
 import { ROLES, SECTORS, mergeOptions } from '@delivery360/shared';
@@ -83,7 +84,7 @@ export function Pessoas() {
   const [view, setView] = useState<'equipe' | 'organograma' | 'escala' | 'folha'>('equipe');
   return (
     <div className="space-y-4">
-      <div className="flex gap-1">
+      <div className="grid grid-cols-2 gap-1.5 sm:flex sm:gap-1">
         {(
           [
             ['equipe', 'Funcionários'],
@@ -92,7 +93,7 @@ export function Pessoas() {
             ['folha', 'Folha do mês'],
           ] as const
         ).map(([k, label]) => (
-          <button key={k} onClick={() => setView(k)} className={`rounded-full px-3 py-1 text-sm ${view === k ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-700'}`}>
+          <button key={k} onClick={() => setView(k)} className={`rounded-full px-3 py-1 text-sm max-md:min-h-10 ${view === k ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-700'}`}>
             {label}
           </button>
         ))}
@@ -151,8 +152,8 @@ function Team() {
         ) : (
           <ul className="divide-y divide-zinc-100">
             {list.map((e) => (
-              <li key={e.id} className={`flex flex-wrap items-center gap-3 px-4 py-2.5 ${editing?.id === e.id ? 'bg-amber-50' : ''}`}>
-                  <div className="min-w-0 flex-1">
+              <li key={e.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 ${editing?.id === e.id ? 'bg-amber-50' : ''}`}>
+                  <div className="min-w-0 flex-1 max-md:basis-[60%]">
                     <div className={`font-medium ${e.active ? '' : 'text-zinc-400 line-through'}`}>{e.name}</div>
                     <div className="text-xs text-zinc-500">
                       {e.role}{e.sector && ` · ${e.sector}`} · {TYPE_LABEL[e.type]}
@@ -170,7 +171,7 @@ function Team() {
                   <div className="text-right text-sm">
                     {e.type === 'DIARISTA' ? `${formatBRL(e.dailyRateCents)}/dia` : formatBRL(e.salaryCents)}
                   </div>
-                  <div className="flex gap-1">
+                  <div className="flex gap-2 max-md:basis-full">
                     <button className="btn-ghost px-3 py-1 text-sm" onClick={() => setEditing(e)} aria-label={`Editar ${e.name}`}>Editar</button>
                     <button className="btn-ghost px-3 py-1 text-sm text-red-600" onClick={() => remove(e)} aria-label={`Excluir ${e.name}`}>Excluir</button>
                   </div>
@@ -180,8 +181,7 @@ function Team() {
         )}
       </div>
       {editing && (
-        <EmployeeForm
-          key={editing.id ?? 'new'}
+        <Reveal key={editing.id ?? 'new'}><EmployeeForm
           employee={editing}
           people={list}
           onClose={() => setEditing(null)}
@@ -189,7 +189,7 @@ function Team() {
             setEditing(null);
             await load();
           }}
-        />
+        /></Reveal>
       )}
     </div>
   );
@@ -817,7 +817,7 @@ function PayrollView() {
         <div className="card py-10 text-center text-sm text-zinc-500">Nenhum funcionário neste mês. Cadastre em Funcionários.</div>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="kpis sm:grid-cols-4">
             <Stat label="A pagar aos funcionários" value={p.totals.netCents} hint={p.totals.advanceCents ? `já adiantado ${formatBRL(p.totals.advanceCents)}` : undefined} />
             <Stat label="Encargos (FGTS/INSS)" value={p.totals.chargesCents} />
             <Stat label="Benefícios e reserva férias/13º" value={p.totals.benefitsCents + p.totals.provisionCents} />
@@ -851,7 +851,7 @@ function PayrollView() {
             </div>
           </div>
           <div className="card overflow-x-auto p-0">
-            <table className="w-full min-w-[1000px] text-sm">
+            <CardTable className="w-full min-w-[1000px] text-sm">
               <thead className="bg-zinc-50 text-xs text-zinc-500">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Funcionário</th>
@@ -910,7 +910,7 @@ function PayrollView() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
           <p className="text-xs text-zinc-500">
             Folha gerencial: mostra quanto a equipe custa no mês. Falta desconta 1/30 do salário. Reserva = férias + 1/3 e 13º guardados todo mês. Os descontos de

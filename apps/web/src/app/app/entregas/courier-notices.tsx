@@ -140,7 +140,7 @@ export function CourierNotices({ couriers, canManage }: { couriers: { id: string
                   <p className="font-semibold">
                     {COURIER_NOTICE_ICONS[n.kind]} {n.title}
                   </p>
-                  {n.active ? <Badge tone={n.readCount >= n.targetCount ? 'green' : 'amber'}>{n.readCount}/{n.targetCount} leram</Badge> : <Badge>Fora do app</Badge>}
+                  <span className="shrink-0">{n.active ? <Badge tone={n.readCount >= n.targetCount ? 'green' : 'amber'}>{n.readCount}/{n.targetCount} leram</Badge> : <Badge>Fora do app</Badge>}</span>
                 </div>
                 <p className="whitespace-pre-line text-zinc-700">{n.body}</p>
                 <p className="mt-1 text-xs text-zinc-500">

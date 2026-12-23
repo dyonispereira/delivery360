@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
-import { Kpi } from '@/app/app/gestao/indicadores';
+import { ColumnLabel, Kpi } from '@/app/app/gestao/indicadores';
 import { api } from '@/lib/api';
 
 interface Invoices {
@@ -76,7 +77,6 @@ const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).
 /** Colunas empilhadas: comissão do split (verde) + da fatura (laranja). */
 function CommissionColumns({ data }: { data: FinanceReport }) {
   const max = Math.max(...data.series.map((s) => s.commissionCents), 1);
-  const every = Math.ceil(data.series.length / 16);
   return (
     <div>
       <div className="flex h-44 items-end gap-0.5">
@@ -90,7 +90,7 @@ function CommissionColumns({ data }: { data: FinanceReport }) {
               <div style={{ background: COLORS.invoice, flexGrow: s.invoiceCents }} />
               <div style={{ background: COLORS.split, flexGrow: s.splitCents }} />
             </div>
-            <span className="truncate text-xs text-zinc-500">{i % every === 0 ? bucketLabel(s.key, data.by) : ' '}</span>
+            <ColumnLabel i={i} total={data.series.length}>{bucketLabel(s.key, data.by)}</ColumnLabel>
           </div>
         ))}
       </div>
@@ -191,26 +191,28 @@ export default function PlatformFinancePage() {
             {p.label}
           </button>
         ))}
-        <label className="label ml-auto">
-          De
-          <input type="date" className="input" value={from} onChange={(e) => { setPreset(''); setFrom(e.target.value); }} />
-        </label>
-        <label className="label">
-          Até
-          <input type="date" className="input" value={to} onChange={(e) => { setPreset(''); setTo(e.target.value); }} />
-        </label>
+        <div className="dates md:ml-auto">
+          <label className="label">
+            De
+            <input type="date" className="input" value={from} onChange={(e) => { setPreset(''); setFrom(e.target.value); }} />
+          </label>
+          <label className="label">
+            Até
+            <input type="date" className="input" value={to} onChange={(e) => { setPreset(''); setTo(e.target.value); }} />
+          </label>
+        </div>
       </div>
 
       <ErrorBox message={error} />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="kpis sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Faturamento dos restaurantes" value={formatBRL(t.revenueCents)} hint={`${t.orders.toLocaleString('pt-BR')} pedidos · ${formatBRL(t.appsCents)} de apps`} />
         <Kpi label="Comissão da Restora360" value={formatBRL(t.commissionCents)} hint={`${pct(t.commissionCents, base)} sobre ${formatBRL(base)} (sem apps)`} tone="text-emerald-700" />
         <Kpi label="Já recebido no split" value={formatBRL(t.splitCents)} hint={`${t.onlineCount.toLocaleString('pt-BR')} vendas pagas no site`} />
         <Kpi label="Fatura mensal" value={formatBRL(t.invoicedCents + t.toInvoiceCents)} hint={`${formatBRL(t.invoicedCents)} faturado · ${formatBRL(t.toInvoiceCents)} a faturar`} />
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="kpis sm:grid-cols-3">
         <Kpi label="Faturas pagas" value={formatBRL(t.invoices.paidCents)} hint={`${t.invoices.count} fatura(s) dos meses do período`} />
         <Kpi label="Faturas em aberto" value={formatBRL(t.invoices.openCents)} />
         <Kpi label="Faturas atrasadas" value={formatBRL(t.invoices.overdueCents)} tone={t.invoices.overdueCents ? 'text-red-600' : ''} />
@@ -229,7 +231,7 @@ export default function PlatformFinancePage() {
       <section className="card space-y-3 p-0">
         <h2 className="px-4 pt-4 font-semibold">Detalhe por restaurante</h2>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="px-4 py-2">Restaurante</th>
@@ -290,7 +292,7 @@ export default function PlatformFinancePage() {
                 <td className="px-4 py-3 text-right tabular-nums">{formatBRL(t.invoices.amountCents)}</td>
               </tr>
             </tfoot>
-          </table>
+          </CardTable>
         </div>
         <p className="px-4 pb-4 text-xs text-zinc-500">
           Split = comissão que o Asaas separou na hora da venda no site. Fatura = comissão das vendas pagas no site em que o split não saiu, cobrada no fechamento do mês em Comissão. Balcão, salão, totem, dinheiro e maquininha não pagam comissão. &quot;A faturar&quot; usa a taxa de hoje até o mês ser fechado.

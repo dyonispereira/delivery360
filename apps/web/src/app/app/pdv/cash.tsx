@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, type CashSessionView } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
@@ -42,7 +43,7 @@ export function CashPanel({ session, onChange }: { session: CashSessionView | nu
         <section className="card">
           <h2 className="mb-2 font-semibold">Caixas fechados</h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <CardTable className="w-full text-sm">
               <thead className="text-left text-xs text-zinc-500">
                 <tr>
                   <th className="py-1 pr-3 font-medium">Período</th>
@@ -69,7 +70,7 @@ export function CashPanel({ session, onChange }: { session: CashSessionView | nu
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
         </section>
       )}
@@ -92,7 +93,7 @@ function Summary({ s }: { s: CashSessionView }) {
           Aberto às {time(s.openedAt)} por {s.openedByName ?? 'alguém da equipe'}
         </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="kpis sm:grid-cols-3">
         <Stat label="Vendas no balcão" value={formatBRL(m.salesCents)} hint={`${m.salesCount} vendas${m.cancelledCount ? ` · ${m.cancelledCount} cancelada${m.cancelledCount > 1 ? 's' : ''}` : ''}`} />
         <Stat label="Troco dado" value={formatBRL(m.changeCents)} hint="Já descontado do dinheiro" />
         <Stat label="Dinheiro na gaveta (esperado)" value={formatBRL(m.expectedCashCents)} hint="Fundo + dinheiro + suprimentos − sangrias" strong />
@@ -102,7 +103,7 @@ function Summary({ s }: { s: CashSessionView }) {
         {m.byMethod.length === 0 ? (
           <p className="text-sm text-zinc-500">Nenhuma venda ainda.</p>
         ) : (
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1 font-medium">Forma</th>
@@ -121,7 +122,7 @@ function Summary({ s }: { s: CashSessionView }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         )}
       </div>
       <div className="rounded-xl bg-zinc-50 p-3 text-sm">

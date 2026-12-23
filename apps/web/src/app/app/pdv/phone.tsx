@@ -660,7 +660,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
       <ul className="divide-y divide-zinc-100">
         {rows.map((o) => (
           <li key={o.id} className="space-y-2 py-3">
-            <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="font-medium">
                   #{o.number} {o.customerName}{' '}
@@ -676,7 +676,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
                   <p className="text-sm text-zinc-600">🔑 Código de entrega do cliente: <b>{o.deliveryCode}</b></p>
                 )}
               </div>
-              <div className="text-right">
+              <div className="shrink-0 text-right max-md:max-w-[40%]">
                 <p className="font-semibold">{formatBRL(o.totalCents)}</p>
                 <p className={`text-xs font-semibold ${o.payment.paid && !(o.paymentMethod === 'FIADO' && o.canReceive) ? 'text-emerald-700' : 'text-amber-700'}`}>
                   {o.paymentMethod === 'FIADO' && o.payment.paid ? (o.canReceive ? 'Fiado · falta lançar na conta do cliente' : 'Fiado · na conta do cliente') : o.payment.paid ? `Pago${o.received ? `: ${o.received}` : ''}` : `${o.payment.methodLabel} · pendente`}
@@ -687,7 +687,7 @@ export function PhoneOrders({ nfceAvailable, onChange }: { nfceAvailable: boolea
               {/* O cliente que ligou acompanha pelo mesmo link de rastreio do cardápio. */}
               <CopyTrackingLink code={o.trackingCode} />
               {o.canReceive && (
-                <button className="btn-primary" onClick={() => setOpen(open === o.id ? null : o.id)}>
+                <button className="btn-primary max-md:flex-auto" onClick={() => setOpen(open === o.id ? null : o.id)}>
                   {o.paymentMethod === 'FIADO' ? 'Lançar no fiado ou receber' : `Receber ${formatBRL(o.totalCents)}`}
                 </button>
               )}
@@ -825,7 +825,7 @@ function CopyTrackingLink({ code }: { code: string }) {
   return (
     <button
       type="button"
-      className="btn-ghost py-1.5 text-sm"
+      className="btn-ghost py-1.5 text-sm max-md:flex-auto"
       onClick={() =>
         void navigator.clipboard.writeText(link).then(
           () => {
@@ -836,7 +836,7 @@ function CopyTrackingLink({ code }: { code: string }) {
         )
       }
     >
-      {copied ? 'Link copiado!' : 'Copiar link de rastreio'}
+      {copied ? 'Link copiado!' : 'Copiar rastreio'}
     </button>
   );
 }

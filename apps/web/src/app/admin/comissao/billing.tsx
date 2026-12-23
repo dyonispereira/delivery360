@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dayLabel, INVOICE_STATUS, InvoiceOrders, invoiceTitle, monthLabel, type Invoice, type InvoiceDetail } from '@/app/app/faturas/invoice-parts';
@@ -152,7 +153,7 @@ export function MonthlyBilling() {
       {pending.length > 0 && (
         <div>
           <h3 className="mb-2 text-sm font-semibold">Prévia (ainda sem fatura)</h3>
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <tbody className="divide-y divide-zinc-100">
               {pending.map((r) => (
                 <tr key={r.tenantId}>
@@ -172,7 +173,7 @@ export function MonthlyBilling() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
 

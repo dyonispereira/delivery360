@@ -69,7 +69,7 @@ export function PaymentAccount({ canConnect, tenantId, team = false }: { canConn
   return (
     <div className="card max-w-5xl space-y-3">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="flex-1">
+        <div className="flex-1 max-md:basis-full">
           <h2 className="font-semibold">Pagamento online (Pix e cartão)</h2>
           <p className="text-sm text-zinc-500">
             O cliente paga o Pix pelo QR Code ou copia e cola, ou digita o cartão de crédito na própria loja (checkout transparente, sem sair do site). O pedido entra sozinho quando o pagamento

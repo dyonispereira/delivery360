@@ -111,7 +111,7 @@ function Resumo({ go }: { go: (t: Tab) => void }) {
           <span className="ml-auto text-sm underline">Ver o que vendeu com prejuízo</span>
         </button>
       )}
-      <section className="grid gap-px overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-200 sm:grid-cols-2 2xl:grid-cols-4">
+      <section className="grid gap-px overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-200 max-md:[&_.figure]:text-xl sm:grid-cols-2 2xl:grid-cols-4">
         <Kpi
           label={`Receita bruta em ${monthLabel(m.from).toLowerCase()}`}
           value={formatBRL(m.grossCents)}

@@ -91,7 +91,7 @@ export function SidePanel({
         {children}
       </div>
       {footer && (
-        <footer className="shrink-0 border-t border-zinc-100 bg-white lg:rounded-b-2xl px-5 py-3">
+        <footer className="shrink-0 border-t border-zinc-100 bg-white px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 lg:rounded-b-2xl lg:pb-3">
           {footer}
         </footer>
       )}

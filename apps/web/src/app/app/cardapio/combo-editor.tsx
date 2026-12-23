@@ -181,7 +181,7 @@ export function ComboEditor({
           <label className="label" htmlFor="combo-desc">Descrição (opcional)</label>
           <textarea id="combo-desc" className="input" rows={2} placeholder="Pizza grande + refri 2L + sobremesa" value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="combo-cat">Categoria</label>
             <select id="combo-cat" className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>

@@ -108,15 +108,15 @@ export default function PropostaPage() {
   return (
     <div className="min-h-screen">
       <header className="bg-[var(--noite)] px-4 py-4 text-white">
-        <div className="mx-auto flex max-w-2xl items-center justify-between">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-4">
           <Wordmark dark />
-          <span className="text-sm text-[var(--noite-text)]">Vendedor: {view.seller}</span>
+          <span className="text-right text-sm text-[var(--noite-text)]">Vendedor: {view.seller}</span>
         </div>
       </header>
       <main className="mx-auto max-w-2xl space-y-4 p-4">
-        <ol className="flex gap-2 text-xs">
+        <ol className="flex gap-1.5 text-xs">
           {steps.map((s, i) => (
-            <li key={s} className={`flex-1 truncate rounded px-1 py-1.5 text-center ${i <= step ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-500'}`}>{i + 1}. {s}</li>
+            <li key={s} className={`flex-auto whitespace-nowrap rounded px-1 py-1.5 text-center max-[380px]:text-[0.6875rem] ${i <= step ? 'bg-zinc-900 text-white' : 'bg-zinc-200 text-zinc-500'}`}>{i + 1}. {s}</li>
           ))}
         </ol>
 

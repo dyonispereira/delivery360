@@ -20,7 +20,9 @@ import {
   type CustomerWalletRow,
   type ScoreBand,
 } from '@delivery360/shared';
-import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { CardTable } from '@/components/card-table';
+import { ColumnLabel } from '../gestao/indicadores';
+import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
 import { useCurrentTenant } from '../tenant-context';
@@ -126,8 +128,8 @@ export default function ClientesPage() {
       )}
 
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <div className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 text-sm" role="radiogroup" aria-label="Faixa do score">
+        <input className="input md:max-w-xs" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 text-sm max-md:w-full" role="radiogroup" aria-label="Faixa do score">
           {(['', 'OTIMO', 'BOM', 'ATENCAO', 'RISCO'] as const).map((b) => (
             <button
               key={b || 'todos'}
@@ -135,7 +137,7 @@ export default function ClientesPage() {
               role="radio"
               aria-checked={band === b}
               onClick={() => setBand(b)}
-              className={`rounded-lg px-3 py-1 font-medium ${band === b ? 'bg-white shadow-sm' : 'text-zinc-600'}`}
+              className={`min-h-9 rounded-lg px-3 py-1 font-medium ${band === b ? 'bg-white shadow-sm' : 'text-zinc-600'}`}
             >
               {b ? `${SCORE_BAND_LABELS[b]}${!band ? ` (${counts[b]})` : ''}` : 'Todos'}
             </button>
@@ -152,7 +154,7 @@ export default function ClientesPage() {
             {rows.length === 0 ? (
               <p className="p-6 text-center text-sm text-zinc-500">Nenhum cliente encontrado.</p>
             ) : (
-              <table className="w-full text-sm">
+              <CardTable cols={2} className="w-full text-sm">
                 <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                   <tr>
                     <th className="px-3 py-2">Cliente</th>
@@ -191,7 +193,7 @@ export default function ClientesPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CardTable>
             )}
             {rows.length > shown && (
               <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
@@ -199,7 +201,7 @@ export default function ClientesPage() {
               </button>
             )}
           </div>
-          {selected ? <CustomerDetail key={selected} id={selected} /> : <div className="card self-start py-10 text-center text-sm text-zinc-600">Toque num cliente para ver o score e o histórico.</div>}
+          {selected ? <Reveal key={selected}><CustomerDetail id={selected} /></Reveal> : <div className="card self-start py-10 text-center text-sm text-zinc-600">Toque num cliente para ver o score e o histórico.</div>}
         </div>
       )}
     </div>
@@ -465,11 +467,11 @@ function Summary({ days, setDays, onLapsed, onProduct }: { days: number; setDays
             <p className="text-sm text-zinc-500">Sem pedidos concluídos no período.</p>
           ) : (
             <div className="flex h-32 items-end gap-0.5" role="img" aria-label="Pedidos por hora">
-              {shown.map((h) => (
-                <div key={h} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
-                  <span className="text-xs text-zinc-500">{s.hours[h] || ''}</span>
+              {shown.map((h, i) => (
+                <div key={h} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
+                  <span className="text-[0.625rem] text-zinc-500 sm:text-xs">{s.hours[h] || ''}</span>
                   <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-orange-500' : 'bg-orange-200'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
-                  <span className="text-xs text-zinc-500">{h}h</span>
+                  <ColumnLabel i={i} total={shown.length}>{`${h}h`}</ColumnLabel>
                 </div>
               ))}
             </div>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, type SalesChannel } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { br, monthEnd, monthLabel, monthStart, shiftMonth, todayStr } from './shared';
@@ -108,7 +109,7 @@ export function Channels() {
           </div>
 
           <div className="card overflow-x-auto p-0">
-            <table className="w-full min-w-[720px] text-sm">
+            <CardTable className="w-full min-w-[720px] text-sm">
               <thead className="bg-zinc-50 text-xs text-zinc-500">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium">Canal</th>
@@ -141,7 +142,7 @@ export function Channels() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
           <p className="text-xs text-zinc-500">
             Sobra = vendas − comissão do app − taxas − impostos − CMV (pela ficha técnica). É a margem de cada canal antes das despesas fixas (aluguel, folha); o

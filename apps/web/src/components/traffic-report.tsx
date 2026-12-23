@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api, apiBlobUrl } from '@/lib/api';
-import { Kpi, Toggle } from '@/app/app/gestao/indicadores';
+import { ColumnLabel, Kpi, Toggle } from '@/app/app/gestao/indicadores';
 import { br, monthEnd, monthLabel, monthStart, shiftMonth, todayStr } from '@/app/app/gestao/shared';
 
 interface Kpis {
@@ -134,13 +135,17 @@ export function TrafficReportView({ path, tenant }: { path: string; tenant?: boo
             </button>
           ))}
         </nav>
-        <label className="flex items-center gap-1 text-sm text-zinc-600">
-          de
-          <input type="date" className="input w-auto py-1" value={range[0]} max={range[1]} onChange={(e) => custom([e.target.value, range[1]])} />
-          até
-          <input type="date" className="input w-auto py-1" value={range[1]} min={range[0]} onChange={(e) => custom([range[0], e.target.value])} />
-        </label>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="dates text-sm text-zinc-600 md:items-center">
+          <label className="items-center gap-1 md:flex">
+            De
+            <input type="date" className="input w-auto py-1" value={range[0]} max={range[1]} onChange={(e) => custom([e.target.value, range[1]])} />
+          </label>
+          <label className="items-center gap-1 md:flex">
+            Até
+            <input type="date" className="input w-auto py-1" value={range[1]} min={range[0]} onChange={(e) => custom([range[0], e.target.value])} />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 md:ml-auto">
           <select className="input w-auto py-1 text-sm" value={pdfMonth} onChange={(e) => setPdfMonth(e.target.value)} aria-label="Mês do relatório">
             {months.map((m) => (
               <option key={m} value={m}>
@@ -170,7 +175,7 @@ function Body({ d }: { d: TrafficReport }) {
     );
   return (
     <>
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="kpis sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Investimento nos anúncios" value={formatBRL(t.spendCents)} hint={d.lastMetricDay ? `Números até ${br(d.lastMetricDay)}` : 'Sem números lançados no período'} />
         <Kpi label="Pedidos das campanhas" value={n(t.orders)} hint={`${n(t.newCustomers)} cliente(s) novo(s)`} />
         <Kpi label="Faturamento das campanhas" value={formatBRL(t.revenueCents)} hint={t.ticketCents ? `Ticket médio ${formatBRL(t.ticketCents)}` : undefined} tone="text-emerald-700" />
@@ -197,7 +202,6 @@ function Chart({ d }: { d: TrafficReport }) {
   const [grain, setGrain] = useState<Grain>(d.byDay.length > 45 ? 'week' : 'day');
   const rows = grain === 'day' ? d.byDay : grain === 'week' ? d.byWeek : d.byMonth;
   const max = Math.max(1, ...rows.flatMap((r) => [r.spendCents, r.revenueCents]));
-  const every = Math.ceil(rows.length / 16);
   return (
     <section className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -215,7 +219,7 @@ function Chart({ d }: { d: TrafficReport }) {
               <div className="w-1/2 max-w-6 rounded-t bg-amber-400" style={{ height: `${(r.spendCents / max) * 100}%`, minHeight: r.spendCents ? 2 : 0 }} />
               <div className="w-1/2 max-w-6 rounded-t bg-orange-500" style={{ height: `${(r.revenueCents / max) * 100}%`, minHeight: r.revenueCents ? 2 : 0 }} />
             </div>
-            <span className="w-full truncate text-center text-xs text-zinc-500">{i % every === 0 ? r.label : ' '}</span>
+            <ColumnLabel i={i} total={rows.length}>{r.label}</ColumnLabel>
           </div>
         ))}
       </div>
@@ -225,7 +229,7 @@ function Chart({ d }: { d: TrafficReport }) {
       </div>
       {grain !== 'day' && (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1 font-normal">Período</th>
@@ -246,7 +250,7 @@ function Chart({ d }: { d: TrafficReport }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </section>
@@ -285,7 +289,7 @@ function Campaigns({ d }: { d: TrafficReport }) {
         <p className="text-sm text-zinc-500">Nenhuma campanha com investimento, respostas do bot ou pedidos no período.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[40rem] text-sm">
+          <CardTable className="w-full min-w-[40rem] text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1 font-normal">Campanha</th>
@@ -318,7 +322,7 @@ function Campaigns({ d }: { d: TrafficReport }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </section>

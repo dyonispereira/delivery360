@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, parseBRL, simulatePromo, type PromoDiscountType, type SalesChannel } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { monthEnd, monthLabel, monthStart, shiftMonth } from './shared';
@@ -113,7 +114,7 @@ function PrejuizoDoMes() {
             ))}
           </div>
           <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
-            <table className="w-full min-w-[760px] text-sm">
+            <CardTable className="w-full min-w-[760px] text-sm">
               <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                 <tr>
                   <th className="px-3 py-2">Produto</th>
@@ -145,7 +146,7 @@ function PrejuizoDoMes() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
         </>
       )}

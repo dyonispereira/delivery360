@@ -112,11 +112,11 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
           </select>
         </label>
         <div className="space-y-1.5">
-          <div className="grid grid-cols-[1fr_5rem_5rem_auto] gap-1.5 text-xs text-zinc-500">
+          <div className="item-row grid grid-cols-[1fr_5rem_5rem_auto] [--item-cols:2] gap-1.5 text-xs text-zinc-500">
             <span>Item do estoque</span><span>Qtd.</span><span className="text-right">Custo</span><span className="w-4" />
           </div>
           {rows.map((r, n) => (
-            <div key={n} className="grid grid-cols-[1fr_5rem_5rem_auto] items-center gap-1.5">
+            <div key={n} className="item-row grid grid-cols-[1fr_5rem_5rem_auto] [--item-cols:2] items-center gap-1.5">
               <Combobox id={`wo-item-${n}`} placeholder="Ex.: Pão brioche" value={r.name} options={items.map((i) => i.name)}
                 onChange={(v) => { edit(); setLines(lines.map((l, i) => (i === n ? { ...l, name: v } : l))); }} />
               <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" disabled={saving}
@@ -184,8 +184,10 @@ export function WriteOffReport({ revision }: { revision: number }) {
     <section className="card space-y-3">
       <h3 className="font-semibold">Perdas e uso e consumo</h3>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
       </div>
       <ErrorBox message={error} />
       {!data && !error && <Spinner />}

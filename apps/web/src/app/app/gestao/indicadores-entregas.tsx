@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { Columns, GRAINS, Kpi, Toggle, WEEKDAY_SHORT, type Grain } from './indicadores';
@@ -50,7 +51,7 @@ export function Entregas({ from, to }: { from: string; to: string }) {
   const last = couriers.length - 1;
   return (
     <div className="space-y-5">
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="kpis sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Entregas feitas" value={t.deliveries.toLocaleString('pt-BR')} hint={`${t.issues} ocorrência(s) (não conseguiu entregar)`} />
         <Kpi label="Tempo médio" value={mins(t.avgMinutes)} hint="Do pedido feito até a entrega" />
         <Kpi label="Taxa de entrega cobrada" value={formatBRL(t.feeCents)} hint={`Custo dos motoboys: ${formatBRL(couriers.reduce((s, c) => s + c.costCents, 0))}`} />
@@ -103,7 +104,7 @@ export function Entregas({ from, to }: { from: string; to: string }) {
           <p className="text-sm text-zinc-500">Nenhum motoboy cadastrado.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <CardTable titleCol={1} leadCol={0} className="w-full text-sm">
               <thead className="text-left text-xs text-zinc-500">
                 <tr>
                   <th className="py-1">#</th>
@@ -132,14 +133,14 @@ export function Entregas({ from, to }: { from: string; to: string }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
         )}
       </section>
 
       <section className="card space-y-2">
         <h3 className="font-semibold">Entregas por bairro</h3>
-        <table className="w-full text-sm">
+        <CardTable className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500">
             <tr>
               <th className="py-1">Bairro</th>
@@ -158,7 +159,7 @@ export function Entregas({ from, to }: { from: string; to: string }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </CardTable>
       </section>
       <p className="text-xs text-zinc-500">
         Conta as entregas concluídas pela hora da entrega (horário de Brasília). O custo usa o valor por entrega cadastrado em cada motoboy hoje.

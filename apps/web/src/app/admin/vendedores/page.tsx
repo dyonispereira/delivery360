@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { BR_TIMEZONES, formatBRL, monthOf, parsePercentBps, rateLabel } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { MonthPicker, dateBR } from '@/components/seller-performance';
 import { api } from '@/lib/api';
@@ -89,7 +90,7 @@ export default function VendedoresPage() {
         <div className="card text-sm text-zinc-500">Nenhum vendedor cadastrado.</div>
       ) : (
         <div className="card overflow-x-auto p-0">
-          <table className="w-full min-w-[760px] text-sm">
+          <CardTable className="w-full min-w-[760px] text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr><th className="px-4 py-2">Vendedor</th><th>Meta de contratos</th><th>Contratos no mês</th><th className="text-right">Contratado</th><th className="text-right">A liberar</th><th className="text-right">Disponível</th><th /></tr>
             </thead>
@@ -109,7 +110,7 @@ export default function VendedoresPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
 
@@ -190,7 +191,7 @@ function CommercialDefault() {
       </div>
       {cfg.defaultBps === null && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sem taxa geral: contrato de plano sem taxa própria fica em revisão antes de liberar.</div>}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <CardTable className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500"><tr><th className="py-2">Plano</th><th>Situação</th><th>Taxa do plano (%)</th><th>Efetiva</th></tr></thead>
           <tbody className="divide-y divide-zinc-100">
             {cfg.plans.map((p) => {
@@ -201,13 +202,13 @@ function CommercialDefault() {
                 <tr key={p.id}>
                   <td className="py-2 font-medium">{p.name}</td>
                   <td>{p.active ? <Badge tone="green">Ativo</Badge> : <Badge>Inativo</Badge>}</td>
-                  <td><input className="input max-w-32" inputMode="decimal" placeholder="Herda o geral" value={plans[p.id] ?? ''} onChange={(e) => setPlans({ ...plans, [p.id]: e.target.value })} /></td>
+                  <td className="max-md:order-last max-md:basis-full!"><input className="input md:max-w-32" inputMode="decimal" placeholder="Herda o geral" value={plans[p.id] ?? ''} onChange={(e) => setPlans({ ...plans, [p.id]: e.target.value })} /></td>
                   <td>{eff === null ? <Badge tone="red">Sem regra</Badge> : rateLabel(eff)}</td>
                 </tr>
               );
             })}
           </tbody>
-        </table>
+        </CardTable>
       </div>
       <ErrorBox message={error} />
       {msg && <div className="text-sm text-emerald-700">{msg}</div>}
@@ -253,8 +254,10 @@ function Retroactive() {
         <p className="text-xs text-zinc-500">Contratos assinados antes da ativação não entram sozinhos. Veja a prévia e inclua só os aprovados.</p>
       </div>
       <div className="flex flex-wrap items-end gap-2">
-        <label className="label">De<input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="label">Até<input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="label">De<input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="label">Até<input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
         <button className="btn-ghost" onClick={() => run(false)} disabled={busy}>Ver prévia</button>
       </div>
       {rows && (rows.length === 0 ? (

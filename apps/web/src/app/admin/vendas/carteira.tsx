@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { bpsLabel, CONVERSION_DAYS } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 
@@ -115,7 +116,7 @@ export function LeadRulesCard() {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="overflow-x-auto">
           <h3 className="mb-1 text-sm font-semibold">Quem recebe primeiro</h3>
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr><th className="py-1">Vendedor</th><th className="text-right">Conversão</th><th className="text-right">Ganhos</th><th className="text-right">Perdidos</th><th className="text-right">Vencidos</th><th className="text-right">Em contato</th></tr>
             </thead>
@@ -129,7 +130,7 @@ export function LeadRulesCard() {
               ))}
               {data.ranking.length === 0 && <tr><td colSpan={6} className="py-2 text-zinc-500">Nenhum vendedor ativo.</td></tr>}
             </tbody>
-          </table>
+          </CardTable>
           <p className="mt-1 text-xs text-zinc-500">Conversão dos últimos {CONVERSION_DAYS} dias: ganhos ÷ (ganhos + perdidos + vencidos por prazo).</p>
         </div>
         <div>

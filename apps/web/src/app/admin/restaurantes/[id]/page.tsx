@@ -186,7 +186,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
               {tenant.users.map((u) => (
                 <li key={u.id} className="py-2 text-sm">
                   <div className="flex flex-wrap items-center gap-3">
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 max-md:basis-full">
                       <div className="font-medium">{u.name}</div>
                       <div className="truncate text-xs text-zinc-500">{u.email}</div>
                     </div>

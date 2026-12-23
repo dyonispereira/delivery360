@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, type FiadoCustomerDetail, type FiadoCustomerRow } from '@delivery360/shared';
-import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { newRequestKey } from '@/lib/request-key';
 import { storeTz } from '@/lib/timezone';
@@ -58,8 +58,8 @@ export function FiadoPanel({ canManage, cashOpen, onChange }: { canManage: boole
             <p className={`text-xl font-bold ${totalOverdue > 0 ? 'text-red-700' : ''}`}>{formatBRL(totalOverdue)}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <input className="input flex-1" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex items-center gap-2 max-md:flex-wrap">
+          <input className="input flex-1 max-md:basis-full" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
           <label className="flex items-center gap-1 text-xs text-zinc-600">
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
             Mostrar quitados
@@ -101,8 +101,7 @@ export function FiadoPanel({ canManage, cashOpen, onChange }: { canManage: boole
         )}
       </div>
       {selected ? (
-        <FiadoDetail
-          key={selected}
+        <Reveal key={selected}><FiadoDetail
           customerId={selected}
           canManage={canManage}
           cashOpen={cashOpen}
@@ -110,7 +109,7 @@ export function FiadoPanel({ canManage, cashOpen, onChange }: { canManage: boole
             void load();
             onChange();
           }}
-        />
+        /></Reveal>
       ) : (
         <div className="card flex items-center justify-center text-sm text-zinc-500">Toque num cliente para ver o extrato e receber.</div>
       )}
@@ -189,7 +188,7 @@ function FiadoDetail({ customerId, canManage, cashOpen, onChange }: { customerId
           <h2 className="text-lg font-semibold">{d.name}</h2>
           <p className="text-sm text-zinc-500">{d.phone}</p>
         </div>
-        <div className="text-right">
+        <div className="md:text-right">
           <p className="text-xs text-zinc-500">Deve</p>
           <p className="text-2xl font-bold">{formatBRL(d.openCents)}</p>
           {d.overdueCents > 0 && <Badge tone="red">{formatBRL(d.overdueCents)} vencido</Badge>}

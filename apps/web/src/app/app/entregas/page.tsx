@@ -154,7 +154,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
     <div className="space-y-4">
       {canManage && (
         <form
-          className="card grid gap-3 sm:grid-cols-[1fr_12rem_8rem_9rem_auto] sm:items-end"
+          className="card grid gap-3 sm:grid-cols-2 sm:items-end xl:grid-cols-[1fr_12rem_8rem_9rem_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             const feeCents = form.fee.trim() ? parseBRL(form.fee) : 0;

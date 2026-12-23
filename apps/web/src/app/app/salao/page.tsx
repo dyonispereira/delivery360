@@ -371,7 +371,7 @@ function TablesGrid({
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-sm md:ml-auto">
+        <div className="grid w-full grid-cols-2 items-center gap-2 text-sm max-md:[&>select]:w-full md:ml-auto md:flex md:w-auto md:flex-wrap">
           <select className="input w-auto" aria-label="De quem são as mesas" value={scope} onChange={(e) => onScope(e.target.value as Scope)}>
             <option value="mine">Minhas mesas ({mineBusy.length})</option>
             <option value="all">Todos os garçons ({summary.busy})</option>

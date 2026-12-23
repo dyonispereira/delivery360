@@ -23,7 +23,8 @@ import {
   type StockMoveKind,
   type StockUnit,
 } from '@delivery360/shared';
-import { ErrorBox, Spinner } from '@/components/ui';
+import { CardTable } from '@/components/card-table';
+import { ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
 import { ProportionReport } from './proportion-report';
@@ -167,7 +168,7 @@ export function EstoquePanel() {
           {items.length === 0 ? (
             <p className="p-4 text-sm text-zinc-500">Nenhum item ainda. Comece lançando a compra do mercado.</p>
           ) : (
-            <table className="w-full text-sm">
+            <CardTable className="w-full text-sm">
               <thead className="text-xs text-zinc-500">
                 <tr className="border-b border-zinc-100">
                   <th className="px-4 py-2 text-left font-normal">Item</th>
@@ -194,7 +195,7 @@ export function EstoquePanel() {
                   );
                 })}
               </tbody>
-            </table>
+            </CardTable>
           )}
         </div>
 
@@ -240,13 +241,15 @@ export function EstoquePanel() {
 
 function Aside({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{title}</h2>
-        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
-      </div>
-      {children}
-    </aside>
+    <Reveal>
+      <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
+        <div className="flex items-center">
+          <h2 className="font-semibold">{title}</h2>
+          <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
+        </div>
+        {children}
+      </aside>
+    </Reveal>
   );
 }
 
@@ -342,7 +345,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
         <div>
           <span className="label">Itens (como estão na nota)</span>
           <div className="space-y-2">
-            <div className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-xs text-zinc-500">
+            <div className="item-row grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-xs text-zinc-500">
               <span>Item</span>
               <span>Qtd.</span>
               <span>Medida</span>
@@ -358,7 +361,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
               const ok = qty > 0 && totalCents > 0;
               return (
                 <div key={n} className="space-y-1">
-                  <div className="grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
+                  <div className="item-row grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
                     <Combobox id={`pc-item-${n}`} placeholder="Ex.: Óleo de soja" value={l.name} onChange={(v) => pickItem(n, v)} options={items.map((i) => i.name)} />
                     <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" placeholder={l.mode === 'PACK' ? '1' : '6'} value={l.qty} onChange={(e) => setLine(n, { qty: e.target.value })} />
                     <select
@@ -931,8 +934,10 @@ function StockReport({ revision }: { revision: number }) {
     <section className="card space-y-3">
       <h3 className="font-semibold">Relatório financeiro do estoque</h3>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
       </div>
       <ErrorBox message={error} />
       {!data && !error && <Spinner />}
@@ -943,12 +948,12 @@ function StockReport({ revision }: { revision: number }) {
         </div>
         {data.unpricedItems > 0 && <p className="text-sm text-amber-800">{data.unpricedItems} item(ns) com saldo e custo pendente.</p>}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead><tr className="text-left"><th>Movimento</th><th className="text-right">Qtd.</th><th className="text-right">Entradas</th><th className="text-right">Saídas</th></tr></thead>
             <tbody className="divide-y divide-zinc-100">{data.totals.map((m) => (
               <tr key={m.kind}><td className="py-1">{STOCK_MOVE_LABELS[m.kind] ?? m.kind}</td><td className="text-right">{m.count}</td><td className="text-right">{formatBRL(m.inCents)}</td><td className="text-right">{formatBRL(m.outCents)}</td></tr>
             ))}</tbody>
-          </table>
+          </CardTable>
         </div>
         <p className="text-xs text-zinc-500">Entradas e saídas são valores de estoque pelo custo registrado, sem representar recebimentos ou pagamentos.</p>
         <details className="text-sm">

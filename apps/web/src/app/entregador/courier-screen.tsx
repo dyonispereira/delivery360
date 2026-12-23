@@ -317,16 +317,16 @@ export function CourierScreen({ client, actions, onAuthError }: { client: Courie
     <header className="on-dark bg-[image:var(--grad-night)] px-4 pt-4 text-white">
       <div className="relative mx-auto max-w-md space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <BrandMark className="h-11 w-11" />
-            <div>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandMark className="h-11 w-11 shrink-0" />
+            <div className="min-w-0">
               <p className="text-xs text-[var(--noite-text)]">{data.store?.displayName}</p>
-              <h1 className="text-xl font-black tracking-tight">Olá, {data.courier.name.split(' ')[0]}!</h1>
+              <h1 className="break-words text-lg font-black leading-tight tracking-tight min-[400px]:text-xl">Olá, {data.courier.name.split(' ')[0]}!</h1>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <span
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
+              className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${
                 pending.length === 0 ? 'bg-white/10 text-zinc-300' : gps === 'on' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-200'
               }`}
             >

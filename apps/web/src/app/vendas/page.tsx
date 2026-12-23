@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { bpsLabel, CONTACT_SITUATIONS, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
 import { CityField } from '@/components/city-field';
-import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
 import { SegmentField } from '@/components/segment-field';
 import { Wordmark } from '@/components/icons';
 import { DeadlineBadge, FollowUpForm, justReceived, LeadHistory, situationText, TransferLead, waitIsOver } from './acompanhamento';
@@ -16,6 +16,7 @@ import { VisitasTab } from './visitas';
 import { DesempenhoTab } from './desempenho';
 import { DiagnosticoTab } from './diagnostico';
 import { api } from '@/lib/api';
+import { useVisibleTab } from '@/lib/use-visible-tab';
 import { useSession } from '@/lib/session-context';
 import { brDateTime, ORIGIN_LABEL, PROPOSAL_STATUS, readRoute, routeUrl, STATUS, type Lead, type LeadDetail, type LeadStatus, type Proposal, type Route, type Tab } from './tipos';
 
@@ -34,6 +35,7 @@ export default function VendasPage() {
   const router = useRouter();
   const [route, setRoute] = useState<Route>({ aba: 'proposta' });
   const [ready, setReady] = useState(false);
+  const tabsRef = useVisibleTab<HTMLElement>(`${route.aba}|${ready && !loading && !!user}`);
 
   useEffect(() => {
     if (loading) return;
@@ -75,7 +77,7 @@ export default function VendasPage() {
             <button className="btn-ghost" onClick={logout}>Sair</button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 [scrollbar-width:none]" aria-label="Seções">
+        <nav ref={tabsRef} className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4 [scrollbar-width:none]" aria-label="Seções">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -226,7 +228,7 @@ function LeadsTab({ route, go, isAdmin, userId }: { route: Route; go: (r: Route)
             ))
           )}
         </div>
-        {selected ? <LeadPanel key={selected} id={selected} go={go} onChanged={load} isAdmin={isAdmin} userId={userId} /> : <div className="card text-sm text-zinc-500">Escolha um lead para ver o histórico, as visitas e as propostas.</div>}
+        {selected ? <Reveal key={selected}><LeadPanel id={selected} go={go} onChanged={load} isAdmin={isAdmin} userId={userId} /></Reveal> : <div className="card text-sm text-zinc-500">Escolha um lead para ver o histórico, as visitas e as propostas.</div>}
       </div>
     </div>
   );

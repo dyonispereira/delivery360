@@ -67,14 +67,16 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
           </button>
         );
       })}
-      <label className="text-xs text-zinc-600">
-        De
-        <input type="date" className="input w-auto py-1.5" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ from: e.target.value, to: e.target.value > value.to ? e.target.value : value.to })} />
-      </label>
-      <label className="text-xs text-zinc-600">
-        Até
-        <input type="date" className="input w-auto py-1.5" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ from: e.target.value < value.from ? e.target.value : value.from, to: e.target.value })} />
-      </label>
+      <div className="dates">
+        <label className="text-xs text-zinc-600">
+          De
+          <input type="date" className="input w-auto py-1.5" value={value.from} max={value.to} onChange={(e) => e.target.value && onChange({ from: e.target.value, to: e.target.value > value.to ? e.target.value : value.to })} />
+        </label>
+        <label className="text-xs text-zinc-600">
+          Até
+          <input type="date" className="input w-auto py-1.5" value={value.to} min={value.from} onChange={(e) => e.target.value && onChange({ from: e.target.value < value.from ? e.target.value : value.from, to: e.target.value })} />
+        </label>
+      </div>
     </div>
   );
 }

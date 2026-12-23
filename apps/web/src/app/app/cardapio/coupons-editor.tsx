@@ -221,7 +221,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
     <div className="max-w-5xl space-y-3">
       <div className="card space-y-3">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex-1">
+          <div className="flex-1 max-md:basis-full">
             <h2 className="font-semibold">Cupons da loja</h2>
             <p className="text-sm text-zinc-500">
               O cliente digita o código no carrinho. Os marcados como &quot;Na loja&quot; aparecem para todos no topo do cardápio. O desconto dos cupons
@@ -410,7 +410,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
               ) : (
                 <div className="rounded-lg border-2 border-dashed border-[var(--brand)] px-3 py-1.5 font-mono text-sm font-bold text-[var(--brand)]">{c.code}</div>
               )}
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 max-md:order-1 max-md:basis-full">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{c.label}</span>
                   {c.fundedBy === 'PLATFORM' ? (
@@ -423,15 +423,15 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
                 </div>
                 <p className="text-xs text-zinc-500">{rulesLine(c)}</p>
               </div>
-              <div className="text-right text-xs text-zinc-500">
+              <div className="text-right text-xs text-zinc-500 max-md:order-2 max-md:mr-auto max-md:text-left">
                 <div>
                   <strong className="text-zinc-800">{c.uses}</strong> {c.uses === 1 ? 'pedido' : 'pedidos'}
                 </div>
                 <div>{formatBRL(c.discountGivenCents)} de desconto</div>
               </div>
-              <Toggle checked={c.active} disabled={!canEdit || (c.fundedBy === 'PLATFORM' && !platform)} onChange={(v) => run(() => api(`/cardapio/coupons/${c.id}`, { method: 'PATCH', body: { active: v }, tenant }))} />
+              <span className="flex max-md:ml-auto"><Toggle checked={c.active} disabled={!canEdit || (c.fundedBy === 'PLATFORM' && !platform)} onChange={(v) => run(() => api(`/cardapio/coupons/${c.id}`, { method: 'PATCH', body: { active: v }, tenant }))} /></span>
               {canEdit && (c.fundedBy !== 'PLATFORM' || platform) && (
-                <div className="flex gap-3 text-xs">
+                <div className="flex gap-3 text-xs max-md:order-3 max-md:gap-6 max-md:text-sm">
                   <button
                     className="text-zinc-900 underline underline-offset-4"
                     onClick={() => {

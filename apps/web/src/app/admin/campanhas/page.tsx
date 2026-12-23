@@ -263,7 +263,7 @@ export default function CampaignsPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="flex-1">
+        <div className="flex-1 max-md:basis-full">
           <h1 className="text-xl font-semibold">Campanhas</h1>
           <p className="max-w-2xl text-sm text-zinc-500">
             Banners que a Restora360 roda no topo das lojas. A divulgação vale para todas as lojas e fica sempre. A oferta de uma loja pode ter cupom pago pelo

@@ -49,7 +49,7 @@ export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: b
   if (!rows) return error ? <ErrorBox message={error} /> : <Spinner />;
   return (
     <section className="card space-y-3">
-      <div className="flex items-baseline justify-between">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         <h2 className="font-semibold">Vendas do balcão</h2>
         <p className="text-xs text-zinc-500">Do caixa aberto (ou das últimas 16 horas)</p>
       </div>
@@ -62,7 +62,7 @@ export function SalesList({ canManage, nfceAvailable, onChange }: { canManage: b
             const cancelled = r.status === 'CANCELLED';
             return (
               <li key={r.id} className="flex flex-wrap items-center gap-3 py-2.5">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-md:basis-full">
                   <p className={`font-medium ${cancelled ? 'text-zinc-400 line-through' : ''}`}>
                     #{r.number} · {formatBRL(r.totalCents)}
                     {r.customerName !== 'Balcão' && <span className="font-normal text-zinc-500"> · {r.customerName}</span>}

@@ -341,7 +341,7 @@ export function MotoboyPanel({ couriers, canManage }: { couriers: PanelCourier[]
               )}
             </ul>
             {data.queue.length > 0 && (
-              <div className="sticky bottom-0 space-y-2 rounded-lg border border-zinc-300 bg-white p-2">
+              <div className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 space-y-2 shadow-lift md:bottom-0 md:shadow-none rounded-lg border border-zinc-300 bg-white p-2">
                 <select className="input" value={courierId} onChange={(e) => setCourierId(e.target.value)} aria-label="Motoboy">
                   <option value="">{active.length ? 'Escolha o motoboy' : 'Cadastre um motoboy primeiro'}</option>
                   {active.map((c) => (

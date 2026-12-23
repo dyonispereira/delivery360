@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatBRL, parseBRL, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, CloseX } from '@/components/ui';
 import { api } from '@/lib/api';
 import { br, monthEnd, monthLabel, monthStart, shiftMonth, SOURCE_LABEL, todayStr, type AccountGroup, type Entry, type EntryType } from './shared';
@@ -94,8 +95,8 @@ export function Entries({ type }: { type: EntryType }) {
             <button className="btn-ghost py-1" onClick={() => chooseMonth(monthStart())}>Filtrar por mês</button>
           )}
         </div>
-        <input className="input max-w-56 py-1.5" placeholder="Buscar descrição ou fornecedor" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} aria-label="Buscar" />
-        <button className="btn-primary ml-auto" onClick={() => setForm(true)}>
+        <input className="input py-1.5 md:max-w-56" placeholder="Buscar descrição ou fornecedor" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} aria-label="Buscar" />
+        <button className="btn-primary ml-auto max-md:w-full" onClick={() => setForm(true)}>
           + {payable ? 'Nova conta a pagar' : 'Nova conta a receber'}
         </button>
       </div>
@@ -111,7 +112,7 @@ export function Entries({ type }: { type: EntryType }) {
             {data.totals.paidCents > 0 && <span className="text-emerald-700">{payable ? 'Pago' : 'Recebido'}: <b>{formatBRL(data.totals.paidCents)}</b></span>}
             {selectedOpen.length > 0 && (
               <button
-                className="btn-primary ml-auto py-1"
+                className="btn-primary ml-auto py-1 max-md:fixed max-md:inset-x-2.5 max-md:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:z-20 max-md:min-h-12"
                 onClick={() => setPaying(selectedOpen)}
               >
                 {verb} {selectedOpen.length} selecionada{selectedOpen.length > 1 ? 's' : ''} ({formatBRL(selectedOpen.reduce((s, e) => s + e.amountCents, 0))})
@@ -123,7 +124,7 @@ export function Entries({ type }: { type: EntryType }) {
             <div className="card py-10 text-center text-sm text-zinc-500">Nenhuma conta {filter === 'OPEN' ? 'em aberto' : 'neste filtro'}.</div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
-              <table className="w-full min-w-[720px] text-sm">
+              <CardTable titleCol={2} leadCol={0} className="w-full min-w-[720px] text-sm">
                 <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                   <tr>
                     <th className="w-8 px-3 py-2" />
@@ -142,7 +143,8 @@ export function Entries({ type }: { type: EntryType }) {
                       <tr key={e.id} className={e.status === 'CANCELLED' ? 'text-zinc-400 line-through' : ''}>
                         <td className="px-3 py-2">
                           {e.status === 'OPEN' && (
-                            <input
+                            <label className="block md:contents max-md:-m-2.5 max-md:p-2.5">
+                              <input
                               type="checkbox"
                               aria-label={`Selecionar ${e.description}`}
                               className="h-4 w-4 accent-[var(--brand)]"
@@ -154,6 +156,7 @@ export function Entries({ type }: { type: EntryType }) {
                                 setSelected(n);
                               }}
                             />
+                            </label>
                           )}
                         </td>
                         <td className={`whitespace-nowrap px-3 py-2 ${overdue ? 'font-semibold text-red-600' : ''}`}>{br(e.dueDate)}</td>
@@ -215,7 +218,7 @@ export function Entries({ type }: { type: EntryType }) {
                     );
                   })}
                 </tbody>
-              </table>
+              </CardTable>
               {data.items.length > shown && (
                 <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
                   Mostrar mais ({shown} de {data.items.length})
