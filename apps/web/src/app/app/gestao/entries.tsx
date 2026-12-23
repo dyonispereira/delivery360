@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatBRL, parseBRL, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@delivery360/shared';
-import { Badge, ErrorBox, Spinner } from '@/components/ui';
+import { Badge, ErrorBox, Spinner, CloseX } from '@/components/ui';
 import { api } from '@/lib/api';
 import { br, monthEnd, monthLabel, monthStart, shiftMonth, SOURCE_LABEL, todayStr, type AccountGroup, type Entry, type EntryType } from './shared';
 
@@ -16,6 +16,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 export function Entries({ type }: { type: EntryType }) {
   const payable = type === 'PAYABLE';
+  const [shown, setShown] = useState(50);
   const [filter, setFilter] = useState<Filter>('OPEN');
   const [month, setMonth] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -123,7 +124,7 @@ export function Entries({ type }: { type: EntryType }) {
           ) : (
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
               <table className="w-full min-w-[720px] text-sm">
-                <thead className="bg-zinc-50 text-left text-xs uppercase text-zinc-500">
+                <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                   <tr>
                     <th className="w-8 px-3 py-2" />
                     <th className="px-3 py-2">Vencimento</th>
@@ -135,7 +136,7 @@ export function Entries({ type }: { type: EntryType }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
-                  {data.items.map((e) => {
+                  {data.items.slice(0, shown).map((e) => {
                     const overdue = e.status === 'OPEN' && e.dueDate < today;
                     return (
                       <tr key={e.id} className={e.status === 'CANCELLED' ? 'text-zinc-400 line-through' : ''}>
@@ -215,6 +216,11 @@ export function Entries({ type }: { type: EntryType }) {
                   })}
                 </tbody>
               </table>
+              {data.items.length > shown && (
+                <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
+                  Mostrar mais ({shown} de {data.items.length})
+                </button>
+              )}
             </div>
           )}
           {data.count > data.pageSize && (
@@ -300,15 +306,17 @@ function EntryForm({ type, groups, onClose, onSaved }: { type: EntryType; groups
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
       <form
         role="dialog"
         aria-label={payable ? 'Nova conta a pagar' : 'Nova conta a receber'}
         onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
         className="max-h-[92vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
       >
-        <h2 className="text-lg font-bold">{payable ? 'Nova conta a pagar' : 'Nova conta a receber'}</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-bold">{payable ? 'Nova conta a pagar' : 'Nova conta a receber'}</h2>
+          <CloseX onClick={onClose} />
+        </div>
         <div>
           <label className="label" htmlFor="e-desc">Descrição</label>
           <input id="e-desc" className="input" required minLength={2} placeholder={payable ? 'Ex.: Conta de luz' : 'Ex.: Evento de aniversário'} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
@@ -401,11 +409,14 @@ function PayDialog({ entries, payable, accounts, onClose, onDone }: { entries: E
     }
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Dar baixa">
+    <div className="veil fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Dar baixa">
       <form onSubmit={save} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl">
-        <h3 className="font-semibold">
-          {payable ? 'Pagar' : 'Receber'} {entries.length === 1 ? `"${entries[0].description}"` : `${entries.length} contas`} · {formatBRL(total)}
-        </h3>
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="font-semibold">
+            {payable ? 'Pagar' : 'Receber'} {entries.length === 1 ? `"${entries[0].description}"` : `${entries.length} contas`} · {formatBRL(total)}
+          </h3>
+          <CloseX onClick={onClose} />
+        </div>
         <label className="block">
           <span className="label">Data do {payable ? 'pagamento' : 'recebimento'}</span>
           <input type="date" className="input" value={paidAt} max={todayStr()} onChange={(e) => setPaidAt(e.target.value)} required />

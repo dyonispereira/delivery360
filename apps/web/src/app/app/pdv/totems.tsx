@@ -44,7 +44,7 @@ export function TotemSettings() {
 
   if (!list) return error ? <ErrorBox message={error} /> : <Spinner />;
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="max-w-5xl space-y-3">
       <div className="card space-y-2 text-sm text-zinc-700">
         <h2 className="text-base font-semibold text-zinc-900">Como funciona</h2>
         <p>1. O cliente monta o pedido no totem e recebe uma <b>senha</b>.</p>

@@ -32,7 +32,7 @@ export function LoyaltyCard({ data, referral }: { data: PublicLoyalty; referral:
   return (
     <section className="px-4 pt-4" aria-label="Fidelidade">
       {referral && p.referral && (
-        <div className="mb-3 rounded-2xl bg-emerald-600 p-4 text-white">
+        <div className="mb-3 rounded-2xl bg-[image:var(--grad-ember)] p-4 text-white">
           <p className="text-lg font-bold">Você ganhou {formatBRL(p.referral.friendCents)} de desconto!</p>
           <p className="text-sm text-emerald-50">
             Um amigo te indicou. O desconto entra sozinho no seu primeiro pedido
@@ -46,7 +46,7 @@ export function LoyaltyCard({ data, referral }: { data: PublicLoyalty; referral:
             R$
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Cashback</p>
+            <p className="text-xs font-semibold text-emerald-700">Cashback</p>
             {c?.cashbackCents ? (
               <p className="text-lg font-bold text-zinc-900">Você tem {formatBRL(c.cashbackCents)} para usar</p>
             ) : (
@@ -60,11 +60,11 @@ export function LoyaltyCard({ data, referral }: { data: PublicLoyalty; referral:
         </div>
       )}
       {p.pointsEnabled && (
-        <div className="overflow-hidden rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50">
+        <div className="overflow-hidden rounded-2xl border border-amber-300 bg-amber-50">
           <button type="button" className="w-full p-4 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">Programa de fidelidade</p>
+                <p className="text-xs font-semibold text-amber-700">Programa de fidelidade</p>
                 {c?.known ? (
                   <p className="text-lg font-bold text-zinc-900">
                     Você tem {points} {points === 1 ? 'ponto' : 'pontos'}
@@ -170,7 +170,7 @@ export function LoyaltyCheckout({
   if (phoneOk && quote?.confirmNeeded && (program.pointsEnabled || program.cashback)) {
     return (
       <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm">
-        <p className="font-semibold">{program.cashback && program.pointsEnabled ? '★ Seus pontos e cashback' : program.cashback ? '💰 Seu cashback' : '★ Seus pontos'}</p>
+        <p className="font-semibold">{program.cashback && program.pointsEnabled ? 'Seus pontos e cashback' : program.cashback ? 'Seu cashback' : 'Seus pontos'}</p>
         {confirming && confirm ? (
           confirm
         ) : (
@@ -199,7 +199,7 @@ export function LoyaltyCheckout({
       {program.cashback && (
         <div className="space-y-1">
           <div className="flex items-center justify-between">
-            <p className="font-semibold">💰 Seu cashback</p>
+            <p className="font-semibold">Seu cashback</p>
             <p className="font-bold text-emerald-700">{phoneOk ? formatBRL(cb?.balanceCents ?? 0) : 'informe o telefone'}</p>
           </div>
           {phoneOk && !!cb?.balanceCents && (
@@ -218,7 +218,7 @@ export function LoyaltyCheckout({
       {program.pointsEnabled && (
         <>
           <div className="flex items-center justify-between">
-            <p className="font-semibold">★ Seus pontos</p>
+            <p className="font-semibold">Seus pontos</p>
             <p className="font-bold text-amber-700">{phoneOk ? `${points} pts` : 'informe o telefone'}</p>
           </div>
           {phoneOk && program.rewards.length > 0 && (

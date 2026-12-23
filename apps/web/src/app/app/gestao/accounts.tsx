@@ -75,7 +75,7 @@ export function Accounts() {
                 <button type="button" className="btn-ghost py-1" onClick={() => setAdding(null)}>✕</button>
               </form>
             ) : (
-              <button className="text-sm text-[var(--brand)] underline" onClick={() => setAdding({ group: g.group, name: '' })}>+ Nova conta neste grupo</button>
+              <button className="text-sm text-zinc-900 underline underline-offset-4" onClick={() => setAdding({ group: g.group, name: '' })}>+ Nova conta neste grupo</button>
             )}
           </section>
         ))}

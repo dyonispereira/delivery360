@@ -41,12 +41,12 @@ export function Clientes() {
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="card p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Clientes de todas as lojas</p>
+              <p className="text-xs font-semibold text-zinc-500">Clientes de todas as lojas</p>
               <p className="mt-1 text-2xl font-bold">{data.total.customers.toLocaleString('pt-BR')}</p>
               <p className="text-sm text-zinc-600">{formatBRL(data.total.cents)} em pedidos concluídos</p>
             </div>
             <div className="card p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Compram em 2 ou mais lojas</p>
+              <p className="text-xs font-semibold text-zinc-500">Compram em 2 ou mais lojas</p>
               <p className="mt-1 text-2xl font-bold">{data.total.shared.toLocaleString('pt-BR')}</p>
               <p className="text-sm text-zinc-600">{formatBRL(data.total.sharedCents)} em pedidos concluídos</p>
             </div>

@@ -85,7 +85,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
     : editing?.product;
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_420px]">
+    <div className="grid grid-cols-1 gap-5 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_420px]">
       <div className="space-y-4">
         <ErrorBox message={error} />
         {canEdit && (
@@ -133,7 +133,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                   }}
                 >
                   <input className="input h-8 py-1" autoFocus required value={renaming.name} onChange={(e) => setRenaming({ id: c.id, name: e.target.value })} />
-                  <button className="text-xs font-semibold text-[var(--brand)] hover:underline">Salvar</button>
+                  <button className="text-xs font-semibold text-zinc-900 underline underline-offset-4">Salvar</button>
                   <button type="button" className="text-xs text-zinc-500 hover:underline" onClick={() => setRenaming(null)}>
                     Cancelar
                   </button>
@@ -197,7 +197,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                     <div className="text-xs text-zinc-500">
                       {formatBRL(p.priceCents)}
                       {activePromoPrice(p) != null && (
-                        <span className="ml-1 rounded bg-[var(--brand)]/10 px-1.5 py-0.5 font-medium text-[var(--brand)]">
+                        <span className="ml-1 rounded bg-[var(--brand)]/10 px-1.5 py-0.5 font-medium text-orange-700">
                           por {formatBRL(activePromoPrice(p)!)} (−{discountPct(p.priceCents, activePromoPrice(p)!)}%)
                         </span>
                       )}
@@ -217,7 +217,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
               ))}
             </ul>
             {canEdit && (
-              <button className="text-sm text-[var(--brand)] hover:underline" onClick={() => {
+              <button className="text-sm text-zinc-900 underline underline-offset-4" onClick={() => {
                   setCombo(null);
                   setEditing({ product: { categoryId: c.id } });
                 }}>
@@ -263,7 +263,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
 
 /** Botões ↑ ↓ para mudar a ordem (categoria ou produto). */
 function OrderArrows({ label, first, last, disabled, onMove }: { label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
-  const cls = 'flex h-6 w-6 items-center justify-center rounded text-[10px] text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
+  const cls = 'flex h-6 w-6 items-center justify-center rounded text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
   return (
     <div className="flex shrink-0 flex-col">
       <button type="button" className={cls} aria-label={`Subir ${label}`} title="Subir" disabled={disabled || first} onClick={() => onMove(-1)}>
@@ -626,7 +626,7 @@ function GroupsEditor({
                 />
               </div>
             ) : (
-              <button className="mt-2 text-xs text-[var(--brand)] hover:underline" onClick={() => setAdding(g.id)}>
+              <button className="mt-2 text-xs text-zinc-900 underline underline-offset-4" onClick={() => setAdding(g.id)}>
                 + Opção
               </button>
             ))}
@@ -787,7 +787,7 @@ function PromoFields({
 /** Na lista de produtos: CMV % e lucro por unidade, para bater o olho. */
 function MarginChip({ product, rates }: { product: Product; rates: FinanceRates }) {
   const items = product.costItems ?? [];
-  if (items.length === 0) return <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-500">sem ficha técnica</span>;
+  if (items.length === 0) return <span className="ml-2 rounded bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-500">sem ficha técnica</span>;
   // Na promoção, a margem do preço que está valendo.
   const s = costSheet(activePromoPrice(product) ?? product.priceCents, items, rates, product.extraCostBps ?? 0);
   // CMV pela faixa do CMV; lucro pelo sinal (positivo verde, negativo vermelho). Texto junto: não depende só da cor.
@@ -796,10 +796,10 @@ function MarginChip({ product, rates }: { product: Product; rates: FinanceRates 
   const cmvLabel = { good: 'saudável', attention: 'no limite', high: 'alto', none: '' }[s.cmvHealth];
   return (
     <>
-      <span className={`ml-2 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${cmvTone}`} title="CMV: custo da ficha técnica sobre o preço">
+      <span className={`ml-2 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${cmvTone}`} title="CMV: custo da ficha técnica sobre o preço">
         CMV {s.cmvPct?.toLocaleString('pt-BR')}%{cmvLabel && ` (${cmvLabel})`}
       </span>
-      <span className={`ml-1 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${profitTone}`} title="Lucro estimado por unidade: preço menos ficha, impostos, taxas e outras despesas do produto">
+      <span className={`ml-1 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-medium ${profitTone}`} title="Lucro estimado por unidade: preço menos ficha, impostos, taxas e outras despesas do produto">
         {s.profitCents < 0 ? 'prejuízo' : 'lucro'} {formatBRL(s.profitCents)} ({s.resultPct?.toLocaleString('pt-BR')}%)
       </span>
     </>

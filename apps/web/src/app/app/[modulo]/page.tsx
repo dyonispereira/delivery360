@@ -36,7 +36,7 @@ export default function ModulePage({ params }: { params: Promise<{ modulo: strin
       <div className="card max-w-lg space-y-2">
         <h1 className="font-semibold">{MODULES[modulo].name}</h1>
         <p className="text-sm text-zinc-600">Este módulo não está contratado para {tenant.name}.</p>
-        <Link href="/app" className="text-sm text-[var(--brand)] underline">Voltar ao início</Link>
+        <Link href="/app" className="text-sm text-zinc-900 underline underline-offset-4">Voltar ao início</Link>
       </div>
     );
 

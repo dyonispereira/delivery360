@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PageHeader, Tabs } from '@/components/shell';
 import { Cardapio } from './cardapio';
 import { Clientes } from './clientes';
 import { Comparar } from './comparar';
@@ -34,17 +35,9 @@ export default function MyStoresPage() {
   const View = TABS.find((t) => t.key === tab)!.view;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">Minhas lojas</h1>
-        <nav className="flex flex-wrap gap-1 rounded-lg bg-zinc-100 p-1">
-          {TABS.map((t) => (
-            <button key={t.key} onClick={() => go(t.key)} aria-current={tab === t.key ? 'page' : undefined} className={`rounded-md px-3 py-1.5 text-sm ${tab === t.key ? 'bg-white font-medium shadow-sm' : 'text-zinc-600'}`}>
-              {t.label}
-            </button>
-          ))}
-        </nav>
-      </div>
+    <div className="space-y-3">
+      <PageHeader title="Minhas lojas" />
+      <Tabs items={TABS.map((t) => ({ id: t.key, label: t.label }))} value={tab} onChange={go} label="Seções de Minhas lojas" />
       <View />
     </div>
   );

@@ -65,8 +65,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="flex flex-col items-center gap-3 text-center text-white">
           <BrandMark className="h-14 w-14 rounded-2xl" />
           <div>
-            <h1 className="text-3xl font-black tracking-tight">Restora<span className="text-fire">360</span></h1>
-            <p className="text-sm text-zinc-400">O dia da sua loja no celular.</p>
+            <h1 className="text-3xl font-bold tracking-tight">Restora<span className="text-fire">360</span></h1>
+            <p className="text-sm text-zinc-300">O dia da sua loja no celular.</p>
           </div>
         </div>
         {children}

@@ -106,7 +106,7 @@ export function ImageField({
         </button>
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-primary py-1.5" disabled={disabled || busy} onClick={() => input.current?.click()}>
+            <button type="button" className="btn-ghost py-1.5" disabled={disabled || busy} onClick={() => input.current?.click()}>
               {busy ? 'Enviando...' : hasImage ? 'Trocar foto' : 'Enviar foto'}
             </button>
             {hasImage && !disabled && (
@@ -117,7 +117,7 @@ export function ImageField({
           </div>
           <p className="text-xs text-zinc-500">{hint ?? 'JPG, PNG ou WebP. A foto é reduzida automaticamente antes de enviar.'}</p>
           {!showLink ? (
-            <button type="button" className="text-xs font-medium text-orange-600 hover:underline" onClick={() => setShowLink(true)} disabled={disabled}>
+            <button type="button" className="text-left text-xs text-zinc-700 underline underline-offset-4" onClick={() => setShowLink(true)} disabled={disabled}>
               Ou colar o link de uma imagem
             </button>
           ) : (

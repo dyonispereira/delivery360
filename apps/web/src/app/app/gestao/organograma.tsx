@@ -92,7 +92,7 @@ export function Organograma() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-zinc-500">
+            <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1">Nome</th>
                 <th className="py-1">Cargo</th>

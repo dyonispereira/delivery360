@@ -162,7 +162,7 @@ export default function CommissionPage() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-zinc-500">
+              <thead className="text-left text-xs text-zinc-500">
                 <tr>
                   <th className="px-4 py-2">Restaurante</th>
                   <th className="px-4 py-2">Taxa</th>

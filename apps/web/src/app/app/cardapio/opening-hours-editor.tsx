@@ -120,7 +120,7 @@ export function OpeningHoursEditor({ store, canEdit, onSaved }: { store: Store; 
                     <TimeInput aria-label={`${name}: abre`} disabled={!canEdit} value={h.opens} onChange={(v) => setRow(i, { opens: v })} />
                     <span className="text-xs text-zinc-500">às</span>
                     <TimeInput aria-label={`${name}: fecha`} disabled={!canEdit} value={h.closes} onChange={(v) => setRow(i, { closes: v })} />
-                    {h.closes && h.opens && h.closes <= h.opens && <span className="text-[10px] text-zinc-500">+1 dia</span>}
+                    {h.closes && h.opens && h.closes <= h.opens && <span className="text-xs text-zinc-500">+1 dia</span>}
                     {canEdit && (
                       <button type="button" aria-label="Tirar horário" className="px-1 text-zinc-400 hover:text-red-600" onClick={() => { change(); setHours(hours.filter((_, j) => j !== i)); }}>
                         ×
@@ -131,7 +131,7 @@ export function OpeningHoursEditor({ store, canEdit, onSaved }: { store: Store; 
                 {canEdit && (
                   <button
                     type="button"
-                    className="text-xs text-[var(--brand)] hover:underline"
+                    className="text-xs text-zinc-900 underline underline-offset-4"
                     onClick={() => {
                       change();
                       const last = list[list.length - 1]?.h;
@@ -185,7 +185,7 @@ export function OpeningHoursEditor({ store, canEdit, onSaved }: { store: Store; 
           </div>
         ))}
         {canEdit && (
-          <button type="button" className="text-xs text-[var(--brand)] hover:underline" onClick={() => { change(); setExceptions([...exceptions, { date: today, closed: true }]); }}>
+          <button type="button" className="text-xs text-zinc-900 underline underline-offset-4" onClick={() => { change(); setExceptions([...exceptions, { date: today, closed: true }]); }}>
             + data especial
           </button>
         )}

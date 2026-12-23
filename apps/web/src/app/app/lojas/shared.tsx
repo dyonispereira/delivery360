@@ -80,4 +80,4 @@ export function PeriodPicker({ value, onChange }: { value: Period; onChange: (p:
 }
 
 export const TH = 'whitespace-nowrap px-4 py-3';
-export const THEAD = 'bg-zinc-50 text-left text-xs uppercase tracking-wide text-zinc-500';
+export const THEAD = 'bg-zinc-50 text-left text-xs text-zinc-500';

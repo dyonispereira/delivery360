@@ -117,7 +117,7 @@ const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
 
 const chip = (on: boolean) =>
-  `rounded-full border px-3 py-1 text-sm ${on ? 'border-[var(--brand)] bg-[var(--brand)] text-white' : 'border-zinc-300 text-zinc-700'}`;
+  `rounded-full border px-3 py-1 text-sm ${on ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-300 text-zinc-700'}`;
 
 const fundingOf = (bps: number): Funding => (bps >= 10_000 ? 'PLATFORM' : bps <= 0 ? 'RESTAURANT' : 'MIXED');
 
@@ -548,11 +548,11 @@ function SponsorBox({ c }: { c: Campaign }) {
     }
   }
   return (
-    <div className="space-y-2 rounded-xl bg-violet-50 p-3" data-testid="sponsor-box">
+    <div className="space-y-2 rounded-xl bg-sky-50 p-3" data-testid="sponsor-box">
       <p className="text-sm">
-        <span className="font-semibold text-violet-900">Oferecimento: {c.sponsorName}</span>
-        {c.sponsorSegment && <span className="text-violet-800"> ({c.sponsorSegment})</span>}
-        {c.sponsorFeeCents > 0 && <span className="text-violet-800"> · paga {formatBRL(c.sponsorFeeCents)}</span>}
+        <span className="font-semibold text-sky-900">Oferecimento: {c.sponsorName}</span>
+        {c.sponsorSegment && <span className="text-sky-800"> ({c.sponsorSegment})</span>}
+        {c.sponsorFeeCents > 0 && <span className="text-sky-800"> · paga {formatBRL(c.sponsorFeeCents)}</span>}
       </p>
       <div className="grid grid-cols-4 gap-2 text-center text-xs">
         <Stat label="Vistas" value={r.views.toLocaleString('pt-BR')} />

@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useEffect, useState } from 'react';
 
 type InstallPrompt = Event & { prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }> };
@@ -44,7 +45,7 @@ export function InstallCourier({ sw = '/entregador/sw.js' }: { sw?: string } = {
   if (ios) {
     return (
       <section className="flex items-start gap-3 rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-700">
-        <span aria-hidden className="text-xl leading-none">📲</span>
+        <Icon name="phone" />
         <p>
           <b>Instale no iPhone:</b> no Safari, toque em <b>Compartilhar</b> <span aria-hidden>(⬆︎)</span> e depois em <b>Adicionar à Tela de Início</b>.
         </p>
@@ -67,7 +68,7 @@ export function InstallCourier({ sw = '/entregador/sw.js' }: { sw?: string } = {
   return (
     <section className="rounded-2xl border border-zinc-200 bg-white px-4 py-2.5">
       <button type="button" className="btn-ghost w-full py-3 text-base font-bold" onClick={install} aria-expanded={help}>
-        📲 Instalar app
+        <Icon name="phone" className="h-4 w-4" /> Instalar app
       </button>
       {help && (
         <p className="px-2 pb-2 text-xs leading-relaxed text-zinc-600">
