@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { setSideMenuClosed, useSideMenuClosed } from '@/lib/side-menu';
 import { ThemeButton } from './theme';
 import { BrandMark, Icon, Wordmark, type IconName } from './icons';
 
@@ -72,7 +73,8 @@ function findPlaces(items: ShellItem[], query: string) {
 
 /**
  * Moldura do sistema (loja e equipe), com um menu só. No computador ele fica ao lado e a área aberta
- * mostra as suas partes ali mesmo. No celular, abre no topo e empurra a tela para baixo; embaixo, a
+ * mostra as suas partes ali mesmo; recolhido, sobram os ícones, e o mesmo menu se abre por cima da tela ao
+ * passar o mouse, tocar ou chegar pelo teclado. No celular, abre no topo e empurra a tela para baixo; embaixo, a
  * barra do dedão sobe com os atalhos mais usados.
  */
 export function Shell({
@@ -113,6 +115,13 @@ export function Shell({
   const [picked, setPicked] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
   const sideNav = useRef<HTMLElement>(null);
+  /** Menu do computador recolhido (só ícones) e, nesse caso, aberto por um momento por cima da tela. */
+  const closed = useSideMenuClosed();
+  const [peeking, setPeeking] = useState(false);
+  const mini = closed && !peeking;
+  const side = useRef<HTMLElement>(null);
+  const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touching = useRef(false);
   const router = useRouter();
   const all = groups.flatMap((g) => g.items);
   const here = whereIs(all, pathname, aba);
@@ -135,7 +144,7 @@ export function Shell({
   useEffect(() => {
     const t = setTimeout(() => sideNav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }), 400);
     return () => clearTimeout(t);
-  }, [here?.section.href]);
+  }, [here?.section.href, mini]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || !searchBox.current?.offsetParent) return;
@@ -147,6 +156,24 @@ export function Shell({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => () => clearTimeout(hover.current), []);
+  // Aberto por cima da tela: tocar fora ou Esc recolhe de novo.
+  useEffect(() => {
+    if (!peeking) return;
+    const onDown = (e: PointerEvent) => {
+      if (!side.current?.contains(e.target as Node)) setPeeking(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPeeking(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [peeking]);
 
   function count(href: string) {
     const next = { ...readUse() };
@@ -178,7 +205,7 @@ export function Shell({
 
   const search = (id: string, wide: boolean) => (
     <div className="relative">
-      <Icon name="search" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--menu-dim)]" />
+      <Icon name="search" className={`pointer-events-none absolute ${wide && mini ? 'left-2' : 'left-2.5'} top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--menu-dim)]`} />
       <input
         ref={wide ? searchBox : undefined}
         type="search"
@@ -206,9 +233,9 @@ export function Shell({
             router.push(href);
           }
         }}
-        className={`w-full rounded-xl border border-[var(--menu-line)] bg-[var(--menu-block)] pl-8 text-[var(--menu-strong)] outline-none transition placeholder:text-[var(--menu-dim)] focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand)]/15 [&::-webkit-search-cancel-button]:hidden ${wide ? 'h-[clamp(2rem,4.4vh,2.25rem)] pr-14 text-sm' : 'h-11 pr-3 text-base'}`}
+        className={`w-full rounded-xl border border-[var(--menu-line)] bg-[var(--menu-block)] pl-8 text-[var(--menu-strong)] outline-none transition placeholder:text-[var(--menu-dim)] focus:border-[var(--brand)] focus:ring-4 focus:ring-[var(--brand)]/15 [&::-webkit-search-cancel-button]:hidden ${wide ? `h-[clamp(2rem,4.4vh,2.25rem)] text-sm ${mini ? 'cursor-pointer pr-0 placeholder:text-transparent' : 'pr-14'}` : 'h-11 pr-3 text-base'}`}
       />
-      {wide && !query && <kbd aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-sans text-xs text-[var(--menu-dim)]">Ctrl K</kbd>}
+      {wide && !mini && !query && <kbd aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-sans text-xs text-[var(--menu-dim)]">Ctrl K</kbd>}
     </div>
   );
   const results = (id: string) => (
@@ -234,7 +261,10 @@ export function Shell({
       <Link
         key={s.href}
         href={s.href}
-        onClick={go(s.href)}
+        onClick={() => {
+          go(s.href)();
+          if (touching.current) setPeeking(false);
+        }}
         aria-current={on ? 'page' : undefined}
         className={`flex items-center justify-between gap-2 rounded-lg px-2.5 leading-tight transition ${size} ${on ? 'bg-[var(--menu-pill)] font-semibold text-[var(--menu-pill-text)]' : 'text-[var(--menu-text)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]'}`}
       >
@@ -244,8 +274,8 @@ export function Shell({
     );
   };
 
-  const foot = (
-    <div>
+  const foot = (small: boolean) => (
+    <div className="overflow-hidden">
       <div className="flex items-center gap-2.5 text-sm">
         <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[image:var(--grad-fire)] text-xs font-bold text-zinc-950">
           {user.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('')}
@@ -258,7 +288,7 @@ export function Shell({
           <Icon name="logout" />
         </button>
       </div>
-      <div className="mt-1 flex justify-between gap-1 whitespace-nowrap text-xs max-md:justify-start max-md:gap-4 text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline">
+      <div className={`mt-1 flex justify-between gap-1 whitespace-nowrap text-xs max-md:justify-start max-md:gap-4 text-[var(--menu-dim)] [&>a]:underline-offset-4 [&>a:hover]:text-[var(--menu-strong)] [&>a:hover]:underline ${small ? 'opacity-0' : ''}`}>
         {links.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
         <Link href="/conta" aria-label="Segurança da conta">Segurança</Link>
         <a href="mailto:contato@restora360.com.br">Suporte</a>
@@ -282,19 +312,43 @@ export function Shell({
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       {/* As alturas seguem a altura da janela: o menu cabe inteiro, sem barra de rolagem. */}
-      <aside className="hidden border-r border-[var(--menu-line)] bg-[image:var(--menu-bg)] md:sticky md:top-0 md:flex md:h-screen md:w-[14.5rem] md:shrink-0 md:flex-col">
+      <aside
+        ref={side}
+        className={`relative hidden transition-[width] duration-[240ms] ease-fluid md:sticky md:top-0 md:z-30 md:block md:h-screen md:shrink-0 ${closed ? 'md:w-[3.75rem]' : 'md:w-[14.5rem]'}`}
+        onPointerEnter={(e) => {
+          if (!closed || e.pointerType !== 'mouse') return;
+          clearTimeout(hover.current);
+          hover.current = setTimeout(() => setPeeking(true), 160);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== 'mouse') return;
+          clearTimeout(hover.current);
+          // Quem está digitando na pesquisa não perde o menu porque o mouse saiu.
+          if (document.activeElement !== searchBox.current) setPeeking(false);
+        }}
+        onPointerDownCapture={(e) => {
+          touching.current = e.pointerType !== 'mouse';
+        }}
+        onFocus={(e) => {
+          if (closed && e.target.matches(':focus-visible') && !e.target.matches('[data-recolher]')) setPeeking(true);
+        }}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) setPeeking(false);
+        }}
+      >
+      <div className={`absolute inset-y-0 left-0 flex flex-col overflow-hidden whitespace-nowrap border-r border-[var(--menu-line)] bg-[image:var(--menu-bg)] transition-[width,box-shadow] duration-[240ms] ease-fluid ${mini ? 'w-[3.75rem]' : 'w-[14.5rem]'} ${closed && peeking ? 'shadow-[16px_0_40px_-16px_rgb(27_20_17/0.45)]' : ''}`}>
         <div className="space-y-[clamp(0.375rem,1vh,0.625rem)] px-3.5 pb-2.5 pt-2.5">
-          <div className="flex items-center justify-between">
-            <Link href={home} className="inline-block rounded-lg">
-              <Wordmark />
+          <div className="flex h-10 items-center justify-between">
+            <Link href={home} className="inline-block shrink-0 rounded-lg" aria-label="Início">
+              {mini ? <BrandMark className="h-8 w-8" /> : <Wordmark />}
             </Link>
-            <ThemeButton className="text-[var(--menu-text)] hover:bg-[var(--menu-hover)]" />
+            {!mini && <ThemeButton className="text-[var(--menu-text)] hover:bg-[var(--menu-hover)]" />}
           </div>
-          {place}
+          <div className={`overflow-hidden transition-opacity ${mini ? 'opacity-0' : ''}`}>{place}</div>
           {search('achados', true)}
         </div>
         <nav ref={sideNav} className="min-h-0 flex-1 space-y-[clamp(0.25rem,0.8vh,0.75rem)] overflow-y-auto px-2.5 pb-2 [scrollbar-width:none]" aria-label="Menu principal">
-          {query ? results('achados') : groups.filter((g) => g.items.length).map((g) => (
+          {query && !mini ? results('achados') : groups.filter((g) => g.items.length).map((g) => (
             <ul key={g.items[0].href}>
               {g.items.map((n) => {
                 const on = here?.item === n;
@@ -302,17 +356,22 @@ export function Shell({
                   <li key={n.href} className={`rounded-xl transition ${on ? 'bg-[var(--menu-block)]' : ''}`}>
                     <Link
                       href={n.href}
-                      onClick={go(n.href)}
-                      aria-current={on && !n.sections ? 'page' : undefined}
+                      onClick={() => {
+                        go(n.href)();
+                        // No toque não há mouse para abrir o menu: a área abre as suas partes por cima da tela.
+                        if (closed && touching.current) setPeeking(!!n.sections);
+                      }}
+                      aria-current={on && (mini || !n.sections) ? 'page' : undefined}
+                      title={mini ? n.label : undefined}
                       className={`group flex h-[clamp(1.625rem,3.8vh,2.375rem)] items-center gap-2.5 rounded-xl px-2 text-sm transition ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)] hover:bg-[var(--menu-hover)] hover:text-[var(--menu-strong)]'}`}
                     >
                       <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg transition ${on ? 'bg-[image:var(--grad-ember)] text-white' : 'text-[var(--menu-dim)] group-hover:text-[var(--menu-icon)]'}`}>
                         <Icon name={n.icon} className="h-4 w-4" />
                       </span>
-                      {n.label}
+                      <span className={`transition-opacity ${mini ? 'opacity-0' : ''}`}>{n.label}</span>
                     </Link>
                     {n.sections && (
-                      <div className="unfold" data-open={on} inert={!on}>
+                      <div className="unfold" data-open={on && !mini} inert={!on || mini}>
                         <div>
                           <div className="pb-1.5 pl-9 pr-1.5">{n.sections.map((s) => sectionLink(s, 'h-[clamp(1.375rem,3.25vh,1.875rem)] text-[0.8125rem]'))}</div>
                         </div>
@@ -324,7 +383,23 @@ export function Shell({
             </ul>
           ))}
         </nav>
-        <div className="mx-4 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot}</div>
+        <div className="mx-3.5 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot(mini)}</div>
+      </div>
+        <button
+          type="button"
+          data-recolher
+          onClick={() => {
+            clearTimeout(hover.current);
+            setPeeking(false);
+            setSideMenuClosed(!closed);
+          }}
+          aria-expanded={!closed}
+          aria-label={closed ? 'Expandir o menu' : 'Recolher o menu'}
+          title={closed ? 'Expandir o menu' : 'Recolher o menu'}
+          className={`absolute top-12 z-10 flex h-7 w-7 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--menu-line)] bg-white text-[var(--menu-text)] shadow-sm transition-[left,color,border-color] duration-[240ms] ease-fluid before:absolute before:-inset-1.5 hover:border-[var(--brand)] hover:text-[var(--brand)] ${mini ? 'left-[3.75rem]' : 'left-[14.5rem]'}`}
+        >
+          <Icon name="chevronLeft" className={`h-4 w-4 transition duration-[240ms] ${closed ? 'rotate-180' : ''}`} strokeWidth={2.4} />
+        </button>
       </aside>
 
       <header className="border-b border-[var(--menu-line)] bg-[image:var(--menu-bg)] md:hidden">
@@ -386,7 +461,7 @@ export function Shell({
               </>
               )}
             </nav>
-            <div className="mx-3 mt-2.5 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot}</div>
+            <div className="mx-3 mt-2.5 border-t border-[var(--menu-line)] pb-3 pt-2.5">{foot(false)}</div>
           </div>
         </div>
       </header>
