@@ -31,7 +31,8 @@ export interface WhatsappProvider {
   state(instance: string): Promise<WaState | null>;
   ownerPhone(instance: string): Promise<string | null>;
   sendText(instance: string, number: string, text: string): Promise<void>;
-  sendImage?(instance: string, number: string, png: Buffer, caption: string): Promise<void>;
+  /** PNG ou JPG (o tipo sai dos primeiros bytes do arquivo). */
+  sendImage?(instance: string, number: string, image: Buffer, caption: string, fileName?: string): Promise<void>;
   /** Liga o aviso de mensagens recebidas (gerente de lucro) para o endereço da API, com o token no cabeçalho. */
   setIncomingWebhook?(instance: string, url: string, token: string): Promise<void>;
   remove(instance: string): Promise<void>;
@@ -141,16 +142,17 @@ export class EvolutionProvider implements WhatsappProvider {
     if (r.status === 404) throw new WhatsappError('WhatsApp da loja não encontrado no servidor.', 404);
   }
 
-  async sendImage(instance: string, number: string, png: Buffer, caption: string) {
+  async sendImage(instance: string, number: string, image: Buffer, caption: string, fileName = 'restora360-informe-diario') {
+    const jpg = image[0] === 0xff && image[1] === 0xd8;
     const result = await this.call('POST', `/message/sendMedia/${this.enc(instance)}`, {
       number,
       mediatype: 'image',
-      mimetype: 'image/png',
-      media: png.toString('base64'),
-      fileName: 'restora360-informe-diario.png',
+      mimetype: jpg ? 'image/jpeg' : 'image/png',
+      media: image.toString('base64'),
+      fileName: `${fileName}.${jpg ? 'jpg' : 'png'}`,
       caption,
     });
-    if (result.status >= 300) throw new WhatsappError('O servidor de WhatsApp não aceitou o informe diário.', result.status);
+    if (result.status >= 300) throw new WhatsappError('O servidor de WhatsApp não aceitou a imagem.', result.status);
   }
 
   async setIncomingWebhook(instance: string, url: string, token: string) {
@@ -174,6 +176,7 @@ export class FakeWhatsapp implements WhatsappProvider {
   readonly name = 'fake';
   static readonly instances = new Map<string, WaState>();
   static readonly sent: { instance: string; number: string; text: string }[] = [];
+  static readonly images: { instance: string; number: string; image: Buffer; caption: string }[] = [];
   /** Os testes ligam para simular a queda da conexão. */
   static failSend = false;
 
@@ -207,6 +210,11 @@ export class FakeWhatsapp implements WhatsappProvider {
   async sendText(instance: string, number: string, text: string) {
     if (FakeWhatsapp.failSend || FakeWhatsapp.instances.get(instance) !== 'open') throw new WhatsappError('WhatsApp desconectado.', 400);
     FakeWhatsapp.sent.push({ instance, number, text });
+  }
+
+  async sendImage(instance: string, number: string, image: Buffer, caption: string) {
+    if (FakeWhatsapp.failSend || FakeWhatsapp.instances.get(instance) !== 'open') throw new WhatsappError('WhatsApp desconectado.', 400);
+    FakeWhatsapp.images.push({ instance, number, image, caption });
   }
 
   async remove(instance: string) {

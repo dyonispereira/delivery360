@@ -103,7 +103,7 @@ export function OpeningHoursEditor({ store, canEdit, onSaved }: { store: Store; 
         <input type="checkbox" className="mt-1" disabled={!canEdit || saving} checked={enabled} onChange={(e) => { change(); setEnabled(e.target.checked); }} />
         <span>
           <span className="font-semibold">Abrir e fechar sozinha pelo horário</span>
-          <span className="block text-xs text-zinc-500">No fuso da loja (Cidade e UF, ao lado). Vale para a loja online e o totem. iFood e outros apps seguem o horário de lá.</span>
+          <span className="block text-xs text-zinc-500">No fuso da loja (Cidade e UF, ao lado). Fora do horário, nenhum pedido novo entra: site, totem, telefone, balcão e mesa nova. iFood e outros apps seguem o horário de lá.</span>
         </span>
       </label>
 

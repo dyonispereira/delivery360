@@ -50,6 +50,8 @@ describe('Chat da entrega entre motoboy e cliente (e2e)', () => {
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@chat.test', password: 'senha-forte-1' })).body.accessToken;
 
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Pizzas' })).body.id;
     const product = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'Calabresa', priceCents: 4500 })).body.id;
     const zone = (await owner().post('/cardapio/zones').send({ name: 'Centro', feeCents: 500 })).body.id;

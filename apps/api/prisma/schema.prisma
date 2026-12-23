@@ -65,6 +65,7 @@ model Tenant {
   updatedAt            DateTime            @updatedAt @map("updated_at")
 
   modules         TenantModule[]
+  profitMenuSends ProfitMenuSend[]
   memberships     Membership[]
   accountManagers AccountManagerTenant[]
   auditLogs       AuditLog[]
@@ -377,6 +378,9 @@ model Store {
   digitalMenuPaused     Boolean         @default(false) @map("digital_menu_paused")
   /// Gerente de lucro: celulares (55DDD...) que podem perguntar o lucro pelo WhatsApp da loja.
   profitAssistantPhones String[]        @default([]) @map("profit_assistant_phones")
+  /// Menu do gerente de lucro todo dia no WhatsApp desses celulares, na hora da loja.
+  profitMenuEnabled     Boolean         @default(true) @map("profit_menu_enabled")
+  profitMenuHour        Int             @default(9) @map("profit_menu_hour")
   /// Robô de pedidos: responde os clientes no WhatsApp da loja (cardápio, horário, entrega, pagamento, sugestão). Desligado por padrão.
   orderBotEnabled       Boolean         @default(false) @map("order_bot_enabled")
   /// O robô também monta o pedido na conversa e manda o Pix. Só vale com o robô ligado. Desligado por padrão.
@@ -1445,6 +1449,24 @@ model WhatsappOutbox {
   @@index([campaignId, status])
   @@index([customerId])
   @@map("whatsapp_outbox")
+}
+
+/// Menu diário do gerente de lucro: uma linha por loja, dia (no fuso da loja) e celular, para não mandar duas vezes.
+model ProfitMenuSend {
+  tenantId  String    @map("tenant_id") @db.Uuid
+  date      DateTime  @db.Date
+  phone     String
+  /// Mesmas situações de WhatsappDailyReport: PENDING, SENT, FAILED (tenta de novo) ou UNCERTAIN (não repete).
+  status    String    @default("PENDING")
+  attempts  Int       @default(1)
+  error     String?
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at")
+  sentAt    DateTime? @map("sent_at")
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, date, phone])
+  @@map("profit_menu_sends")
 }
 
 model WhatsappDailyReport {

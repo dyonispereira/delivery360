@@ -32,6 +32,10 @@ export interface PublicTotem {
   name: string;
   active: boolean;
   modes: TotemConsumption[];
+  /** Caixa da loja fechado: o totem não recebe pedido até abrir. */
+  cashClosed: boolean;
+  /** Loja fechada pelo horário ou pelo botão. */
+  storeClosed: boolean;
 }
 
 /** Cadastro do totem no painel. */

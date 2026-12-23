@@ -93,7 +93,7 @@ export class TotemService {
 
   async publicTotem(slug: string, totemId: string): Promise<PublicTotem> {
     const { totem } = await this.findTotem(slug, totemId);
-    return { id: totem.id, name: totem.name, active: totem.active, modes: totemModes(totem) };
+    return { id: totem.id, name: totem.name, active: totem.active, modes: totemModes(totem), cashClosed: await this.salesLock.cashBlocksOrders(totem.tenantId), storeClosed: await this.salesLock.storeIsClosed(totem.tenantId) };
   }
 
   async createOrder(slug: string, totemId: string, dto: TotemOrderDto): Promise<TotemOrderResult> {
@@ -103,6 +103,7 @@ export class TotemService {
     const existing = await this.findByKey(tenantId, key);
     if (existing) return existing;
     await this.salesLock.assertNotOverdue(tenantId, 'CUSTOMER');
+    await this.salesLock.assertCashOpen(tenantId, 'CUSTOMER');
     if (!totem.active) throw new BadRequestException('Este totem está desligado. Faça o pedido no caixa.');
     if (!store.isOpen) throw new BadRequestException('A loja está fechada agora.');
     if (!totemModes(totem).includes(dto.consumption)) throw new BadRequestException('Este totem não oferece esta opção de consumo.');
@@ -111,6 +112,7 @@ export class TotemService {
     const name = dto.customerName?.trim() || 'Totem';
     try {
       const order = await this.orders.withOrderNumber(tenantId, async (tx, number) => {
+        await this.salesLock.holdCashOpen(tx, tenantId, 'CUSTOMER');
         const customer = await tx.customer.upsert({
           where: { tenantId_phone: { tenantId, phone: TOTEM_CUSTOMER_KEY } },
           update: {},

@@ -54,6 +54,8 @@ describe('Carteira de clientes e score (e2e)', () => {
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@carteira.test', password: 'senha-forte-1' })).body.accessToken;
     waiterToken = (await http().post('/auth/login').send({ email: 'caixa@carteira.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     ids.cat = (await owner().post('/cardapio/categories').send({ name: 'Pastéis' })).body.id;
     ids.pastel = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Pastel de carne', priceCents: 1000 })).body.id;
     await waiter().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);

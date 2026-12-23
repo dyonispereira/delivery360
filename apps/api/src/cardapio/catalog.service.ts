@@ -8,7 +8,6 @@ import { cleanTiers, MARKETPLACES, opUnitCost, printerProfile, sameCity, storeTi
 import { PrepsService } from './preps.service';
 import { AuditService } from '../core/audit.service';
 import { digitalMenuStatus } from './digital-menu';
-import { scheduleSlots } from './schedule';
 import {
   CategoryDto,
   HoursExceptionDto,
@@ -95,7 +94,6 @@ export class CatalogService {
         paused: store.digitalMenuPaused,
         hoursOpen: hours.open,
         opensAt: hours.opensAt,
-        canSchedule: scheduleSlots(store, now).length > 0,
         timezone: storeTimezone(store),
         freeLimit: await this.freePlan.isBlocked(tenantId),
         overdue: await this.billing.isBlocked(tenantId),

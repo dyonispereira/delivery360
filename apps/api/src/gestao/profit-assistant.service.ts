@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import Anthropic from '@anthropic-ai/sdk';
 import {
+  ALL_SECTIONS,
   CHANNEL_LABELS,
+  INTENT_SECTIONS,
   PROFIT_AI_DAILY_LIMIT,
   SALES_CHANNELS,
   PROFIT_HELP,
@@ -9,13 +11,20 @@ import {
   profitAnswer,
   profitFactsText,
   profitIntent,
+  previousProfitPeriod,
   profitPeriod,
+  topicOf,
   type ProfitFacts,
+  type ProfitIntent,
   type ProfitPeriod,
+  type ProfitSection,
+  type SectionIntent,
 } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { localDate } from './chart';
+import { brtRange } from './indicators';
 import { GestaoService } from './gestao.service';
+import { ProfitSectionsService } from './profit-sections.service';
 
 /** Modelo mais barato da Anthropic (US$ 0,10 / 0,50 por milhão de tokens). */
 export const PROFIT_AI_MODEL = 'claude-haiku-5-5';
@@ -24,8 +33,10 @@ const SYSTEM = [
   'Você é o gerente de lucro de um restaurante, falando com o dono pelo WhatsApp.',
   'Responda em português do Brasil simples, em até 6 linhas curtas, no formato do WhatsApp (*negrito* com um asterisco).',
   'Use só os números do resumo enviado. Não invente números nem faça contas novas além de comparar os que estão lá.',
-  'Se o resumo não tiver o dado, diga que ainda não tem e sugira uma pergunta como "lucro de ontem", "canais do mês" ou "produtos do mês".',
-  'Lucro dos pratos = venda menos custo da ficha técnica e taxas; não inclui aluguel, salários e outras despesas fixas.',
+  'O resumo traz vendas por dia, dia da semana e hora, origem, pagamentos, produtos, estoque, perdas, clientes, entregas, contas, DRE, cancelados, descontos e avaliações: procure a resposta nele antes de dizer que não tem.',
+  'Se o dado for zero ou vazio, diga que não há registro no período. Se estiver em "Falta cadastrar", diga o que o dono precisa cadastrar.',
+  'Se mesmo assim não tiver, diga em uma linha e sugira só perguntas desta lista: "análise geral", "vendas por dia", "estoque", "contas a pagar", "clientes", "lucro líquido".',
+  'Lucro dos pratos = venda menos custo da ficha técnica e taxas; não inclui aluguel, salários e outras despesas fixas (essas estão na DRE).',
 ].join(' ');
 
 export type ProfitSource = 'WHATSAPP' | 'PAINEL';
@@ -49,19 +60,20 @@ export class ProfitAssistantService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gestao: GestaoService,
+    private readonly sections: ProfitSectionsService,
   ) {}
 
   /**
    * Números do período, calculados no código pela mesma regra da tela Margem dos produtos:
    * pedidos concluídos, venda − custo da ficha técnica − taxas variáveis (imposto, cartão e comissão do app).
    */
-  async facts(tenantId: string, period: ProfitPeriod): Promise<ProfitFacts> {
-    const start = new Date(`${period.from}T03:00:00Z`);
-    const end = new Date(new Date(`${period.to}T03:00:00Z`).getTime() + 86_400_000);
-    const [margin, counts, store] = await Promise.all([
+  async facts(tenantId: string, period: ProfitPeriod, sections: ProfitSection[] = []): Promise<ProfitFacts> {
+    const { start, end } = brtRange(period.from, period.to);
+    const [margin, counts, store, extra] = await Promise.all([
       this.gestao.productsMargin(tenantId, period.from, period.to),
       this.prisma.order.groupBy({ by: ['channel'], where: { tenantId, status: 'COMPLETED', createdAt: { gte: start, lt: end } }, _count: { _all: true } }),
       this.prisma.store.findUnique({ where: { tenantId }, select: { displayName: true } }),
+      this.sections.load(tenantId, period, sections),
     ]);
     const channels = await Promise.all(
       SALES_CHANNELS.filter((c) => counts.some((x) => x.channel === c)).map(async (channel) => {
@@ -70,7 +82,9 @@ export class ProfitAssistantService {
         return { label: CHANNEL_LABELS[channel], orders, revenueCents: m.total.revenueCents, resultCents: m.total.profitCents };
       }),
     );
+    if (sections.includes('previous')) extra.previous = await this.previous(tenantId, period);
     return {
+      ...extra,
       store: store?.displayName ?? 'Loja',
       period,
       orders: counts.reduce((t, c) => t + c._count._all, 0),
@@ -78,9 +92,20 @@ export class ProfitAssistantService {
       profitCents: margin.total.profitCents,
       marginPct: margin.total.resultPct,
       channels,
-      products: margin.rows.map((r) => ({ name: r.name, quantity: r.quantity, revenueCents: r.revenueCents, profitCents: r.profitCents, resultPct: r.resultPct })),
+      products: margin.rows.map((r) => ({ name: r.name, quantity: r.quantity, revenueCents: r.revenueCents, costCents: r.cmvCents, profitCents: r.profitCents, resultPct: r.resultPct })),
       missingCost: margin.missingCost.length,
     };
+  }
+
+  /** Vendas e lucro do período anterior, pela mesma conta. */
+  private async previous(tenantId: string, period: ProfitPeriod) {
+    const p = previousProfitPeriod(period);
+    const { start, end } = brtRange(p.from, p.to);
+    const [margin, orders] = await Promise.all([
+      this.gestao.productsMargin(tenantId, p.from, p.to),
+      this.prisma.order.count({ where: { tenantId, status: 'COMPLETED', createdAt: { gte: start, lt: end } } }),
+    ]);
+    return { label: p.label, orders, revenueCents: margin.total.revenueCents, profitCents: margin.total.profitCents };
   }
 
   private startOfDay() {
@@ -94,37 +119,51 @@ export class ProfitAssistantService {
 
   /** Responde a pergunta do dono. Pergunta comum = resposta pronta; livre = IA (se ligada e dentro do limite do dia). */
   async ask(tenantId: string, rawQuestion: string, source: ProfitSource): Promise<ProfitReply> {
+    return (await this.respond(tenantId, rawQuestion, source)).reply;
+  }
+
+  /** Igual ao `ask`, com os números da resposta pronta (`ready`) para virar imagem no WhatsApp. */
+  async respond(tenantId: string, rawQuestion: string, source: ProfitSource): Promise<{ reply: ProfitReply; intent: ProfitIntent | null; ready?: { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> } }> {
     const question = rawQuestion.trim().slice(0, 500);
     const intent = profitIntent(question);
-    const period = profitPeriod(question, localDate(new Date()));
+    const period = profitPeriod(question, localDate(new Date()), intent);
     let left = await this.aiLeft(tenantId);
     let answer: string;
+    let card: { facts: ProfitFacts; intent: Exclude<ProfitIntent, 'ajuda'> } | undefined;
     let usage = { usedAi: false, inputTokens: 0, outputTokens: 0 };
 
     if (intent === 'ajuda') answer = PROFIT_HELP;
     else {
-      const facts = await this.facts(tenantId, period);
-      if (intent) answer = profitAnswer(facts, intent);
-      else if (this.ai && left > 0) {
-        const r = await this.ai(SYSTEM, `Resumo calculado pelo sistema:\n${profitFactsText(facts)}\n\nPergunta do dono: ${question}`).catch((e: unknown) => {
-          this.log.warn(`IA indisponível: ${e instanceof Error ? e.message : String(e)}`);
-          return null;
-        });
+      // Resposta pronta: busca só o assunto. Pergunta livre: a IA recebe todos os assuntos já calculados.
+      const useAi = !intent && !!this.ai && left > 0;
+      // Sem IA (desligada, no limite ou fora do ar), responde pelo assunto citado na pergunta.
+      const ready: ProfitIntent = intent ?? topicOf(question) ?? 'resumo';
+      const facts = await this.facts(tenantId, period, useAi ? ALL_SECTIONS : INTENT_SECTIONS[ready as SectionIntent]);
+      if (intent) {
+        answer = profitAnswer(facts, intent);
+        card = { facts, intent };
+      } else {
+        const r = useAi
+          ? await this.ai!(SYSTEM, `Resumo calculado pelo sistema:\n${profitFactsText(facts)}\n\nPergunta do dono: ${question}`).catch((e: unknown) => {
+              this.log.warn(`IA indisponível: ${e instanceof Error ? e.message : String(e)}`);
+              return null;
+            })
+          : null;
         if (r?.text) {
           answer = r.text;
           usage = { usedAi: true, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
           left -= 1;
-        } else answer = `${profitAnswer(facts, 'resumo')}\n\n${PROFIT_HELP}`;
-      } else {
-        const why = this.ai ? '_Limite de perguntas livres de hoje atingido. Amanhã libera de novo._' : '';
-        answer = [profitAnswer(facts, 'resumo'), why, PROFIT_HELP].filter(Boolean).join('\n\n');
+        } else {
+          const why = this.ai && !useAi ? '_Limite de perguntas livres de hoje atingido. Amanhã libera de novo._' : '';
+          answer = [profitAnswer(facts, ready), why, PROFIT_HELP].filter(Boolean).join('\n\n');
+        }
       }
     }
 
     await this.prisma.profitAssistantQuestion.create({
       data: { tenantId, source, question: question || '-', answer, ...usage, costMicros: profitAiCostMicros(usage.inputTokens, usage.outputTokens) },
     });
-    return { answer, usedAi: usage.usedAi, aiLeft: left };
+    return { reply: { answer, usedAi: usage.usedAi, aiLeft: left }, intent, ready: card };
   }
 
   /** Gasto de IA da loja no mês (Brasília). */

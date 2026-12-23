@@ -65,7 +65,7 @@ export default function VendasPage() {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-3">
             <Wordmark dark />
-            <span className="hidden text-sm font-medium text-[var(--noite-text)] sm:inline">Portal de vendas</span>
+            <span className="hidden text-sm font-medium text-[var(--noite-text)] sm:inline">Portal do Vendedor</span>
           </div>
           <div className="flex items-center gap-2 text-sm">
             {isAdmin && <a className="btn-ghost" href="/admin/vendas">Painel de vendas</a>}

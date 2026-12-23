@@ -95,6 +95,8 @@ describe('NFC-e pela Focus NFe (e2e, Focus falsa)', () => {
     await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Dona Focus', email: 'dono@focus.test', password: 'senha-forte-1', role: 'OWNER' });
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@focus.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
     ids.x = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'X-Burger', priceCents: 2500 })).body.id;
     await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 });

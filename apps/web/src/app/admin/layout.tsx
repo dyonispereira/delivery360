@@ -25,7 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const only = (items: ShellItem[]) => (isSuper ? items : []);
   const groups: ShellGroup[] = [
     { items: [{ href: '/admin', label: 'Restaurantes', icon: 'store' }, { href: '/admin/trafego', label: 'Anúncios', icon: 'megaphone' }, ...only([{ href: '/admin/campanhas', label: 'Campanhas da rede', icon: 'tag' }])] },
-    { items: only([{ href: '/admin/vendas', label: 'Vendas', icon: 'chart' }, { href: '/admin/vendedores', label: 'Vendedores', icon: 'users' }, { href: '/admin/planos', label: 'Planos', icon: 'ticket' }]) },
+    { items: only([{ href: '/vendas', label: 'Portal do Vendedor', icon: 'orders' }, { href: '/admin/vendas', label: 'Vendas', icon: 'chart' }, { href: '/admin/vendedores', label: 'Vendedores', icon: 'users' }, { href: '/admin/planos', label: 'Planos', icon: 'ticket' }]) },
     { items: only([{ href: '/admin/financeiro', label: 'Financeiro', icon: 'money' }, { href: '/admin/comissao', label: 'Comissão', icon: 'wallet' }]) },
     { items: only([{ href: '/admin/equipe', label: 'Equipe', icon: 'users' }, { href: '/admin/auditoria', label: 'Auditoria', icon: 'history' }]) },
   ];

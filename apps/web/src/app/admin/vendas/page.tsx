@@ -119,7 +119,7 @@ export default function AdminVendasPage() {
         <div>
           <h1 className="text-2xl font-semibold">Vendas</h1>
           <p className="text-sm text-zinc-500">
-            Vendedores, propostas, contratos e pagamentos. Cadastre vendedores em <Link className="underline" href="/admin/equipe">Equipe</Link> (papel &quot;Vendedor&quot;). O portal deles fica em <Link className="underline" href="/vendas">/vendas</Link>.
+            Vendedores, propostas, contratos e pagamentos. Cadastre vendedores em <Link className="underline" href="/admin/equipe">Equipe</Link> (papel &quot;Vendedor&quot;). Eles usam o <Link className="underline" href="/vendas">Portal do Vendedor</Link>.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">

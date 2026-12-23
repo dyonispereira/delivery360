@@ -90,7 +90,7 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
     o cliente marca "Usar meu cashback" no checkout, soma com cupom e prêmio e entra por último. No Pix/cartão online
     sobram R$ 5,00 para cobrar. Vence após N dias sem pedir. Pedido cancelado devolve o saldo usado. Usado vai em
     `loyaltyDiscountCents` (DRE 2.4); o caixa recebe só o que o cliente pagou. Regras em `loyalty-rules.ts`.
-- **Pedido agendado:** o cliente escolhe dia e hora (funciona com a loja fechada). O pedido fica em "Agendados" e só
+- **Pedido agendado:** o cliente escolhe dia e hora (só com a loja aberta, desde 23/12/2026). O pedido fica em "Agendados" e só
   entra na cozinha perto da hora.
 - **Meta Pixel e Google Analytics 4 por loja** (Cardápio > Loja online; `Store.metaPixelId`, `gaMeasurementId`): a loja carrega os
   scripts só com ID preenchido e manda visita, produto visto, carrinho, carrinho aberto e pedido (com valor; `lib/store-tracking.ts`).
@@ -487,6 +487,8 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 | #185 | App do dono no celular (`/dono`, instalável): vendas e lucro do dia, pedidos em andamento, alertas, abrir/fechar o cardápio digital e Gerente de lucro; login de 30 dias que cai ao trocar a senha (`docs/app-dono.md`) |
 | #218 | Maquininha Mercado Pago Point no PDV: loja, caixa e modo PDV criados pelo painel, débito/crédito na tela da máquina, venda fecha sozinha, devolução ao cancelar (`docs/mercado-pago.md`) |
 | #219 | Maquininha Stone no PDV (Connect 2.0): conta por loja, débito e crédito na máquina, pagamento em partes, conferência do estorno; desligada por padrão, falta homologar com a Stone (`docs/stone.md`) |
+| #242 | Gerente de lucro com todos os dados: vendas por dia, movimento, horários, origem, pagamentos, estoque, perdas, clientes, entregas, contas, DRE, cancelados, descontos, avaliações e análise geral com o que falta cadastrar; custo das vendas de demonstração da Fornalha corrigido |
+| #243 | Menu diário do dono: o menu do Gerente de lucro sai todo dia em JPG no WhatsApp dos celulares autorizados (hora da loja, padrão 9h); ele responde com o número (ou vários) e recebe cada resumo em imagem, com a marca Restora360 e a logo do restaurante |
 
 ---
 

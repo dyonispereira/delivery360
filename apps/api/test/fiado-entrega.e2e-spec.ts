@@ -54,6 +54,8 @@ describe('Fiado no pedido de entrega por telefone (e2e)', () => {
     await admin(http().post(`/admin/tenants/${tenantId}/users`)).send({ name: 'Dono Fiado', email: 'dono@fiadoentrega.test', password: 'senha-forte-1', role: 'OWNER' });
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@fiadoentrega.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     await owner().put('/gestao/settings').send({ salesTaxBps: 0, pixFeeBps: 0, cardOnDeliveryFeeBps: 0, taxDueDay: 20 });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Marmitas' })).body.id;
     ids.marmita = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'Marmita', priceCents: 2000 })).body.id;
@@ -218,23 +220,26 @@ describe('Fiado no pedido de entrega por telefone (e2e)', () => {
     expect((await entry(`pdvpay:${again.counterPaymentId}:sale`))?.status).toBe('CANCELLED');
   });
 
-  it('caixa fechado: o fiado entra na conta do cliente; receber em dinheiro continua pedindo o caixa', async () => {
-    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 0 }).expect(201);
+  it('caixa fechado: não lança pedido novo; o que já existia pode ir para o fiado, e dinheiro continua pedindo o caixa', async () => {
     const customer = { name: 'Dona Eva', phone: '(65) 99777-5555' };
-    const res = await order({ paymentMethod: 'FIADO', requestKey: 'fiado-fechado-1', customer });
-    expect(res.status).toBe(201);
-    expect(res.body.fiadoError).toBeNull();
-    const charge = await prisma.fiadoCharge.findFirstOrThrow({ where: { orderId: res.body.orderId } });
+    const toFiado = await order({ paymentMethod: 'CASH_ON_DELIVERY', requestKey: 'fiado-fechado-1', customer });
+    const cash = await order({ paymentMethod: 'CASH_ON_DELIVERY', requestKey: 'fiado-fechado-2', customer });
+    expect([toFiado.status, cash.status]).toEqual([201, 201]);
+    await owner().post('/cardapio/pdv/caixa/fechar').send({ countedCents: 0 }).expect(201);
+
+    expect((await order({ paymentMethod: 'FIADO', requestKey: 'fiado-fechado-3', customer })).status).toBe(409);
+
+    const rcv = (orderId: string, payments: unknown[]) => owner().post(`/cardapio/pdv/telefone/pedidos/${orderId}/receber`).send({ payments });
+    expect((await rcv(toFiado.body.orderId, [{ key: 'FIADO', amountCents: 4500 }])).status).toBe(201);
+    const charge = await prisma.fiadoCharge.findFirstOrThrow({ where: { orderId: toFiado.body.orderId } });
     expect(charge).toMatchObject({ status: 'OPEN', amountCents: 4500 });
     await sync();
     expect(await entry(`pdvpay:${charge.counterPaymentId}:sale`)).toMatchObject({ status: 'OPEN', amountCents: 4500 });
-    const row = ((await owner().get('/cardapio/pdv/telefone/pedidos')).body as { id: string; canReceive: boolean }[]).find((o) => o.id === res.body.orderId);
+    const row = ((await owner().get('/cardapio/pdv/telefone/pedidos')).body as { id: string; canReceive: boolean }[]).find((o) => o.id === toFiado.body.orderId);
     expect(row?.canReceive).toBe(false);
 
-    const cash = await order({ paymentMethod: 'CASH_ON_DELIVERY', requestKey: 'fiado-fechado-2', customer });
-    const rcv = (payments: unknown[]) => owner().post(`/cardapio/pdv/telefone/pedidos/${cash.body.orderId}/receber`).send({ payments });
-    expect((await rcv([{ key: 'CASH', amountCents: 4500 }])).status).toBe(409);
-    expect((await rcv([{ key: 'CASH', amountCents: 1500 }, { key: 'FIADO', amountCents: 3000 }])).status).toBe(409);
+    expect((await rcv(cash.body.orderId, [{ key: 'CASH', amountCents: 4500 }])).status).toBe(409);
+    expect((await rcv(cash.body.orderId, [{ key: 'CASH', amountCents: 1500 }, { key: 'FIADO', amountCents: 3000 }])).status).toBe(409);
     expect(await prisma.fiadoCharge.count({ where: { orderId: cash.body.orderId } })).toBe(0);
   });
 });

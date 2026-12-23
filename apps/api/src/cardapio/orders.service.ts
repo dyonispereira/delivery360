@@ -302,7 +302,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         /** Fuso da loja (IANA): a página mostra os horários nele. */
         timezone: storeTimezone(store),
         /** Pedido agendado: dias e horários que o cliente pode escolher agora. */
-        schedule: store.schedulingEnabled && !paused ? { days: scheduleSlots(store, now) } : null,
+        schedule: store.schedulingEnabled && store.isOpen && !paused ? { days: scheduleSlots(store, now) } : null,
         /** Pergunta o aniversário no carrinho (a loja ligou a mensagem de parabéns no WhatsApp). */
         askBirthday: !!(await this.prisma.whatsappAutomation.findUnique({ where: { tenantId_kind: { tenantId, kind: 'BIRTHDAY' } }, select: { enabled: true } }))?.enabled,
         /** Meta Pixel e Google Analytics do restaurante (a loja carrega só se preenchidos). */
@@ -596,7 +596,9 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     ]);
     const now = new Date();
 
-    // Agendado: o horário tem que estar entre os oferecidos. Com horário válido, vale mesmo com a loja fechada agora.
+    // Loja fechada não recebe pedido nenhum, nem agendado (decisão do Talles, 23/12/2026).
+    if (!store.isOpen) throw new BadRequestException('A loja está fechada no momento.');
+    // Agendado: o horário tem que estar entre os oferecidos.
     let scheduledFor: Date | null = null;
     if (input.scheduledFor) {
       try {
@@ -605,10 +607,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         if (err instanceof ScheduleError) throw new BadRequestException(err.message);
         throw err;
       }
-    } else if (!store.isOpen && store.schedulingEnabled) {
-      throw new BadRequestException('A loja está fechada agora. Escolha um horário para agendar o pedido.');
     }
-    const rules = scheduledFor ? { ...store, isOpen: true } : store;
     // Bairro da lista escolhido (por bairro ou "bairro e distância"): vale a taxa do bairro, sem medir a distância.
     const byZone = !!input.zoneId && usesZones(store.deliveryFeeMode);
     const distance = input.type === 'DELIVERY' && !zoneless && !byZone ? this.distanceFor(store, input.location) : null;
@@ -638,7 +637,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
           // O troco é conferido depois do cupom, contra o total final.
           items: input.items,
         },
-        zoneless ? { ...rules, acceptsPickup: true } : rules,
+        zoneless ? { ...store, acceptsPickup: true } : store,
         menu,
         usesZones(store.deliveryFeeMode) ? zones : [],
       );
@@ -1001,6 +1000,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (repeated) return { ...(await this.getTracking(repeated.trackingCode)), preferencesPending: false };
     // Fatura da Restora360 em atraso (se o bloqueio está ligado no admin): nem site, nem telefone.
     await this.salesLock.assertNotOverdue(tenantId, staff ? 'STAFF' : 'CUSTOMER');
+    // Pedido por telefone: só com o caixa de hoje aberto (o site não depende do caixa).
+    if (staff) await this.salesLock.assertCashOpen(tenantId, 'STAFF');
+    // Loja fechada: nem para agora, nem agendado, nem por telefone.
+    await this.salesLock.assertStoreOpen(tenantId, staff ? 'STAFF' : 'CUSTOMER');
     // Depois da repetição: um pedido aceito antes de fechar devolve o mesmo; pedido novo fica recusado.
     this.assertDigitalMenuOpen(store, staff);
     // Plano grátis no limite do mês e sem pagamento: só pedido novo do cardápio digital é recusado.
@@ -1055,6 +1058,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     let preferencesPending = false;
     const order = await this.withOrderNumber(tenantId, async (tx, number) => {
       if (gateway) await this.payments.assertSameAccount(tx, tenantId, gateway);
+      if (staff) await this.salesLock.holdCashOpen(tx, tenantId, 'STAFF');
       // Cupom com limite de uso: confere de novo com o cupom travado (pedidos ao mesmo tempo não passam do limite).
       await this.recheckCouponLimits(tx, tenantId, phone, coupon, boost);
       // Cadastro: número novo grava nome, aniversário e a escolha de ofertas. Número que já existe só muda

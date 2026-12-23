@@ -63,6 +63,8 @@ describe('Maquininha Point no PDV (e2e)', () => {
     ownerToken = (await http().post('/auth/login').send({ email: 'dono@point.test', password: 'senha-forte-1' })).body.accessToken;
     staffToken = (await http().post('/auth/login').send({ email: 'caixa@point.test', password: 'senha-forte-1' })).body.accessToken;
     await owner().get('/cardapio/store');
+    // Pedido da loja só entra com a loja aberta.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
     const cat = (await owner().post('/cardapio/categories').send({ name: 'Lanches' })).body.id;
     productId = (await owner().post('/cardapio/products').send({ categoryId: cat, name: 'X-Tudo', priceCents: 2600 })).body.id;
     await staff().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
