@@ -65,6 +65,9 @@ describe('Salão: QR da mesa com Pix antecipado (e2e)', () => {
     ids.ponto = (await owner().post(`/cardapio/products/${ids.prato}/groups`).send({ name: 'Acompanhamento', minSelect: 1, maxSelect: 1 })).body.id;
     ids.arroz = (await owner().post(`/cardapio/groups/${ids.ponto}/options`).send({ name: 'Arroz e fritas', priceCents: 0 })).body.id;
     ids.refri = (await owner().post('/cardapio/products').send({ categoryId: ids.cat, name: 'Refrigerante lata', priceCents: 700 })).body.id;
+    // Loja aberta e caixa aberto: sem isso o QR não recebe pedido.
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
+    await owner().post('/cardapio/pdv/caixa/abrir').send({ openingCents: 0 }).expect(201);
   });
 
   afterAll(async () => {
@@ -227,5 +230,20 @@ describe('Salão: QR da mesa com Pix antecipado (e2e)', () => {
     // Vencido não conta.
     await prisma.tableQrCharge.updateMany({ where: { requestKey: 'pix-limite-1000' }, data: { expiresAt: new Date(Date.now() - 1000) } });
     expect((await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: 'pix-limite-1004' })).status).toBe(201);
+  });
+
+  it('caixa fechado ou loja fechada: não gera Pix; Pix já gerado e pago entra mesmo assim', async () => {
+    const tok = (await owner().get('/cardapio/salao/qr')).body.tables[3].token;
+    await prisma.tableQrCharge.updateMany({ where: { requestKey: { startsWith: 'pix-limite' } }, data: { status: 'EXPIRED' } });
+    const pix = await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: 'pix-trava-0001' });
+    expect(pix.status).toBe(201);
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: false } });
+    const info = (await http().get(`/public/mesa/${tok}`)).body;
+    expect(info).toMatchObject({ canOrder: false, storeClosed: true });
+    expect((await http().post(`/public/mesa/${tok}/pix`).send({ ...item(), requestKey: 'pix-trava-0002' })).status).toBe(400);
+    const paid = await http().post(`/public/mesa/${tok}/pix/${pix.body.id}/simular`).send({});
+    expect(paid.body.status).toBe('PAID');
+    expect(paid.body.orderNumber).toBeGreaterThan(0);
+    await prisma.store.update({ where: { tenantId }, data: { isOpen: true } });
   });
 });
