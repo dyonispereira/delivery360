@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { drawBrandLogo } from '../brand-logo';
 import { BRAND_COMPANY, BRAND_NAME, formatBRL, type Diagnosis, type IfoodTotals } from '@delivery360/shared';
 
 const brl = (c: number) => formatBRL(c).replace(/\u00a0/g, ' ');
@@ -15,8 +16,9 @@ export function diagnosisPdf(input: { restaurant: string; seller: string; date: 
   const orange = '#ea580c';
 
   doc.rect(0, 0, doc.page.width, 90).fill('#18181b');
+  drawBrandLogo(doc, 50 + W - 130, 31, 130, true);
   doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(20).text('Diagnóstico de lucro grátis', 50, 28);
-  doc.font('Helvetica').fontSize(11).fillColor('#fdba74').text(`${input.restaurant} · ${input.date}`, 50, 56);
+  doc.font('Helvetica').fontSize(11).fillColor('#fdba74').text(`${input.restaurant} · ${input.date}`, 50, 56, { width: W - 150, height: 14, ellipsis: true });
   doc.fillColor('#18181b').moveDown(3);
   doc.y = 115;
 

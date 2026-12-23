@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { drawBrandLogo } from '../brand-logo';
 
 export type SignaturePoint = [number, number];
 export type SignatureStroke = SignaturePoint[];
@@ -16,6 +17,7 @@ export function contractPdf(text: string, footer: string, signature?: InPersonSi
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((res) => doc.on('end', () => res(Buffer.concat(chunks))));
 
+  doc.y += drawBrandLogo(doc, (doc.page.width - 130) / 2, doc.y, 130) + 18;
   const [title, ...rest] = text.split('\n');
   doc.font('Helvetica-Bold').fontSize(13).fillColor('#18181b').text(title.trim(), { align: 'center' });
   doc.moveDown(1);

@@ -54,29 +54,22 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
   );
 }
 
-/** Marca Restora360: chama estilizada dentro de um quadrado com degradê quente. */
+/** Ícone da marca Restora360 (o R na moldura laranja). Arte oficial do brandkit em public/marca: não redesenhar. */
 export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
-  return (
-    <span className={`relative inline-flex shrink-0 items-center justify-center rounded-xl bg-[image:var(--grad-fire)] text-white shadow-[0_6px_16px_-6px_rgba(255,122,26,0.8)] ${className}`}>
-      <svg viewBox="0 0 24 24" className="h-[60%] w-[60%]" aria-hidden="true">
-        <path
-          fill="currentColor"
-          d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.3-5.6 4-7.2.2 2 1.3 3.2 2.4 3.8C11 8.2 12.3 5 15.5 2.8c-.4 3.4 3.8 5.9 4.2 9.6.6 5-2.9 9.6-7.7 9.6z"
-          opacity=".95"
-        />
-        <path fill="#14110f" opacity=".35" d="M12 22c-1.9 0-3.3-1.3-3.3-3.2 0-1.6 1-2.7 2.1-3.7.2 1 .8 1.6 1.6 1.6.3-1.1.8-2.1 1.6-2.7.4 1.3 1.1 2.2 1.1 3.8 0 2.4-1.4 4.2-3.1 4.2z" />
-      </svg>
-    </span>
-  );
+  return <img src="/marca/icone.svg" alt="" className={`inline-block shrink-0 ${className}`} />;
 }
 
+/**
+ * Logo Restora360 com o nome. `dark` = o fundo é sempre escuro (versão laranja e branca).
+ * Sem `dark`, usa a versão preta do manual, e a laranja e branca quando a tela está no tema escuro.
+ */
 export function Wordmark({ dark = false }: { dark?: boolean }) {
+  const onDark = <img src="/marca/restora360-fundo-escuro.svg" alt="Restora360" width={146} height={32} className={`h-8 w-[146px] ${dark ? '' : 'marca-escuro'}`} />;
+  if (dark) return onDark;
   return (
-    <span className="flex items-center gap-2">
-      <BrandMark className="h-8 w-8" />
-      <span className={`text-lg font-extrabold tracking-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
-        Restora<span className="text-fire">360</span>
-      </span>
-    </span>
+    <>
+      <img src="/marca/restora360-fundo-claro.svg" alt="Restora360" width={150} height={32} className="marca-claro h-8 w-[150px]" />
+      {onDark}
+    </>
   );
 }

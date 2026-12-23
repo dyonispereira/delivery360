@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { drawBrandLogo } from '../brand-logo';
 import { formatBRL } from '@delivery360/shared';
 import type { TrafficReport } from './attribution';
 
@@ -28,8 +29,9 @@ export function trafficReportPdf(store: string, month: string, r: TrafficReport)
 
   // Cabeçalho
   doc.rect(0, 0, doc.page.width, 90).fill(INK);
+  drawBrandLogo(doc, left + width - 130, 31, 130, true);
   doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(18).text('Resultado das campanhas', left, 26);
-  doc.font('Helvetica').fontSize(11).fillColor('#d4d4d8').text(`${store} · ${monthName} (${br(r.from)} a ${br(r.to)})`, left, 52);
+  doc.font('Helvetica').fontSize(11).fillColor('#d4d4d8').text(`${store} · ${monthName} (${br(r.from)} a ${br(r.to)})`, left, 52, { width: width - 150, height: 14, ellipsis: true });
   doc.fillColor(BRAND).rect(0, 90, doc.page.width, 4).fill();
 
   // Destaques

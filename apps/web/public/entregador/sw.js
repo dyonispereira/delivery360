@@ -3,7 +3,7 @@
  * Guarda só ícones e o manifesto. Pedidos, endereços, senha e respostas da API NUNCA são gravados:
  * as telas sempre buscam no servidor; sem internet, mostra o aviso de sem conexão.
  */
-const CACHE = 'r360-motoboy-v2';
+const CACHE = 'r360-motoboy-v3';
 const STATIC = ['/entregador/icon-192.png', '/entregador/icon-512.png', '/entregador/app.webmanifest'];
 
 self.addEventListener('install', (event) => {

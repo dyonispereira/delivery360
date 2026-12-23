@@ -91,9 +91,8 @@ figure { margin: 0; }
 .nav { position: fixed; inset: 0 0 auto; z-index: 50; transition: background-color 240ms var(--ease-out), box-shadow 240ms var(--ease-out); }
 .nav-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 68px; }
 .nav.is-solid { background: rgba(20, 16, 13, .82); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); box-shadow: 0 1px 0 rgba(255, 255, 255, .06); }
-.logo { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: #fff; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
-.logo b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.logo-mark svg { width: 30px; height: 30px; display: block; }
+.logo { display: inline-flex; align-items: center; }
+.logo img { width: auto; height: 38px; display: block; }
 .nav-links { display: none; gap: 28px; }
 .nav-cta { display: flex; align-items: center; gap: 16px; }
 .nav-login { color: rgba(255, 255, 255, .82); text-decoration: none; font-weight: 600; font-size: .92rem; }
