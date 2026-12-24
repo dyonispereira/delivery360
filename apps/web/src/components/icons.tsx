@@ -66,11 +66,11 @@ export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
  * Sem `dark`, usa a versão preta do manual, e a laranja e branca quando a tela está no tema escuro.
  */
 export function Wordmark({ dark = false }: { dark?: boolean }) {
-  const onDark = <img src="/marca/restora360-fundo-escuro.svg" alt="Restora360" width={146} height={32} className={`h-8 w-[146px] ${dark ? '' : 'marca-escuro'}`} />;
+  const onDark = <img src="/marca/restora360-fundo-escuro.svg" alt="Restora360" width={146} height={36} className={`h-9 w-[146px] ${dark ? '' : 'marca-escuro'}`} />;
   if (dark) return onDark;
   return (
     <>
-      <img src="/marca/restora360-fundo-claro.svg" alt="Restora360" width={150} height={32} className="marca-claro h-8 w-[150px]" />
+      <img src="/marca/restora360-fundo-claro.svg" alt="Restora360" width={146} height={35} className="marca-claro h-9 w-[146px]" />
       {onDark}
     </>
   );

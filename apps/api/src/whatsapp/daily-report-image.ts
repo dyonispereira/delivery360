@@ -63,7 +63,7 @@ export function dailyReportPng(data: DailyImage) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1490" font-family="Inter, sans-serif">
     <defs><linearGradient id="brand"><stop stop-color="#ff731c"/><stop offset="1" stop-color="#ef3248"/></linearGradient></defs>
     <rect width="900" height="1490" fill="#14141b"/><rect width="900" height="10" fill="url(#brand)"/>
-    ${brandLogoSvg(42, 22, 176)}
+    ${brandLogoSvg(42, 22, 156)}
     ${text('Informe diário de vendas', 42, 118, 49, '#fff', 700)}
     ${text(`${fit(data.store, 33)}  ·  ${data.date.split('-').reverse().join('/')}`, 42, 161, 25, '#b9b8c9')}
     ${metrics.map(([label, value, color], i) => {

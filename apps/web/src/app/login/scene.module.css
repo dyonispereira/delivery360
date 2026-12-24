@@ -7,9 +7,12 @@
 }
 .stage {
   position: absolute;
-  bottom: 0;
+  /* Tela mais larga que a foto: corta um pouco do céu e da rua, mas nunca a placa (15% do alto) nem a moto.
+     Passando de 2,2 vezes a altura, a foto para de crescer e continua espelhada para o lado. */
+  --largura: max(min(100vw, 222vh), 160vh);
+  top: max(100vh - var(--largura) * 0.625, var(--largura) * -0.09375);
   left: 0;
-  width: max(100vw, 160vh);
+  width: var(--largura);
   aspect-ratio: 1440 / 900;
   transform-origin: 40% 70%;
 }
@@ -19,6 +22,10 @@
   width: 100%;
   height: 100%;
   max-width: none;
+}
+.espelho {
+  left: calc(100% - 1px);
+  transform: scaleX(-1);
 }
 /* Cada ambiente é um recorte da mesma foto acesa; o corte passa pelo meio das paredes. */
 .light {
@@ -77,6 +84,180 @@
   63% { opacity: 0.5; }
   80% { opacity: 0.24; }
 }
+/* O motoboy a pé e o cliente: um quadro por vez de uma folha de quadros. */
+.rider,
+.customer,
+.shade {
+  position: absolute;
+  opacity: 0;
+}
+.rider {
+  left: 0;
+  top: 0;
+  width: calc(128 / 1440 * 100%);
+  height: calc(184 / 900 * 100%);
+  will-change: transform;
+}
+.customer {
+  width: calc(84 / 1440 * 100%);
+  height: calc(122 / 900 * 100%);
+}
+.shade {
+  left: 0;
+  top: 0;
+  width: calc(60 / 1440 * 100%);
+  height: calc(14 / 900 * 100%);
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.75), transparent);
+}
+/* A tela da gestão. */
+.tv {
+  position: absolute;
+  left: calc(195 / 1440 * 100%);
+  top: calc(335 / 900 * 100%);
+  width: calc(170 / 1440 * 100%);
+  height: calc(110 / 900 * 100%);
+  mask-size: 100% 100%;
+  opacity: 0;
+}
+.scene[data-pronto='true'] .tv { animation: ligar 0.38s 1.13s linear both; }
+.tv svg {
+  position: absolute;
+  left: calc(12.2 / 170 * 100%);
+  top: calc(10.5 / 110 * 100%);
+  width: calc(144 / 170 * 100%);
+  height: calc(85.5 / 110 * 100%);
+}
+.bar {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(var(--a));
+}
+.scene[data-pronto='true'] .bar { animation: crescer 1s calc(1.3s + var(--i) * 0.09s) cubic-bezier(0.2, 0.9, 0.3, 1) backwards, barras 7s calc(3s + var(--i) * 0.12s) ease-in-out infinite; }
+@keyframes crescer { from { transform: scaleY(0); } }
+@keyframes barras {
+  0%, 18%, 100% { transform: scaleY(var(--a)); }
+  35%, 52% { transform: scaleY(var(--b)); }
+  68%, 86% { transform: scaleY(var(--c)); }
+}
+.trend {
+  fill: none;
+  stroke: #4a2415;
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 1;
+  animation: tracar 7s ease-in-out infinite;
+}
+@keyframes tracar {
+  0% { stroke-dashoffset: 1; }
+  40%, 88% { stroke-dashoffset: 0; opacity: 1; }
+  96%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+.donut {
+  transform-origin: 1060px 430px;
+  animation: girar 9s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+.donut circle {
+  fill: none;
+  stroke-width: 58;
+}
+@keyframes girar { to { transform: rotate(360deg); } }
+.meter {
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  animation: medir 4.6s ease-in-out infinite;
+}
+@keyframes medir {
+  0%, 100% { transform: scaleX(0.55); }
+  50% { transform: scaleX(1); }
+}
+.kpi {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bater 2.1s ease-in-out infinite;
+}
+@keyframes bater { 50% { transform: scale(1.18); } }
+/* O 360 da placa falha como neon. No máximo três piscadas por segundo, para não fazer mal a quem é sensível. */
+.neon360 {
+  position: absolute;
+  max-width: none;
+  left: calc(478.75 / 1440 * 100%);
+  top: calc(160.0 / 900 * 100%);
+  width: calc(128.75 / 1440 * 100%);
+  height: calc(103.75 / 900 * 100%);
+  opacity: 0;
+}
+.scene[data-pronto='true'] .neon360 { animation: neon 4.4s 1.5s linear infinite; }
+@keyframes neon {
+  0%, 38% { opacity: 1; }
+  40%, 44% { opacity: 0.1; }
+  46%, 52% { opacity: 1; }
+  54%, 60% { opacity: 0.15; }
+  62%, 86% { opacity: 1; }
+  88%, 94% { opacity: 0.1; }
+  96%, 100% { opacity: 1; }
+}
+/* Um brilho correndo pelo contorno de neon da placa. */
+.sign {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.sign path {
+  fill: none;
+  stroke: #ff7a2a;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 0.12 1.08;
+  filter: drop-shadow(0 0 6px #ff5c00) drop-shadow(0 0 14px rgb(255 92 0 / 0.7));
+}
+.sign path + path {
+  stroke: #fff;
+  stroke-width: 1.6;
+  filter: none;
+}
+.scene[data-pronto='true'] .sign { animation: surgir 0.3s 1.7s linear forwards; }
+.scene[data-pronto='true'] .sign path { animation: correr 3.4s 1.7s linear infinite; }
+@keyframes correr {
+  from { stroke-dashoffset: 0.13; }
+  to { stroke-dashoffset: -1.07; }
+}
+/* O sol pulsa devagar atrás das palmeiras. */
+.sun {
+  position: absolute;
+  left: calc(828 / 1440 * 100%);
+  top: calc(232 / 900 * 100%);
+  width: calc(300 / 1440 * 100%);
+  height: calc(300 / 900 * 100%);
+  background: radial-gradient(closest-side, rgb(255 170 70 / 0.55), rgb(255 90 90 / 0.2) 50%, transparent);
+  mix-blend-mode: screen;
+  animation: sol 7s ease-in-out infinite;
+}
+@keyframes sol {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.85; }
+}
+/* Vento nas palmeiras: o pé do tronco fica firme na calçada. */
+.palm {
+  position: absolute;
+  max-width: none;
+  transform-origin: 40% 98%;
+  animation: vento 6.4s ease-in-out infinite;
+}
+/* A primeira encosta na borda da foto: só balança para fora dela. */
+.palm[data-n='0'] { transform-origin: 8% 98%; animation-name: vento-borda; animation-duration: 7.3s; }
+.palm[data-n='2'] { transform-origin: 66% 98%; animation-duration: 5.7s; animation-delay: -2.1s; }
+@keyframes vento {
+  0%, 100% { transform: skewX(-0.55deg) rotate(-0.25deg); }
+  38% { transform: skewX(0.7deg) rotate(0.45deg); }
+  62% { transform: skewX(0.35deg) rotate(0.1deg); }
+}
+@keyframes vento-borda {
+  0%, 100% { transform: skewX(0); }
+  45% { transform: skewX(0.9deg) rotate(-0.35deg); }
+}
 /* Entregue: a porta do cliente responde em verde. */
 .door {
   position: absolute;
@@ -98,7 +279,7 @@
   fill: none;
   stroke: #ff7a2a;
   stroke-width: 2.6;
-  filter: drop-shadow(0 0 4px rgb(255 100 20 / 0.9));
+  filter: drop-shadow(0 0 4px rgb(255 92 0 / 0.9));
 }
 /* Moto: seis quadros lado a lado, um para cada giro da roda. */
 .bike {
@@ -115,7 +296,7 @@
 .mirror {
   position: absolute;
   inset: 0;
-  background-size: 600% 100%;
+  background-size: 700% 100%;
   background-position: var(--quadro) 0;
 }
 .body {
@@ -146,7 +327,7 @@
   top: 78%;
   width: 66%;
   height: 20%;
-  background: radial-gradient(closest-side, rgb(255 90 20 / 0.6), transparent);
+  background: radial-gradient(closest-side, rgb(255 92 0 / 0.65), transparent);
   mix-blend-mode: screen;
 }
 .beam {
@@ -171,12 +352,14 @@
     inset: 0 0 auto;
     height: var(--cena);
     /* O céu continua por cima da foto em celular comprido. */
-    background: #262432;
+    background: linear-gradient(#1c171c, #58302f 45%);
   }
   .stage {
-    left: 0;
+    top: auto;
+    bottom: 0;
     width: 134vw;
   }
+  .photo { mask-image: linear-gradient(transparent 1%, #000 14%); }
   .scene::after {
     content: '';
     position: absolute;
@@ -184,11 +367,4 @@
     height: 22%;
     background: linear-gradient(transparent, #0c0807);
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .scene[data-pronto='true'] .light { animation: none; opacity: 1; }
-  .scene[data-pronto='true'] .fire,
-  .scene[data-pronto='true'] .glow { animation: none; opacity: 0; }
-  .bike { transform: none; }
-  .scene[data-modo='aceso'] .stage { transform: none; }
 }

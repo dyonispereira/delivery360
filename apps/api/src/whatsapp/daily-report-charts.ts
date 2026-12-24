@@ -137,7 +137,7 @@ export function dailyChartsPng(data: DailyCharts) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${height}" font-family="Inter, sans-serif">
     <defs><linearGradient id="brand"><stop stop-color="#ff731c"/><stop offset="1" stop-color="#ef3248"/></linearGradient></defs>
     <rect width="900" height="${height}" fill="#14141b"/><rect width="900" height="10" fill="url(#brand)"/>
-    ${brandLogoSvg(42, 22, 176)}
+    ${brandLogoSvg(42, 22, 156)}
     ${text('Gráficos do dia', 42, 118, 49, '#fff', 700)}
     ${text(`${fit(data.store, 33)}  ·  ${data.date.split('-').reverse().join('/')}`, 42, 161, 25, MUTED)}
     ${parts.join('')}
