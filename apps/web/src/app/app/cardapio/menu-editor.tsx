@@ -8,7 +8,7 @@ import { Badge, ConfirmButton, ErrorBox, Spinner, Toggle } from '@/components/ui
 import { api } from '@/lib/api';
 import type { Category, Group, Option, Product } from './types';
 import { ImageField } from '@/components/image-field';
-import { SidePanel } from '@/components/side-panel';
+import { Popup } from '@/components/popup';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 /** ISO → valor do campo datetime-local (hora local). */
@@ -261,7 +261,8 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
           onClose={() => setEditing(null)}
           onSaved={async (p) => {
             await load();
-            setEditing({ product: p });
+            // Produto novo continua aberto para cadastrar os adicionais; edição salva fecha a janela.
+            setEditing(editingProduct.id ? null : { product: p });
           }}
           onChanged={load}
         />
@@ -386,7 +387,8 @@ function ProductEditor({
   }
 
   return (
-    <SidePanel
+    <Popup
+      size="xl"
       title={isNew ? 'Novo produto' : 'Editar produto'}
       subtitle={form.name.trim() || product.name}
       onClose={onClose}
@@ -403,7 +405,8 @@ function ProductEditor({
         )
       }
     >
-      <form id="product-form" onSubmit={save} className="space-y-3">
+      <form id="product-form" onSubmit={save} className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
+        <div className="min-w-0 space-y-3">
         <div>
           <label className="label" htmlFor="product-name">Nome</label>
           <input id="product-name" className="input" required autoFocus={isNew} disabled={!canEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -440,6 +443,54 @@ function ProductEditor({
           />
         )}
         <div>
+          <label className="label">Foto do produto</label>
+          <ImageField value={form.imageUrl} disabled={!canEdit} onChange={(imageUrl) => setForm({ ...form, imageUrl })} hint="Foto quadrada fica melhor. JPG, PNG ou WebP." />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" disabled={!canEdit} checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
+          Aparece no cardápio
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" disabled={!canEdit} checked={form.manageStock} onChange={(e) => setForm({ ...form, manageStock: e.target.checked })} />
+          <span>Gerenciar estoque na venda<span className="block text-xs text-zinc-500">Usa os itens vinculados na ficha técnica. Se faltar saldo, a venda continua.</span></span>
+        </label>
+        </div>
+        <div className="min-w-0 space-y-3">
+        {canEdit && (
+          <CostSheetEditor
+            priceCents={parseBRL(form.price) ?? 0}
+            items={costItems}
+            extraCostBps={extraCostBps}
+            rates={rates}
+            channelPrices={channelPrices}
+            onChange={(items, extra) => {
+              setCostItems(items);
+              setExtraCostBps(extra);
+            }}
+          />
+        )}
+        {canEdit && activeChannels.length > 0 && (
+          <div>
+            <span className="label">Preço nos apps (R$)</span>
+            <div className="grid grid-cols-3 gap-2">
+              {activeChannels.map((c) => (
+                <div key={c.channel}>
+                  <label className="text-xs text-zinc-500" htmlFor={`price-${c.channel}`}>{CHANNEL_LABELS[c.channel]}</label>
+                  <input
+                    id={`price-${c.channel}`}
+                    className="input"
+                    inputMode="decimal"
+                    placeholder={form.price || '0,00'}
+                    value={prices[c.channel] ?? ''}
+                    onChange={(e) => setPrices({ ...prices, [c.channel]: e.target.value })}
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">Vazio = mesmo preço da loja própria.</p>
+          </div>
+        )}
+        <div>
           <label className="label" htmlFor="pdv-code">Código PDV</label>
           <input
             id="pdv-code"
@@ -463,58 +514,13 @@ function ProductEditor({
           </div>
           <p className="col-span-2 text-xs text-zinc-500">Só para a NFC-e. Vazio usa o padrão de PDV &gt; Nota fiscal. Ex.: bebida em lata costuma ter NCM 22021000 e CFOP 5405; confirme com o contador.</p>
         </div>
-        {canEdit && activeChannels.length > 0 && (
-          <div>
-            <span className="label">Preço nos apps (R$)</span>
-            <div className="grid grid-cols-3 gap-2">
-              {activeChannels.map((c) => (
-                <div key={c.channel}>
-                  <label className="text-xs text-zinc-500" htmlFor={`price-${c.channel}`}>{CHANNEL_LABELS[c.channel]}</label>
-                  <input
-                    id={`price-${c.channel}`}
-                    className="input"
-                    inputMode="decimal"
-                    placeholder={form.price || '0,00'}
-                    value={prices[c.channel] ?? ''}
-                    onChange={(e) => setPrices({ ...prices, [c.channel]: e.target.value })}
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="mt-1 text-xs text-zinc-500">Vazio = mesmo preço da loja própria.</p>
-          </div>
-        )}
-        <div>
-          <label className="label">Foto do produto</label>
-          <ImageField value={form.imageUrl} disabled={!canEdit} onChange={(imageUrl) => setForm({ ...form, imageUrl })} hint="Foto quadrada fica melhor. JPG, PNG ou WebP." />
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" disabled={!canEdit} checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
-          Aparece no cardápio
-        </label>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" disabled={!canEdit} checked={form.manageStock} onChange={(e) => setForm({ ...form, manageStock: e.target.checked })} />
-          <span>Gerenciar estoque na venda<span className="block text-xs text-zinc-500">Usa os itens vinculados na ficha técnica. Se faltar saldo, a venda continua.</span></span>
-        </label>
-        {canEdit && (
-          <CostSheetEditor
-            priceCents={parseBRL(form.price) ?? 0}
-            items={costItems}
-            extraCostBps={extraCostBps}
-            rates={rates}
-            channelPrices={channelPrices}
-            onChange={(items, extra) => {
-              setCostItems(items);
-              setExtraCostBps(extra);
-            }}
-          />
-        )}
         {!canEdit && <ErrorBox message={error} />}
+        </div>
       </form>
 
       {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} categories={categories} isCombo={!!product.isCombo} />}
       {isNew && <p className="text-xs text-zinc-500">Salve o produto para cadastrar os adicionais (bordas, tamanhos, extras).</p>}
-    </SidePanel>
+    </Popup>
   );
 }
 
