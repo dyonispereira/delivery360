@@ -1,6 +1,7 @@
 'use client';
 
 import { formatBRL, monthLabel, rateLabel, RATE_SOURCE_LABELS, shiftMonth, type CommissionRateSource } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge } from '@/components/ui';
 
 /** Resposta de GET /sales/performance (vendedor) e /admin/sales/sellers/:id/performance (admin). */
@@ -193,7 +194,7 @@ export function SellerPerformanceView({ data, rowActions }: { data: Performance;
           <div className="rounded-lg border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">Nenhum contrato com comissão nesta competência.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px] text-sm">
+            <CardTable className="w-full min-w-[820px] text-sm">
               <thead className="text-left text-xs text-zinc-500 [&_th]:px-2">
                 <tr>
                   <th className="py-2">Cliente</th><th>Plano</th><th>Fechamento</th><th>Periodicidade</th><th className="text-right">Base</th>
@@ -219,7 +220,7 @@ export function SellerPerformanceView({ data, rowActions }: { data: Performance;
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
         )}
       </section>

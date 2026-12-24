@@ -43,6 +43,8 @@ export default function PainelPedidosPage() {
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [showDone, setShowDone] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
+  /** Celular: uma etapa por vez. Sem escolha, abre a primeira que tem pedido (novos antes). */
+  const [stage, setStage] = useState<string | null>(null);
 
   useEffect(() => {
     setSound(readPref('sound', true));
@@ -82,6 +84,7 @@ export default function PainelPedidosPage() {
     ...(scheduled.length ? [{ title: 'Agendados', list: scheduled, empty: '' }] : []),
     ...COLUMNS.map((c) => ({ title: c.title, empty: c.empty, list: orders.filter((o) => c.statuses.includes(o.status) && !o.held) })),
   ];
+  const onStage = columns.find((c) => c.title === stage) ?? columns.find((c) => c.title === 'Novos' && c.list.length) ?? columns.find((c) => c.list.length) ?? columns[0];
   const needsUnlock = sound && !soundUnlocked();
 
   return (
@@ -116,10 +119,32 @@ export default function PainelPedidosPage() {
       )}
       <ErrorBox message={error} />
 
+      <nav className="sticky top-0 z-10 -mx-3 flex gap-1 bg-[var(--page)] px-3 py-1.5 sm:hidden" aria-label="Etapa dos pedidos">
+        {columns.map((c) => {
+          const on = c === onStage;
+          const hot = c.title === 'Novos' && c.list.length > 0;
+          return (
+            <button
+              key={c.title}
+              type="button"
+              aria-pressed={on}
+              onClick={() => {
+                setStage(c.title);
+                window.scrollTo({ top: 0 });
+              }}
+              className={`flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center rounded-xl text-xs leading-tight transition ${on ? 'bg-[var(--noite)] font-semibold text-white' : 'bg-zinc-200/60 text-zinc-700'}`}
+            >
+              <span key={c.list.length} className={`num pulse-ok text-base ${hot && !on ? 'text-[var(--brand)]' : ''}`}>{c.list.length}</span>
+              {c.title}
+            </button>
+          );
+        })}
+      </nav>
+
       <div className="-mx-3 overflow-x-auto px-3 md:mx-0 md:px-0">
         <div className={`grid gap-3 ${columns.length === 5 ? 'xl:min-w-[78rem] xl:grid-cols-5' : 'xl:grid-cols-4'} sm:grid-cols-2`}>
           {columns.map((col) => (
-            <section key={col.title} className="rounded-2xl bg-zinc-200/45 p-2">
+            <section key={col.title} className={`rounded-2xl bg-zinc-200/45 p-2 ${col === onStage ? '' : 'max-sm:hidden'}`}>
               <h2 className="flex items-center justify-between px-1.5 pb-2 pt-0.5">
                 <span className="text-sm font-semibold">{col.title}</span>
                 <span key={col.list.length} className={`num pulse-ok flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm ${col.title === 'Novos' && col.list.length ? 'bg-[image:var(--grad-ember)] text-white' : col.title === 'Prontos' && col.list.length ? 'bg-emerald-600 text-white' : 'bg-white text-zinc-700'}`}>{col.list.length}</span>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 
 export function Spinner({ label = 'Carregando...' }: { label?: string }) {
@@ -51,7 +51,7 @@ export function Badge({ children, tone = 'zinc' }: { children: React.ReactNode; 
     amber: 'bg-amber-100 text-amber-800',
     red: 'bg-red-100 text-red-700',
   };
-  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
 export const STATUS_LABEL = { ACTIVE: 'Ativo', ONBOARDING: 'Aguardando implantação', SUSPENDED: 'Suspenso', CANCELLED: 'Cancelado' } as const;

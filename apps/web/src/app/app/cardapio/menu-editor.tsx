@@ -8,7 +8,7 @@ import { Badge, ConfirmButton, ErrorBox, Spinner, Toggle } from '@/components/ui
 import { api } from '@/lib/api';
 import type { Category, Group, Option, Product } from './types';
 import { ImageField } from '@/components/image-field';
-import { SidePanel } from '@/components/side-panel';
+import { Popup } from '@/components/popup';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 /** ISO → valor do campo datetime-local (hora local). */
@@ -23,6 +23,8 @@ const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
 export function MenuEditor({ canEdit }: { canEdit: boolean }) {
   const [menu, setMenu] = useState<Category[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Celular: mostra as setas de ordem no lugar do liga e desliga. */
+  const [sorting, setSorting] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [editing, setEditing] = useState<{ product: Partial<Product> & { categoryId: string } } | null>(null);
   const [rates, setRates] = useState<RatesInfo | null>(null);
@@ -85,22 +87,22 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
     : editing?.product;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_420px]">
+    <div>
       <div className="space-y-4">
         <ErrorBox message={error} />
         {canEdit && (
           <form
-            className="flex gap-2"
+            className="flex flex-wrap gap-2 md:flex-nowrap"
             onSubmit={(e) => {
               e.preventDefault();
               void run(() => api('/cardapio/categories', { method: 'POST', body: { name: newCategory }, tenant: true })).then(() => setNewCategory(''));
             }}
           >
             <input className="input" placeholder="Nova categoria (ex.: Pizzas, Bebidas)" required value={newCategory} onChange={(e) => setNewCategory(e.target.value)} />
-            <button className="btn-ghost whitespace-nowrap">Criar categoria</button>
+            <button className="btn-ghost flex-1 whitespace-nowrap">Criar categoria</button>
             <button
               type="button"
-              className="btn-primary whitespace-nowrap"
+              className="btn-primary flex-1 whitespace-nowrap"
               onClick={() => {
                 setEditing(null);
                 setCombo({ product: null });
@@ -110,12 +112,18 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
             </button>
           </form>
         )}
+        {canEdit && menu.length > 0 && (
+          <button type="button" className={`${sorting ? 'btn-dark' : 'btn-ghost'} w-full md:hidden`} aria-pressed={sorting} onClick={() => setSorting(!sorting)}>
+            {sorting ? 'Pronto, voltar ao cardápio' : 'Mudar a ordem dos itens'}
+          </button>
+        )}
         {menu.length === 0 && <div className="card text-sm text-zinc-500">Comece criando uma categoria e depois os produtos.</div>}
         {menu.map((c, ci) => (
           <section key={c.id} className="card space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               {canEdit && menu.length > 1 && (
                 <OrderArrows
+                  sorting={sorting}
                   label={`categoria ${c.name}`}
                   disabled={ordering}
                   first={ci === 0}
@@ -142,7 +150,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                 <h2 className="font-semibold">{c.name}</h2>
               )}
               {!c.active && <Badge tone="amber">Oculta</Badge>}
-              <div className="ml-auto flex items-center gap-3 text-xs">
+              <div className="ml-auto flex items-center gap-3 text-xs max-md:ml-0 max-md:w-full max-md:gap-5 max-md:text-sm">
                 {canEdit && (
                   <>
                     <label className="flex items-center gap-2 text-zinc-600">
@@ -166,6 +174,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                 <li key={p.id} className="flex items-center gap-3 py-2">
                   {canEdit && c.products.length > 1 && (
                     <OrderArrows
+                      sorting={sorting}
                       label={p.name}
                       disabled={ordering}
                       first={pi === 0}
@@ -209,7 +218,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
                       {canEdit && !p.isCombo && <MarginChip product={p} rates={rates ?? DEFAULT_RATES} />}
                     </div>
                   </button>
-                  <label className="flex items-center gap-2 text-xs text-zinc-600">
+                  <label className={`flex items-center gap-2 text-xs text-zinc-600 max-md:flex-col max-md:gap-1 ${sorting ? 'max-md:hidden' : ''}`}>
                     {p.available ? 'Disponível' : 'Esgotado'}
                     <Toggle checked={p.available} onChange={(v) => run(() => api(`/cardapio/products/${p.id}/available`, { method: 'PATCH', body: { available: v }, tenant: true }))} />
                   </label>
@@ -252,7 +261,8 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
           onClose={() => setEditing(null)}
           onSaved={async (p) => {
             await load();
-            setEditing({ product: p });
+            // Produto novo continua aberto para cadastrar os adicionais; edição salva fecha a janela.
+            setEditing(editingProduct.id ? null : { product: p });
           }}
           onChanged={load}
         />
@@ -261,11 +271,11 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-/** Botões ↑ ↓ para mudar a ordem (categoria ou produto). */
-function OrderArrows({ label, first, last, disabled, onMove }: { label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
-  const cls = 'flex h-6 w-6 items-center justify-center rounded text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
+/** Botões ↑ ↓ para mudar a ordem (categoria ou produto). No celular só aparecem, e maiores, com "Mudar a ordem" ligado. */
+function OrderArrows({ sorting, label, first, last, disabled, onMove }: { sorting: boolean; label: string; first: boolean; last: boolean; disabled: boolean; onMove: (dir: -1 | 1) => void }) {
+  const cls = 'flex h-10 w-10 items-center justify-center rounded bg-zinc-100 text-sm md:h-6 md:w-6 md:bg-transparent md:text-xs text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-30 disabled:hover:bg-transparent';
   return (
-    <div className="flex shrink-0 flex-col">
+    <div className={`shrink-0 gap-1 md:flex md:flex-col md:gap-0 ${sorting ? 'flex' : 'hidden'}`}>
       <button type="button" className={cls} aria-label={`Subir ${label}`} title="Subir" disabled={disabled || first} onClick={() => onMove(-1)}>
         ▲
       </button>
@@ -377,7 +387,8 @@ function ProductEditor({
   }
 
   return (
-    <SidePanel
+    <Popup
+      size="xl"
       title={isNew ? 'Novo produto' : 'Editar produto'}
       subtitle={form.name.trim() || product.name}
       onClose={onClose}
@@ -394,7 +405,8 @@ function ProductEditor({
         )
       }
     >
-      <form id="product-form" onSubmit={save} className="space-y-3">
+      <form id="product-form" onSubmit={save} className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
+        <div className="min-w-0 space-y-3">
         <div>
           <label className="label" htmlFor="product-name">Nome</label>
           <input id="product-name" className="input" required autoFocus={isNew} disabled={!canEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -431,6 +443,54 @@ function ProductEditor({
           />
         )}
         <div>
+          <label className="label">Foto do produto</label>
+          <ImageField value={form.imageUrl} disabled={!canEdit} onChange={(imageUrl) => setForm({ ...form, imageUrl })} hint="Foto quadrada fica melhor. JPG, PNG ou WebP." />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" disabled={!canEdit} checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
+          Aparece no cardápio
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" disabled={!canEdit} checked={form.manageStock} onChange={(e) => setForm({ ...form, manageStock: e.target.checked })} />
+          <span>Gerenciar estoque na venda<span className="block text-xs text-zinc-500">Usa os itens vinculados na ficha técnica. Se faltar saldo, a venda continua.</span></span>
+        </label>
+        </div>
+        <div className="min-w-0 space-y-3">
+        {canEdit && (
+          <CostSheetEditor
+            priceCents={parseBRL(form.price) ?? 0}
+            items={costItems}
+            extraCostBps={extraCostBps}
+            rates={rates}
+            channelPrices={channelPrices}
+            onChange={(items, extra) => {
+              setCostItems(items);
+              setExtraCostBps(extra);
+            }}
+          />
+        )}
+        {canEdit && activeChannels.length > 0 && (
+          <div>
+            <span className="label">Preço nos apps (R$)</span>
+            <div className="grid grid-cols-3 gap-2">
+              {activeChannels.map((c) => (
+                <div key={c.channel}>
+                  <label className="text-xs text-zinc-500" htmlFor={`price-${c.channel}`}>{CHANNEL_LABELS[c.channel]}</label>
+                  <input
+                    id={`price-${c.channel}`}
+                    className="input"
+                    inputMode="decimal"
+                    placeholder={form.price || '0,00'}
+                    value={prices[c.channel] ?? ''}
+                    onChange={(e) => setPrices({ ...prices, [c.channel]: e.target.value })}
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-zinc-500">Vazio = mesmo preço da loja própria.</p>
+          </div>
+        )}
+        <div>
           <label className="label" htmlFor="pdv-code">Código PDV</label>
           <input
             id="pdv-code"
@@ -454,58 +514,13 @@ function ProductEditor({
           </div>
           <p className="col-span-2 text-xs text-zinc-500">Só para a NFC-e. Vazio usa o padrão de PDV &gt; Nota fiscal. Ex.: bebida em lata costuma ter NCM 22021000 e CFOP 5405; confirme com o contador.</p>
         </div>
-        {canEdit && activeChannels.length > 0 && (
-          <div>
-            <span className="label">Preço nos apps (R$)</span>
-            <div className="grid grid-cols-3 gap-2">
-              {activeChannels.map((c) => (
-                <div key={c.channel}>
-                  <label className="text-xs text-zinc-500" htmlFor={`price-${c.channel}`}>{CHANNEL_LABELS[c.channel]}</label>
-                  <input
-                    id={`price-${c.channel}`}
-                    className="input"
-                    inputMode="decimal"
-                    placeholder={form.price || '0,00'}
-                    value={prices[c.channel] ?? ''}
-                    onChange={(e) => setPrices({ ...prices, [c.channel]: e.target.value })}
-                  />
-                </div>
-              ))}
-            </div>
-            <p className="mt-1 text-xs text-zinc-500">Vazio = mesmo preço da loja própria.</p>
-          </div>
-        )}
-        <div>
-          <label className="label">Foto do produto</label>
-          <ImageField value={form.imageUrl} disabled={!canEdit} onChange={(imageUrl) => setForm({ ...form, imageUrl })} hint="Foto quadrada fica melhor. JPG, PNG ou WebP." />
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" disabled={!canEdit} checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
-          Aparece no cardápio
-        </label>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" disabled={!canEdit} checked={form.manageStock} onChange={(e) => setForm({ ...form, manageStock: e.target.checked })} />
-          <span>Gerenciar estoque na venda<span className="block text-xs text-zinc-500">Usa os itens vinculados na ficha técnica. Se faltar saldo, a venda continua.</span></span>
-        </label>
-        {canEdit && (
-          <CostSheetEditor
-            priceCents={parseBRL(form.price) ?? 0}
-            items={costItems}
-            extraCostBps={extraCostBps}
-            rates={rates}
-            channelPrices={channelPrices}
-            onChange={(items, extra) => {
-              setCostItems(items);
-              setExtraCostBps(extra);
-            }}
-          />
-        )}
         {!canEdit && <ErrorBox message={error} />}
+        </div>
       </form>
 
       {!isNew && product.id && <GroupsEditor productId={product.id} groups={product.optionGroups ?? []} canEdit={canEdit} onChanged={onChanged} categories={categories} isCombo={!!product.isCombo} />}
       {isNew && <p className="text-xs text-zinc-500">Salve o produto para cadastrar os adicionais (bordas, tamanhos, extras).</p>}
-    </SidePanel>
+    </Popup>
   );
 }
 
@@ -669,7 +684,7 @@ function GroupsEditor({
       )}
       {canEdit && (
         <form
-          className="grid grid-cols-[1fr_64px_64px_auto] items-end gap-2"
+          className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 max-md:[&>:first-child]:col-span-full md:grid-cols-[1fr_64px_64px_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             void run(() =>
@@ -957,7 +972,7 @@ function OptionForm({
           <input className="input" aria-label="Custo (R$)" inputMode="decimal" placeholder="0,00" value={f.cost} onChange={(e) => setF({ ...f, cost: e.target.value })} />
         )}
         {f.source === 'STOCK' && (
-          <div className="grid grid-cols-[1fr_4.5rem_4rem] gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5 max-md:[&>:first-child]:col-span-full md:grid-cols-[1fr_4.5rem_4rem]">
             <select className="input" aria-label="Item do estoque" value={f.stockItemId} onChange={(e) => setF({ ...f, stockItemId: e.target.value, stockUnit: (stock.find((x) => x.id === e.target.value)?.unit ?? 'UN') as StockUnit })}>
               <option value="">Escolha o item</option>
               {stock.map((x) => (

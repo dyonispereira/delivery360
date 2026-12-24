@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, parseBRL } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 
@@ -212,6 +213,12 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
     if (window.confirm(msg)) await run(() => api(`/cardapio/coupons/${c.id}`, { method: 'DELETE', tenant }));
   }
 
+  function closeForm() {
+    setForm(null);
+    setEditing(null);
+    setError(null);
+  }
+
   if (!coupons) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   const active = coupons.filter((c) => c.active);
@@ -221,7 +228,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
     <div className="max-w-5xl space-y-3">
       <div className="card space-y-3">
         <div className="flex flex-wrap items-start gap-3">
-          <div className="flex-1">
+          <div className="flex-1 max-md:basis-full">
             <h2 className="font-semibold">Cupons da loja</h2>
             <p className="text-sm text-zinc-500">
               O cliente digita o código no carrinho. Os marcados como &quot;Na loja&quot; aparecem para todos no topo do cardápio. O desconto dos cupons
@@ -229,7 +236,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
               receber da Restora360.
             </p>
           </div>
-          {canEdit && !form && (
+          {canEdit && (
             <button
               className="btn-primary"
               onClick={() => {
@@ -252,10 +259,8 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
       </div>
 
       {form && (
-        <form onSubmit={save} className="card space-y-4">
-          <h3 className="font-semibold">
-            {boost ? (editing ? 'Editar impulso Restora360' : 'Novo impulso Restora360') : editing ? `Editar ${form.code}` : 'Novo cupom'}
-          </h3>
+        <Popup title={boost ? (editing ? 'Editar impulso Restora360' : 'Novo impulso Restora360') : editing ? 'Editar cupom' : 'Novo cupom'} onClose={closeForm}>
+        <form onSubmit={save} className="space-y-4">
           {boost && (
             <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
               Impulso é um desconto automático bancado pela Restora360: entra sozinho em todo pedido que se encaixa, sem código, e soma com o cupom do
@@ -376,27 +381,26 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
             )}
           </div>
 
+          <div className="popup-foot">
           <ErrorBox message={error} />
           <div className="flex gap-2">
             <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar' : boost ? 'Criar impulso' : 'Criar cupom'}</button>
             <button
               type="button"
               className="btn-ghost"
-              onClick={() => {
-                setForm(null);
-                setEditing(null);
-                setError(null);
-              }}
+              onClick={closeForm}
             >
               Cancelar
             </button>
           </div>
+          </div>
         </form>
+        </Popup>
       )}
 
       {!form && <ErrorBox message={error} />}
 
-      {coupons.length === 0 && !form ? (
+      {coupons.length === 0 ? (
         <div className="card text-sm text-zinc-500">
           Nenhum cupom ainda. Ideias que funcionam bem: <strong>BEMVINDO</strong> (10% no primeiro pedido), <strong>FRETEGRATIS</strong> acima de R$ 60, e um
           cupom de dia fraco, como segunda e terça.
@@ -410,7 +414,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
               ) : (
                 <div className="rounded-lg border-2 border-dashed border-[var(--brand)] px-3 py-1.5 font-mono text-sm font-bold text-[var(--brand)]">{c.code}</div>
               )}
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 max-md:order-1 max-md:basis-full">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{c.label}</span>
                   {c.fundedBy === 'PLATFORM' ? (
@@ -423,15 +427,15 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
                 </div>
                 <p className="text-xs text-zinc-500">{rulesLine(c)}</p>
               </div>
-              <div className="text-right text-xs text-zinc-500">
+              <div className="text-right text-xs text-zinc-500 max-md:order-2 max-md:mr-auto max-md:text-left">
                 <div>
                   <strong className="text-zinc-800">{c.uses}</strong> {c.uses === 1 ? 'pedido' : 'pedidos'}
                 </div>
                 <div>{formatBRL(c.discountGivenCents)} de desconto</div>
               </div>
-              <Toggle checked={c.active} disabled={!canEdit || (c.fundedBy === 'PLATFORM' && !platform)} onChange={(v) => run(() => api(`/cardapio/coupons/${c.id}`, { method: 'PATCH', body: { active: v }, tenant }))} />
+              <span className="flex max-md:ml-auto"><Toggle checked={c.active} disabled={!canEdit || (c.fundedBy === 'PLATFORM' && !platform)} onChange={(v) => run(() => api(`/cardapio/coupons/${c.id}`, { method: 'PATCH', body: { active: v }, tenant }))} /></span>
               {canEdit && (c.fundedBy !== 'PLATFORM' || platform) && (
-                <div className="flex gap-3 text-xs">
+                <div className="flex gap-3 text-xs max-md:order-3 max-md:gap-6 max-md:text-sm">
                   <button
                     className="text-zinc-900 underline underline-offset-4"
                     onClick={() => {

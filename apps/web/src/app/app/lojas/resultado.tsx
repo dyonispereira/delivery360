@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { formatBRL, type NetworkDreLine } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { PeriodPicker, TH, THEAD, thisMonth, useLoad, Without, type StoreRef } from './shared';
 
@@ -29,7 +30,7 @@ export function Resultado() {
       ) : (
         <>
           {profit && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="kpis sm:grid-cols-2 lg:grid-cols-4">
               <div className="card p-4">
                 <p className="text-xs font-semibold text-zinc-500">Lucro líquido somado</p>
                 <p className={`mt-1 text-2xl font-bold ${red(profit.valueCents)}`}>{formatBRL(profit.valueCents)}</p>
@@ -38,7 +39,7 @@ export function Resultado() {
             </div>
           )}
           <div className="card overflow-x-auto p-0">
-            <table className="w-full min-w-[720px] text-sm">
+            <CardTable className="w-full min-w-[720px] text-sm">
               <thead className={THEAD}>
                 <tr>
                   <th className={TH}>Resultado (competência)</th>
@@ -61,7 +62,7 @@ export function Resultado() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
           <p className="text-xs text-zinc-500">São os mesmos números da DRE de cada loja (Gestão). Para ver conta por conta, abra a loja.</p>
           <Without names={data.without} module="Gestão" />

@@ -1,9 +1,11 @@
 'use client';
 
+import { Popup } from '@/components/popup';
 import { PageHeader } from '@/components/shell';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, formatCnpj, MODULES, normalizeCnpj, type PlanSummary, type TenantSummary } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner } from '@/components/ui';
 import { CnpjInput } from '@/components/cnpj-input';
 import { SegmentField } from '@/components/segment-field';
@@ -44,8 +46,8 @@ export default function TenantsPage() {
     <div className="space-y-3">
       <PageHeader title="Restaurantes" note={tenants ? `${tenants.length} clientes, ${active} ativos, ${modulesOn} módulos ligados.` : undefined}>
         {isSuper && (
-          <button className="btn-primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Fechar' : 'Novo restaurante'}
+          <button className="btn-primary" onClick={() => setShowForm(true)}>
+            Novo restaurante
           </button>
         )}
       </PageHeader>
@@ -56,6 +58,7 @@ export default function TenantsPage() {
       <input className="input max-w-sm" placeholder="Buscar por nome, ramo ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
 
       {showForm && (
+        <Popup title="Novo restaurante" onClose={() => setShowForm(false)}>
         <NewTenantForm
           plans={plans}
           onCreated={() => {
@@ -63,6 +66,7 @@ export default function TenantsPage() {
             void load(q);
           }}
         />
+        </Popup>
       )}
 
       <ErrorBox message={error} />
@@ -74,7 +78,7 @@ export default function TenantsPage() {
         </div>
       ) : (
         <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="border-b border-zinc-100 bg-zinc-50/70 text-left text-xs text-zinc-500">
               <tr>
                 <th className="px-4 py-3 font-semibold">Restaurante</th>
@@ -99,7 +103,7 @@ export default function TenantsPage() {
                     </Link>
                   </td>
                   <td className="px-4 py-3">{t.plan?.name ?? <span className="text-zinc-400">Sem plano</span>}</td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3 max-md:order-last max-md:basis-full!">
                     <div className="flex flex-wrap gap-1">
                       {t.activeModules.length === 0 ? <span className="text-zinc-400">Nenhum</span> : t.activeModules.map((m) => <Badge key={m}>{MODULES[m].name}</Badge>)}
                     </div>
@@ -110,7 +114,7 @@ export default function TenantsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </div>
@@ -141,7 +145,7 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
   }
 
   return (
-    <form onSubmit={submit} className="card grid gap-4 sm:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
       <div>
         <label className="label">Nome do restaurante *</label>
         <input className="input" required value={form.name} onChange={set('name')} />
@@ -177,7 +181,7 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
           ))}
         </select>
       </div>
-      <div className="sm:col-span-2 space-y-3">
+      <div className="popup-foot sm:col-span-2">
         <ErrorBox message={error} />
         <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Cadastrar restaurante'}</button>
       </div>

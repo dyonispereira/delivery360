@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { ACTION_LABEL } from './labels';
@@ -55,7 +56,7 @@ export default function AuditPage() {
         <p className="card text-sm text-zinc-500">Nada registrado ainda.</p>
       ) : (
         <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm">
+          <CardTable titleCol={2} className="w-full text-sm">
             <thead className="border-b border-zinc-200 bg-zinc-50 text-left text-zinc-600">
               <tr>
                 <th className="px-4 py-2 font-medium">Quando</th>
@@ -74,7 +75,7 @@ export default function AuditPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </div>

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, whatsappAdLink } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { TrafficReportView } from '@/components/traffic-report';
 import { api } from '@/lib/api';
@@ -161,7 +163,7 @@ function Manage({ tenantId }: { tenantId: string }) {
           {data.campaigns.map((c) => (
             <div key={c.id} className="card space-y-3">
               <div className="flex flex-wrap items-start gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 max-md:basis-full">
                   <p className="font-semibold">
                     {c.name} {!c.active && <Badge>pausada</Badge>} {c.metaCampaignId && <Badge>números da Meta</Badge>}
                   </p>
@@ -171,7 +173,7 @@ function Manage({ tenantId }: { tenantId: string }) {
                     {c.startsAt || c.endsAt ? ` · ${br(c.startsAt)} a ${br(c.endsAt)}` : ''}
                   </p>
                 </div>
-                <div className="text-right text-sm">
+                <div className="text-sm md:text-right">
                   <p className="font-semibold">{formatBRL(c.totals.spendCents)} investidos</p>
                   <p className="text-xs text-zinc-500">
                     {c.totals.clicks.toLocaleString('pt-BR')} cliques · {c.totals.reach.toLocaleString('pt-BR')} alcance
@@ -321,8 +323,7 @@ function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string
   };
 
   return (
-    <div className="card space-y-3">
-      <h3 className="font-semibold">{campaign ? 'Editar campanha' : 'Nova campanha'}</h3>
+    <Popup title={campaign ? 'Editar campanha' : 'Nova campanha'} subtitle={campaign?.name} onClose={onDone}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="label">Nome</span>
@@ -409,17 +410,19 @@ function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.active} onChange={(e) => set('active', e.target.checked)} /> Campanha ativa
       </label>
-      <ErrorBox message={error} />
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" onClick={save} disabled={saving || f.name.trim().length < 2 || (f.creativeSource !== 'CUSTOM' && !f.assetId)}>
-          {saving ? 'Salvando...' : 'Salvar'}
-        </button>
-        <button className="btn-ghost" onClick={onDone} disabled={saving}>Cancelar</button>
-        {campaign && (
-          <button className="btn-ghost ml-auto text-red-600" onClick={remove} disabled={saving}>Apagar</button>
-        )}
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" onClick={save} disabled={saving || f.name.trim().length < 2 || (f.creativeSource !== 'CUSTOM' && !f.assetId)}>
+            {saving ? 'Salvando...' : 'Salvar'}
+          </button>
+          <button className="btn-ghost" onClick={onDone} disabled={saving}>Cancelar</button>
+          {campaign && (
+            <button className="btn-ghost ml-auto text-red-600" onClick={remove} disabled={saving}>Apagar</button>
+          )}
+        </div>
       </div>
-    </div>
+    </Popup>
   );
 }
 
@@ -492,7 +495,7 @@ function Metrics({ campaign, onChange }: { campaign: AdCampaign; onChange: () =>
       <ErrorBox message={error} />
       {campaign.metrics.length > 0 && (
         <div className="max-h-64 overflow-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead className="text-left text-xs text-zinc-500">
               <tr>
                 <th className="py-1 font-normal">Dia</th>
@@ -517,7 +520,7 @@ function Metrics({ campaign, onChange }: { campaign: AdCampaign; onChange: () =>
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </div>

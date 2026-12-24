@@ -45,7 +45,7 @@ export function SoundSettings({ dark = false, onUnlocked }: { dark?: boolean; on
         <Icon name="bell" className="h-4 w-4" /> Som: {current?.label}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-72 space-y-3 rounded-xl border border-zinc-200 bg-white p-4 text-left text-sm text-zinc-900 shadow-lg">
+        <div className="z-40 mt-2 space-y-3 max-md:fixed max-md:inset-x-2.5 max-md:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:max-h-[70dvh] max-md:overflow-y-auto md:absolute md:right-0 md:w-72 rounded-xl border border-zinc-200 bg-white p-4 text-left text-sm text-zinc-900 shadow-lg">
           <div>
             <p className="font-semibold">Som do pedido novo</p>
             <p className="text-xs text-zinc-500">Vale só para este aparelho. Cada tela pode ter o seu.</p>

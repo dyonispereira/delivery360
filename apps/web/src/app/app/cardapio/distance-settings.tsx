@@ -132,7 +132,7 @@ export function DistanceSettings({ canEdit }: { canEdit: boolean }) {
           <div>
             <label className="label" htmlFor="ds-point">Onde fica a loja</label>
             <div className="flex flex-wrap gap-2">
-              <input id="ds-point" className="input flex-1" placeholder="-15.5961, -56.0967" disabled={!canEdit} value={point} onChange={(e) => { setPoint(e.target.value); changed(); }} />
+              <input id="ds-point" className="input flex-1 max-md:basis-full" placeholder="-15.5961, -56.0967" disabled={!canEdit} value={point} onChange={(e) => { setPoint(e.target.value); changed(); }} />
               {canEdit && (
                 <button type="button" className="btn-ghost" onClick={here} disabled={locating}>
                   {locating ? 'Buscando...' : 'Usar a localização deste aparelho'}

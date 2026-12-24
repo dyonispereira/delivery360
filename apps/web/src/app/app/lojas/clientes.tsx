@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, type NetworkCustomer } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { TH, THEAD, useLoad, Without, type StoreRef } from './shared';
 
@@ -39,7 +40,7 @@ export function Clientes() {
         !error && <Spinner />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="kpis sm:grid-cols-2">
             <div className="card p-4">
               <p className="text-xs font-semibold text-zinc-500">Clientes de todas as lojas</p>
               <p className="mt-1 text-2xl font-bold">{data.total.customers.toLocaleString('pt-BR')}</p>
@@ -55,7 +56,7 @@ export function Clientes() {
             <p className="card text-sm text-zinc-600">Nenhum cliente encontrado.</p>
           ) : (
             <div className="card overflow-x-auto p-0">
-              <table className="w-full min-w-[640px] text-sm">
+              <CardTable className="w-full min-w-[640px] text-sm">
                 <thead className={THEAD}>
                   <tr>
                     <th className={TH}>Cliente</th>
@@ -83,7 +84,7 @@ export function Clientes() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CardTable>
             </div>
           )}
           <p className="text-xs text-zinc-500">

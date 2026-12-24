@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { formatCpf, isValidCpf, normalizeCpf } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { api } from '@/lib/api';
 
 export interface AppAccess { courierId: string; cpf: string; status: 'PENDING' | 'ACTIVE' }
@@ -61,7 +62,7 @@ export function CourierAppAccess({ courier, access, onChange }: {
             <span className="text-zinc-500">não liberado</span>
           )}
         </span>
-        {courier.active && !editing && (
+        {courier.active && (
           <span className="flex flex-wrap gap-2">
             {!access && <button className="btn-ghost py-1.5" onClick={() => setEditing(true)}>Liberar app</button>}
             {access && (
@@ -96,6 +97,7 @@ export function CourierAppAccess({ courier, access, onChange }: {
       </div>
 
       {editing && (
+        <Popup size="md" title="Liberar o app do motoboy" subtitle={courier.name} onClose={() => { setEditing(false); setError(null); }}>
         <form
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
@@ -119,12 +121,15 @@ export function CourierAppAccess({ courier, access, onChange }: {
           <button className="btn-primary" disabled={saving}>{saving ? 'Liberando...' : 'Liberar'}</button>
           <button type="button" className="btn-ghost" onClick={() => { setEditing(false); setError(null); }}>Cancelar</button>
         </form>
+        {error && <p className="text-sm text-red-700">{error}</p>}
+        </Popup>
       )}
 
-      {error && <p className="text-red-700">{error}</p>}
+      {error && !editing && <p className="text-red-700">{error}</p>}
 
       {grant && (
-        <div role="status" className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-emerald-900">
+        <Popup size="md" title="App liberado" subtitle={courier.name} onClose={() => setGrant(null)}>
+        <div role="status" className="space-y-2 rounded-lg bg-emerald-50 p-3 text-emerald-900">
           {grant.tempPin ? (
             <p>
               Senha provisória de {first}: <b className="font-mono text-lg tracking-widest">{grant.tempPin}</b>
@@ -141,6 +146,7 @@ export function CourierAppAccess({ courier, access, onChange }: {
             <button className="btn-ghost py-1.5" onClick={() => setGrant(null)}>Fechar</button>
           </div>
         </div>
+        </Popup>
       )}
     </div>
   );

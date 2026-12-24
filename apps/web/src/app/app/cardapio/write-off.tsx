@@ -13,6 +13,7 @@ import {
   type StockUnit,
   type WriteOffKind,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
@@ -34,11 +35,10 @@ const ACCOUNT_NAMES: Record<string, string> = { '3.4': '3.4 Perdas e desperdíci
  * Registrar perda ou uso e consumo: tira os itens do estoque pelo custo médio
  * e, na DRE, o custo passa da conta da compra para Perdas (3.4) ou Uso e consumo (8.6). O caixa não muda.
  */
-export function WriteOffForm({ items, onClose, onDone, Aside }: {
+export function WriteOffForm({ items, onClose, onDone }: {
   items: StockItem[];
   onClose: () => void;
   onDone: () => void;
-  Aside: (p: { title: string; onClose: () => void; children: React.ReactNode }) => React.ReactNode;
 }) {
   const [kind, setKind] = useState<WriteOffKind>('PERDA');
   const [reason, setReason] = useState('');
@@ -86,7 +86,7 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
   }
 
   return (
-    <Aside title="Perda ou uso e consumo" onClose={onClose}>
+    <Popup size="md" title="Perda ou uso e consumo" onClose={onClose}>
       <form className="space-y-3" onSubmit={save}>
         <div className="grid grid-cols-2 gap-2">
           {(['PERDA', 'USO_CONSUMO'] as WriteOffKind[]).map((k) => (
@@ -112,11 +112,11 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
           </select>
         </label>
         <div className="space-y-1.5">
-          <div className="grid grid-cols-[1fr_5rem_5rem_auto] gap-1.5 text-xs text-zinc-500">
+          <div className="item-row grid grid-cols-[1fr_5rem_5rem_auto] [--item-cols:2] gap-1.5 text-xs text-zinc-500">
             <span>Item do estoque</span><span>Qtd.</span><span className="text-right">Custo</span><span className="w-4" />
           </div>
           {rows.map((r, n) => (
-            <div key={n} className="grid grid-cols-[1fr_5rem_5rem_auto] items-center gap-1.5">
+            <div key={n} className="item-row grid grid-cols-[1fr_5rem_5rem_auto] [--item-cols:2] items-center gap-1.5">
               <Combobox id={`wo-item-${n}`} placeholder="Ex.: Pão brioche" value={r.name} options={items.map((i) => i.name)}
                 onChange={(v) => { edit(); setLines(lines.map((l, i) => (i === n ? { ...l, name: v } : l))); }} />
               <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" disabled={saving}
@@ -136,10 +136,12 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
         <p className="rounded-lg bg-zinc-50 px-3 py-2 text-sm">
           Custo total <b>{formatBRL(total)}</b>. Sai do estoque agora e, na DRE, vai para {ACCOUNT_NAMES[WRITE_OFF_ACCOUNT[kind]]}. O caixa não muda: o dinheiro já saiu na compra.
         </p>
-        <ErrorBox message={error} />
-        <button className="btn-primary w-full" disabled={saving}>{saving ? 'Registrando...' : `Registrar ${WRITE_OFF_LABELS[kind].toLowerCase()}`}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Registrando...' : `Registrar ${WRITE_OFF_LABELS[kind].toLowerCase()}`}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -184,8 +186,10 @@ export function WriteOffReport({ revision }: { revision: number }) {
     <section className="card space-y-3">
       <h3 className="font-semibold">Perdas e uso e consumo</h3>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
       </div>
       <ErrorBox message={error} />
       {!data && !error && <Spinner />}

@@ -640,7 +640,7 @@ export default function StorePage({ params }: { params: Promise<{ slug: string }
       </nav>
 
       {toast && (
-        <div role="status" className="fixed left-1/2 top-4 z-40 -translate-x-1/2 rounded-xl bg-zinc-900 px-4 py-2 text-sm text-white shadow-lg">
+        <div role="status" className="fixed left-1/2 top-4 z-40 w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 rounded-xl bg-zinc-900 px-4 py-2 text-sm text-white shadow-lg">
           {toast}
         </div>
       )}
@@ -848,14 +848,14 @@ function StoreHeader({ store, paused }: { store: PublicStore['store']; paused: b
           </p>
         ) : (
           <p
-            className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${store.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
+            className={`mr-2 mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${store.isOpen ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}
           >
             <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
             {store.isOpen ? 'Aberto agora' : store.opensAt ? `Fechado · abre ${opensLabel(store.opensAt)}` : 'Fechado no momento'}
           </p>
         )}
         {!!store.schedule?.days.length && (
-          <p className="ml-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700">
+          <p className="mr-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700">
             <Icon name="calendar" className="h-4 w-4" /> Também agenda pedidos
           </p>
         )}

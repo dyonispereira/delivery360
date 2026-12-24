@@ -54,9 +54,9 @@ export function Dre() {
           <table className="w-full text-sm">
             <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
               <tr>
-                <th className="px-4 py-2">Demonstração do resultado (competência)</th>
-                <th className="px-4 py-2 text-right">Valor</th>
-                <th className="w-20 px-4 py-2 text-right">% receita</th>
+                <th className="px-4 py-2 max-md:px-3">Demonstração do resultado (competência)</th>
+                <th className="px-4 py-2 text-right max-md:px-1">Valor</th>
+                <th className="w-20 px-4 py-2 text-right max-md:w-16 max-md:px-3">% receita</th>
               </tr>
             </thead>
             <tbody>
@@ -76,18 +76,18 @@ export function Dre() {
                         setOpen(n);
                       }}
                     >
-                      <td className="px-4 py-2">
+                      <td className="px-4 py-2 max-md:px-3">
                         {l.total ? '= ' : expandable ? (isOpen ? '▾ ' : '▸ ') : '   '}
                         {l.label}
                       </td>
-                      <td className={`px-4 py-2 text-right ${tone} ${!l.total && l.valueCents < 0 ? 'text-zinc-700' : ''}`}>{formatBRL(l.valueCents)}</td>
-                      <td className="px-4 py-2 text-right text-zinc-500">{l.pct === null ? '—' : `${l.pct.toLocaleString('pt-BR')}%`}</td>
+                      <td className={`whitespace-nowrap px-4 py-2 text-right max-md:px-1 ${tone} ${!l.total && l.valueCents < 0 ? 'text-zinc-700' : ''}`}>{formatBRL(l.valueCents)}</td>
+                      <td className="px-4 py-2 text-right text-zinc-500 max-md:px-3 max-md:text-xs">{l.pct === null ? '—' : `${l.pct.toLocaleString('pt-BR')}%`}</td>
                     </tr>
                     {isOpen &&
                       l.accounts!.map((a) => (
                         <tr key={a.code} className="border-b border-zinc-100 text-xs text-zinc-600">
-                          <td className="py-1.5 pl-10 pr-4">{a.code} {a.name}</td>
-                          <td className="px-4 py-1.5 text-right">{formatBRL(a.valueCents)}</td>
+                          <td className="py-1.5 pl-10 pr-4 max-md:pl-7 max-md:pr-1">{a.code} {a.name}</td>
+                          <td className="whitespace-nowrap px-4 py-1.5 text-right max-md:px-1">{formatBRL(a.valueCents)}</td>
                           <td />
                         </tr>
                       ))}

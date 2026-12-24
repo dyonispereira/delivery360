@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, type StoreSalesRow } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { pct } from './shared';
@@ -57,7 +58,7 @@ export function Resumo() {
     <div className="space-y-6">
       <p className="text-sm text-zinc-600">Não conta pedido cancelado nem Pix não pago. Atualiza a cada minuto.</p>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="lojas-total">
+      <div className="kpis sm:grid-cols-2 lg:grid-cols-4" data-testid="lojas-total">
         <div className="card p-4">
           <p className="text-xs font-semibold text-zinc-500">Hoje · {total.stores} lojas</p>
           <p className="mt-1 text-2xl font-bold">{formatBRL(total.today.cents)}</p>
@@ -81,7 +82,7 @@ export function Resumo() {
       </div>
 
       <div className="card overflow-x-auto p-0">
-        <table className="w-full min-w-[720px] text-sm">
+        <CardTable className="w-full min-w-[720px] text-sm">
           <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
             <tr>
               <th className="px-4 py-3">Loja</th>
@@ -114,7 +115,7 @@ export function Resumo() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </CardTable>
       </div>
     </div>
   );

@@ -20,6 +20,9 @@ import {
   type CustomerWalletRow,
   type ScoreBand,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
+import { CardTable } from '@/components/card-table';
+import { ColumnLabel } from '../gestao/indicadores';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
@@ -96,11 +99,15 @@ export default function ClientesPage() {
           <h1 className="text-xl font-semibold">Carteira de clientes</h1>
           <p className="text-sm text-zinc-500">Quem compra, quanto gasta e o score de 0 a 100 (cancelamentos, motoboy e fiado).</p>
         </div>
-        <button type="button" className="btn-ghost text-sm" onClick={() => setShowWeights((v) => !v)}>
-          {showWeights ? 'Fechar pesos' : 'Pesos do score'}
+        <button type="button" className="btn-ghost text-sm" onClick={() => setShowWeights(true)}>
+          Pesos do score
         </button>
       </div>
-      {showWeights && <WeightsForm onSaved={() => void load()} />}
+      {showWeights && (
+        <Popup title="Pesos do score" onClose={() => setShowWeights(false)}>
+          <WeightsForm onSaved={() => void load()} />
+        </Popup>
+      )}
 
       <Summary
         days={days}
@@ -126,8 +133,8 @@ export default function ClientesPage() {
       )}
 
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <div className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 text-sm" role="radiogroup" aria-label="Faixa do score">
+        <input className="input md:max-w-xs" placeholder="Buscar por nome ou telefone" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex flex-wrap gap-1 rounded-xl bg-zinc-100 p-1 text-sm max-md:w-full" role="radiogroup" aria-label="Faixa do score">
           {(['', 'OTIMO', 'BOM', 'ATENCAO', 'RISCO'] as const).map((b) => (
             <button
               key={b || 'todos'}
@@ -135,7 +142,7 @@ export default function ClientesPage() {
               role="radio"
               aria-checked={band === b}
               onClick={() => setBand(b)}
-              className={`rounded-lg px-3 py-1 font-medium ${band === b ? 'bg-white shadow-sm' : 'text-zinc-600'}`}
+              className={`min-h-9 rounded-lg px-3 py-1 font-medium ${band === b ? 'bg-white shadow-sm' : 'text-zinc-600'}`}
             >
               {b ? `${SCORE_BAND_LABELS[b]}${!band ? ` (${counts[b]})` : ''}` : 'Todos'}
             </button>
@@ -147,12 +154,12 @@ export default function ClientesPage() {
       {!rows ? (
         <Spinner />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <div>
           <div className="card overflow-x-auto p-0">
             {rows.length === 0 ? (
               <p className="p-6 text-center text-sm text-zinc-500">Nenhum cliente encontrado.</p>
             ) : (
-              <table className="w-full text-sm">
+              <CardTable cols={2} className="w-full text-sm">
                 <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                   <tr>
                     <th className="px-3 py-2">Cliente</th>
@@ -191,7 +198,7 @@ export default function ClientesPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CardTable>
             )}
             {rows.length > shown && (
               <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
@@ -199,7 +206,7 @@ export default function ClientesPage() {
               </button>
             )}
           </div>
-          {selected ? <CustomerDetail key={selected} id={selected} /> : <div className="card self-start py-10 text-center text-sm text-zinc-600">Toque num cliente para ver o score e o histórico.</div>}
+          {selected && <CustomerDetail key={selected} id={selected} name={rows.find((r) => r.id === selected)?.name ?? 'Cliente'} onClose={() => setSelected(null)} />}
         </div>
       )}
     </div>
@@ -218,7 +225,7 @@ function ScoreBadge({ score, band }: { score: number; band: ScoreBand }) {
   );
 }
 
-function CustomerDetail({ id }: { id: string }) {
+function CustomerDetail({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   const [d, setD] = useState<CustomerWalletDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [allOrders, setAllOrders] = useState(false);
@@ -228,21 +235,16 @@ function CustomerDetail({ id }: { id: string }) {
       .then(setD)
       .catch((e) => setError((e as Error).message));
   }, [id]);
-  if (!d) return error ? <ErrorBox message={error} /> : <Spinner />;
+  if (!d) return <Popup size="xl" title={name} onClose={onClose}>{error ? <ErrorBox message={error} /> : <Spinner />}</Popup>;
   return (
-    <div className="card space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold">{d.name}</h2>
-          <p className="text-sm text-zinc-500">
-            {phoneBR(d.phone)} · cliente desde {date(d.createdAt)}
-          </p>
-        </div>
-        <div className="text-right">
-          <p className="text-3xl font-bold">{d.score}</p>
-          <Badge tone={BAND_TONE[d.band]}>{SCORE_BAND_LABELS[d.band]}</Badge>
-        </div>
-      </div>
+    <Popup size="xl" title={d.name} subtitle={`${phoneBR(d.phone)} · cliente desde ${date(d.createdAt)}`} onClose={onClose}>
+    <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
+    <div className="min-w-0 space-y-4">
+      <p className="flex items-center gap-3">
+        <span className="text-3xl font-bold">{d.score}</span>
+        <span className="text-sm text-zinc-600">de 100 no score</span>
+        <Badge tone={BAND_TONE[d.band]}>{SCORE_BAND_LABELS[d.band]}</Badge>
+      </p>
 
       <div className="grid grid-cols-3 gap-2 text-center text-sm">
         <div className="rounded-xl bg-zinc-50 p-2">
@@ -329,7 +331,8 @@ function CustomerDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <div>
+    </div>
+      <div className="min-w-0">
         <p className="mb-1 text-sm font-semibold">Histórico de pedidos ({d.ordersTotal})</p>
         {d.orders.length === 0 ? (
           <p className="text-sm text-zinc-500">Nenhum pedido ainda.</p>
@@ -364,8 +367,9 @@ function CustomerDetail({ id }: { id: string }) {
         )}
         {allOrders && d.ordersTotal > d.orders.length && <p className="mt-1 text-xs text-zinc-500">Mostrando os {d.orders.length} mais recentes.</p>}
       </div>
-      {orderId && <OrderDetailModal orderId={orderId} canEdit={false} onClose={() => setOrderId(null)} />}
     </div>
+      {orderId && <OrderDetailModal orderId={orderId} canEdit={false} onClose={() => setOrderId(null)} />}
+    </Popup>
   );
 }
 
@@ -465,11 +469,11 @@ function Summary({ days, setDays, onLapsed, onProduct }: { days: number; setDays
             <p className="text-sm text-zinc-500">Sem pedidos concluídos no período.</p>
           ) : (
             <div className="flex h-32 items-end gap-0.5" role="img" aria-label="Pedidos por hora">
-              {shown.map((h) => (
-                <div key={h} className="flex flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
-                  <span className="text-xs text-zinc-500">{s.hours[h] || ''}</span>
+              {shown.map((h, i) => (
+                <div key={h} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1" title={`${hourLabel(h)}: ${s.hours[h]} pedido(s)`}>
+                  <span className="text-[0.625rem] text-zinc-500 sm:text-xs">{s.hours[h] || ''}</span>
                   <div className={`w-full rounded-t ${h === s.peakHour ? 'bg-orange-500' : 'bg-orange-200'}`} style={{ height: `${(s.hours[h] / max) * 80}px` }} />
-                  <span className="text-xs text-zinc-500">{h}h</span>
+                  <ColumnLabel i={i} total={shown.length}>{`${h}h`}</ColumnLabel>
                 </div>
               ))}
             </div>
@@ -507,7 +511,7 @@ function WeightsForm({ onSaved }: { onSaved: () => void }) {
     }
   }
   return (
-    <div className="card space-y-3">
+    <div className="space-y-3">
       <p className="text-sm text-zinc-600">Quanto cada coisa soma ou tira do score (0 a 100). Cancelamento por motivo da loja nunca tira ponto do cliente.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {(Object.keys(SCORE_WEIGHT_LABELS) as (keyof CustomerScoreWeights)[]).map((k) => (
@@ -517,11 +521,13 @@ function WeightsForm({ onSaved }: { onSaved: () => void }) {
           </label>
         ))}
       </div>
-      <ErrorBox message={error} />
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      <button type="button" className="btn-primary" disabled={saving} onClick={() => void save()}>
-        {saving ? 'Salvando...' : 'Salvar pesos'}
-      </button>
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+        <button type="button" className="btn-primary" disabled={saving} onClick={() => void save()}>
+          {saving ? 'Salvando...' : 'Salvar pesos'}
+        </button>
+      </div>
     </div>
   );
 }

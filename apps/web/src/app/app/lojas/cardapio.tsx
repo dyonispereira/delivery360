@@ -143,7 +143,7 @@ function Differences({ wanted, onSource }: { wanted: string; onSource: (id: stri
         })
       )}
       {data && chosen.length > 0 && (
-        <div className="card sticky bottom-3 flex flex-wrap items-center gap-3 p-4" data-testid="copiar-barra">
+        <div className="card sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-10 flex md:bottom-3 flex-wrap items-center gap-3 p-4" data-testid="copiar-barra">
           <p className="text-sm">
             <strong>{plural(news, 'produto novo', 'produtos novos')}</strong> e <strong>{plural(chosen.length - news, 'mudança de preço', 'mudanças de preço')}</strong> em{' '}
             {[...new Set(chosen.map((c) => c.store.name))].join(', ')}. Vale na hora para os clientes.

@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatBRL, parseBRL, PAYMENT_METHOD_LABELS, type PaymentMethod } from '@delivery360/shared';
-import { Badge, ErrorBox, Spinner, CloseX } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { CardTable } from '@/components/card-table';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { br, monthEnd, monthLabel, monthStart, shiftMonth, SOURCE_LABEL, todayStr, type AccountGroup, type Entry, type EntryType } from './shared';
 
@@ -94,8 +96,8 @@ export function Entries({ type }: { type: EntryType }) {
             <button className="btn-ghost py-1" onClick={() => chooseMonth(monthStart())}>Filtrar por mês</button>
           )}
         </div>
-        <input className="input max-w-56 py-1.5" placeholder="Buscar descrição ou fornecedor" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} aria-label="Buscar" />
-        <button className="btn-primary ml-auto" onClick={() => setForm(true)}>
+        <input className="input py-1.5 md:max-w-56" placeholder="Buscar descrição ou fornecedor" value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} aria-label="Buscar" />
+        <button className="btn-primary ml-auto max-md:w-full" onClick={() => setForm(true)}>
           + {payable ? 'Nova conta a pagar' : 'Nova conta a receber'}
         </button>
       </div>
@@ -111,7 +113,7 @@ export function Entries({ type }: { type: EntryType }) {
             {data.totals.paidCents > 0 && <span className="text-emerald-700">{payable ? 'Pago' : 'Recebido'}: <b>{formatBRL(data.totals.paidCents)}</b></span>}
             {selectedOpen.length > 0 && (
               <button
-                className="btn-primary ml-auto py-1"
+                className="btn-primary ml-auto py-1 max-md:fixed max-md:inset-x-2.5 max-md:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:z-20 max-md:min-h-12"
                 onClick={() => setPaying(selectedOpen)}
               >
                 {verb} {selectedOpen.length} selecionada{selectedOpen.length > 1 ? 's' : ''} ({formatBRL(selectedOpen.reduce((s, e) => s + e.amountCents, 0))})
@@ -123,7 +125,7 @@ export function Entries({ type }: { type: EntryType }) {
             <div className="card py-10 text-center text-sm text-zinc-500">Nenhuma conta {filter === 'OPEN' ? 'em aberto' : 'neste filtro'}.</div>
           ) : (
             <div className="overflow-x-auto rounded-xl border border-zinc-200 bg-white">
-              <table className="w-full min-w-[720px] text-sm">
+              <CardTable titleCol={2} leadCol={0} className="w-full min-w-[720px] text-sm">
                 <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
                   <tr>
                     <th className="w-8 px-3 py-2" />
@@ -142,7 +144,8 @@ export function Entries({ type }: { type: EntryType }) {
                       <tr key={e.id} className={e.status === 'CANCELLED' ? 'text-zinc-400 line-through' : ''}>
                         <td className="px-3 py-2">
                           {e.status === 'OPEN' && (
-                            <input
+                            <label className="block md:contents max-md:-m-2.5 max-md:p-2.5">
+                              <input
                               type="checkbox"
                               aria-label={`Selecionar ${e.description}`}
                               className="h-4 w-4 accent-[var(--brand)]"
@@ -154,6 +157,7 @@ export function Entries({ type }: { type: EntryType }) {
                                 setSelected(n);
                               }}
                             />
+                            </label>
                           )}
                         </td>
                         <td className={`whitespace-nowrap px-3 py-2 ${overdue ? 'font-semibold text-red-600' : ''}`}>{br(e.dueDate)}</td>
@@ -215,7 +219,7 @@ export function Entries({ type }: { type: EntryType }) {
                     );
                   })}
                 </tbody>
-              </table>
+              </CardTable>
               {data.items.length > shown && (
                 <button type="button" className="min-h-12 w-full border-t border-zinc-200 text-sm font-semibold hover:bg-zinc-50" onClick={() => setShown((n) => n + 50)}>
                   Mostrar mais ({shown} de {data.items.length})
@@ -306,17 +310,8 @@ function EntryForm({ type, groups, onClose, onSaved }: { type: EntryType; groups
   }
 
   return (
-    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
-      <form
-        role="dialog"
-        aria-label={payable ? 'Nova conta a pagar' : 'Nova conta a receber'}
-        onSubmit={submit}
-        className="max-h-[92vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-2xl bg-white p-5 sm:rounded-2xl"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold">{payable ? 'Nova conta a pagar' : 'Nova conta a receber'}</h2>
-          <CloseX onClick={onClose} />
-        </div>
+    <Popup title={payable ? 'Nova conta a pagar' : 'Nova conta a receber'} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
         <div>
           <label className="label" htmlFor="e-desc">Descrição</label>
           <input id="e-desc" className="input" required minLength={2} placeholder={payable ? 'Ex.: Conta de luz' : 'Ex.: Evento de aniversário'} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
@@ -373,13 +368,15 @@ function EntryForm({ type, groups, onClose, onSaved }: { type: EntryType; groups
           <label className="label" htmlFor="e-notes">Observações</label>
           <input id="e-notes" className="input" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
         </div>
-        <ErrorBox message={error} />
-        <div className="grid grid-cols-2 gap-2 pt-1">
-          <button type="button" className="btn-ghost" onClick={onClose}>Voltar</button>
-          <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Salvar'}</button>
+            <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+          </div>
         </div>
       </form>
-    </div>
+    </Popup>
   );
 }
 
@@ -409,14 +406,13 @@ function PayDialog({ entries, payable, accounts, onClose, onDone }: { entries: E
     }
   }
   return (
-    <div className="veil fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Dar baixa">
-      <form onSubmit={save} className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl">
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="font-semibold">
-            {payable ? 'Pagar' : 'Receber'} {entries.length === 1 ? `"${entries[0].description}"` : `${entries.length} contas`} · {formatBRL(total)}
-          </h3>
-          <CloseX onClick={onClose} />
-        </div>
+    <Popup
+      size="md"
+      title={`${payable ? 'Pagar' : 'Receber'} ${formatBRL(total)}`}
+      subtitle={entries.length === 1 ? entries[0].description : `${entries.length} contas`}
+      onClose={onClose}
+    >
+      <form onSubmit={save} className="space-y-3">
         <label className="block">
           <span className="label">Data do {payable ? 'pagamento' : 'recebimento'}</span>
           <input type="date" className="input" value={paidAt} max={todayStr()} onChange={(e) => setPaidAt(e.target.value)} required />
@@ -439,11 +435,11 @@ function PayDialog({ entries, payable, accounts, onClose, onDone }: { entries: E
           </datalist>
         </label>
         <ErrorBox message={error} />
-        <div className="flex justify-end gap-2">
-          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Voltar</button>
+        <div className="flex gap-2">
           <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : `Confirmar ${payable ? 'pagamento' : 'recebimento'}`}</button>
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
         </div>
       </form>
-    </div>
+    </Popup>
   );
 }

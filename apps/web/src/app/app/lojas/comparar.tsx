@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { formatBRL, type NetworkTopItem, type StoreCompareRow } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { pct, PeriodPicker, TH, THEAD, thisMonth, useLoad, Without } from './shared';
 
@@ -27,7 +28,7 @@ export function Comparar() {
       ) : (
         <>
           <section className="card overflow-x-auto p-0">
-            <table className="w-full min-w-[760px] text-sm">
+            <CardTable className="w-full min-w-[760px] text-sm">
               <thead className={THEAD}>
                 <tr>
                   <th className={TH}>Loja</th>
@@ -57,7 +58,7 @@ export function Comparar() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </section>
 
           <section className="card overflow-x-auto p-0">
@@ -65,7 +66,7 @@ export function Comparar() {
             {data.origins.length === 0 ? (
               <p className="p-4 text-sm text-zinc-500">Nenhuma venda no período.</p>
             ) : (
-              <table className="mt-2 w-full min-w-[640px] text-sm">
+              <CardTable className="mt-2 w-full min-w-[640px] text-sm">
                 <thead className={THEAD}>
                   <tr>
                     <th className={TH}>Loja</th>
@@ -93,7 +94,7 @@ export function Comparar() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CardTable>
             )}
           </section>
 
@@ -101,7 +102,7 @@ export function Comparar() {
             <section className="card overflow-x-auto p-0">
               <h2 className="px-4 pt-4 font-semibold">Mais vendidos da rede</h2>
               <p className="px-4 text-xs text-zinc-500">Quantidade em cada loja. Produtos com o mesmo nome contam juntos.</p>
-              <table className="mt-2 w-full min-w-[640px] text-sm">
+              <CardTable className="mt-2 w-full min-w-[640px] text-sm">
                 <thead className={THEAD}>
                   <tr>
                     <th className={TH}>Produto</th>
@@ -125,7 +126,7 @@ export function Comparar() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </CardTable>
             </section>
           )}
           <Without names={data.without} module="Cardápio" />

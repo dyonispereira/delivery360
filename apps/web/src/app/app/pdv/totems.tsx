@@ -68,7 +68,7 @@ export function TotemSettings() {
               <span className="flex items-center gap-2">Levar <Toggle checked={t.takeaway} onChange={(v) => void save(t.id, { takeaway: v })} /></span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs">{url(t)}</code>
+              <code className="min-w-0 flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs max-md:basis-full max-md:whitespace-normal max-md:break-all max-md:py-2">{url(t)}</code>
               <button
                 className="btn-ghost px-3 py-1 text-sm"
                 onClick={() => {

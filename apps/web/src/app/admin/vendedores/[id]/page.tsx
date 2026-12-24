@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import {
   formatBRL, monthLabel, monthOf, monthRange, parseBRL, parsePercentBps, rateLabel, RATE_SOURCE_LABELS, shiftMonth, type CommissionRateSource,
 } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { MonthPicker, SellerPerformanceView, dateBR, type Performance, type StatementRow } from '@/components/seller-performance';
 import { api } from '@/lib/api';
@@ -149,7 +150,7 @@ function PlanRates({ sellerId }: { sellerId: string }) {
         <p className="text-xs text-zinc-500">Planos novos aparecem aqui sozinhos e usam o padrão até você personalizar. Planos inativos continuam na lista por causa do histórico.</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
+        <CardTable className="w-full min-w-[640px] text-sm">
           <thead className="text-left text-xs text-zinc-500"><tr><th className="py-2">Plano</th><th>Situação</th><th>Taxa padrão</th><th>Modo</th><th>Taxa efetiva</th></tr></thead>
           <tbody className="divide-y divide-zinc-100">
             {rates.plans.map((p) => {
@@ -179,7 +180,7 @@ function PlanRates({ sellerId }: { sellerId: string }) {
               <td>{rates.noPlan.effectiveBps === null ? <Badge tone="red">Sem regra</Badge> : rateLabel(rates.noPlan.effectiveBps)}</td>
             </tr>
           </tbody>
-        </table>
+        </CardTable>
       </div>
       <ErrorBox message={error} />
       {msg && <div className="text-sm text-emerald-700">{msg}</div>}

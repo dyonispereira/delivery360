@@ -133,8 +133,12 @@ describe('Equipe: o dono cria os acessos da loja (e2e)', () => {
     const m = await member('caixa@equipe.test');
     const res = await call('dono', 'patch', `/equipe/${m.id}`).send({ name: 'Bia Caixa', email: 'bia@equipe.test', password: 'senha-nova-22', role: 'WAITER' });
     expect(res.status).toBe(200);
-    expect((await login('bia@equipe.test', 'senha-nova-22')).status).toBe(200);
+    // Senha trocada derruba a sessão antiga; entrando de novo, vale o cargo novo (garçom não abre o caixa).
+    expect((await call('caixa', 'get', '/cardapio/pdv/caixa')).status).toBe(401);
     expect((await login('caixa@equipe.test')).status).toBe(401);
+    const again = await login('bia@equipe.test', 'senha-nova-22');
+    expect(again.status).toBe(200);
+    tokens.caixa = again.body.accessToken;
     expect((await call('caixa', 'get', '/cardapio/pdv/caixa')).status).toBe(403);
     // E-mail de outra pessoa não passa.
     expect((await call('dono', 'patch', `/equipe/${m.id}`).send({ name: 'Bia', email: 'gerente@equipe.test', role: 'WAITER' })).status).toBe(409);

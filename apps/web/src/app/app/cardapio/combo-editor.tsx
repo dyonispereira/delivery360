@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import type { RatesInfo } from './cost-sheet';
 import type { Category, Product } from './types';
 import { ImageField } from '@/components/image-field';
-import { SidePanel } from '@/components/side-panel';
+import { Popup } from '@/components/popup';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
@@ -157,7 +157,7 @@ export function ComboEditor({
   }
 
   return (
-    <SidePanel
+    <Popup
       title={combo ? 'Editar combo' : 'Criar combo'}
       onClose={onClose}
       footer={
@@ -181,7 +181,7 @@ export function ComboEditor({
           <label className="label" htmlFor="combo-desc">Descrição (opcional)</label>
           <textarea id="combo-desc" className="input" rows={2} placeholder="Pizza grande + refri 2L + sobremesa" value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="combo-cat">Categoria</label>
             <select id="combo-cat" className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
@@ -318,6 +318,6 @@ export function ComboEditor({
           </button>
         )}
       </form>
-    </SidePanel>
+    </Popup>
   );
 }

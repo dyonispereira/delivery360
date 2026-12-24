@@ -1,6 +1,6 @@
 'use client';
 
-import { CloseX } from '@/components/ui';
+import { Popup } from '@/components/popup';
 import { Icon } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { formatBRL, type PublicProduct } from '@delivery360/shared';
@@ -160,15 +160,8 @@ function OptionsSheet({ product: p, onClose, onAdd }: { product: PublicProduct; 
   }
 
   return (
-    <div className="veil fixed inset-0 z-40 flex items-end justify-center">
-      <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 pb-6" role="dialog" aria-label={p.name}>
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold">{p.name}</h3>
-            <p className="text-sm text-zinc-500">{formatBRL(p.priceCents)}</p>
-          </div>
-          <CloseX onClick={onClose} />
-        </div>
+    <Popup size="md" title={p.name} subtitle={formatBRL(p.priceCents)} onClose={onClose}>
+      <div>
         {p.optionGroups.map((g) => {
           const count = picked.filter((id) => g.options.some((o) => o.id === id)).length;
           return (
@@ -206,7 +199,7 @@ function OptionsSheet({ product: p, onClose, onAdd }: { product: PublicProduct; 
         })}
         <label className="label" htmlFor="item-notes">Observação para a cozinha</label>
         <input id="item-notes" className="input mb-4" placeholder="Ex.: sem cebola, bem passado" value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
-        <div className="flex items-center gap-3">
+        <div className="popup-foot"><div className="flex items-center gap-3">
           <div className="flex items-center rounded-xl border border-zinc-200">
             <button className="px-4 py-3 text-lg" onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Menos">−</button>
             <span className="w-6 text-center font-bold">{qty}</span>
@@ -219,8 +212,8 @@ function OptionsSheet({ product: p, onClose, onAdd }: { product: PublicProduct; 
           >
             {missing.length ? `Escolha: ${missing[0].name}` : `Adicionar · ${formatBRL(unit * qty)}`}
           </button>
-        </div>
+        </div></div>
       </div>
-    </div>
+    </Popup>
   );
 }

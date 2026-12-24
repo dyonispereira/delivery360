@@ -480,14 +480,14 @@ function Photo({ url, name, className }: { url: string | null; name: string; cla
 
 function TopBar({ store, consumption, onCancel }: { store: PublicStore['store']; consumption: TotemConsumption | null; onCancel: () => void }) {
   return (
-    <header className="flex items-center gap-4 border-b-2 border-zinc-200 px-4 py-3">
-      <Logo store={store} size="h-16 w-16 text-3xl" />
+    <header className="flex items-center gap-3 border-b-2 sm:gap-4 border-zinc-200 px-4 py-3">
+      <Logo store={store} size="h-12 w-12 shrink-0 text-2xl sm:h-16 sm:w-16 sm:text-3xl" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-2xl font-black">{store.displayName}</p>
-        {consumption && <p className="text-lg font-semibold text-zinc-600">{TOTEM_CONSUMPTION_LABELS[consumption]}</p>}
+        <p className="line-clamp-2 text-lg font-black leading-tight sm:text-2xl">{store.displayName}</p>
+        {consumption && <p className="text-sm font-semibold text-zinc-600 sm:text-lg">{TOTEM_CONSUMPTION_LABELS[consumption]}</p>}
       </div>
-      <button onClick={onCancel} className="rounded-2xl border-2 border-red-700 px-5 py-3 text-xl font-bold text-red-700">
-        Cancelar pedido
+      <button onClick={onCancel} className="shrink-0 rounded-2xl border-2 border-red-700 px-3 py-2.5 text-base font-bold text-red-700 sm:px-5 sm:py-3 sm:text-xl">
+        Cancelar<span className="max-sm:sr-only"> pedido</span>
       </button>
     </header>
   );
@@ -503,9 +503,9 @@ function ProductCard({ product, onPick }: { product: PublicProduct; onPick: () =
     >
       <Photo url={product.imageUrl} name={product.name} className={`aspect-[4/3] w-full ${off ? 'grayscale opacity-50' : ''}`} />
       {off && <span className="absolute left-3 top-3 rounded-xl bg-zinc-900 px-3 py-1.5 text-lg font-black text-white">Indisponível</span>}
-      <div className="flex flex-1 flex-col gap-1 p-4">
-        <p className={`text-xl font-black leading-tight ${off ? 'text-zinc-400' : ''}`}>{product.name}</p>
-        <div className="mt-auto flex items-baseline gap-2 pt-2">
+      <div className="flex flex-1 flex-col gap-1 p-3 sm:p-4">
+        <p className={`text-lg sm:text-xl font-black leading-tight ${off ? 'text-zinc-400' : ''}`}>{product.name}</p>
+        <div className="mt-auto flex flex-wrap items-baseline gap-x-2 pt-2">
           {product.listPriceCents && <span className="text-lg text-zinc-400 line-through">{formatBRL(product.listPriceCents)}</span>}
           <span className={`text-2xl font-black ${off ? 'text-zinc-400' : 'text-zinc-950'}`}>{formatBRL(product.priceCents)}</span>
         </div>

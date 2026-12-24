@@ -103,6 +103,15 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
   };
 
   const subtotal = cart.reduce((s, l) => s + lineUnit(l) * l.quantity, 0);
+  const items = cart.reduce((s, l) => s + l.quantity, 0);
+  const panel = useRef<HTMLDivElement>(null);
+  // Tela estreita: ao cobrar, voltar ou finalizar, a página recomeça do topo (é onde estão o pagamento e o aviso da venda).
+  const seen = useRef(step);
+  useEffect(() => {
+    if (seen.current === step) return;
+    seen.current = step;
+    if (window.matchMedia('(max-width: 1023px)').matches) window.scrollTo({ top: 0 });
+  }, [step]);
 
   function add(line: Omit<CartLine, 'key'>) {
     setCart((c) => {
@@ -132,8 +141,15 @@ export function SellView({ state, onSold }: { state: PdvState; onSold: () => voi
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
       <div className={step === 'pay' ? 'hidden lg:block' : ''}>
         <MenuPicker categories={menu.categories} topIds={menu.topProductIds} cart={cart} onAdd={add} />
+        {/* Celular: a venda fica depois da lista; a barra leva até ela sem rolar tudo. */}
+        {step === 'cart' && cart.length > 0 && (
+          <button type="button" className="btn-primary sticky bottom-24 z-10 mt-3 flex min-h-12 w-full justify-between px-4 text-base lg:hidden" onClick={() => panel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+            <span>Ver venda · {items} {items === 1 ? 'item' : 'itens'}</span>
+            <span className="figure">{formatBRL(subtotal)}</span>
+          </button>
+        )}
       </div>
-      <div className="lg:sticky lg:top-4 lg:self-start">
+      <div ref={panel} className="scroll-mt-3 lg:sticky lg:top-4 lg:self-start">
         {step === 'cart' ? (
           <div className="card flex flex-col gap-2.5 lg:min-h-[calc(100dvh-10.5rem)]">
             <div className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1 text-xs" role="radiogroup" aria-label="Tipo de venda">

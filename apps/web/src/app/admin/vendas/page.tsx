@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { PaymentIssues } from '../payment-issues';
@@ -124,8 +125,10 @@ export default function AdminVendasPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <label><span className="label">De</span><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label><span className="label">Até</span><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <div className="dates">
+            <label><span className="label">De</span><input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+            <label><span className="label">Até</span><input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          </div>
           <button className="btn-ghost" disabled={saving} onClick={() => act(() => api('/admin/sales/refresh', { method: 'POST' }), 'Contratos e pagamentos conferidos.')}>Conferir assinaturas e pagamentos</button>
         </div>
       </div>
@@ -139,7 +142,7 @@ export default function AdminVendasPage() {
         </p>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="kpis sm:grid-cols-4">
         <div className="card"><span className="text-xs text-zinc-500">Vendas fechadas</span><p className="text-2xl font-semibold">{data.closed.length}</p></div>
         <div className="card"><span className="text-xs text-zinc-500">Recebido no fechamento</span><p className="text-2xl font-semibold">{formatBRL(total)}</p></div>
         <div className="card"><span className="text-xs text-zinc-500">Mensalidade nova (MRR)</span><p className="text-2xl font-semibold">{formatBRL(mrr)}</p></div>
@@ -167,7 +170,7 @@ export default function AdminVendasPage() {
 
       <section className="card overflow-x-auto">
         <h2 className="mb-2 font-semibold">Vendedores</h2>
-        <table className="w-full text-sm">
+        <CardTable className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500">
             <tr>
               <th className="py-1">Vendedor</th>
@@ -189,14 +192,14 @@ export default function AdminVendasPage() {
             ))}
             {data.sellers.length === 0 && <tr><td colSpan={9} className="py-2 text-zinc-500">Nenhum vendedor cadastrado ainda.</td></tr>}
           </tbody>
-        </table>
+        </CardTable>
       </section>
 
       <LeadRulesCard />
 
       <section className="card overflow-x-auto">
         <h2 className="mb-2 font-semibold">Propostas em andamento</h2>
-        <table className="w-full text-sm">
+        <CardTable className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500">
             <tr><th className="py-1">Restaurante</th><th>Vendedor</th><th>Situação</th><th className="text-right">Fechamento</th><th className="text-right">Atualizada</th></tr>
           </thead>
@@ -212,12 +215,12 @@ export default function AdminVendasPage() {
             ))}
             {data.open.length === 0 && <tr><td colSpan={5} className="py-2 text-zinc-500">Nenhuma proposta aberta.</td></tr>}
           </tbody>
-        </table>
+        </CardTable>
       </section>
 
       <section className="card overflow-x-auto">
         <h2 className="mb-2 font-semibold">Vendas fechadas no período</h2>
-        <table className="w-full text-sm">
+        <CardTable titleCol={1} className="w-full text-sm">
           <thead className="text-left text-xs text-zinc-500">
             <tr><th className="py-1">Data</th><th>Restaurante</th><th>Pacote</th><th>Vendedor</th><th className="text-right" title="No anual, o valor pago dividido por 12">Mensalidade</th><th className="text-right">Pago no fechamento</th></tr>
           </thead>
@@ -234,7 +237,7 @@ export default function AdminVendasPage() {
             ))}
             {data.closed.length === 0 && <tr><td colSpan={6} className="py-2 text-zinc-500">Nenhuma venda no período.</td></tr>}
           </tbody>
-        </table>
+        </CardTable>
       </section>
 
       {settings && (

@@ -57,7 +57,7 @@ export function CourierEditForm({ courier, onSaved }: { courier: EditableCourier
     }
   }
   return (
-    <div className="space-y-2 rounded-xl bg-zinc-50 p-3">
+    <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="label">Nome</span>
@@ -88,10 +88,12 @@ export function CourierEditForm({ courier, onSaved }: { courier: EditableCourier
           <input className="input" maxLength={300} value={f.notes} onChange={set('notes')} />
         </label>
       </div>
-      <ErrorBox message={error} />
-      <button type="button" className="btn-primary w-full" disabled={saving || f.name.trim().length < 2} onClick={() => void save()}>
-        {saving ? 'Salvando...' : 'Salvar cadastro'}
-      </button>
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        <button type="button" className="btn-primary" disabled={saving || f.name.trim().length < 2} onClick={() => void save()}>
+          {saving ? 'Salvando...' : 'Salvar cadastro'}
+        </button>
+      </div>
     </div>
   );
 }

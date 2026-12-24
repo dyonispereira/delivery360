@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { formatBRL, networkName, STOCK_UNIT_SHORT, type NetworkStockRow } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { pct, TH, THEAD, useLoad, Without, type StoreRef } from './shared';
 
@@ -44,7 +45,7 @@ export function Estoque() {
         <p className="card text-sm text-zinc-600">{data.rows.length ? 'Nenhum item com este filtro.' : 'Suas lojas ainda não têm itens no estoque.'}</p>
       ) : (
         <div className="card overflow-x-auto p-0">
-          <table className="w-full min-w-[680px] text-sm">
+          <CardTable className="w-full min-w-[680px] text-sm">
             <thead className={THEAD}>
               <tr>
                 <th className={TH}>Item</th>
@@ -82,7 +83,7 @@ export function Estoque() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
       <Without names={data.without} module="Cardápio" />

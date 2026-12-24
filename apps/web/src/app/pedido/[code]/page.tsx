@@ -154,7 +154,8 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
 
       <ErrorBox message={error} />
 
-      <section className="card">
+      {/* Aguardando o Pix sem nada a dizer aqui: não mostra um cartão vazio. */}
+      <section className="card empty:hidden">
         {offline && <p role="status" className="mt-1 text-xs font-medium text-red-700">Sem conexão. Atualizamos sozinhos assim que a internet voltar.</p>}
         {order.status !== 'AWAITING_PAYMENT' && order.status !== 'CANCELLED' && (
           <ol className="space-y-3">
@@ -324,9 +325,9 @@ export default function TrackingPage({ params }: { params: Promise<{ code: strin
             <div className="flex justify-between text-emerald-700"><dt>Prêmio: {order.rewardName} ({order.pointsSpent} pts)</dt><dd>−{formatBRL(order.rewardDiscountCents)}</dd></div>
           )}
           <div className="flex justify-between font-semibold"><dt>Total</dt><dd>{formatBRL(order.totalCents)}</dd></div>
-          <div className="flex justify-between text-zinc-500">
+          <div className="flex justify-between gap-4 text-zinc-500">
             <dt>Pagamento</dt>
-            <dd>
+            <dd className="text-right">
               {PAYMENT_METHOD_LABELS[order.paymentMethod]}
               {order.changeForCents ? ` (troco para ${formatBRL(order.changeForCents)})` : ''}
             </dd>

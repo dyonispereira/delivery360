@@ -299,7 +299,7 @@ export function Shell({
   const dockItem = (n: ShellItem) => {
     const on = here?.item.href === n.href;
     return (
-      <Link key={n.href} href={n.href} onClick={() => count(n.href)} aria-current={on ? 'page' : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs transition active:scale-90 ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)]'}`}>
+      <Link key={n.href} href={n.href} onClick={() => count(n.href)} aria-current={on ? 'page' : undefined} className={`flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[0.6875rem] transition active:scale-90 min-[400px]:text-xs ${on ? 'font-semibold text-[var(--menu-strong)]' : 'text-[var(--menu-text)]'}`}>
         <span className={`flex h-7 w-12 items-center justify-center rounded-full transition ${on ? 'bg-[image:var(--grad-ember)] text-white' : ''}`}>
           <Icon name={n.icon} className="h-5 w-5" />
         </span>
@@ -489,7 +489,7 @@ export function Shell({
           <nav className="flex items-center gap-0.5" aria-label="Barra de baixo">
             {bar.slice(0, half).map(dockItem)}
             {extra.length > 0 && (
-              <button type="button" onClick={() => { setMenu(false); setTray(!tray); }} aria-expanded={tray} aria-controls="atalhos" className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs text-[var(--menu-strong)] transition active:scale-90">
+              <button type="button" onClick={() => { setMenu(false); setTray(!tray); }} aria-expanded={tray} aria-controls="atalhos" className="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[0.6875rem] text-[var(--menu-strong)] transition active:scale-90 min-[400px]:text-xs">
                 <span className="flex h-7 w-12 items-center justify-center rounded-full bg-[var(--menu-pill)] text-[var(--menu-pill-text)]">
                   <Icon name="plus" className={`h-5 w-5 transition duration-[320ms] ease-spring ${tray ? 'rotate-[135deg]' : ''}`} strokeWidth={2.4} />
                 </span>

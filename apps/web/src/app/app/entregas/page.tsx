@@ -1,5 +1,6 @@
 'use client';
 
+import { Popup } from '@/components/popup';
 import { PageHeader } from '@/components/shell';
 import { useAba } from '@/lib/use-aba';
 import { useCallback, useEffect, useState } from 'react';
@@ -154,7 +155,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
     <div className="space-y-4">
       {canManage && (
         <form
-          className="card grid gap-3 sm:grid-cols-[1fr_12rem_8rem_9rem_auto] sm:items-end"
+          className="card grid gap-3 sm:grid-cols-2 sm:items-end xl:grid-cols-[1fr_12rem_8rem_9rem_auto]"
           onSubmit={(e) => {
             e.preventDefault();
             const feeCents = form.fee.trim() ? parseBRL(form.fee) : 0;
@@ -211,8 +212,8 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                     </div>
                   )}
                   {canManage && (
-                    <button className="mt-1 text-xs font-medium text-zinc-900 underline underline-offset-4" onClick={() => setEditing(editing === c.id ? null : c.id)}>
-                      {editing === c.id ? 'Fechar edição' : 'Editar cadastro'}
+                    <button className="mt-1 text-xs font-medium text-zinc-900 underline underline-offset-4" onClick={() => setEditing(c.id)}>
+                      Editar cadastro
                     </button>
                   )}
                 </div>
@@ -255,6 +256,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                 </div>
               )}
               {canManage && editing === c.id && (
+                <Popup title="Editar motoboy" subtitle={c.name} onClose={() => setEditing(null)}>
                 <CourierEditForm
                   courier={c}
                   onSaved={async () => {
@@ -262,6 +264,7 @@ function Couriers({ couriers, canManage, reload }: { couriers: Courier[]; canMan
                     await reload();
                   }}
                 />
+                </Popup>
               )}
               {canManage && <CourierAppAccess courier={c} access={access.get(c.id)} onChange={loadAccess} />}
             </article>

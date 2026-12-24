@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { commissionCents, commissionLabel, formatBRL, MAX_COMMISSION_BPS, parseBRL, MAX_COMMISSION_FIXED_CENTS } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { MonthlyBilling } from './billing';
@@ -148,20 +149,22 @@ export default function CommissionPage() {
               <Link href="/admin/financeiro" className="underline">Financeiro</Link>.
             </p>
           </div>
-          <label className="label">
-            De
-            <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </label>
-          <label className="label">
-            Até
-            <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
-          </label>
+          <div className="dates">
+            <label className="label">
+              De
+              <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
+            </label>
+            <label className="label">
+              Até
+              <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
+            </label>
+          </div>
         </div>
         {!report ? (
           <Spinner />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <CardTable className="w-full text-sm">
               <thead className="text-left text-xs text-zinc-500">
                 <tr>
                   <th className="px-4 py-2">Restaurante</th>
@@ -183,7 +186,7 @@ export default function CommissionPage() {
                         {r.asaasConnected ? <Badge tone="green">{r.paymentProvider === 'mercadopago' ? 'Mercado Pago' : 'Asaas'}{r.sandbox ? ' (sandbox)' : ''}</Badge> : <Badge tone="amber">Sem conta</Badge>}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className={`px-4 py-3 ${editing === r.tenantId ? 'max-md:basis-full!' : ''}`}>
                       {editing === r.tenantId ? (
                         <RateForm
                           initial={r}
@@ -228,7 +231,7 @@ export default function CommissionPage() {
                   <td />
                 </tr>
               </tfoot>
-            </table>
+            </CardTable>
           </div>
         )}
       </section>

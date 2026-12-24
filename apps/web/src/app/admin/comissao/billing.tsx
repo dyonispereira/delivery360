@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dayLabel, INVOICE_STATUS, InvoiceOrders, invoiceTitle, monthLabel, type Invoice, type InvoiceDetail } from '@/app/app/faturas/invoice-parts';
@@ -152,7 +154,7 @@ export function MonthlyBilling() {
       {pending.length > 0 && (
         <div>
           <h3 className="mb-2 text-sm font-semibold">Prévia (ainda sem fatura)</h3>
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <tbody className="divide-y divide-zinc-100">
               {pending.map((r) => (
                 <tr key={r.tenantId}>
@@ -172,7 +174,7 @@ export function MonthlyBilling() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
 
@@ -207,9 +209,9 @@ export function MonthlyBilling() {
                     <button className="btn-ghost text-red-700" disabled={saving} onClick={() => confirmRun(`Cancelar a fatura de ${i.tenantName}, de ${formatBRL(i.amountCents)}? A cobrança sai do Asaas e as vendas voltam para a próxima fatura.`, () => api(`/admin/commission/invoices/${i.id}/cancel`, { method: 'POST' }), 'Fatura cancelada.')}>Cancelar</button>
                   </>
                 )}
-                <button className="btn-ghost" onClick={() => void show(i.id)}>{open?.invoice.id === i.id ? 'Fechar' : 'Ver vendas'}</button>
+                <button className="btn-ghost" onClick={() => void show(i.id)}>Ver vendas</button>
               </div>
-              {open?.invoice.id === i.id && <InvoiceOrders detail={open} />}
+              {open?.invoice.id === i.id && <Popup size="xl" title="Vendas da fatura" subtitle={`${i.tenantName} · ${invoiceTitle(i)}`} onClose={() => setOpen(null)}><InvoiceOrders detail={open} /></Popup>}
             </div>
           ))}
         </div>

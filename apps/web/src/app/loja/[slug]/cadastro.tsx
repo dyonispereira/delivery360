@@ -248,9 +248,9 @@ export function SignupInvite({ slug, storeName, onToast }: { slug: string; store
   return (
     <>
       <section className="px-4 pt-4" aria-label="Cadastro para ofertas">
-        <div className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
-          <Icon name="gift" className="h-6 w-6" />
-          <p className="min-w-0 flex-1 text-zinc-700">Receba ofertas e um presente no seu aniversário.</p>
+        <div className="flex flex-wrap items-center justify-end gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
+          <Icon name="gift" className="h-6 w-6 shrink-0" />
+          <p className="min-w-0 flex-1 text-zinc-700 max-sm:basis-[calc(100%-3rem)]">Receba ofertas e um presente no seu aniversário.</p>
           <button className="btn-primary shrink-0 px-3 py-2 text-sm" onClick={() => setOpen(true)}>Cadastrar</button>
           <button className="shrink-0 text-xs text-zinc-500 underline" onClick={later}>Agora não</button>
         </div>

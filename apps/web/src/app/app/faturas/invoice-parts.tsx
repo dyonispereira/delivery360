@@ -1,6 +1,7 @@
 'use client';
 
 import { formatBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { storeTz } from '@/lib/timezone';
 
 export interface Invoice {
@@ -40,9 +41,10 @@ export const dayLabel = (d: string) => d.slice(0, 10).split('-').reverse().join(
 
 /** Vendas consideradas na fatura (com a origem do pedido). */
 export function InvoiceOrders({ detail }: { detail: InvoiceDetail }) {
+  if (!detail.orders.length) return <p className="text-sm text-zinc-500">Nenhuma venda ligada a esta fatura.</p>;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <CardTable className="w-full text-sm">
         <thead className="text-left text-xs text-zinc-500">
           <tr>
             <th className="px-3 py-2">Pedido</th>
@@ -65,7 +67,7 @@ export function InvoiceOrders({ detail }: { detail: InvoiceDetail }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </CardTable>
     </div>
   );
 }

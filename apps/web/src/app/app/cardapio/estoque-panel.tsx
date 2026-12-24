@@ -23,6 +23,8 @@ import {
   type StockMoveKind,
   type StockUnit,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
@@ -121,7 +123,7 @@ export function EstoquePanel() {
   const missing = montar.filter((m) => m.active && m.units === 0);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+    <div>
       <div className="space-y-4">
         {priceAlert && <PriceAlertCard alert={priceAlert} onClose={() => setPriceAlert(null)} />}
         <div className="card space-y-3">
@@ -167,7 +169,7 @@ export function EstoquePanel() {
           {items.length === 0 ? (
             <p className="p-4 text-sm text-zinc-500">Nenhum item ainda. Comece lançando a compra do mercado.</p>
           ) : (
-            <table className="w-full text-sm">
+            <CardTable className="w-full text-sm">
               <thead className="text-xs text-zinc-500">
                 <tr className="border-b border-zinc-100">
                   <th className="px-4 py-2 text-left font-normal">Item</th>
@@ -194,7 +196,7 @@ export function EstoquePanel() {
                   );
                 })}
               </tbody>
-            </table>
+            </CardTable>
           )}
         </div>
 
@@ -231,22 +233,10 @@ export function EstoquePanel() {
           }}
         />}
       {panel?.kind === 'producao' && <ProductionForm preps={preps} items={items} onClose={() => setPanel(null)} onDone={done} />}
-      {panel?.kind === 'baixa' && <WriteOffForm items={items} Aside={Aside} onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'baixa' && <WriteOffForm items={items} onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'novo' && <ItemForm onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'item' && <ItemDetail key={panel.item.id} item={panel.item} onClose={() => setPanel(null)} onDone={done} />}
     </div>
-  );
-}
-
-function Aside({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{title}</h2>
-        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
-      </div>
-      {children}
-    </aside>
   );
 }
 
@@ -327,7 +317,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
   }
 
   return (
-    <Aside title="Lançar compra" onClose={onClose}>
+    <Popup title="Lançar compra" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <div className="grid grid-cols-2 gap-2">
           <div>
@@ -342,7 +332,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
         <div>
           <span className="label">Itens (como estão na nota)</span>
           <div className="space-y-2">
-            <div className="grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-xs text-zinc-500">
+            <div className="item-row grid grid-cols-[1fr_4.5rem_4.5rem_5.5rem_auto] gap-1.5 text-xs text-zinc-500">
               <span>Item</span>
               <span>Qtd.</span>
               <span>Medida</span>
@@ -358,7 +348,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
               const ok = qty > 0 && totalCents > 0;
               return (
                 <div key={n} className="space-y-1">
-                  <div className="grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
+                  <div className="item-row grid grid-cols-[1fr_4.5rem_5.5rem_5.5rem_auto] items-center gap-1.5">
                     <Combobox id={`pc-item-${n}`} placeholder="Ex.: Óleo de soja" value={l.name} onChange={(v) => pickItem(n, v)} options={items.map((i) => i.name)} />
                     <input className="input px-2 py-1.5 text-right text-sm" aria-label={`Quantidade ${n + 1}`} inputMode="decimal" placeholder={l.mode === 'PACK' ? '1' : '6'} value={l.qty} onChange={(e) => setLine(n, { qty: e.target.value })} />
                     <select
@@ -434,10 +424,12 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
         <p className="rounded-lg bg-zinc-50 p-3 text-sm">
           Total da compra: <b>{formatBRL(total)}</b>. Vai para {f.paid ? 'o caixa como pago' : 'contas a pagar'} em {STOCK_PURCHASE_ACCOUNTS.find((a) => a.code === f.accountCode)?.label}.
         </p>
-        <ErrorBox message={error} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Lançar compra'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Lançar compra'}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -481,7 +473,7 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
   }
 
   return (
-    <Aside title="Registrar produção" onClose={onClose}>
+    <Popup size="md" title="Registrar produção" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <div>
           <label className="label" htmlFor="pr-prep">Preparo</label>
@@ -579,10 +571,12 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
             <p className="text-xs text-zinc-500">Pesou os cortes? Informe o que usou de verdade: o estoque baixa o real. Em branco, baixa o previsto.</p>
           </>
         )}
-        <ErrorBox message={error} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Registrar'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Registrar'}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -626,7 +620,7 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
     }
   }
   return (
-    <Aside title="Novo item do estoque" onClose={onClose}>
+    <Popup size="md" title="Novo item do estoque" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <div>
           <label className="label" htmlFor="it-name">Nome</label>
@@ -652,10 +646,12 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
         </label>
         <PackFields name={f.packName} size={f.packSize} unit={f.unit} onChange={(packName, packSize) => setF({ ...f, packName, packSize })} />
         <p className="text-xs text-zinc-500">Quando houver custo médio de compra, ele passa a alimentar o CMV.</p>
-        <ErrorBox message={error} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -774,7 +770,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
   }
 
   return (
-    <Aside title={item.name} onClose={onClose}>
+    <Popup title={item.name} onClose={onClose} footer={error && <ErrorBox message={error} />}>
       <p className="text-sm">
         Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> ·{' '}
         {item.avgCostCents > 0
@@ -858,7 +854,6 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
         <PackFields name={pack.name} size={pack.size} unit={item.unit} onChange={(name, size) => setPack({ name, size })} />
         <button className="btn-ghost" disabled={saving}>Salvar embalagem</button>
       </form>
-      <ErrorBox message={error} />
       <div>
         <p className="mb-1 text-sm font-medium">Movimentos</p>
         {!moves ? (
@@ -897,7 +892,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
       >
         Apagar item
       </button>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -931,8 +926,10 @@ function StockReport({ revision }: { revision: number }) {
     <section className="card space-y-3">
       <h3 className="font-semibold">Relatório financeiro do estoque</h3>
       <div className="flex flex-wrap gap-2">
-        <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div className="dates">
+          <label className="text-sm">De <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <label className="text-sm">Até <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        </div>
       </div>
       <ErrorBox message={error} />
       {!data && !error && <Spinner />}
@@ -943,12 +940,12 @@ function StockReport({ revision }: { revision: number }) {
         </div>
         {data.unpricedItems > 0 && <p className="text-sm text-amber-800">{data.unpricedItems} item(ns) com saldo e custo pendente.</p>}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <CardTable className="w-full text-sm">
             <thead><tr className="text-left"><th>Movimento</th><th className="text-right">Qtd.</th><th className="text-right">Entradas</th><th className="text-right">Saídas</th></tr></thead>
             <tbody className="divide-y divide-zinc-100">{data.totals.map((m) => (
               <tr key={m.kind}><td className="py-1">{STOCK_MOVE_LABELS[m.kind] ?? m.kind}</td><td className="text-right">{m.count}</td><td className="text-right">{formatBRL(m.inCents)}</td><td className="text-right">{formatBRL(m.outCents)}</td></tr>
             ))}</tbody>
-          </table>
+          </CardTable>
         </div>
         <p className="text-xs text-zinc-500">Entradas e saídas são valores de estoque pelo custo registrado, sem representar recebimentos ou pagamentos.</p>
         <details className="text-sm">

@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { formatBRL, parseBRL } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from '../tenant-context';
@@ -143,7 +144,7 @@ export default function FidelidadePage() {
         <p className="text-sm text-zinc-500">Pontos por pedido, prêmios, cashback, clube de benefícios e Indique e Ganhe. O cliente é reconhecido pelo telefone.</p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="kpis sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Pontos dados no mês" value={m.pointsIssued.toLocaleString('pt-BR')} hint={`${m.pointsRedeemed.toLocaleString('pt-BR')} trocados em ${m.redemptions} prêmios`} />
         <Stat label="Pedidos com benefício" value={String(m.orders)} hint={`${formatBRL(m.salesCents)} recebidos nesses pedidos`} />
         <Stat
@@ -240,7 +241,7 @@ function ProgramForm({ program, canEdit, onSaved }: { program: Program; canEdit:
             </div>
             <Toggle checked={p.enabled} disabled={!canEdit} onChange={(v) => set('enabled', v)} />
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 items-end gap-2">
             <div>
               <label className="label" htmlFor="ppr">Pontos por R$ 1</label>
               <input id="ppr" className="input" type="number" min={1} max={100} disabled={!canEdit} value={p.pointsPerReal} onChange={(e) => set('pointsPerReal', Number(e.target.value))} />
@@ -272,7 +273,7 @@ function ProgramForm({ program, canEdit, onSaved }: { program: Program; canEdit:
             </div>
             <Toggle checked={p.referralEnabled} disabled={!canEdit} onChange={(v) => set('referralEnabled', v)} />
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 items-end gap-2">
             <div>
               <label className="label" htmlFor="rf">Amigo ganha (R$)</label>
               <input id="rf" className="input" inputMode="decimal" disabled={!canEdit} value={friend} onChange={(e) => setFriend(e.target.value)} />
@@ -297,7 +298,7 @@ function ProgramForm({ program, canEdit, onSaved }: { program: Program; canEdit:
             </div>
             <Toggle checked={p.cashbackEnabled} disabled={!canEdit} onChange={(v) => set('cashbackEnabled', v)} />
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 items-end gap-2">
             <div>
               <label className="label" htmlFor="cbp">Devolve (%)</label>
               <input id="cbp" className="input" inputMode="decimal" disabled={!canEdit} value={cbPct} onChange={(e) => { setCbPct(e.target.value); setSaved(false); }} />
@@ -386,7 +387,7 @@ function Rewards({
         <ul className="divide-y divide-zinc-100">
           {rewards.map((r) => (
             <li key={r.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-              <span className="w-20 shrink-0 font-bold text-amber-700">{r.pointsCost} pts</span>
+              <span className="w-14 shrink-0 font-bold text-amber-700 sm:w-20">{r.pointsCost} pts</span>
               <span className="min-w-0 flex-1">
                 <span className="font-medium">{r.name}</span>
                 <span className="text-zinc-500">
@@ -605,7 +606,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
         <p className="text-sm text-zinc-500">Nenhum cliente encontrado.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
+          <CardTable className="w-full min-w-[640px] text-sm">
             <thead>
               <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500">
                 <th className="py-2">Cliente</th>
@@ -676,7 +677,7 @@ function Customers({ canEdit, onChange }: { canEdit: boolean; onChange: () => vo
                 </Fragment>
               ))}
             </tbody>
-          </table>
+          </CardTable>
         </div>
       )}
     </section>

@@ -5,6 +5,7 @@ import { bpsLabel, commercialStatus, formatBRL, paymentProviderLabel, type Payme
 import { CityField } from '@/components/city-field';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { SegmentField } from '@/components/segment-field';
+import { useVisibleTab } from '@/lib/use-visible-tab';
 import { api, ApiError } from '@/lib/api';
 import { ContractActions } from './contrato-presencial';
 import { modeLabel } from './modalidade';
@@ -33,6 +34,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
   const [rules, setRules] = useState<SalesRules | null>(null);
   const [sel, setSel] = useState<Selection>(emptySelection());
   const [step, setStep] = useState<Step>('pacote');
+  const stepsRef = useVisibleTab<HTMLOListElement>(step);
   const [lead, setLead] = useState<LeadLite | null>(null);
   const [newLead, setNewLead] = useState(emptyNew);
   const [confirmNew, setConfirmNew] = useState(false);
@@ -195,9 +197,9 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
           Proposta da visita a <b>{visit.restaurantName}</b> em {brDateTime(visit.visitedAt)}. A venda fica com origem <b>Visita</b>.
         </div>
       )}
-      <ol className="flex gap-1 overflow-x-auto text-xs sm:text-sm" aria-label="Etapas">
+      <ol ref={stepsRef} className="flex gap-1 overflow-x-auto text-xs sm:text-sm" aria-label="Etapas">
         {STEPS.map((s, i) => (
-          <li key={s.id} className="flex-1">
+          <li key={s.id} className="flex-1" aria-current={step === s.id ? 'step' : undefined}>
             <button
               type="button"
               disabled={!reachable(s.id)}
@@ -301,7 +303,7 @@ export function PropostaFlow({ route, go }: { route: Route; go: (r: Route) => vo
 
       {/* Celular: total e botão sempre à mão. */}
       {step === 'pacote' && preview && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200 bg-white/95 p-3 backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-zinc-200 bg-white/95 p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
             <div className="text-sm">
               <span className="block text-xs text-zinc-500">{preview.empty ? 'Escolha um plano' : preview.mode === 'ANNUAL' ? `Anual à vista · economia ${formatBRL(preview.annual.savingsCents)}` : 'Paga hoje'}</span>

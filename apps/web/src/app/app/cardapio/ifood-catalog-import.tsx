@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CardTable } from '@/components/card-table';
 import { ErrorBox } from '@/components/ui';
 import { api, session } from '@/lib/api';
 
@@ -89,7 +90,7 @@ export function IfoodCatalogImport() {
       {preview && (
         <>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <CardTable className="w-full text-left text-sm">
               <thead><tr><th>Item</th><th>Ação</th><th>Preço aplicado</th></tr></thead>
               <tbody>
                 {preview.rows.map((row) => (
@@ -105,7 +106,7 @@ export function IfoodCatalogImport() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </CardTable>
           </div>
           {hasChanges ? (
             <button type="button" className="btn-primary" disabled={busy} onClick={confirm}>
