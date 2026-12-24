@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
@@ -10,11 +10,12 @@ import {
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
+  registerDecorator,
 } from 'class-validator';
 import {
   MAX_COMMISSION_BPS,
@@ -22,11 +23,32 @@ import {
   MODULE_CODES,
   SEGMENT_MAX,
   TENANT_ROLES,
+  isValidCnpj,
+  normalizeCnpj,
   type ModuleCode,
   type TenantRole,
 } from '@delivery360/shared';
 
-const CNPJ_RE = /^\d{14}$/;
+/** CNPJ com ou sem pontuação e com letras (formato novo); confere os dígitos. Grava só letras e números. */
+const Cnpj = () => (target: object, property: string) => {
+  Transform(({ value }) => (typeof value === 'string' ? normalizeCnpj(value) || null : value))(target, property);
+  registerDecorator({
+    name: 'cnpj', target: target.constructor, propertyName: property,
+    validator: { validate: (v: unknown) => typeof v === 'string' && isValidCnpj(v), defaultMessage: () => 'CNPJ inválido. Confira os números.' },
+  });
+};
+
+/** Pode faltar, mas não pode vir vazio (null): nome e status são obrigatórios no banco. */
+const IfSent = () => ValidateIf((_, value) => value !== undefined);
+
+/** O bcrypt só usa os primeiros 72 bytes: senha maior seria cortada sem avisar. */
+const PasswordRule = () => (target: object, property: string) => {
+  MinLength(8, { message: 'A senha precisa ter pelo menos 8 caracteres.' })(target, property);
+  registerDecorator({
+    name: 'passwordBytes', target: target.constructor, propertyName: property,
+    validator: { validate: (v: unknown) => typeof v === 'string' && Buffer.byteLength(v, 'utf8') <= 72, defaultMessage: () => 'A senha deve ter no máximo 72 caracteres.' },
+  });
+};
 
 export class CreateTenantDto {
   @IsString()
@@ -45,8 +67,8 @@ export class CreateTenantDto {
   segment?: string;
 
   @IsOptional()
-  @Matches(CNPJ_RE, { message: 'CNPJ deve ter 14 números, sem pontuação.' })
-  cnpj?: string;
+  @Cnpj()
+  cnpj?: string | null;
 
   @IsOptional()
   @IsString()
@@ -63,7 +85,7 @@ export class CreateTenantDto {
 }
 
 export class UpdateTenantDto {
-  @IsOptional()
+  @IfSent()
   @IsString()
   @MinLength(2)
   @MaxLength(120)
@@ -80,8 +102,8 @@ export class UpdateTenantDto {
   segment?: string;
 
   @IsOptional()
-  @Matches(CNPJ_RE, { message: 'CNPJ deve ter 14 números, sem pontuação.' })
-  cnpj?: string;
+  @Cnpj()
+  cnpj?: string | null;
 
   @IsOptional()
   @IsString()
@@ -92,9 +114,16 @@ export class UpdateTenantDto {
   @IsEmail()
   email?: string;
 
-  @IsOptional()
+  @IfSent()
   @IsIn(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELLED'])
   status?: 'ACTIVE' | 'ONBOARDING' | 'SUSPENDED' | 'CANCELLED';
+
+  /** Desconto fixo na mensalidade, combinado no contrato (só super admin). */
+  @IfSent()
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000, { message: 'Desconto alto demais.' })
+  monthlyDiscountCents?: number;
 }
 
 export class SetPlanDto {
@@ -201,7 +230,7 @@ export class AddTenantUserDto {
   /** Obrigatória só quando o e-mail ainda não tem conta. */
   @IsOptional()
   @IsString()
-  @MinLength(8, { message: 'A senha precisa ter pelo menos 8 caracteres.' })
+  @PasswordRule()
   password?: string;
 
   @IsIn(TENANT_ROLES)
@@ -219,11 +248,34 @@ export class CreateStaffDto {
   email: string;
 
   @IsString()
-  @MinLength(8, { message: 'A senha precisa ter pelo menos 8 caracteres.' })
+  @PasswordRule()
   password: string;
 
   @IsIn(['SUPER_ADMIN', 'ACCOUNT_MANAGER', 'SELLER'])
   staffRole: 'SUPER_ADMIN' | 'ACCOUNT_MANAGER' | 'SELLER';
+}
+
+/** Pessoa da equipe: muda só o que vier. */
+export class UpdateStaffDto {
+  @IfSent()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name?: string;
+
+  @IfSent()
+  @IsIn(['SUPER_ADMIN', 'ACCOUNT_MANAGER', 'SELLER'])
+  staffRole?: 'SUPER_ADMIN' | 'ACCOUNT_MANAGER' | 'SELLER';
+
+  @IfSent()
+  @IsBoolean()
+  active?: boolean;
+
+  /** Senha nova (derruba as sessões abertas da pessoa). */
+  @IfSent()
+  @IsString()
+  @PasswordRule()
+  password?: string;
 }
 
 export class SetAccountManagersDto {

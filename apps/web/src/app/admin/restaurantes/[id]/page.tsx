@@ -5,7 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   formatBRL,
+  formatCnpj,
   MODULES,
+  normalizeCnpj,
+  parseBRL,
   TENANT_ROLES,
   TENANT_ROLE_LABELS,
   type PlanSummary,
@@ -13,10 +16,11 @@ import {
   type TenantRole,
   type TenantSummary,
 } from '@delivery360/shared';
-import { Badge, ErrorBox, STATUS_LABEL, STATUS_TONE, Spinner, Toggle } from '@/components/ui';
+import { Badge, ErrorBox, Notice, STATUS_LABEL, STATUS_TONE, Spinner, Toggle } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
 import { CouponsEditor } from '@/app/app/cardapio/coupons-editor';
+import { CnpjInput } from '@/components/cnpj-input';
 import { SegmentField } from '@/components/segment-field';
 import { UserStoresEditor } from './user-stores-editor';
 import { PaymentAccount } from '@/app/app/cardapio/payment-account';
@@ -24,6 +28,7 @@ import { PaymentAccount } from '@/app/app/cardapio/payment-account';
 interface TenantDetail extends TenantSummary {
   phone: string | null;
   email: string | null;
+  monthlyDiscountCents: number;
   modules: TenantModuleState[];
   store: { slug: string } | null;
   users: { id: string; name: string; email: string; active: boolean; role: TenantRole }[];
@@ -41,7 +46,8 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
   const [plans, setPlans] = useState<PlanSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [segment, setSegment] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [linkingUserId, setLinkingUserId] = useState<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
@@ -70,10 +76,27 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
     }
   }
 
-  const toggleModule = (m: TenantModuleState, active: boolean) =>
-    run(() => api(`/admin/tenants/${id}/modules/${m.code}`, { method: 'PUT', body: { active } }));
-  const setPlan = (planId: string) => run(() => api(`/admin/tenants/${id}/plan`, { method: 'PUT', body: { planId } }));
-  const setStatus = (status: string) => run(() => api(`/admin/tenants/${id}`, { method: 'PATCH', body: { status } }));
+  const toggleModule = (m: TenantModuleState, active: boolean) => {
+    if (!active && !window.confirm(`Desligar ${m.name} de ${tenant?.name}? O restaurante deixa de ver este módulo agora. Os dados ficam guardados.`)) return;
+    void run(() => api(`/admin/tenants/${id}/modules/${m.code}`, { method: 'PUT', body: { active } }));
+  };
+  const setPlan = (planId: string) => {
+    const next = plans.find((p) => p.id === planId);
+    if (!tenant || !next) return;
+    const off = tenant.modules.filter((m) => m.active && !next.modules.includes(m.code)).map((m) => m.name);
+    const lines = [
+      `Trocar o plano de ${tenant.name} para ${next.name} (${next.monthlyCents ? `${formatBRL(next.monthlyCents)}/mês` : 'sem mensalidade'})?`,
+      off.length ? `Serão desligados: ${off.join(', ')}.` : '',
+      tenant.monthlyDiscountCents ? `O desconto mensal de ${formatBRL(tenant.monthlyDiscountCents)} continua valendo.` : '',
+    ];
+    if (!window.confirm(lines.filter(Boolean).join('\n\n'))) return;
+    void run(() => api(`/admin/tenants/${id}/plan`, { method: 'PUT', body: { planId } }));
+  };
+  const setStatus = (status: 'ACTIVE' | 'ONBOARDING' | 'SUSPENDED' | 'CANCELLED') => {
+    const effect = status === 'ACTIVE' ? 'Os usuários do restaurante passam a ter acesso.' : 'Os usuários do restaurante perdem o acesso agora e a loja para de receber pedidos.';
+    if (!window.confirm(`Mudar ${tenant?.name} para "${STATUS_LABEL[status]}"? ${effect}`)) return;
+    void run(() => api(`/admin/tenants/${id}`, { method: 'PATCH', body: { status } }));
+  };
   const removeUser = (userId: string) => {
     if (!window.confirm('Remover o acesso deste usuário ao restaurante?')) return;
     void run(() => api(`/admin/tenants/${id}/users/${userId}`, { method: 'DELETE' }));
@@ -95,21 +118,9 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
         <div>
           <h1 className="text-xl font-semibold">{tenant.name}</h1>
           <p className="text-sm text-zinc-500">
-            {[tenant.segment, tenant.legalName, tenant.cnpj && `CNPJ ${tenant.cnpj}`, tenant.phone, tenant.email].filter(Boolean).join(' · ') || 'Sem dados cadastrais'}
+            {[tenant.segment, tenant.legalName, tenant.cnpj && `CNPJ ${formatCnpj(tenant.cnpj)}`, tenant.phone, tenant.email].filter(Boolean).join(' · ') || 'Sem dados cadastrais'}
           </p>
-          {segment === null ? (
-            <button className="text-sm underline" onClick={() => setSegment(tenant.segment ?? '')}>{tenant.segment ? 'Trocar ramo' : 'Informar ramo'}</button>
-          ) : (
-            <div className="mt-2 flex flex-wrap items-start gap-2">
-              <div className="w-72"><SegmentField id="ramo" value={segment} onChange={setSegment} /></div>
-              <button className="btn-primary" disabled={busy} onClick={() => run(async () => {
-                const saved = await api<TenantDetail>(`/admin/tenants/${id}`, { method: 'PATCH', body: { segment } });
-                setSegment(null);
-                return saved;
-              })}>{busy ? 'Salvando...' : 'Salvar ramo'}</button>
-              <button className="btn-ghost" disabled={busy} onClick={() => setSegment(null)}>Cancelar</button>
-            </div>
-          )}
+          {!editing && <button className="text-sm underline" onClick={() => setEditing(true)}>Editar cadastro</button>}
         </div>
         <Badge tone={STATUS_TONE[tenant.status]}>{STATUS_LABEL[tenant.status]}</Badge>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -123,6 +134,8 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
       </div>
 
       <ErrorBox message={error} />
+      {notice && <Notice onClose={() => setNotice(null)}>{notice}</Notice>}
+      {editing && <EditTenantForm tenant={tenant} isSuper={isSuper} onClose={() => setEditing(false)} onDone={(t) => { setTenant(t); setEditing(false); }} />}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="card space-y-4">
@@ -151,12 +164,13 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{m.name}</div>
                   <div className="text-xs text-zinc-500">{MODULES[m.code].description}</div>
-                  {m.endsAt && <div className="text-xs text-amber-700">Termina em {fmtDate(m.endsAt)}</div>}
+                  {m.endsAt && <div className="text-xs text-amber-700">{new Date(m.endsAt) > new Date() ? `Teste grátis até ${fmtDate(m.endsAt)}, sem cobrança` : `Teste grátis terminou em ${fmtDate(m.endsAt)}. Ligar de novo passa a cobrar`}</div>}
                 </div>
                 <Toggle checked={m.active} disabled={!isSuper || busy} onChange={(v) => toggleModule(m, v)} />
               </li>
             ))}
           </ul>
+          {tenant.monthlyDiscountCents > 0 && <p className="text-sm text-zinc-600">Desconto do contrato: {formatBRL(tenant.monthlyDiscountCents)} por mês.</p>}
           {!isSuper && <p className="text-xs text-zinc-500">Só o super admin altera plano e módulos.</p>}
         </section>
 
@@ -193,7 +207,9 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
                         {linkingUserId === u.id ? 'Fechar vínculos' : 'Vincular lojas'}
                       </button>
                     )}
-                    <button className="text-xs text-red-600 hover:underline" disabled={busy || editingUserId === u.id || linkingUserId === u.id} onClick={() => removeUser(u.id)}>Remover</button>
+                    {(isSuper || !['OWNER', 'MANAGER'].includes(u.role)) && (
+                      <button className="text-xs text-red-600 hover:underline" disabled={busy || editingUserId === u.id || linkingUserId === u.id} onClick={() => removeUser(u.id)}>Remover</button>
+                    )}
                   </div>
                   {isSuper && linkingUserId === u.id && <UserStoresEditor tenantId={id} userId={u.id} />}
                   {isSuper && editingUserId === u.id && (
@@ -206,7 +222,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
               ))}
             </ul>
           )}
-          <AddUserForm tenantId={id} onDone={setTenant} />
+          <AddUserForm tenantId={id} isSuper={isSuper} onDone={(t, userNotice) => { setTenant(t); setNotice(userNotice); }} />
         </section>
 
         {isSuper && (
@@ -268,6 +284,78 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
   );
 }
 
+function EditTenantForm({ tenant, isSuper, onDone, onClose }: { tenant: TenantDetail; isSuper: boolean; onDone: (t: TenantDetail) => void; onClose: () => void }) {
+  const [form, setForm] = useState({
+    name: tenant.name, legalName: tenant.legalName ?? '', segment: tenant.segment ?? '', cnpj: formatCnpj(tenant.cnpj), phone: tenant.phone ?? '', email: tenant.email ?? '',
+    discount: (tenant.monthlyDiscountCents / 100).toFixed(2).replace('.', ','),
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const field = (key: 'name' | 'legalName' | 'phone' | 'email', label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <div>
+      <label className="label" htmlFor={`cad-${key}`}>{label}</label>
+      <input id={`cad-${key}`} className="input" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...extra} />
+    </div>
+  );
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    const discountCents = parseBRL(form.discount || '0');
+    if (discountCents === null) return setError('Desconto inválido.');
+    const cnpj = normalizeCnpj(form.cnpj);
+    if (tenant.cnpj && cnpj !== tenant.cnpj && !window.confirm('Trocar o CNPJ? As próximas faturas da Restora360 saem no CNPJ novo.')) return;
+    setSaving(true);
+    setError(null);
+    try {
+      onDone(await api<TenantDetail>(`/admin/tenants/${tenant.id}`, {
+        method: 'PATCH',
+        body: {
+          name: form.name.trim(), legalName: form.legalName.trim(), segment: form.segment, phone: form.phone.trim() || null, email: form.email.trim() || null,
+          // Só vai quando muda: cadastro antigo com CNPJ errado ainda pode trocar o telefone.
+          ...(cnpj !== (tenant.cnpj ?? '') ? { cnpj: cnpj || null } : {}),
+          ...(isSuper ? { monthlyDiscountCents: discountCents } : {}),
+        },
+      }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="card space-y-4">
+      <h2 className="font-semibold">Cadastro do restaurante</h2>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {field('name', 'Nome do restaurante', { required: true, minLength: 2, maxLength: 120 })}
+        <div>
+          <label className="label" htmlFor="ramo">Ramo</label>
+          <SegmentField id="ramo" value={form.segment} onChange={(segment) => setForm((f) => ({ ...f, segment }))} />
+        </div>
+        {field('legalName', 'Razão social', { maxLength: 160 })}
+        <div>
+          <label className="label" htmlFor="cad-cnpj">CNPJ</label>
+          <CnpjInput id="cad-cnpj" value={form.cnpj} onChange={(cnpj) => setForm((f) => ({ ...f, cnpj }))} />
+        </div>
+        {field('phone', 'Telefone', { type: 'tel', maxLength: 30 })}
+        {field('email', 'E-mail', { type: 'email' })}
+        {isSuper && (
+          <div>
+            <label className="label" htmlFor="cad-desconto">Desconto na mensalidade (R$)</label>
+            <input id="cad-desconto" className="input" inputMode="decimal" value={form.discount} onChange={(e) => setForm({ ...form, discount: e.target.value })} />
+            <p className="mt-1 text-xs text-zinc-500">Sai de toda fatura mensal. Vem do contrato assinado; use 0 para tirar.</p>
+          </div>
+        )}
+      </div>
+      <ErrorBox message={error} />
+      <div className="flex gap-2">
+        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar cadastro'}</button>
+        <button type="button" className="btn-ghost" disabled={saving} onClick={onClose}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
 function EditUserForm({ tenantId, user, onDone, onClose }: {
   tenantId: string;
   user: TenantDetail['users'][number];
@@ -325,8 +413,10 @@ function EditUserForm({ tenantId, user, onDone, onClose }: {
   );
 }
 
-function AddUserForm({ tenantId, onDone }: { tenantId: string; onDone: (t: TenantDetail) => void }) {
-  const empty = { name: '', email: '', password: '', role: 'OWNER' as TenantRole };
+/** Dono e gerente mandam no caixa e na conta de recebimento: só o super admin dá esse acesso. */
+function AddUserForm({ tenantId, isSuper, onDone }: { tenantId: string; isSuper: boolean; onDone: (t: TenantDetail, notice: string | null) => void }) {
+  const roles = TENANT_ROLES.filter((r) => isSuper || !['OWNER', 'MANAGER'].includes(r));
+  const empty = { name: '', email: '', password: '', role: roles[0] };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -337,7 +427,8 @@ function AddUserForm({ tenantId, onDone }: { tenantId: string; onDone: (t: Tenan
     setError(null);
     try {
       const body = { ...form, password: form.password || undefined };
-      onDone(await api<TenantDetail>(`/admin/tenants/${tenantId}/users`, { method: 'POST', body }));
+      const { userNotice, ...tenant } = await api<TenantDetail & { userNotice: string | null }>(`/admin/tenants/${tenantId}/users`, { method: 'POST', body });
+      onDone(tenant, userNotice);
       setForm(empty);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao salvar.');
@@ -352,7 +443,7 @@ function AddUserForm({ tenantId, onDone }: { tenantId: string; onDone: (t: Tenan
       <input className="input" type="email" placeholder="E-mail" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
       <input className="input" type="password" placeholder="Senha (mín. 8; vazio se já tem conta)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
       <select className="input" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as TenantRole })}>
-        {TENANT_ROLES.map((r) => (
+        {roles.map((r) => (
           <option key={r} value={r}>{TENANT_ROLE_LABELS[r]}</option>
         ))}
       </select>

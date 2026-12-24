@@ -16,7 +16,7 @@ interface BillingSettings {
 }
 interface Preview {
   canClose: boolean;
-  rows: { tenantId: string; name: string; hasCnpj: boolean; invoiced: boolean; sales: number; salesCents: number; commissionCents: number; planName: string | null; planFeeCents: number }[];
+  rows: { tenantId: string; name: string; hasCnpj: boolean; invoiced: boolean; sales: number; salesCents: number; commissionCents: number; planName: string | null; planFeeCents: number; frozen: boolean }[];
 }
 
 /** Mês anterior (Brasília), o que normalmente se fecha. */
@@ -64,10 +64,16 @@ export function MonthlyBilling() {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro.');
+      // A recusa pode ter mudado a fatura (ex.: já estava paga no Asaas e recebeu baixa).
+      await load();
     } finally {
       setSaving(false);
     }
   }
+
+  const confirmRun = (question: string, fn: () => Promise<unknown>, ok: string) => {
+    if (window.confirm(question)) void run(fn, ok);
+  };
 
   async function show(id: string) {
     if (open?.invoice.id === id) return setOpen(null);
@@ -80,10 +86,10 @@ export function MonthlyBilling() {
   return (
     <section className="card space-y-4">
       <div>
-        <h2 className="font-semibold">Fatura mensal: vendas sem split</h2>
+        <h2 className="font-semibold">Fatura mensal: mensalidade e vendas sem split</h2>
         <p className="text-sm text-zinc-500">
-          Maquininha, dinheiro, balcão, totem pago no caixa e salão não passam pelo Asaas do restaurante (e vendas no site em que o split não saiu entram aqui também). No fechamento do mês, a mesma taxa vira uma fatura (boleto, Pix ou cartão)
-          emitida pelo Asaas da GestorPec, com o relatório das vendas. Pedidos de iFood, 99 e Keeta ficam fora.
+          Junta a mensalidade do plano e dos módulos com a comissão das vendas pagas no site em que o split não saiu. No fechamento do mês vira uma fatura (boleto, Pix ou cartão)
+          emitida pelo Asaas da GestorPec, com o relatório das vendas. Balcão, salão, totem, dinheiro, maquininha, iFood, 99 e Keeta não pagam comissão.
         </p>
       </div>
 
@@ -154,7 +160,14 @@ export function MonthlyBilling() {
                   <td className="py-2 text-right">{r.sales} vendas</td>
                   <td className="py-2 text-right">{formatBRL(r.salesCents)}</td>
                   <td className="py-2 text-right">comissão {formatBRL(r.commissionCents)}</td>
-                  <td className="py-2 text-right">{r.planFeeCents > 0 ? `${r.planName} ${formatBRL(r.planFeeCents)}` : 'sem mensalidade'}</td>
+                  <td className="py-2 text-right">{r.planFeeCents > 0 ? `${r.planName} ${formatBRL(r.planFeeCents)}` : 'sem mensalidade'}
+                    {r.frozen && (
+                      <button className="block w-full text-right text-xs underline" disabled={saving} title="Valor guardado antes da última mudança de plano, módulo ou preço"
+                        onClick={() => confirmRun(`Recalcular a mensalidade de ${r.name} em ${monthLabel(month)} com o plano e os módulos de hoje? Use só para corrigir um cadastro errado.`,
+                          () => api('/admin/commission/billing/recalculate', { method: 'POST', body: { tenantId: r.tenantId, month } }), 'Mensalidade recalculada.')}>
+                        Antes da mudança. Recalcular
+                      </button>
+                    )}</td>
                   <td className="py-2 text-right font-semibold">{formatBRL(r.commissionCents + r.planFeeCents)}</td>
                 </tr>
               ))}
@@ -190,8 +203,8 @@ export function MonthlyBilling() {
                 {i.invoiceUrl && <a className="btn-ghost" href={i.invoiceUrl} target="_blank" rel="noreferrer">Fatura</a>}
                 {(i.status === 'OPEN' || i.status === 'OVERDUE') && (
                   <>
-                    <button className="btn-ghost" disabled={saving} onClick={() => void run(() => api(`/admin/commission/invoices/${i.id}/paid`, { method: 'POST' }))}>Marcar paga</button>
-                    <button className="btn-ghost text-red-700" disabled={saving} onClick={() => void run(() => api(`/admin/commission/invoices/${i.id}/cancel`, { method: 'POST' }))}>Cancelar</button>
+                    <button className="btn-ghost" disabled={saving} onClick={() => confirmRun(`Marcar como paga a fatura de ${i.tenantName}, de ${formatBRL(i.amountCents)}? Use só se o dinheiro já entrou por fora. A cobrança sai do Asaas.`, () => api(`/admin/commission/invoices/${i.id}/paid`, { method: 'POST' }), 'Fatura marcada como paga.')}>Marcar paga</button>
+                    <button className="btn-ghost text-red-700" disabled={saving} onClick={() => confirmRun(`Cancelar a fatura de ${i.tenantName}, de ${formatBRL(i.amountCents)}? A cobrança sai do Asaas e as vendas voltam para a próxima fatura.`, () => api(`/admin/commission/invoices/${i.id}/cancel`, { method: 'POST' }), 'Fatura cancelada.')}>Cancelar</button>
                   </>
                 )}
                 <button className="btn-ghost" onClick={() => void show(i.id)}>{open?.invoice.id === i.id ? 'Fechar' : 'Ver vendas'}</button>

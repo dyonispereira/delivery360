@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { formatBRL } from '@delivery360/shared';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
+import { PaymentIssues } from '../payment-issues';
 import { PitchEditor } from './argumentos';
 import { LeadRulesCard } from './carteira';
 
@@ -129,6 +130,7 @@ export default function AdminVendasPage() {
         </div>
       </div>
 
+      <PaymentIssues />
       <ErrorBox message={error} />
       {msg && <p className="text-sm text-emerald-700">{msg}</p>}
       {!data.settings.asaasConfigured && (

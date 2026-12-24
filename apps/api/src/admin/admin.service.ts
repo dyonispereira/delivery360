@@ -10,10 +10,12 @@ import * as bcrypt from 'bcryptjs';
 import {
   MODULES,
   isModuleCode,
+  normalizeCnpj,
   planSavingsCents,
   type ModuleCode,
   type PlanSummary,
   type TenantModuleState,
+  type TenantRole,
   type TenantSummary,
 } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -22,6 +24,7 @@ import { EventsService } from '../core/events.service';
 import { resolveSegment } from '../core/segments';
 import { activeModuleCodes } from '../access/access.rules';
 import type { AuthUser } from '../access/access.types';
+import { CommissionBillingService } from '../comissao/commission-billing.service';
 import {
   AddTenantUserDto,
   LinkUserStoresDto,
@@ -30,6 +33,7 @@ import {
   ModulePriceDto,
   PlanDto,
   SetModuleDto,
+  UpdateStaffDto,
   UpdateTenantDto,
   UpdateTenantUserDto,
 } from './admin.dto';
@@ -42,6 +46,7 @@ export class AdminService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly events: EventsService,
+    private readonly billing: CommissionBillingService,
   ) {}
 
   // ---------- Catálogo ----------
@@ -55,6 +60,8 @@ export class AdminService {
     const before = await this.prisma.module.findUnique({ where: { code } });
     if (!before) throw new NotFoundException('Módulo não encontrado.');
     const data = { monthlyCents: dto.monthlyCents, setupCents: dto.setupCents ?? before.setupCents, active: dto.active ?? before.active, sortOrder: dto.sortOrder ?? before.sortOrder };
+    // Preço novo vale daqui para a frente: o mês já encerrado fica com o preço antigo.
+    if (data.monthlyCents !== before.monthlyCents) await this.billing.freezeClosedMonths({});
     const after = await this.prisma.module.update({ where: { code }, data });
     await this.audit.log({ userId: actor.id, action: 'module.price', entity: 'module', entityId: code, before, after: data });
     return after;
@@ -156,6 +163,7 @@ export class AdminService {
     const data = this.planData(dto);
     const clash = await this.prisma.plan.findUnique({ where: { name: data.name } });
     if (clash && clash.id !== planId) throw new ConflictException('Já existe um plano com esse nome.');
+    await this.billing.freezeClosedMonths({ OR: [{ planId }, { prepaidPlanId: planId }] });
     await this.prisma.$transaction([
       this.prisma.plan.update({ where: { id: planId }, data }),
       this.prisma.planModule.deleteMany({ where: { planId } }),
@@ -189,7 +197,7 @@ export class AdminService {
         { name: { contains: q, mode: 'insensitive' } },
         { legalName: { contains: q, mode: 'insensitive' } },
         { segment: { contains: q, mode: 'insensitive' } },
-        { cnpj: { contains: q.replace(/\D/g, '') || q } },
+        ...(normalizeCnpj(q) ? [{ cnpj: { contains: normalizeCnpj(q) } }] : []),
       ];
     }
     const tenants = await this.prisma.tenant.findMany({
@@ -223,6 +231,7 @@ export class AdminService {
       store,
       phone: t.phone,
       email: t.email,
+      monthlyDiscountCents: t.monthlyDiscountCents,
       modules: this.moduleStates(t.modules),
       users: t.memberships.map((m) => ({ ...m.user, role: m.role })),
       accountManagers: t.accountManagers.map((a) => a.user),
@@ -265,19 +274,28 @@ export class AdminService {
     if (dto.status && actor.staffRole !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Só o super admin muda o status do restaurante.');
     }
+    if (dto.monthlyDiscountCents !== undefined && actor.staffRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Só o super admin muda o desconto da mensalidade.');
+    }
     const before = await this.prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
     const segment = await resolveSegment(this.prisma, dto.segment);
+    const newStatus = dto.status !== undefined && dto.status !== before.status;
+    const newDiscount = dto.monthlyDiscountCents !== undefined && dto.monthlyDiscountCents !== before.monthlyDiscountCents;
+    if (newStatus || newDiscount) await this.billing.freezeClosedMonths({ id: tenantId });
     try {
       const after = await this.prisma.tenant.update({
         where: { id: tenantId },
         data: {
           name: dto.name?.trim(),
-          legalName: dto.legalName?.trim(),
+          legalName: dto.legalName === undefined ? undefined : dto.legalName?.trim() || null,
           segment,
           cnpj: dto.cnpj,
+          // Outro CNPJ = outro cadastro no Asaas da GestorPec (criado na próxima cobrança).
+          ...(dto.cnpj !== undefined && dto.cnpj !== before.cnpj ? { platformCustomerId: null } : {}),
           phone: dto.phone,
           email: dto.email,
           status: dto.status,
+          monthlyDiscountCents: dto.monthlyDiscountCents,
         },
       });
       await this.audit.log({ tenantId, userId: actor.id, action: 'tenant.update', entity: 'tenant', entityId: tenantId, before, after });
@@ -294,13 +312,14 @@ export class AdminService {
   async setPlan(actor: AuthUser, tenantId: string, planId: string) {
     await this.assertCanManage(actor, tenantId);
     const planModules = await this.planModuleCodes(planId);
+    await this.billing.freezeClosedMonths({ id: tenantId });
     await this.prisma.$transaction(async (tx) => {
       const before = await tx.tenant.findUniqueOrThrow({
         where: { id: tenantId },
         select: { planId: true, modules: { select: moduleRowSelect } },
       });
-      await tx.tenant.update({ where: { id: tenantId }, data: { planId } });
       const now = new Date();
+      await tx.tenant.update({ where: { id: tenantId }, data: { planId, ...(before.planId !== planId ? { planChangedAt: now } : {}) } });
       for (const code of Object.keys(MODULES) as ModuleCode[]) {
         const shouldBeActive = planModules.includes(code);
         const existing = before.modules.find((m) => m.moduleCode === code);
@@ -327,15 +346,20 @@ export class AdminService {
     if (dto.endsAt && dto.endsAt <= new Date()) {
       throw new BadRequestException('A data de fim precisa ser no futuro.');
     }
+    await this.billing.freezeClosedMonths({ id: tenantId });
     await this.prisma.$transaction(async (tx) => {
       const key = { tenantId_moduleCode: { tenantId, moduleCode: code } };
       const before = await tx.tenantModule.findUnique({ where: key });
+      // Teste vencido e ligado de novo sem data = contratado: sai a data de fim e a cobrança conta a partir de hoje.
+      const ended = !!before?.endsAt && before.endsAt <= new Date();
+      const endsAt = dto.endsAt !== undefined ? dto.endsAt : dto.active && ended ? null : undefined;
+      const hired = !!before?.endsAt && endsAt === null;
       const after = await tx.tenantModule.upsert({
         where: key,
         update: {
           active: dto.active,
-          ...(dto.endsAt !== undefined ? { endsAt: dto.endsAt } : {}),
-          ...(dto.active && !before?.active ? { startsAt: new Date() } : {}),
+          endsAt,
+          ...(dto.active && (!before?.active || hired) ? { startsAt: new Date() } : {}),
         },
         create: { tenantId, moduleCode: code, active: dto.active, startsAt: new Date(), endsAt: dto.endsAt ?? null },
       });
@@ -350,9 +374,18 @@ export class AdminService {
 
   // ---------- Usuários ----------
 
+  /** Dono e gerente mandam no caixa e na conta de recebimento: só o super admin dá ou tira esse acesso. */
+  private assertCanTouchRole(actor: AuthUser, role: TenantRole) {
+    if (actor.staffRole !== 'SUPER_ADMIN' && (role === 'OWNER' || role === 'MANAGER')) {
+      throw new ForbiddenException('Só o super admin cria ou remove o acesso de dono e gerente.');
+    }
+  }
+
   /** Cria o usuário (ou reaproveita a conta pelo e-mail) e vincula ao restaurante. */
   async addTenantUser(actor: AuthUser, tenantId: string, dto: AddTenantUserDto) {
     await this.assertCanManage(actor, tenantId);
+    this.assertCanTouchRole(actor, dto.role);
+    let userNotice: string | null = null;
     const email = dto.email.trim().toLowerCase();
     await this.prisma.$transaction(async (tx) => {
       let user = await tx.user.findUnique({ where: { email } });
@@ -362,6 +395,9 @@ export class AdminService {
         user = await tx.user.create({
           data: { name: dto.name.trim(), email, passwordHash: await bcrypt.hash(dto.password, 10) },
         });
+      } else {
+        userNotice = `${user.name} (${email}) já tinha conta: o acesso a este restaurante foi ligado a ela.${dto.password ? ' A senha digitada não foi usada, continua valendo a que a pessoa já tem.' : ''}`;
+        if (!user.active) userNotice += ' Atenção: esta conta está desativada.';
       }
       const existing = await tx.membership.findUnique({ where: { userId_tenantId: { userId: user.id, tenantId } } });
       if (existing) throw new ConflictException('Este usuário já tem acesso ao restaurante.');
@@ -371,7 +407,7 @@ export class AdminService {
         tx,
       );
     });
-    return this.getTenant(actor, tenantId);
+    return { ...(await this.getTenant(actor, tenantId)), userNotice };
   }
 
   async updateTenantUser(actor: AuthUser, tenantId: string, userId: string, dto: UpdateTenantUserDto) {
@@ -379,9 +415,6 @@ export class AdminService {
     const name = dto.name.trim();
     const email = dto.email.trim().toLowerCase();
     if (name.length < 2) throw new BadRequestException('Informe um nome válido.');
-    if (dto.password && Buffer.byteLength(dto.password, 'utf8') > 72) {
-      throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
-    }
     const passwordHash = dto.password ? await bcrypt.hash(dto.password, 10) : undefined;
 
     try {
@@ -465,9 +498,17 @@ export class AdminService {
 
   async removeTenantUser(actor: AuthUser, tenantId: string, userId: string) {
     await this.assertCanManage(actor, tenantId);
-    const removed = await this.prisma.membership.deleteMany({ where: { tenantId, userId } });
-    if (removed.count === 0) throw new NotFoundException('Usuário não vinculado a este restaurante.');
-    await this.audit.log({ tenantId, userId: actor.id, action: 'membership.delete', entity: 'membership', entityId: userId });
+    const key = { userId_tenantId: { userId, tenantId } };
+    const membership = await this.prisma.membership.findUnique({ where: key, select: { role: true, user: { select: { email: true } } } });
+    if (!membership) throw new NotFoundException('Usuário não vinculado a este restaurante.');
+    this.assertCanTouchRole(actor, membership.role);
+    // O papel entra na condição: se mudou nesse instante, não remove quem o gestor não pode remover.
+    const removed = await this.prisma.membership.deleteMany({ where: { tenantId, userId, role: membership.role } });
+    if (removed.count === 0) throw new ConflictException('O acesso deste usuário acabou de mudar. Atualize a página.');
+    await this.audit.log({
+      tenantId, userId: actor.id, action: 'membership.delete', entity: 'membership', entityId: userId,
+      before: { email: membership.user.email, role: membership.role },
+    });
     return this.getTenant(actor, tenantId);
   }
 
@@ -475,8 +516,8 @@ export class AdminService {
     return this.prisma.user.findMany({
       where: { staffRole: { not: null } },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true, email: true, staffRole: true, active: true },
-    });
+      select: { id: true, name: true, email: true, staffRole: true, active: true, twoFactorEnabledAt: true },
+    }).then((rows) => rows.map(({ twoFactorEnabledAt, ...u }) => ({ ...u, twoFactor: !!twoFactorEnabledAt })));
   }
 
   async createStaff(actor: AuthUser, dto: CreateStaffDto) {
@@ -498,6 +539,29 @@ export class AdminService {
     }
   }
 
+  /** Muda nome, função, acesso ou senha de alguém da equipe. Sempre sobra um super admin ativo, e ninguém se tranca fora. */
+  async updateStaff(actor: AuthUser, id: string, dto: UpdateStaffDto) {
+    const passwordHash = dto.password ? await bcrypt.hash(dto.password, 10) : undefined;
+    await this.prisma.$transaction(async (tx) => {
+      // Trava os super admins: dois tirando o acesso um do outro ao mesmo tempo não deixam o painel sem ninguém.
+      const admins = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM users WHERE staff_role = 'SUPER_ADMIN' AND active ORDER BY id FOR UPDATE`;
+      if (!admins.some((a) => a.id === actor.id)) throw new ForbiddenException('Seu acesso de super admin foi retirado.');
+      const before = await tx.user.findUnique({ where: { id }, select: { name: true, staffRole: true, active: true } });
+      if (!before?.staffRole) throw new NotFoundException('Pessoa da equipe não encontrada.');
+      const after = { name: dto.name?.trim() ?? before.name, staffRole: dto.staffRole ?? before.staffRole, active: dto.active ?? before.active };
+      if (after.name.length < 2) throw new BadRequestException('Informe um nome válido.');
+      if (id === actor.id) {
+        if (!after.active || after.staffRole !== 'SUPER_ADMIN') throw new BadRequestException('Você não pode desativar nem mudar a sua própria função. Peça a outro super admin.');
+        if (passwordHash) throw new BadRequestException('Para trocar a sua senha, use a tela Segurança da conta.');
+      }
+      await tx.user.update({ where: { id }, data: { ...after, passwordHash } });
+      // Deixou de ser gestor de conta: sai das carteiras.
+      if (before.staffRole === 'ACCOUNT_MANAGER' && after.staffRole !== 'ACCOUNT_MANAGER') await tx.accountManagerTenant.deleteMany({ where: { userId: id } });
+      await this.audit.log({ userId: actor.id, action: 'staff.update', entity: 'user', entityId: id, before, after: { ...after, passwordChanged: !!passwordHash } }, tx);
+    });
+    return (await this.listStaff()).find((u) => u.id === id)!;
+  }
+
   async setAccountManagers(actor: AuthUser, tenantId: string, userIds: string[]) {
     await this.assertCanManage(actor, tenantId);
     const unique = [...new Set(userIds)];
@@ -514,9 +578,11 @@ export class AdminService {
     return this.getTenant(actor, tenantId);
   }
 
-  async listAuditLogs(tenantId?: string, take = 100) {
+  /** Os acessos (logins) ficam à parte para não esconder as mudanças. */
+  async listAuditLogs(tenantId?: string, take = 100, kind: 'mudancas' | 'acessos' = 'mudancas') {
+    const access = { action: { startsWith: 'auth.login' } };
     return this.prisma.auditLog.findMany({
-      where: tenantId ? { tenantId } : {},
+      where: { ...(tenantId ? { tenantId } : {}), ...(kind === 'acessos' ? access : { NOT: access }) },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Math.max(take, 1), 500),
       include: { user: { select: { name: true, email: true } } },

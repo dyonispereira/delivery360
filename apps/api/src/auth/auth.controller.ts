@@ -2,7 +2,8 @@ import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public } from '../access/access.decorators';
 import type { AuthUser } from '../access/access.types';
-import { CodeDto, GoogleFinishDto, GoogleStartDto, LoginDto, PasswordAndCodeDto, PasswordDto, VerifyTwoFactorDto } from './auth.dto';
+import { ClientIp } from '../core/client-ip';
+import { ChangePasswordDto, CodeDto, GoogleFinishDto, GoogleStartDto, LoginDto, PasswordAndCodeDto, PasswordDto, VerifyTwoFactorDto } from './auth.dto';
 import { AuthService } from './auth.service';
 import { googleEnabled } from './google-oauth';
 import { TwoFactorService } from './two-factor.service';
@@ -21,8 +22,8 @@ export class AuthController {
   @GuessLimit()
   @Post('login')
   @HttpCode(200)
-  login(@Body() dto: LoginDto) {
-    return this.auth.login(dto.email, dto.password, dto.app, dto.deviceToken);
+  login(@Body() dto: LoginDto, @ClientIp() ip: string) {
+    return this.auth.login(dto.email, dto.password, dto.app, dto.deviceToken, ip);
   }
 
   /** Segunda etapa: código do app autenticador ou código de reserva. */
@@ -30,8 +31,8 @@ export class AuthController {
   @GuessLimit()
   @Post('two-factor/verify')
   @HttpCode(200)
-  verify(@Body() dto: VerifyTwoFactorDto) {
-    return this.auth.verifyTwoFactor(dto.ticket, dto.code, dto.trustDevice);
+  verify(@Body() dto: VerifyTwoFactorDto, @ClientIp() ip: string) {
+    return this.auth.verifyTwoFactor(dto.ticket, dto.code, dto.trustDevice, ip);
   }
 
   /** O que a tela de login pode mostrar. */
@@ -53,8 +54,8 @@ export class AuthController {
   @GuessLimit()
   @Post('google/finish')
   @HttpCode(200)
-  googleFinish(@Body() dto: GoogleFinishDto) {
-    return this.auth.googleLogin(dto.code, dto.state, dto.verifier, dto.deviceToken);
+  googleFinish(@Body() dto: GoogleFinishDto, @ClientIp() ip: string) {
+    return this.auth.googleLogin(dto.code, dto.state, dto.verifier, dto.deviceToken, ip);
   }
 
   @Get('me')
@@ -67,6 +68,14 @@ export class AuthController {
   @Get('security')
   security(@CurrentUser() user: AuthUser) {
     return this.twoFactor.status(user.id);
+  }
+
+  /** Troca a própria senha: derruba as outras sessões e devolve uma nova para esta. */
+  @GuessLimit()
+  @Post('password')
+  @HttpCode(200)
+  changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+    return this.auth.changePassword(user.id, dto.password, dto.newPassword);
   }
 
   @GuessLimit()

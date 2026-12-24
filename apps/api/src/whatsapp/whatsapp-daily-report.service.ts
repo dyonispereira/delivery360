@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDes
 import { StockService } from '../estoque/stock.service';
 import { IndicadoresService } from '../gestao/indicadores.service';
 import { addDays, brtParts } from '../gestao/indicators';
+import { isDay } from '../core/day';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   DAILY_REPORT_MAX_ATTEMPTS, DAILY_REPORT_RETRY_MS, dailyRanking, maskPhone, sendOutcome, type DailyReportStatus,
@@ -12,7 +13,6 @@ import { whatsappNumber } from './order-messages';
 import { WhatsappService } from './whatsapp.service';
 import { backgroundJobsEnabled } from '../config/background-jobs';
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Informe diário ao dono: PNG com o fechamento do dia anterior, enviado pelo WhatsApp da própria loja
@@ -92,7 +92,7 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
 
   /** As duas imagens do informe: [resumo e rankings, gráficos]. */
   async images(tenantId: string, day: string) {
-    if (!DAY.test(day)) throw new BadRequestException('Data inválida.');
+    if (!isDay(day)) throw new BadRequestException('Data inválida.');
     const from7 = addDays(day, -6);
     const [store, report, month, deliveries, catalog] = await Promise.all([
       this.prisma.store.findUnique({ where: { tenantId }, select: { displayName: true } }),
@@ -142,7 +142,7 @@ export class WhatsappDailyReportService implements OnModuleInit, OnModuleDestroy
    * Repetir para o mesmo dia não reenvia: só tenta de novo depois de falha confirmada.
    */
   async deliver(tenantId: string, day: string): Promise<{ status: DailyReportStatus | 'SKIPPED'; reason?: string }> {
-    if (!DAY.test(day)) throw new BadRequestException('Data inválida.');
+    if (!isDay(day)) throw new BadRequestException('Data inválida.');
     const provider = this.whatsapp.provider;
     const account = await this.prisma.whatsappAccount.findUnique({
       where: { tenantId },

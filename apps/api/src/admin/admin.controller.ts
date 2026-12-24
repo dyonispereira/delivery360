@@ -11,6 +11,7 @@ import {
   ModulePriceDto,
   PlanDto,
   SetPlanDto,
+  UpdateStaffDto,
   UpdateTenantDto,
   UpdateTenantUserDto,
 } from './admin.dto';
@@ -157,6 +158,13 @@ export class AdminController {
     return this.admin.createStaff(actor, dto);
   }
 
+  /** Nome, função, acesso (ativo) e senha nova de alguém da equipe. */
+  @StaffOnly('SUPER_ADMIN')
+  @Patch('staff/:id')
+  updateStaff(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateStaffDto) {
+    return this.admin.updateStaff(actor, id, dto);
+  }
+
   /** Pessoa que perdeu o celular e os códigos de reserva (equipe ou restaurante). */
   @StaffOnly('SUPER_ADMIN')
   @Post('two-factor/reset')
@@ -169,8 +177,9 @@ export class AdminController {
   listAuditLogs(
     @Query('tenantId', new ParseUUIDPipe({ optional: true })) tenantId?: string,
     @Query('take', new DefaultValuePipe(100), ParseIntPipe) take?: number,
+    @Query('tipo') kind?: string,
   ) {
-    return this.admin.listAuditLogs(tenantId, take);
+    return this.admin.listAuditLogs(tenantId, take, kind === 'acessos' ? 'acessos' : 'mudancas');
   }
 }
 

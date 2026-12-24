@@ -34,6 +34,7 @@ export interface AsaasPayment {
   /** Página de pagamento do Asaas (fatura); no cartão, é onde o cliente digita os dados. */
   invoiceUrl?: string;
   deleted?: boolean;
+  externalReference?: string | null;
 }
 
 export interface CardData {

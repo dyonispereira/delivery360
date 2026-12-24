@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import { commercialStatus, phoneKey, visitFormError } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { isDay } from '../core/day';
 import { AuditService } from '../core/audit.service';
 import type { AuthUser } from '../access/access.types';
 import { CarteiraService } from './carteira.service';
@@ -60,12 +61,11 @@ export class VisitasService {
         where.AND = [{ OR: [{ sellerId: actor.id }, { lead: { sellerId: actor.id } }] }];
       }
     }
-    const day = /^\d{4}-\d{2}-\d{2}$/;
     // Dias de Brasília (UTC−3).
-    if (day.test(f.from ?? '') || day.test(f.to ?? '')) {
+    if (isDay(f.from) || isDay(f.to)) {
       where.visitedAt = {
-        ...(day.test(f.from ?? '') ? { gte: new Date(`${f.from}T03:00:00Z`) } : {}),
-        ...(day.test(f.to ?? '') ? { lt: new Date(new Date(`${f.to}T03:00:00Z`).getTime() + 86_400_000) } : {}),
+        ...(isDay(f.from) ? { gte: new Date(`${f.from}T03:00:00Z`) } : {}),
+        ...(isDay(f.to) ? { lt: new Date(new Date(`${f.to}T03:00:00Z`).getTime() + 86_400_000) } : {}),
       };
     }
     const q = f.q?.trim();

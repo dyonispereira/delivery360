@@ -201,6 +201,8 @@ export default function AccountPage() {
           {panel.at === 'inicio' && <ErrorBox message={error} />}
         </section>
 
+        <ChangePassword />
+
         {data && (data.google.available || data.google.linked) && (
           <section className="card flex flex-wrap items-center gap-3" aria-labelledby="t-g">
             <div className="min-w-0 flex-1 basis-60">
@@ -217,6 +219,70 @@ export default function AccountPage() {
         )}
       </main>
     </div>
+  );
+}
+
+/** Trocar a senha derruba as outras sessões abertas; esta continua com a chave nova. */
+function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ password: '', newPassword: '', again: '' });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const field = (key: keyof typeof form, label: string, autoComplete: string) => (
+    <div>
+      <label className="label" htmlFor={`senha-${key}`}>{label}</label>
+      <input id={`senha-${key}`} type="password" className="input min-h-11 text-base" autoComplete={autoComplete} required minLength={key === 'password' ? undefined : 8} maxLength={key === 'password' ? 200 : 72}
+        value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+    </div>
+  );
+  const close = () => {
+    setOpen(false);
+    setForm({ password: '', newPassword: '', again: '' });
+    setError(null);
+  };
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (saving) return;
+    if (form.newPassword !== form.again) return setError('As duas senhas novas estão diferentes.');
+    setSaving(true);
+    setError(null);
+    try {
+      const { accessToken } = await api<{ accessToken: string }>('/auth/password', { method: 'POST', body: { password: form.password, newPassword: form.newPassword } });
+      session.setToken(accessToken);
+      setDone(true);
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-3" aria-labelledby="t-senha">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 id="t-senha" className="font-semibold">Senha</h2>
+          <p className="text-sm text-zinc-600">Ao trocar, os outros aparelhos em que você entrou pedem a senha nova.</p>
+        </div>
+        {!open && <button className="btn-ghost" onClick={() => { setOpen(true); setDone(false); }}>Trocar a senha</button>}
+      </div>
+      {done && <p role="status" className="text-sm font-medium text-emerald-700">Senha trocada.</p>}
+      {open && (
+        <form onSubmit={submit} className="max-w-sm space-y-3">
+          {field('password', 'Senha atual', 'current-password')}
+          {field('newPassword', 'Senha nova (mínimo 8 caracteres)', 'new-password')}
+          {field('again', 'Repita a senha nova', 'new-password')}
+          <ErrorBox message={error} />
+          <div className="flex gap-2">
+            <button className="btn-primary min-h-11" disabled={saving}>{saving ? 'Salvando...' : 'Trocar a senha'}</button>
+            <button type="button" className="btn-ghost min-h-11" disabled={saving} onClick={close}>Cancelar</button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 

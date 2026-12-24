@@ -1,4 +1,4 @@
-import { prepaidAwareFeeCents, billingStartDay, blockedByOverdue, canClose, daysInMonth, daysLate, dueDay, monthRange, planFeeCents, previousMonth } from './billing-rules';
+import { monthlyFeeCents, closedMonths, billingStartDay, blockedByOverdue, canClose, daysInMonth, daysLate, dueDay, monthRange, planFeeCents, previousMonth } from './billing-rules';
 
 const at = (iso: string) => new Date(iso);
 
@@ -72,16 +72,45 @@ describe('preço do pacote (plano + módulos avulsos)', () => {
     expect(planSavingsCents({ name: 'X', monthlyCents: 18000, modules: ['cardapio', 'entregas'] }, [cardapio, entregas, redes])).toBe(2800);
     expect(planSavingsCents(plan, [cardapio])).toBe(0);
   });
+});
 
-  it('anual à vista: não cobra o pacote pago durante os 12 meses; volta proporcional no mês em que vence', () => {
-    const base = { monthlyCents: 14_900, uncoveredCents: 0, startDay: '2027-11-30', prepaidFromDay: '2026-11-30', prepaidUntilDay: '2027-11-30' };
-    for (const month of ['2026-11', '2026-12', '2027-06', '2027-10']) expect(prepaidAwareFeeCents({ ...base, month })).toBe(0);
-    expect(prepaidAwareFeeCents({ ...base, month: '2027-11' })).toBe(Math.round(14_900 / 30)); // só o dia 30
-    expect(prepaidAwareFeeCents({ ...base, month: '2027-12' })).toBe(14_900);
+describe('mensalidade do mês (plano + módulos − desconto)', () => {
+  const base = { month: '2026-11', startDay: '2026-10-01', planCents: 30_000, extras: [] };
+
+  it('módulo ligado no meio do mês paga só os dias em que ficou ligado', () => {
+    expect(monthlyFeeCents({ ...base, extras: [{ monthlyCents: 15_000, fromDay: '2026-11-16' }] })).toBe(37_500);
+    expect(monthlyFeeCents({ ...base, extras: [{ monthlyCents: 15_000, fromDay: '2026-12-02' }] })).toBe(30_000); // ligado depois
   });
 
-  it('anual à vista: módulo ligado depois (fora do que foi pago) entra na fatura', () => {
-    const fee = prepaidAwareFeeCents({ monthlyCents: 14_900 + 9_900, uncoveredCents: 9_900, month: '2027-01', startDay: '2027-11-30', prepaidFromDay: '2026-11-30', prepaidUntilDay: '2027-11-30' });
-    expect(fee).toBe(9_900);
+  it('desconto do contrato sai de toda mensalidade e nunca deixa negativa', () => {
+    expect(monthlyFeeCents({ ...base, discountCents: 4_000 })).toBe(26_000);
+    expect(monthlyFeeCents({ ...base, startDay: '2026-11-16', discountCents: 4_000 })).toBe(13_000);
+    expect(monthlyFeeCents({ ...base, discountCents: 90_000 })).toBe(0);
+  });
+
+  const annual = { startDay: '2027-11-30', planCents: 14_900, extras: [], prepaid: { fromDay: '2026-11-30', untilDay: '2027-11-30' } };
+
+  it('anual à vista: não cobra o pacote pago durante os 12 meses; volta proporcional no mês em que vence', () => {
+    for (const month of ['2026-11', '2026-12', '2027-06', '2027-10']) expect(monthlyFeeCents({ ...annual, month })).toBe(0);
+    expect(monthlyFeeCents({ ...annual, month: '2027-11' })).toBe(Math.round(14_900 / 30)); // só o dia 30
+    expect(monthlyFeeCents({ ...annual, month: '2027-12' })).toBe(14_900);
+  });
+
+  it('anual à vista: módulo de fora do que foi pago entra na fatura; o pago não', () => {
+    expect(monthlyFeeCents({ ...annual, month: '2027-01', extras: [{ monthlyCents: 9_900, fromDay: '2026-12-10' }] })).toBe(9_900);
+    expect(monthlyFeeCents({ ...annual, month: '2027-01', extras: [{ monthlyCents: 9_900, fromDay: '2026-11-30', covered: true }] })).toBe(0);
+    expect(monthlyFeeCents({ ...annual, month: '2027-12', extras: [{ monthlyCents: 9_900, fromDay: '2026-11-30', covered: true }] })).toBe(24_800);
+  });
+
+  it('anual à vista: plano mais caro no meio do período cobra a diferença a partir da troca', () => {
+    const up = { ...annual, planCents: 44_900, prepaid: { ...annual.prepaid, upgrade: { monthlyCents: 30_000, fromDay: '2027-04-16' } } };
+    expect(monthlyFeeCents({ ...up, month: '2027-03' })).toBe(0);
+    expect(monthlyFeeCents({ ...up, month: '2027-04' })).toBe(15_000);
+    expect(monthlyFeeCents({ ...up, month: '2027-05' })).toBe(30_000);
+    expect(monthlyFeeCents({ ...up, month: '2027-12' })).toBe(44_900);
+  });
+
+  it('meses encerrados atravessam o ano', () => {
+    expect(closedMonths(3, at('2027-02-10T12:00:00Z'))).toEqual(['2027-01', '2026-12', '2026-11']);
   });
 });

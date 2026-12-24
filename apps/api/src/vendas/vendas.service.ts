@@ -27,6 +27,8 @@ const REVERSED = ['REFUNDED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWA
 /** Trava curta (criar a cobrança no Asaas ou pagar com cartão). */
 const LOCK_MS = 45_000;
 
+type PaymentIssue = 'CNPJ_EXISTS' | 'UNMATCHED' | 'REVERSED';
+
 type ProposalMoney = {
   billingMode: 'MONTHLY' | 'ANNUAL';
   monthlyCents: number;
@@ -526,11 +528,22 @@ export class VendasService implements OnModuleInit {
     }
   }
 
-  /** Dinheiro que entrou sem abrir restaurante (pagou duas propostas, ou uma já cancelada): fica na auditoria para devolver. */
-  private async paymentUnmatched(charge: { id: string; proposalId: string; valueCents: number }, reason: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
-    if (await db.auditLog.findFirst({ where: { action: 'sales.payment_unmatched', entityId: charge.id }, select: { id: true } })) return;
-    this.log.error(`Pagamento de venda sem destino (cobrança ${charge.id}): ${reason}`);
-    await this.audit.log({ action: 'sales.payment_unmatched', entity: 'sales_charge', entityId: charge.id, after: { proposalId: charge.proposalId, valueCents: charge.valueCents, reason } }, db as Prisma.TransactionClient);
+  /**
+   * Pagamento que a equipe precisa resolver (aparece em Vendas e na página inicial do admin):
+   * CNPJ_EXISTS = já há restaurante com o CNPJ; UNMATCHED = pagou uma cobrança cancelada ou a segunda; REVERSED = devolvido ou contestado.
+   */
+  private async raiseIssue(charge: { id: string; proposalId: string; valueCents: number }, issue: PaymentIssue, note: string, db: Prisma.TransactionClient | PrismaService = this.prisma) {
+    // O aviso do Asaas se repete: o mesmo problema entra uma vez só.
+    const { count } = await db.salesCharge.updateMany({
+      where: { id: charge.id, OR: [{ issue: null }, { issue: { not: issue } }] },
+      data: { issue, issueNote: note, issueAt: new Date(), issueResolvedAt: null },
+    });
+    if (!count) return;
+    this.log.error(`Pagamento de venda para resolver (cobrança ${charge.id}): ${note}`);
+    await this.audit.log({
+      action: issue === 'REVERSED' ? 'sales.payment_reversed' : 'sales.payment_unmatched', entity: 'sales_charge', entityId: charge.id,
+      after: { proposalId: charge.proposalId, valueCents: charge.valueCents, reason: note },
+    }, db as Prisma.TransactionClient);
   }
 
   private proposalView<T extends ProposalMoney & { publicToken: string; items: Prisma.JsonValue; ownerPasswordHash?: string | null }>(p: T) {
@@ -878,13 +891,23 @@ export class VendasService implements OnModuleInit {
     if (!client) return;
     const pay = await client.getPayment(paymentId);
     if (charge.status === 'CANCELLED') {
-      if (PAID.includes(pay.status)) await this.paymentUnmatched(charge, 'pagou uma cobrança já cancelada');
+      if (PAID.includes(pay.status)) await this.raiseIssue(charge, 'UNMATCHED', 'O cliente pagou uma cobrança já cancelada. Devolva o valor.');
       return;
     }
     if (charge.status === 'PAID') {
-      // Estorno ou chargeback do fechamento: tira a comissão do vendedor (uma vez por cobrança).
+      // Estorno ou chargeback do fechamento: tira a comissão do vendedor e avisa a equipe (uma vez por cobrança).
       if (REVERSED.includes(pay.status)) {
-        await this.prisma.$transaction((tx) => this.commissions.onChargeReversed(tx, charge.proposalId, charge.valueCents, `charge:${charge.id}:refund`, new Date(), pay.status === 'REFUNDED' ? 'Estorno do pagamento' : 'Chargeback'));
+        const refunded = pay.status === 'REFUNDED';
+        await this.prisma.$transaction(async (tx) => {
+          const p = await tx.proposal.findUniqueOrThrow({ where: { id: charge.proposalId }, select: { status: true } });
+          if (p.status === 'PAID') {
+            await this.raiseIssue(charge, 'REVERSED', refunded ? 'O pagamento do fechamento foi estornado.' : 'O cliente contestou o pagamento no cartão (chargeback).', tx);
+          } else {
+            // Pagamento que não abriu restaurante (repetido ou CNPJ já cadastrado) e foi devolvido: nada mais a resolver.
+            await tx.salesCharge.updateMany({ where: { id: charge.id, issue: { not: null }, issueResolvedAt: null }, data: { issueResolvedAt: new Date() } });
+          }
+          await this.commissions.onChargeReversed(tx, charge.proposalId, charge.valueCents, `charge:${charge.id}:refund`, new Date(), refunded ? 'Estorno do pagamento' : 'Chargeback');
+        });
       }
       return;
     }
@@ -908,10 +931,17 @@ export class VendasService implements OnModuleInit {
       const charge = await tx.salesCharge.findUniqueOrThrow({ where: { id: chargeId }, include: { proposal: { include: { lead: true } } } });
       const p = charge.proposal;
       if (p.status === 'PAID' || p.lead.tenantId) {
-        await this.paymentUnmatched(charge, 'o restaurante deste cliente já tinha sido aberto por outro pagamento', tx);
+        await this.raiseIssue(charge, 'UNMATCHED', 'O restaurante deste cliente já tinha sido aberto por outro pagamento. Devolva o valor.', tx);
         return null;
       }
       opened = p.id;
+      // O CNPJ já é de um restaurante (cadastrado no admin depois da assinatura): o pagamento fica registrado e a equipe decide.
+      const same = await tx.tenant.findUnique({ where: { cnpj: p.cnpj! }, select: { name: true } });
+      if (same) {
+        await this.raiseIssue(charge, 'CNPJ_EXISTS', `Pagou o contrato, mas já existe o restaurante "${same.name}" com o mesmo CNPJ.`, tx);
+        await this.commissions.onChargeReceived(tx, p.id, charge.valueCents, `charge:${charge.id}:paid`, paidAt);
+        return null;
+      }
       const id = await this.openRestaurant(tx, p, paidAt, charge.valueCents);
       // Recebimento confirmado: comissão do vendedor vai para "a liberar" (só se o contrato tem previsão).
       await this.commissions.onChargeReceived(tx, p.id, charge.valueCents, `charge:${charge.id}:paid`, paidAt);
@@ -925,7 +955,7 @@ export class VendasService implements OnModuleInit {
   /** Cria o restaurante "aguardando implantação" com os módulos contratados e o acesso do dono, e marca a venda como ganha. */
   private async openRestaurant(tx: Prisma.TransactionClient, p: Prisma.ProposalGetPayload<{ include: { lead: true } }>, at: Date, valueCents: number) {
     // Plano grátis: nada foi pago, não há mês coberto (módulo ligado depois já entra na fatura mensal).
-    const nextFee = valueCents > 0 ? billingStartsAt(at, paidMonths(p.billingMode)) : at;
+    const { nextFee, terms } = this.contractTerms(p, at, valueCents);
     const tenant = await tx.tenant.create({
       data: {
         name: p.lead.restaurantName,
@@ -935,27 +965,110 @@ export class VendasService implements OnModuleInit {
         phone: p.responsiblePhone,
         email: p.responsibleEmail,
         status: 'ONBOARDING',
-        planId: p.planId,
         preferredPaymentProvider: p.paymentProvider,
-        billingStartsAt: nextFee,
-        ...(p.billingMode === 'ANNUAL' ? { prepaidUntil: nextFee, prepaidModuleCodes: p.moduleCodes } : {}),
+        ...terms,
         modules: { create: p.moduleCodes.map((moduleCode) => ({ moduleCode, active: true, startsAt: at })) },
       },
     });
-    const email = p.responsibleEmail!;
-    const existing = await tx.user.findUnique({ where: { email } });
-    const user = existing ?? (await tx.user.create({ data: { name: p.responsibleName!, email, passwordHash: p.ownerPasswordHash ?? (await bcrypt.hash(randomBytes(16).toString('hex'), 10)) } }));
-    await tx.membership.create({ data: { userId: user.id, tenantId: tenant.id, role: 'OWNER' } });
-    await tx.proposal.update({ where: { id: p.id }, data: { status: 'PAID', ownerPasswordHash: null } });
-    await tx.lead.update({ where: { id: p.leadId }, data: { status: 'WON', tenantId: tenant.id } });
-    await this.audit.log({
-      tenantId: tenant.id, action: 'sales.closed', entity: 'proposal', entityId: p.id,
-      after: { tenantId: tenant.id, modules: p.moduleCodes, valueCents, billingMode: p.billingMode, paidMonths: valueCents > 0 ? paidMonths(p.billingMode) : 0, billingStartsAt: nextFee },
-    }, tx);
+    await this.finishSale(tx, p, tenant.id, at, valueCents, nextFee);
     return tenant.id;
   }
 
+  /** O que o contrato pago define na mensalidade do restaurante. */
+  private contractTerms(p: Prisma.ProposalGetPayload<object>, at: Date, valueCents: number) {
+    const nextFee = valueCents > 0 ? billingStartsAt(at, paidMonths(p.billingMode)) : at;
+    const annual = p.billingMode === 'ANNUAL';
+    return {
+      nextFee,
+      terms: {
+        planId: p.planId,
+        billingStartsAt: nextFee,
+        prepaidUntil: annual ? nextFee : null,
+        prepaidModuleCodes: annual ? p.moduleCodes : [],
+        prepaidPlanId: annual ? p.planId : null,
+        // Anual: o desconto já está no valor pago à vista. Mensal: vale em toda fatura, como está no contrato.
+        monthlyDiscountCents: annual ? 0 : p.discountMonthlyCents,
+      },
+    };
+  }
+
+  /** Acesso do dono, proposta paga e venda ganha. */
+  private async finishSale(tx: Prisma.TransactionClient, p: Prisma.ProposalGetPayload<object>, tenantId: string, at: Date, valueCents: number, nextFee: Date) {
+    const email = p.responsibleEmail!;
+    const existing = await tx.user.findUnique({ where: { email } });
+    const user = existing ?? (await tx.user.create({ data: { name: p.responsibleName!, email, passwordHash: p.ownerPasswordHash ?? (await bcrypt.hash(randomBytes(16).toString('hex'), 10)) } }));
+    if (!user.staffRole) {
+      const key = { userId: user.id, tenantId };
+      await tx.membership.upsert({ where: { userId_tenantId: key }, update: { role: 'OWNER' }, create: { ...key, role: 'OWNER' } });
+    }
+    await tx.proposal.update({ where: { id: p.id }, data: { status: 'PAID', ownerPasswordHash: null } });
+    await tx.lead.update({ where: { id: p.leadId }, data: { status: 'WON', tenantId } });
+    await this.audit.log({
+      tenantId, action: 'sales.closed', entity: 'proposal', entityId: p.id,
+      after: { tenantId, modules: p.moduleCodes, valueCents, billingMode: p.billingMode, paidMonths: valueCents > 0 ? paidMonths(p.billingMode) : 0, billingStartsAt: nextFee },
+    }, tx);
+  }
+
   // ---------- Painel do admin ----------
+
+  /** Pagamentos do fechamento que esperam uma decisão da equipe. */
+  async paymentIssues() {
+    const rows = await this.prisma.salesCharge.findMany({
+      where: { issue: { not: null }, issueResolvedAt: null },
+      include: { proposal: { select: { status: true, cnpj: true, billingMode: true, planName: true, lead: { select: { restaurantName: true, tenantId: true } }, seller: { select: { name: true } } } } },
+      orderBy: { issueAt: 'desc' }, take: 50,
+    });
+    const cnpjs = rows.filter((r) => r.issue === 'CNPJ_EXISTS').map((r) => r.proposal.cnpj!);
+    const tenants = await this.prisma.tenant.findMany({ where: { cnpj: { in: cnpjs } }, select: { id: true, name: true, cnpj: true } });
+    return rows.map((r) => {
+      const same = tenants.find((t) => t.cnpj === r.proposal.cnpj);
+      return {
+        id: r.id, issue: r.issue as PaymentIssue, note: r.issueNote, at: r.issueAt, paidAt: r.paidAt, valueCents: r.valueCents, asaasPaymentId: r.asaasPaymentId,
+        restaurantName: r.proposal.lead.restaurantName, seller: r.proposal.seller.name, planName: r.proposal.planName, billingMode: r.proposal.billingMode,
+        tenant: r.issue === 'CNPJ_EXISTS' && same ? { id: same.id, name: same.name } : null,
+        openedTenantId: r.proposal.lead.tenantId,
+      };
+    });
+  }
+
+  async resolvePaymentIssue(actor: AuthUser, chargeId: string, action: 'LINK' | 'END_COVERAGE' | 'DONE') {
+    const found = await this.prisma.salesCharge.findUnique({ where: { id: chargeId }, include: { proposal: { include: { lead: true } } } });
+    if (!found?.issue || found.issueResolvedAt) throw new NotFoundException('Este aviso já foi resolvido.');
+    const p = found.proposal;
+    const target = action === 'LINK'
+      ? found.issue === 'CNPJ_EXISTS' ? await this.prisma.tenant.findUnique({ where: { cnpj: p.cnpj! }, select: { id: true } }) : null
+      : action === 'END_COVERAGE' && found.issue === 'REVERSED' && p.lead.tenantId ? { id: p.lead.tenantId } : null;
+    if (action !== 'DONE' && !target) throw new BadRequestException('Esta opção não vale para este aviso.');
+    if (target) await this.billing.freezeClosedMonths({ id: target.id });
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.salesCharge.updateMany({ where: { id: chargeId, issue: found.issue, issueResolvedAt: null }, data: { issueResolvedAt: new Date() } });
+      if (!count) throw new ConflictException('Este aviso acabou de ser resolvido. Atualize a página.');
+      if (action === 'LINK') await this.applyContract(tx, p, target!.id, found.paidAt ?? new Date(), found.valueCents);
+      // Devolveu o dinheiro: acaba o período pago e a mensalidade volta a contar de hoje.
+      if (action === 'END_COVERAGE') await tx.tenant.update({ where: { id: target!.id }, data: { billingStartsAt: new Date(), prepaidUntil: null, prepaidModuleCodes: [], prepaidPlanId: null } });
+      await this.audit.log({ tenantId: target?.id, userId: actor.id, action: 'sales.payment_issue_resolved', entity: 'sales_charge', entityId: chargeId, before: { issue: found.issue }, after: { action } }, tx);
+    });
+    return this.paymentIssues();
+  }
+
+  /** Aplica o contrato pago num restaurante que já existe: plano, módulos, mensalidade e acesso do dono. */
+  private async applyContract(tx: Prisma.TransactionClient, p: Prisma.ProposalGetPayload<{ include: { lead: true } }>, tenantId: string, at: Date, valueCents: number) {
+    if (p.status === 'PAID' || p.lead.tenantId) throw new ConflictException('Esta venda já está ligada a um restaurante.');
+    if (await tx.lead.findFirst({ where: { tenantId }, select: { id: true } })) throw new ConflictException('Este restaurante já está ligado a outra venda. Resolva por fora e marque como resolvido.');
+    const { nextFee, terms } = this.contractTerms(p, at, valueCents);
+    const before = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, include: { modules: true } });
+    await tx.tenant.update({ where: { id: tenantId }, data: { ...terms, ...(before.planId !== p.planId ? { planChangedAt: new Date() } : {}) } });
+    await tx.tenantModule.updateMany({ where: { tenantId, moduleCode: { notIn: p.moduleCodes } }, data: { active: false, endsAt: null } });
+    for (const moduleCode of p.moduleCodes) {
+      const wasActive = before.modules.some((m) => m.moduleCode === moduleCode && m.active);
+      await tx.tenantModule.upsert({
+        where: { tenantId_moduleCode: { tenantId, moduleCode } },
+        update: { active: true, endsAt: null, ...(wasActive ? {} : { startsAt: at }) },
+        create: { tenantId, moduleCode, active: true, startsAt: at },
+      });
+    }
+    await this.finishSale(tx, p, tenantId, at, valueCents, nextFee);
+  }
 
   /** Confere contratos e cobranças pendentes (se o webhook falhou). */
   async refreshAll() {

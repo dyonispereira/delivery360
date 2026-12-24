@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { MODULES } from '@delivery360/shared';
 import { CurrentTenant, CurrentUser, RequireModule, StaffOnly, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
+import { assertDay } from '../core/day';
 import { trafficReportPdf } from './report-pdf';
 import { AdCampaignDto, AdMetricsDto, ImportCsvDto, MetaAccountDto, MetaSyncDto, MonthQuery, ReportQuery } from './trafego.dto';
 import { monthRange, TrafegoService } from './trafego.service';
@@ -108,7 +109,7 @@ export class AdminTrafegoController {
 
   @Delete('campanhas/:id/metricas/:date')
   removeMetric(@CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Param('date') date: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: true };
+    assertDay(date);
     return this.trafego.removeMetric(u, id, date);
   }
 }

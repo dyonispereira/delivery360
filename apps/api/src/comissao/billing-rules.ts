@@ -82,24 +82,46 @@ export function planFeeCents(monthlyCents: number, month: string, startDay: stri
   return Math.round((monthlyCents * days) / total);
 }
 
-/**
- * Mensalidade do mês para quem pagou um período à vista (anual do portal de vendas).
- * - Até `prepaidUntilDay` (exclusivo): não cobra o pacote pago; cobra só módulos ligados depois que não estavam no pacote
- *   (`uncoveredCents`), proporcional aos dias desde `prepaidFromDay`.
- * - De `prepaidUntilDay` em diante: o pacote inteiro, como sempre (proporcional no mês em que volta).
- */
-export function prepaidAwareFeeCents(input: {
+/** Uma parte da mensalidade e o primeiro dia em que ela vale (AAAA-MM-DD). */
+export interface FeePart {
   monthlyCents: number;
-  uncoveredCents: number;
+  fromDay: string;
+}
+
+/**
+ * Mensalidade do restaurante no mês, em centavos: plano + módulos fora do plano − desconto do contrato.
+ * - Cada módulo conta a partir do dia em que foi ligado (proporcional), nunca antes do início da cobrança.
+ * - `prepaid` = pagou um período à vista (anual do portal de vendas). Até `untilDay` (exclusivo) o pacote pago não é
+ *   cobrado; entram só os módulos fora dele (`covered` falso) e a diferença para um plano mais caro (`upgrade`).
+ */
+export function monthlyFeeCents(input: {
   month: string;
   startDay: string;
-  prepaidFromDay: string;
-  prepaidUntilDay: string;
+  planCents: number;
+  extras: (FeePart & { covered?: boolean })[];
+  discountCents?: number;
+  prepaid?: { fromDay: string; untilDay: string; upgrade?: FeePart };
 }) {
-  const { monthlyCents, uncoveredCents, month, startDay, prepaidFromDay, prepaidUntilDay } = input;
-  const during = uncoveredCents > 0 && prepaidUntilDay > prepaidFromDay
-    ? planFeeCents(uncoveredCents, month, prepaidFromDay) - planFeeCents(uncoveredCents, month, prepaidUntilDay)
-    : 0;
-  const after = planFeeCents(monthlyCents, month, startDay > prepaidUntilDay ? startDay : prepaidUntilDay);
-  return Math.max(0, during) + after;
+  const { month, startDay, planCents, extras, prepaid } = input;
+  const later = (a: string, b: string) => (a > b ? a : b);
+  const fullStart = prepaid ? later(startDay, prepaid.untilDay) : startDay;
+  const full =
+    planFeeCents(planCents, month, fullStart) +
+    extras.reduce((sum, e) => sum + planFeeCents(e.monthlyCents, month, later(e.fromDay, fullStart)), 0) -
+    planFeeCents(input.discountCents ?? 0, month, fullStart);
+  let during = 0;
+  if (prepaid) {
+    const parts = extras.filter((e) => !e.covered).map((e): FeePart => ({ monthlyCents: e.monthlyCents, fromDay: later(e.fromDay, prepaid.fromDay) }));
+    if (prepaid.upgrade) parts.push({ ...prepaid.upgrade, fromDay: later(prepaid.upgrade.fromDay, prepaid.fromDay) });
+    for (const e of parts) {
+      if (e.fromDay < prepaid.untilDay) during += planFeeCents(e.monthlyCents, month, e.fromDay) - planFeeCents(e.monthlyCents, month, prepaid.untilDay);
+    }
+  }
+  return Math.max(0, during) + Math.max(0, full);
+}
+
+/** Meses já encerrados que ainda podem estar sem fatura (os `count` últimos), do mais novo para o mais antigo. */
+export function closedMonths(count: number, now = new Date()) {
+  const [y, m] = brazilMonth(now).split('-').map(Number);
+  return Array.from({ length: count }, (_, i) => new Date(Date.UTC(y, m - 2 - i, 1)).toISOString().slice(0, 7));
 }

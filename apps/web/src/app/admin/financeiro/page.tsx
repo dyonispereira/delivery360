@@ -135,7 +135,8 @@ function downloadCsv(d: FinanceReport) {
   const head = ['Restaurante', 'Taxa', 'Pedidos', 'Faturamento', 'Pago no site (Asaas)', 'Fora do Asaas', 'Apps', 'Comissão split', 'Comissão faturada', 'Comissão a faturar', 'Comissão total', 'Faturas pagas', 'Faturas em aberto', 'Faturas atrasadas'];
   const lines = d.rows.map((r) =>
     [r.name, r.label, r.orders, money(r.revenueCents), money(r.onlineCents), money(r.offlineCents), money(r.appsCents), money(r.splitCents), money(r.invoicedCents), money(r.toInvoiceCents), money(r.commissionCents), money(r.invoices.paidCents), money(r.invoices.openCents), money(r.invoices.overdueCents)]
-      .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+      // Nome que começa com = + - @ viraria fórmula no Excel: o apóstrofo deixa como texto.
+      .map((v) => `"${String(v).replace(/^(?=[=+\-@\t\r])(?!-?[\d.,]+$)/, "'").replace(/"/g, '""')}"`)
       .join(';'),
   );
   const blob = new Blob([`﻿${[head.join(';'), ...lines].join('\n')}`], { type: 'text/csv;charset=utf-8' });
