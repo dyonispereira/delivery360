@@ -242,8 +242,12 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
 ### 3.3 Papéis
 - Dono (OWNER).
 - Gerente (MANAGER).
-- Funcionário (STAFF): sem financeiro.
+- Caixa (CASHIER): balcão, caixa, pedidos, salão e entregas; sem cozinha, cardápio, clientes nem financeiro.
 - Garçom (WAITER): só o salão.
+- Cozinha (KITCHEN): só a tela da cozinha, sem preço, telefone nem endereço do cliente.
+- Funcionário (STAFF): toda a operação, inclusive a cozinha; sem financeiro.
+- O dono cria e altera os acessos em **Equipe** (`/app/equipe`), sem limite de pessoas em nenhum plano. O admin cria a loja e o primeiro
+  acesso do dono (e sócios que entram como dono).
 - Equipe Restora360: super admin, gestor de conta e vendedor (SELLER, só o portal `/vendas`).
 
 ---

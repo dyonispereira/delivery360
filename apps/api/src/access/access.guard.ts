@@ -9,17 +9,17 @@ import {
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
-import { BACKOFFICE_STAFF_ROLES, type ModuleCode, type StaffRole, type TenantRole } from '@delivery360/shared';
+import { BACKOFFICE_STAFF_ROLES, TENANT_ROLE_LABELS, type ModuleCode, type StaffRole, type TenantRole } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   IS_PUBLIC,
+  OPEN_TO,
   REQUIRED_MODULE,
   STAFF_ROLES_KEY,
   TENANT_ROLES_KEY,
   TENANT_SCOPED,
-  WAITER_ALLOWED,
 } from './access.decorators';
-import { activeModuleCodes, hasTenantRole, passwordStamp, resolveTenantAccess } from './access.rules';
+import { activeModuleCodes, canOpenRoute, hasTenantRole, passwordStamp, resolveTenantAccess } from './access.rules';
 import { AuthUser, JwtPayload, TENANT_HEADER, TenantContext } from './access.types';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,7 +32,7 @@ type AppRequest = Request & { user?: AuthUser; tenant?: TenantContext };
  * 2. @StaffOnly: só a nossa equipe;
  * 3. restaurante (cabeçalho x-tenant-id) para @TenantScoped, @RequireModule e @TenantRoles;
  * 4. @RequireModule: a chave do módulo precisa estar ligada para o restaurante;
- * 5. garçom (WAITER): só rotas @WaiterAllowed;
+ * 5. garçom, cozinha e caixa: só rotas abertas com @OpenTo;
  * 6. @TenantRoles: papel do usuário no restaurante.
  */
 @Injectable()
@@ -75,9 +75,9 @@ export class AccessGuard implements CanActivate {
     if (requiredModule && !tenant.activeModules.includes(requiredModule)) {
       throw new ForbiddenException(`O módulo "${requiredModule}" não está ativo para este restaurante.`);
     }
-    // Garçom só entra no salão (e no contexto do restaurante): nem pedidos da loja, nem cardápio, nem financeiro.
-    if (tenant.role === 'WAITER' && !user.staffRole && !this.meta<boolean>(WAITER_ALLOWED, ctx)) {
-      throw new ForbiddenException('O garçom só tem acesso ao salão.');
+    // Fechado por padrão: rota nova só vale para esses cargos quando alguém a abre com @OpenTo.
+    if (!user.staffRole && !canOpenRoute(tenant.role, this.meta<TenantRole[]>(OPEN_TO, ctx))) {
+      throw new ForbiddenException(`O cargo ${TENANT_ROLE_LABELS[tenant.role!]} não tem acesso a esta parte do sistema.`);
     }
     if (tenantRoles && !hasTenantRole(user.staffRole, tenant.role, tenantRoles)) {
       throw new ForbiddenException('Seu perfil neste restaurante não pode fazer esta ação.');

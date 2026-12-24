@@ -81,3 +81,17 @@ export interface PlanSummary {
   /** Quantos restaurantes estão neste plano. */
   tenants: number;
 }
+
+/** Pessoa da equipe da loja (tela Equipe, só o dono). */
+export interface TeamMember {
+  id: string;
+  name: string;
+  email: string;
+  role: TenantRole;
+  /** É quem está vendo a tela. */
+  me: boolean;
+  /** Dono e equipe Restora360 não mudam por aqui. */
+  canEdit: boolean;
+  /** Nome, e-mail e senha: só quando a pessoa não entra em loja de outro dono. */
+  canEditLogin: boolean;
+}

@@ -32,6 +32,10 @@ enum TenantRole {
   STAFF
   /// Garçom: só vê o salão (mesas, prontos para servir e a conta da mesa).
   WAITER
+  /// Caixa: balcão, caixa, pedidos, salão e entregas.
+  CASHIER
+  /// Cozinha: só a tela da cozinha, sem preço nem contato do cliente.
+  KITCHEN
 }
 
 /// Restaurante cliente. Cada um é isolado dos demais.

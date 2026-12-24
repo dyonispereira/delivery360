@@ -47,6 +47,7 @@ export const PLAN_PITCH_DEFAULTS: Record<string, SalesPitch> = {
       'Atendimento mais rápido no balcão, no salão e no delivery.',
       'Caixa que fecha certo, com cada venda registrada e a origem do pedido.',
       'Balcão, salão, totem, dinheiro e maquininha sem comissão: ali você paga só a mensalidade.',
+      'Usuários ilimitados: o dono cria o acesso de cada um e escolhe o cargo (gerente, caixa, garçom, cozinha).',
       'Menos papel e menos retrabalho: um sistema em vez de vários.',
       'Entregas organizadas por lote, com o motoboy acompanhando pelo app.',
     ],

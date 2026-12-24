@@ -41,7 +41,8 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   eventos em lançamentos financeiros idempotentes (`externalKey`). `memo: true` = só aparece na DRE.
 - **Convenções:** dinheiro sempre em centavos (Int); fuso Brasília (UTC−3); estoque em milésimos (1 kg = 1000);
   textos, erros e comentários em português simples (o dono não é técnico); segredos só em variável de ambiente.
-- **Papéis:** OWNER (dono), MANAGER (gerente), STAFF (sem financeiro), WAITER (só salão). Equipe Restora360: super
+- **Papéis:** OWNER (dono), MANAGER (gerente), CASHIER (balcão, pedidos, salão, entregas), WAITER (só salão),
+  KITCHEN (só cozinha), STAFF (sem financeiro). O dono cria a equipe em `/app/equipe`, sem limite de pessoas. Equipe Restora360: super
   admin, gestor de conta, vendedor (SELLER, só o portal de vendas).
 - **Testes:** Jest (unitários `*.spec.ts` + e2e em banco `_test`). CI em todo PR: typecheck, test, test:e2e, build web.
 

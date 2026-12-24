@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { CurrentTenant, Public, RequireModule } from '../access/access.decorators';
+import { CurrentTenant, Public, OpenTo, RequireModule } from '../access/access.decorators';
 import type { TenantContext } from '../access/access.types';
 import { ChatMessageDto } from './entregas.dto';
 import { DeliveryChatService } from './delivery-chat.service';
@@ -10,6 +10,7 @@ const test = process.env.NODE_ENV === 'test';
 
 /** Loja: lê a conversa do motoboy com o cliente no detalhe do pedido. */
 @RequireModule('entregas')
+@OpenTo('CASHIER')
 @Controller('entregas/orders')
 export class DeliveryChatStoreController {
   constructor(private readonly chat: DeliveryChatService) {}

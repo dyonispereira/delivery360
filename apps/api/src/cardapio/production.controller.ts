@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put } from '@nestjs/common';
 import { BadRequestException } from '@nestjs/common';
 import { isStation, type ProductionStation } from '@delivery360/shared';
-import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
+import { CurrentTenant, CurrentUser, OpenTo, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { ProductionService } from './production.service';
 import { PrintClaimDto, PrintFailedDto, ProductionSettingsDto, StationRuleDto } from './production.dto';
@@ -23,6 +23,7 @@ function station(v: string): ProductionStation {
 export class ProductionController {
   constructor(private readonly production: ProductionService) {}
 
+  @OpenTo('KITCHEN')
   @Get('producao')
   settings(@CurrentTenant() t: TenantContext) {
     return this.production.settings(t.tenantId);
@@ -46,18 +47,21 @@ export class ProductionController {
     return this.production.setProductStation(t.tenantId, u.id, id, dto.station ?? null);
   }
 
+  @OpenTo('KITCHEN')
   @Post('orders/:id/estacoes/:station/iniciar')
   @HttpCode(200)
   start(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Param('station') s: string) {
     return this.production.start(t.tenantId, u.id, id, station(s));
   }
 
+  @OpenTo('KITCHEN')
   @Post('orders/:id/estacoes/:station/pronto')
   @HttpCode(200)
   ready(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id', UUID) id: string, @Param('station') s: string) {
     return this.production.ready(t.tenantId, u.id, id, station(s));
   }
 
+  @OpenTo('KITCHEN')
   @Post('orders/:id/estacoes/:station/desfazer-pronto')
   @HttpCode(200)
   undo(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Param('station') s: string) {
@@ -65,18 +69,21 @@ export class ProductionController {
   }
 
   /** Comanda da estação: automática (só a primeira tela imprime) ou reimpressão escolhida pelo operador. */
+  @OpenTo('KITCHEN')
   @Post('orders/:id/estacoes/:station/imprimir')
   @HttpCode(200)
   print(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Param('station') s: string, @Body() dto: PrintClaimDto) {
     return this.production.claimPrint(t.tenantId, id, station(s), dto.reprint === true);
   }
 
+  @OpenTo('KITCHEN')
   @Post('orders/:id/estacoes/:station/falha-impressao')
   @HttpCode(200)
   failed(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Param('station') s: string, @Body() dto: PrintFailedDto) {
     return this.production.printFailed(t.tenantId, id, station(s), dto.reason);
   }
 
+  @OpenTo('KITCHEN')
   @Post('orders/:id/estacoes/:station/aviso-cancelado')
   @HttpCode(200)
   cancelNotice(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string, @Param('station') s: string) {

@@ -1,4 +1,5 @@
-import { activeModuleCodes, hasTenantRole, isModuleActive, resolveTenantAccess } from './access.rules';
+import { roleRedirect } from '@delivery360/shared';
+import { activeModuleCodes, canOpenRoute, hasTenantRole, isModuleActive, resolveTenantAccess } from './access.rules';
 
 const now = new Date('2026-11-24T12:00:00Z');
 const row = (o: Partial<{ moduleCode: string; active: boolean; startsAt: Date | null; endsAt: Date | null }> = {}) => ({
@@ -63,5 +64,33 @@ describe('hasTenantRole', () => {
   it('confere o papel no restaurante', () => {
     expect(hasTenantRole(null, 'MANAGER', ['OWNER', 'MANAGER'])).toBe(true);
     expect(hasTenantRole(null, 'STAFF', ['OWNER', 'MANAGER'])).toBe(false);
+  });
+});
+
+describe('canOpenRoute', () => {
+  it('garçom, cozinha e caixa só passam na rota aberta para eles', () => {
+    for (const role of ['WAITER', 'KITCHEN', 'CASHIER'] as const) {
+      expect(canOpenRoute(role, undefined)).toBe(false);
+      expect(canOpenRoute(role, [role])).toBe(true);
+    }
+    expect(canOpenRoute('KITCHEN', ['WAITER', 'CASHIER'])).toBe(false);
+  });
+  it('dono, gerente, funcionário e a nossa equipe não dependem da abertura', () => {
+    for (const role of ['OWNER', 'MANAGER', 'STAFF', null] as const) expect(canOpenRoute(role, undefined)).toBe(true);
+  });
+});
+
+describe('roleRedirect', () => {
+  it('manda cada cargo para a sua tela', () => {
+    expect(roleRedirect('WAITER', '/app', ['salao'])).toBe('/app/salao');
+    expect(roleRedirect('KITCHEN', '/app/pedidos', ['cardapio'])).toBe('/app/cozinha');
+    expect(roleRedirect('CASHIER', '/app', ['cardapio', 'pdv'])).toBe('/app/pdv');
+    expect(roleRedirect('CASHIER', '/app', ['cardapio'])).toBe('/app/pedidos');
+  });
+  it('deixa ficar em quem já está na tela certa e nos cargos livres', () => {
+    expect(roleRedirect('CASHIER', '/app/salao', ['salao'])).toBeNull();
+    expect(roleRedirect('KITCHEN', '/app/cozinha', [])).toBeNull();
+    expect(roleRedirect('STAFF', '/app/cardapio', [])).toBeNull();
+    expect(roleRedirect(null, '/app/gestao', [])).toBeNull();
   });
 });

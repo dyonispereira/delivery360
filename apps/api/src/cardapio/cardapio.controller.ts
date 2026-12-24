@@ -2,7 +2,7 @@ import { SharedLocationService } from './shared-location.service';
 import { OrderReturnService } from './order-return.service';
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseEnumPipe, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { OrderStatus } from '@prisma/client';
-import { CurrentTenant, CurrentUser, RequireModule, TenantRoles } from '../access/access.decorators';
+import { CurrentTenant, CurrentUser, OpenTo, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { CatalogService } from './catalog.service';
 import {
@@ -30,12 +30,13 @@ import {
   ReorderDto,
 } from './cardapio.dto';
 import { OrdersService } from './orders.service';
+import { kitchenView } from './kitchen-view';
 import { CouponsService } from './coupons.service';
 import { CombosService } from './combos.service';
 import { PrepsService } from './preps.service';
 import { CampaignsService } from './campaigns.service';
 import { ProductionService } from './production.service';
-import { isStation } from '@delivery360/shared';
+import { isStation, isStoreBoss } from '@delivery360/shared';
 
 const UUID = new ParseUUIDPipe();
 
@@ -58,6 +59,7 @@ export class CardapioManageController {
     private readonly sharedLocation: SharedLocationService,
   ) {}
 
+  @OpenTo('CASHIER')
   @Get('store')
   getStore(@CurrentTenant() t: TenantContext) {
     return this.catalog.getStore(t.tenantId).then((s) => this.catalog.withHours(s));
@@ -115,7 +117,7 @@ export class CardapioManageController {
   async getMenu(@CurrentTenant() t: TenantContext) {
     const menu = await this.catalog.getMenu(t.tenantId);
     // Custos (ficha técnica) são só para dono e gerente.
-    return t.role === 'STAFF' ? JSON.parse(JSON.stringify(menu, (k, v) => (k === 'costItems' || k === 'costCents' || k === 'extraCostBps' ? undefined : v))) : menu;
+    return !isStoreBoss(t.role) ? JSON.parse(JSON.stringify(menu, (k, v) => (k === 'costItems' || k === 'costCents' || k === 'extraCostBps' ? undefined : v))) : menu;
   }
 
   @TenantRoles('OWNER', 'MANAGER')
@@ -223,26 +225,30 @@ export class CardapioManageController {
    * Antes de listar, decide a estação (cozinha/bar) dos pedidos recém-liberados para produção.
    * `?impressora=KITCHEN,BAR`: esta tela imprime para essas estações (sinal de impressora ligada).
    */
+  @OpenTo('CASHIER', 'KITCHEN')
   @Get('orders/board')
   async board(@CurrentTenant() t: TenantContext, @Query('impressora') printer?: string) {
     await this.production.assignPending(t.tenantId);
     const stations = (printer ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(isStation);
     if (stations.length) await this.production.heartbeat(t.tenantId, stations);
-    return this.orders.listBoard(t.tenantId);
+    const list = await this.orders.listBoard(t.tenantId);
+    return t.role === 'KITCHEN' ? list.map(kitchenView) : list;
   }
 
   /** Qualquer pessoa do restaurante muda o status (cozinha, balcão); cancelar só dono e gerente. */
+  @OpenTo('CASHIER', 'KITCHEN')
   @Patch('orders/:id/status')
-  updateOrderStatus(
+  async updateOrderStatus(
     @CurrentTenant() t: TenantContext,
     @CurrentUser() user: AuthUser,
     @Param('id', UUID) id: string,
     @Body() dto: UpdateOrderStatusDto,
   ) {
-    if (dto.status === 'CANCELLED' && t.role === 'STAFF') {
+    if (dto.status === 'CANCELLED' && !isStoreBoss(t.role)) {
       throw new ForbiddenException('Só o dono ou o gerente pode cancelar pedidos.');
     }
-    return this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note, dto.cancelCause);
+    const order = await this.orders.updateStatus(t.tenantId, user.id, id, dto.status, dto.note, dto.cancelCause);
+    return t.role === 'KITCHEN' ? { id: order.id, status: order.status } : order;
   }
 
   /** Pedido cancelado por engano volta para a operação (dono e gerente). */
@@ -262,17 +268,20 @@ export class CardapioManageController {
   }
 
   /** Localização que o cliente mandou no WhatsApp: ponto, distância da loja em linha reta e pela rota. */
+  @OpenTo('CASHIER')
   @Post('location')
   @HttpCode(200)
   resolveLocation(@CurrentTenant() t: TenantContext, @Body() dto: SharedLocationDto) {
     return this.sharedLocation.resolve(t.tenantId, dto.text);
   }
 
+  @OpenTo('CASHIER')
   @Get('orders/:id/detail')
   detail(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {
     return this.orders.orderDetail(t.tenantId, id);
   }
 
+  @OpenTo('CASHIER')
   @Post('orders/:id/printed')
   @HttpCode(200)
   printed(@CurrentTenant() t: TenantContext, @Param('id', UUID) id: string) {

@@ -20,9 +20,11 @@ export const TenantScoped = () => SetMetadata(TENANT_SCOPED, true);
 /** Rota de um módulo: exige restaurante + chave do módulo ligada. */
 export const RequireModule = (code: ModuleCode) => SetMetadata(REQUIRED_MODULE, code);
 
-/** Rota que o garçom (papel WAITER) pode usar; o resto do sistema é fechado para ele. */
-export const WAITER_ALLOWED = 'access:waiterAllowed';
-export const WaiterAllowed = () => SetMetadata(WAITER_ALLOWED, true);
+/** Cargos presos a algumas telas (garçom, cozinha e caixa): o sistema é fechado para eles e abre rota por rota. */
+export type LimitedRole = Extract<TenantRole, 'WAITER' | 'KITCHEN' | 'CASHIER'>;
+export const OPEN_TO = 'access:openTo';
+/** Abre a rota (ou o controller) para estes cargos. No método, vale no lugar do que está no controller. */
+export const OpenTo = (...roles: LimitedRole[]) => SetMetadata(OPEN_TO, roles);
 
 /** Papéis de restaurante permitidos (a equipe sempre passa). */
 export const TenantRoles = (...roles: TenantRole[]) => SetMetadata(TENANT_ROLES_KEY, roles);

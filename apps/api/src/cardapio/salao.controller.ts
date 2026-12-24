@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
-import { CurrentTenant, CurrentUser, RequireModule, TenantRoles, WaiterAllowed } from '../access/access.decorators';
+import { CurrentTenant, CurrentUser, OpenTo, RequireModule, TenantRoles } from '../access/access.decorators';
 import type { AuthUser, TenantContext } from '../access/access.types';
 import { PrismaService } from '../prisma/prisma.service';
 import { BulkTablesDto, CloseTabDto, ServiceFeeDto, TabPaymentDto, TableDto, TableOrderDto, UpdateTabDto, UpdateTableDto, TableQrDto, TableQrPrepaidDto } from './cardapio.dto';
@@ -20,7 +20,7 @@ const isWaiter = (t: TenantContext, u: AuthUser) => t.role === 'WAITER' && !u.st
  * Cadastrar mesas e mudar a taxa de serviço: dono e gerente.
  */
 @RequireModule('salao')
-@WaiterAllowed()
+@OpenTo('WAITER', 'CASHIER')
 @Controller('cardapio/salao')
 export class SalaoController {
   constructor(

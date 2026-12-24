@@ -15,6 +15,7 @@ import { CardapioModule } from './cardapio/cardapio.module';
 import { EntregasModule } from './entregas/entregas.module';
 import { CourierAppModule } from './entregas/courier-app.module';
 import { DonoModule } from './dono/dono.module';
+import { EquipeModule } from './equipe/equipe.module';
 import { GestaoModule } from './gestao/gestao.module';
 import { EstoqueModule } from './estoque/estoque.module';
 import { PaymentsModule } from './payments/payments.module';
@@ -33,6 +34,7 @@ import { TrafegoModule } from './trafego/trafego.module';
     AccessModule,
     AdminModule,
     TenantModule,
+    EquipeModule,
     BusinessModulesModule,
     PaymentsModule,
     ComissaoModule,

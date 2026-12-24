@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ModuleCode, StaffRole, TenantRole } from '@delivery360/shared';
-import { isModuleCode } from '@delivery360/shared';
+import { isModuleCode, LIMITED_ROLE_SCREENS } from '@delivery360/shared';
 
 /** Regras de acesso puras (sem banco), para serem fáceis de testar. */
 
@@ -67,6 +67,12 @@ export function hasTenantRole(
   if (required.length === 0) return true;
   if (staffRole) return true;
   return role !== null && required.includes(role);
+}
+
+/** Cargo preso a algumas telas só passa na rota aberta para ele; os outros cargos não dependem disso. */
+export function canOpenRoute(role: TenantRole | null, openTo: TenantRole[] | undefined): boolean {
+  if (!role || !LIMITED_ROLE_SCREENS[role]) return true;
+  return !!openTo?.includes(role);
 }
 
 /** Marca curta da senha atual (nunca a senha nem o hash dela): muda quando a senha é trocada. */

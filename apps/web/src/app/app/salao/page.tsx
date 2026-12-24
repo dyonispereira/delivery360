@@ -154,7 +154,7 @@ export default function SalaoPage() {
       {storeClosed && view.kind !== 'close' && (
         <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
           <b>A loja está fechada.</b> Não dá para abrir mesa nova. As mesas já abertas continuam.{' '}
-          {tenant.role === 'WAITER' ? 'Peça ao gerente para abrir a loja.' : <Link href="/app/cardapio?aba=loja" className="underline">Abrir a loja ou ajustar o horário</Link>}
+          {tenant.role === 'WAITER' || tenant.role === 'CASHIER' ? 'Peça ao gerente para abrir a loja.' : <Link href="/app/cardapio?aba=loja" className="underline">Abrir a loja ou ajustar o horário</Link>}
         </div>
       )}
       {cashClosed && view.kind !== 'close' && (
