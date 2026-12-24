@@ -20,9 +20,10 @@ import {
   type CustomerWalletRow,
   type ScoreBand,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { CardTable } from '@/components/card-table';
 import { ColumnLabel } from '../gestao/indicadores';
-import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
 import { useCurrentTenant } from '../tenant-context';
@@ -98,11 +99,15 @@ export default function ClientesPage() {
           <h1 className="text-xl font-semibold">Carteira de clientes</h1>
           <p className="text-sm text-zinc-500">Quem compra, quanto gasta e o score de 0 a 100 (cancelamentos, motoboy e fiado).</p>
         </div>
-        <button type="button" className="btn-ghost text-sm" onClick={() => setShowWeights((v) => !v)}>
-          {showWeights ? 'Fechar pesos' : 'Pesos do score'}
+        <button type="button" className="btn-ghost text-sm" onClick={() => setShowWeights(true)}>
+          Pesos do score
         </button>
       </div>
-      {showWeights && <WeightsForm onSaved={() => void load()} />}
+      {showWeights && (
+        <Popup title="Pesos do score" onClose={() => setShowWeights(false)}>
+          <WeightsForm onSaved={() => void load()} />
+        </Popup>
+      )}
 
       <Summary
         days={days}
@@ -149,7 +154,7 @@ export default function ClientesPage() {
       {!rows ? (
         <Spinner />
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <div>
           <div className="card overflow-x-auto p-0">
             {rows.length === 0 ? (
               <p className="p-6 text-center text-sm text-zinc-500">Nenhum cliente encontrado.</p>
@@ -201,7 +206,7 @@ export default function ClientesPage() {
               </button>
             )}
           </div>
-          {selected ? <Reveal key={selected}><CustomerDetail id={selected} /></Reveal> : <div className="card self-start py-10 text-center text-sm text-zinc-600">Toque num cliente para ver o score e o histórico.</div>}
+          {selected && <CustomerDetail key={selected} id={selected} name={rows.find((r) => r.id === selected)?.name ?? 'Cliente'} onClose={() => setSelected(null)} />}
         </div>
       )}
     </div>
@@ -220,7 +225,7 @@ function ScoreBadge({ score, band }: { score: number; band: ScoreBand }) {
   );
 }
 
-function CustomerDetail({ id }: { id: string }) {
+function CustomerDetail({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
   const [d, setD] = useState<CustomerWalletDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [allOrders, setAllOrders] = useState(false);
@@ -230,21 +235,16 @@ function CustomerDetail({ id }: { id: string }) {
       .then(setD)
       .catch((e) => setError((e as Error).message));
   }, [id]);
-  if (!d) return error ? <ErrorBox message={error} /> : <Spinner />;
+  if (!d) return <Popup size="xl" title={name} onClose={onClose}>{error ? <ErrorBox message={error} /> : <Spinner />}</Popup>;
   return (
-    <div className="card space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold">{d.name}</h2>
-          <p className="text-sm text-zinc-500">
-            {phoneBR(d.phone)} · cliente desde {date(d.createdAt)}
-          </p>
-        </div>
-        <div className="text-right">
-          <p className="text-3xl font-bold">{d.score}</p>
-          <Badge tone={BAND_TONE[d.band]}>{SCORE_BAND_LABELS[d.band]}</Badge>
-        </div>
-      </div>
+    <Popup size="xl" title={d.name} subtitle={`${phoneBR(d.phone)} · cliente desde ${date(d.createdAt)}`} onClose={onClose}>
+    <div className="grid gap-x-8 gap-y-4 lg:grid-cols-2">
+    <div className="min-w-0 space-y-4">
+      <p className="flex items-center gap-3">
+        <span className="text-3xl font-bold">{d.score}</span>
+        <span className="text-sm text-zinc-600">de 100 no score</span>
+        <Badge tone={BAND_TONE[d.band]}>{SCORE_BAND_LABELS[d.band]}</Badge>
+      </p>
 
       <div className="grid grid-cols-3 gap-2 text-center text-sm">
         <div className="rounded-xl bg-zinc-50 p-2">
@@ -331,7 +331,8 @@ function CustomerDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <div>
+    </div>
+      <div className="min-w-0">
         <p className="mb-1 text-sm font-semibold">Histórico de pedidos ({d.ordersTotal})</p>
         {d.orders.length === 0 ? (
           <p className="text-sm text-zinc-500">Nenhum pedido ainda.</p>
@@ -366,8 +367,9 @@ function CustomerDetail({ id }: { id: string }) {
         )}
         {allOrders && d.ordersTotal > d.orders.length && <p className="mt-1 text-xs text-zinc-500">Mostrando os {d.orders.length} mais recentes.</p>}
       </div>
-      {orderId && <OrderDetailModal orderId={orderId} canEdit={false} onClose={() => setOrderId(null)} />}
     </div>
+      {orderId && <OrderDetailModal orderId={orderId} canEdit={false} onClose={() => setOrderId(null)} />}
+    </Popup>
   );
 }
 
@@ -509,7 +511,7 @@ function WeightsForm({ onSaved }: { onSaved: () => void }) {
     }
   }
   return (
-    <div className="card space-y-3">
+    <div className="space-y-3">
       <p className="text-sm text-zinc-600">Quanto cada coisa soma ou tira do score (0 a 100). Cancelamento por motivo da loja nunca tira ponto do cliente.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {(Object.keys(SCORE_WEIGHT_LABELS) as (keyof CustomerScoreWeights)[]).map((k) => (
@@ -519,11 +521,13 @@ function WeightsForm({ onSaved }: { onSaved: () => void }) {
           </label>
         ))}
       </div>
-      <ErrorBox message={error} />
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      <button type="button" className="btn-primary" disabled={saving} onClick={() => void save()}>
-        {saving ? 'Salvando...' : 'Salvar pesos'}
-      </button>
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+        <button type="button" className="btn-primary" disabled={saving} onClick={() => void save()}>
+          {saving ? 'Salvando...' : 'Salvar pesos'}
+        </button>
+      </div>
     </div>
   );
 }

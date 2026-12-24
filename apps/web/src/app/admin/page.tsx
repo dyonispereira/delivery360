@@ -1,5 +1,6 @@
 'use client';
 
+import { Popup } from '@/components/popup';
 import { PageHeader } from '@/components/shell';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -45,8 +46,8 @@ export default function TenantsPage() {
     <div className="space-y-3">
       <PageHeader title="Restaurantes" note={tenants ? `${tenants.length} clientes, ${active} ativos, ${modulesOn} módulos ligados.` : undefined}>
         {isSuper && (
-          <button className="btn-primary" onClick={() => setShowForm((v) => !v)}>
-            {showForm ? 'Fechar' : 'Novo restaurante'}
+          <button className="btn-primary" onClick={() => setShowForm(true)}>
+            Novo restaurante
           </button>
         )}
       </PageHeader>
@@ -57,6 +58,7 @@ export default function TenantsPage() {
       <input className="input max-w-sm" placeholder="Buscar por nome, ramo ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
 
       {showForm && (
+        <Popup title="Novo restaurante" onClose={() => setShowForm(false)}>
         <NewTenantForm
           plans={plans}
           onCreated={() => {
@@ -64,6 +66,7 @@ export default function TenantsPage() {
             void load(q);
           }}
         />
+        </Popup>
       )}
 
       <ErrorBox message={error} />
@@ -142,7 +145,7 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
   }
 
   return (
-    <form onSubmit={submit} className="card grid gap-4 sm:grid-cols-2">
+    <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
       <div>
         <label className="label">Nome do restaurante *</label>
         <input className="input" required value={form.name} onChange={set('name')} />
@@ -178,7 +181,7 @@ function NewTenantForm({ plans, onCreated }: { plans: PlanSummary[]; onCreated: 
           ))}
         </select>
       </div>
-      <div className="sm:col-span-2 space-y-3">
+      <div className="popup-foot sm:col-span-2">
         <ErrorBox message={error} />
         <button className="btn-primary" disabled={busy}>{busy ? 'Salvando...' : 'Cadastrar restaurante'}</button>
       </div>

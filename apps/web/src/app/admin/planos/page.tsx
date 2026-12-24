@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { commissionLabel, formatBRL, MODULE_CODES, MODULES, planSavingsCents, type ModuleCode, type PlanSummary } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
@@ -162,16 +163,16 @@ function PlanForm({ initial, onSave, onCancel }: { initial: Form; onSave: (body:
           Ordem <input className="input w-20" inputMode="numeric" value={f.sortOrder} onChange={set('sortOrder')} />
         </label>
       </div>
-      <div className="md:col-span-2">
-        <ErrorBox message={error} />
-      </div>
-      <div className="flex gap-2 md:col-span-2">
+      <div className="popup-foot md:col-span-2">
+      <ErrorBox message={error} />
+      <div className="flex gap-2">
         <button className="btn-primary" disabled={saving}>
           {saving ? 'Salvando...' : 'Salvar plano'}
         </button>
         <button type="button" className="btn-ghost" onClick={onCancel} disabled={saving}>
           Cancelar
         </button>
+      </div>
       </div>
     </form>
   );
@@ -201,6 +202,7 @@ export default function PlanosPage() {
   if (user?.staffRole !== 'SUPER_ADMIN') return <p className="text-sm text-zinc-500">Só o super admin mexe nos planos.</p>;
   if (!plans) return error ? <ErrorBox message={error} /> : <Spinner />;
 
+  const editingPlan = plans.find((p) => p.id === editing);
   const savings = (p: PlanSummary) => planSavingsCents(p, modules);
   const save = (id?: string) => async (body: object) => {
     await api(id ? `/admin/plans/${id}` : '/admin/plans', { method: id ? 'PUT' : 'POST', body });
@@ -219,28 +221,24 @@ export default function PlanosPage() {
             troque o plano na ficha do restaurante.
           </p>
         </div>
-        {editing !== 'new' && (
-          <button className="btn-primary" onClick={() => setEditing('new')}>
-            Novo plano
-          </button>
-        )}
+        <button className="btn-primary" onClick={() => setEditing('new')}>
+          Novo plano
+        </button>
       </div>
 
       {editing === 'new' && (
-        <section className="card">
-          <h2 className="mb-4 font-semibold">Novo plano</h2>
+        <Popup title="Novo plano" onClose={() => setEditing(null)}>
           <PlanForm initial={blank} onSave={save()} onCancel={() => setEditing(null)} />
-        </section>
+        </Popup>
+      )}
+      {editingPlan && (
+        <Popup title="Editar plano" subtitle={editingPlan.name} onClose={() => setEditing(null)}>
+          <PlanForm initial={toForm(editingPlan)} onSave={save(editingPlan.id)} onCancel={() => setEditing(null)} />
+        </Popup>
       )}
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {plans.map((p) =>
-          editing === p.id ? (
-            <section key={p.id} className="card md:col-span-2 xl:col-span-3">
-              <h2 className="mb-4 font-semibold">Editar {p.name}</h2>
-              <PlanForm initial={toForm(p)} onSave={save(p.id)} onCancel={() => setEditing(null)} />
-            </section>
-          ) : (
+        {plans.map((p) => (
             <section key={p.id} className={`card flex flex-col gap-3 ${p.highlight ? 'ring-2 ring-orange-400' : ''}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -293,8 +291,7 @@ export default function PlanosPage() {
                 Editar
               </button>
             </section>
-          ),
-        )}
+        ))}
       </div>
 
       <section className="card space-y-3">

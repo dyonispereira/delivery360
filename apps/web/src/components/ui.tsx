@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 
 export function Spinner({ label = 'Carregando...' }: { label?: string }) {
@@ -29,19 +29,6 @@ export function CloseX({ onClick }: { onClick: () => void }) {
     >
       <Icon name="x" className="h-5 w-5" />
     </button>
-  );
-}
-
-/** Detalhe ou formulário que abre depois da lista: em tela estreita, onde ele nasce lá embaixo, a página desce até ele. */
-export function Reveal({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (window.matchMedia('(max-width: 1023px)').matches) ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, []);
-  return (
-    <div ref={ref} className={`min-w-0 scroll-mt-3 max-lg:min-h-[80dvh] ${className}`}>
-      {children}
-    </div>
   );
 }
 

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, type FiadoCustomerDetail, type FiadoCustomerRow } from '@delivery360/shared';
-import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { newRequestKey } from '@/lib/request-key';
 import { storeTz } from '@/lib/timezone';
@@ -46,7 +47,7 @@ export function FiadoPanel({ canManage, cashOpen, onChange }: { canManage: boole
   const totalOverdue = rows.reduce((s, r) => s + r.overdueCents, 0);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+    <div>
       <div className="card space-y-3">
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-xl bg-zinc-50 p-3">
@@ -100,8 +101,11 @@ export function FiadoPanel({ canManage, cashOpen, onChange }: { canManage: boole
           </ul>
         )}
       </div>
-      {selected ? (
-        <Reveal key={selected}><FiadoDetail
+      {selected && (
+        <FiadoDetail
+          key={selected}
+          name={rows.find((r) => r.customerId === selected)?.name ?? 'Cliente'}
+          onClose={() => setSelected(null)}
           customerId={selected}
           canManage={canManage}
           cashOpen={cashOpen}
@@ -109,15 +113,13 @@ export function FiadoPanel({ canManage, cashOpen, onChange }: { canManage: boole
             void load();
             onChange();
           }}
-        /></Reveal>
-      ) : (
-        <div className="card flex items-center justify-center text-sm text-zinc-500">Toque num cliente para ver o extrato e receber.</div>
+        />
       )}
     </div>
   );
 }
 
-function FiadoDetail({ customerId, canManage, cashOpen, onChange }: { customerId: string; canManage: boolean; cashOpen: boolean; onChange: () => void }) {
+function FiadoDetail({ customerId, name, canManage, cashOpen, onChange, onClose }: { customerId: string; name: string; onClose: () => void; canManage: boolean; cashOpen: boolean; onChange: () => void }) {
   const [d, setD] = useState<FiadoCustomerDetail | null>(null);
   const [amount, setAmount] = useState('');
   const [key, setKey] = useState<(typeof KEYS)[number]['key']>('CASH');
@@ -137,7 +139,7 @@ function FiadoDetail({ customerId, canManage, cashOpen, onChange }: { customerId
       .catch((e) => setError((e as Error).message));
   }, [customerId]);
 
-  if (!d) return error ? <ErrorBox message={error} /> : <Spinner />;
+  if (!d) return <Popup title={name} onClose={onClose}>{error ? <ErrorBox message={error} /> : <Spinner />}</Popup>;
   const cents = parseBRL(amount) ?? 0;
 
   async function receive() {
@@ -182,18 +184,12 @@ function FiadoDetail({ customerId, canManage, cashOpen, onChange }: { customerId
   }
 
   return (
-    <div className="card space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <Popup title={d.name} subtitle={d.phone} onClose={onClose}>
         <div>
-          <h2 className="text-lg font-semibold">{d.name}</h2>
-          <p className="text-sm text-zinc-500">{d.phone}</p>
-        </div>
-        <div className="md:text-right">
           <p className="text-xs text-zinc-500">Deve</p>
           <p className="text-2xl font-bold">{formatBRL(d.openCents)}</p>
           {d.overdueCents > 0 && <Badge tone="red">{formatBRL(d.overdueCents)} vencido</Badge>}
         </div>
-      </div>
 
       {d.openCents > 0 && (
         <div className="space-y-2 rounded-xl bg-emerald-50 p-3 text-sm">
@@ -284,6 +280,6 @@ function FiadoDetail({ customerId, canManage, cashOpen, onChange }: { customerId
           </button>
         </div>
       )}
-    </div>
+    </Popup>
   );
 }

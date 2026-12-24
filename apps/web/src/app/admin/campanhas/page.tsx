@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, parseBRL, sponsorProblem, type SponsorResult } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { BannerPreview, splitLabel } from '@/components/campaign-banner';
@@ -270,25 +271,41 @@ export default function CampaignsPage() {
             restaurante ou misto, e nesse caso o restaurante pode recusar. Na loja, os banners da rede se intercalam com os da própria loja.
           </p>
         </div>
-        {!form && (
-          <button
-            className="btn-primary"
-            onClick={() => {
-              setEditing(null);
-              setForm({ ...EMPTY });
-            }}
-          >
-            Nova campanha
-          </button>
-        )}
+        <button
+          className="btn-primary"
+          onClick={() => {
+            setEditing(null);
+            setError(null);
+            setForm({ ...EMPTY });
+          }}
+        >
+          Nova campanha
+        </button>
       </div>
 
-      <ErrorBox message={error} />
+      {!form && <ErrorBox message={error} />}
 
       {form && (
-        <form className="card grid gap-5 lg:grid-cols-[1fr_320px]" onSubmit={save}>
+        <Popup
+          size="xl"
+          title={editing ? 'Editar campanha' : 'Nova campanha'}
+          onClose={() => { setForm(null); setError(null); }}
+          footer={
+            <div className="space-y-2">
+              <ErrorBox message={error} />
+              <div className="flex gap-2">
+                <button type="submit" form="campaign-form" className="btn-primary" disabled={saving}>
+                  {saving ? 'Salvando...' : editing ? 'Salvar campanha' : 'Criar campanha'}
+                </button>
+                <button type="button" className="btn-ghost" onClick={() => { setForm(null); setError(null); }}>
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          }
+        >
+        <form id="campaign-form" className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]" onSubmit={save}>
           <div className="space-y-4">
-            <h2 className="font-semibold">{editing ? 'Editar campanha' : 'Nova campanha'}</h2>
             <label className="block text-sm">
               Título
               <input className="input mt-1" value={form.title} maxLength={60} onChange={(e) => set({ title: e.target.value })} placeholder="Ex.: Semana da pizza" />
@@ -464,14 +481,6 @@ export default function CampaignsPage() {
             <label className="flex items-center gap-3 text-sm">
               <Toggle checked={form.active} onChange={(v) => set({ active: v })} /> Campanha ativa
             </label>
-            <div className="flex gap-2">
-              <button className="btn-primary" disabled={saving}>
-                {saving ? 'Salvando...' : editing ? 'Salvar campanha' : 'Criar campanha'}
-              </button>
-              <button type="button" className="btn-ghost" onClick={() => setForm(null)}>
-                Cancelar
-              </button>
-            </div>
           </div>
 
           <div className="space-y-2">
@@ -479,6 +488,7 @@ export default function CampaignsPage() {
             <BannerPreview title={form.title || 'Título da campanha'} subtitle={form.subtitle} imageUrl={form.imageUrl} code={form.hasCoupon ? form.code.toUpperCase() : null} />
           </div>
         </form>
+        </Popup>
       )}
 
       {data.campaigns.length === 0 && !form && <p className="text-sm text-zinc-500">Nenhuma campanha ainda.</p>}
@@ -513,7 +523,6 @@ export default function CampaignsPage() {
                 onClick={() => {
                   setEditing(c.id);
                   setForm(fromCampaign(c));
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
               >
                 Editar

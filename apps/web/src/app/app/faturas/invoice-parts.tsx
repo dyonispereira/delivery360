@@ -41,6 +41,7 @@ export const dayLabel = (d: string) => d.slice(0, 10).split('-').reverse().join(
 
 /** Vendas consideradas na fatura (com a origem do pedido). */
 export function InvoiceOrders({ detail }: { detail: InvoiceDetail }) {
+  if (!detail.orders.length) return <p className="text-sm text-zinc-500">Nenhuma venda ligada a esta fatura.</p>;
   return (
     <div className="overflow-x-auto">
       <CardTable className="w-full text-sm">

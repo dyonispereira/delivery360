@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dayLabel, INVOICE_STATUS, InvoiceOrders, invoiceTitle, type Invoice, type InvoiceDetail } from './invoice-parts';
@@ -66,9 +67,9 @@ export default function InvoicesPage() {
                 {i.kind === 'MONTHLY' && i.invoiceUrl && (i.status === 'OPEN' || i.status === 'OVERDUE') && (
                   <a className="btn-primary" href={i.invoiceUrl} target="_blank" rel="noreferrer">Pagar</a>
                 )}
-                {i.kind === 'MONTHLY' && <button className="btn-ghost" onClick={() => void show(i.id)}>{open?.invoice.id === i.id ? 'Fechar' : 'Ver vendas'}</button>}
+                {i.kind === 'MONTHLY' && <button className="btn-ghost" onClick={() => void show(i.id)}>Ver vendas</button>}
               </div>
-              {open?.invoice.id === i.id && <InvoiceOrders detail={open} />}
+              {open?.invoice.id === i.id && <Popup size="xl" title="Vendas da fatura" subtitle={invoiceTitle(i)} onClose={() => setOpen(null)}><InvoiceOrders detail={open} /></Popup>}
             </div>
           ))}
         </div>

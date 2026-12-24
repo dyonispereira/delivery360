@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { STAFF_ROLE_LABELS, type StaffRole } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
@@ -73,7 +74,7 @@ export default function StaffPage() {
                   {!s.active && <Badge tone="red">Desativado</Badge>}
                   {s.active && s.staffRole === 'SUPER_ADMIN' && !s.twoFactor && <Badge tone="red">Sem 2 fatores</Badge>}
                   <Badge tone={s.staffRole === 'SUPER_ADMIN' ? 'amber' : 'zinc'}>{STAFF_ROLE_LABELS[s.staffRole]}</Badge>
-                  {editing !== s.id && <button className="btn-ghost" onClick={() => setEditing(s.id)}>Editar</button>}
+                  <button className="btn-ghost" onClick={() => setEditing(s.id)}>Editar</button>
                 </div>
                 {editing === s.id && (
                   <EditStaff person={s} self={s.id === user?.id} onClose={() => setEditing(null)} onDone={(u) => { setStaff(staff.map((x) => (x.id === u.id ? u : x))); setEditing(null); }} />
@@ -123,7 +124,8 @@ function EditStaff({ person, self, onDone, onClose }: { person: Staff; self: boo
   };
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3 rounded-xl border border-zinc-200 p-3">
+    <Popup title="Editar pessoa" subtitle={person.name} onClose={onClose}>
+    <form onSubmit={submit} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
           <label className="label" htmlFor="eq-nome">Nome</label>
@@ -143,13 +145,16 @@ function EditStaff({ person, self, onDone, onClose }: { person: Staff; self: boo
         )}
       </div>
       {self && <p className="text-sm text-zinc-600">Para trocar a sua senha, use <Link className="underline" href="/conta">Segurança da conta</Link>. A sua função só outro super admin muda.</p>}
-      <ErrorBox message={error} />
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
-        <button type="button" className="btn-ghost" disabled={saving} onClick={onClose}>Cancelar</button>
-        {!self && <button type="button" className={`btn-ghost ml-auto ${person.active ? 'text-red-700' : ''}`} disabled={saving} onClick={toggle}>{person.active ? 'Desativar acesso' : 'Ativar acesso'}</button>}
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+          <button type="button" className="btn-ghost" disabled={saving} onClick={onClose}>Cancelar</button>
+          {!self && <button type="button" className={`btn-ghost ml-auto ${person.active ? 'text-red-700' : ''}`} disabled={saving} onClick={toggle}>{person.active ? 'Desativar acesso' : 'Ativar acesso'}</button>}
+        </div>
       </div>
     </form>
+    </Popup>
   );
 }
 

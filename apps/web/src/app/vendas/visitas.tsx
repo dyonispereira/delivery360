@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { VISIT_NEEDS_NOTES, VISIT_RESULTS, visitFormError, visitResultLabel, visitResultTone, type CommercialStatus, type VisitResultCode } from '@delivery360/shared';
 import { CityField } from '@/components/city-field';
-import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { brDateTime, fromLocalInput, ORIGIN_LABEL, PROPOSAL_STATUS, STATUS, toLocalInput, type LeadStatus, type Origin, type ProposalStatus, type Route } from './tipos';
 
@@ -45,6 +46,8 @@ const nowLocal = () => toLocalInput(new Date());
 /** Aba Visitas: registrar, buscar, filtrar e converter em proposta. */
 export function VisitasTab({ route, go, isAdmin }: { route: Route; go: (r: Route) => void; isAdmin: boolean }) {
   const [visits, setVisits] = useState<Visit[] | null>(null);
+  /** Muda quando uma visita é salva: a janela dela recarrega com os dados novos. */
+  const [revision, setRevision] = useState(0);
   const [q, setQ] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -107,11 +110,11 @@ export function VisitasTab({ route, go, isAdmin }: { route: Route; go: (r: Route
           isAdmin={isAdmin}
           sellers={sellers}
           onCancel={() => setEditing(null)}
-          onSaved={(v) => { setEditing(null); void load(); go({ aba: 'visitas', visita: v.id }); }}
+          onSaved={(v) => { setEditing(null); setRevision((n) => n + 1); void load(); go({ aba: 'visitas', visita: v.id }); }}
         />
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div>
         <div className="card divide-y divide-zinc-100 p-0">
           {visits === null ? (
             <Spinner />
@@ -135,17 +138,13 @@ export function VisitasTab({ route, go, isAdmin }: { route: Route; go: (r: Route
             ))
           )}
         </div>
-        {selected ? (
-          <Reveal key={selected}><VisitPanel id={selected} go={go} onEdit={(v) => setEditing(v)} /></Reveal>
-        ) : (
-          <div className="card text-sm text-zinc-500">Escolha uma visita para ver o histórico, editar o resultado e gerar a proposta.</div>
-        )}
+        {selected && <VisitPanel key={`${selected}:${revision}`} id={selected} go={go} onEdit={(v) => setEditing(v)} onClose={() => go({ aba: 'visitas' })} />}
       </div>
     </div>
   );
 }
 
-function VisitPanel({ id, go, onEdit }: { id: string; go: (r: Route) => void; onEdit: (v: VisitDetail) => void }) {
+function VisitPanel({ id, go, onEdit, onClose }: { id: string; onClose: () => void; go: (r: Route) => void; onEdit: (v: VisitDetail) => void }) {
   const [v, setV] = useState<VisitDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,7 +152,7 @@ function VisitPanel({ id, go, onEdit }: { id: string; go: (r: Route) => void; on
     void api<VisitDetail>(`/sales/visits/${id}`).then(setV).catch((e) => setError(e instanceof Error ? e.message : 'Erro ao carregar.'));
   }, [id]);
 
-  if (!v) return <div className="card">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
+  if (!v) return <Popup title="Visita" onClose={onClose}>{error ? <ErrorBox message={error} /> : <Spinner />}</Popup>;
   const action = () => {
     if (v.next.action === 'GENERATE') go({ aba: 'proposta', visita: v.id });
     else go({ aba: 'proposta', visita: v.id, proposta: v.next.proposalId ?? undefined });
@@ -161,12 +160,12 @@ function VisitPanel({ id, go, onEdit }: { id: string; go: (r: Route) => void; on
   const accepted = v.result === 'ACCEPTED';
 
   return (
-    <div className="space-y-4">
+    <Popup
+      label={v.restaurantName}
+      title={<span className="flex flex-wrap items-center gap-2">{v.restaurantName} <Badge tone={visitResultTone(v.result)}>{visitResultLabel(v.result)}</Badge></span>}
+      onClose={onClose}
+    >
       <div className="card space-y-2 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{v.restaurantName}</h2>
-          <Badge tone={visitResultTone(v.result)}>{visitResultLabel(v.result)}</Badge>
-        </div>
         <p className="text-zinc-600">
           {v.contactName} · <a className="underline" href={`https://wa.me/55${v.phone.replace(/^55/, '')}`} target="_blank" rel="noreferrer">{v.phone}</a>
           {v.city ? ` · ${v.city}` : ''}
@@ -233,7 +232,7 @@ function VisitPanel({ id, go, onEdit }: { id: string; go: (r: Route) => void; on
           ))}
         </div>
       )}
-    </div>
+    </Popup>
   );
 }
 
@@ -302,8 +301,8 @@ function VisitForm({ visit, isAdmin, sellers, onCancel, onSaved }: {
   }
 
   return (
-    <form onSubmit={save} className="card space-y-3">
-      <h3 className="font-semibold">{visit ? 'Editar visita' : 'Registrar visita'}</h3>
+    <Popup title={visit ? 'Editar visita' : 'Registrar visita'} subtitle={visit?.restaurantName} onClose={onCancel}>
+    <form onSubmit={save} className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label><span className="label">Estabelecimento</span><input className="input" required value={form.restaurantName} onChange={(e) => set({ restaurantName: e.target.value })} /></label>
         <label><span className="label">Nome do contato</span><input className="input" required value={form.contactName} onChange={(e) => set({ contactName: e.target.value })} /></label>
@@ -359,11 +358,14 @@ function VisitForm({ visit, isAdmin, sellers, onCancel, onSaved }: {
           <p className="text-xs text-zinc-500">Sem lead vinculado: dá para vincular depois, ao gerar a proposta.</p>
         )}
       </div>
-      <ErrorBox message={error} />
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar visita'}</button>
-        <button type="button" className="btn-ghost" onClick={onCancel}>Cancelar</button>
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar visita'}</button>
+          <button type="button" className="btn-ghost" onClick={onCancel}>Cancelar</button>
+        </div>
       </div>
     </form>
+    </Popup>
   );
 }

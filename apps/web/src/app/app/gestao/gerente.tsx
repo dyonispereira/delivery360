@@ -2,7 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { PROFIT_AI_DAILY_LIMIT, PROFIT_DAY, PROFIT_MENU } from '@delivery360/shared';
-import { CloseX, ErrorBox, Spinner } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { ErrorBox, Spinner } from '@/components/ui';
 import { api, apiBlobUrl } from '@/lib/api';
 
 interface Config {
@@ -249,16 +250,10 @@ export function Gerente() {
       )}
 
       {preview && (
-        <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
-          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 sm:rounded-2xl">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-semibold">{preview.title}</h3>
-              <CloseX onClick={closePreview} />
-            </div>
+        <Popup size="md" title={preview.title} onClose={closePreview}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {preview.images.map((url, i) => <img key={url} src={url} alt={`Resumo ${i + 1} deste envio`} className="mb-3 w-full rounded-lg" />)}
-          </div>
-        </div>
+            {preview.images.map((url, i) => <img key={url} src={url} alt={`Resumo ${i + 1} deste envio`} className="w-full rounded-lg" />)}
+        </Popup>
       )}
     </div>
   );

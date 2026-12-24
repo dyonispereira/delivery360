@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { CardTable } from '@/components/card-table';
-import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { api, apiBlobUrl } from '@/lib/api';
 import { br, monthLabel, shiftMonth, todayStr } from './shared';
 import { ROLES, SECTORS, mergeOptions } from '@delivery360/shared';
@@ -132,7 +133,7 @@ function Team() {
   if (!list) return error ? <ErrorBox message={error} /> : <Spinner />;
   const monthly = list.filter((e) => e.active).reduce((t, e) => t + (e.type === 'DIARISTA' ? 0 : e.salaryCents), 0);
   return (
-    <div className="grid gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_380px]">
+    <div>
       <div className="card space-y-3 p-0">
         <div className="flex items-center gap-3 px-4 pt-4">
           <div className="flex-1">
@@ -181,7 +182,8 @@ function Team() {
         )}
       </div>
       {editing && (
-        <Reveal key={editing.id ?? 'new'}><EmployeeForm
+        <EmployeeForm
+          key={editing.id ?? 'new'}
           employee={editing}
           people={list}
           onClose={() => setEditing(null)}
@@ -189,7 +191,7 @@ function Team() {
             setEditing(null);
             await load();
           }}
-        /></Reveal>
+        />
       )}
     </div>
   );
@@ -268,11 +270,8 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
   }
 
   return (
-    <form onSubmit={save} className="card h-fit space-y-3 lg:sticky lg:top-4" aria-label="Funcionário">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{isNew ? 'Novo funcionário' : 'Editar funcionário'}</h2>
-        <button type="button" className="ml-auto text-sm text-zinc-500" onClick={onClose}>Fechar</button>
-      </div>
+    <Popup title={isNew ? 'Novo funcionário' : 'Editar funcionário'} subtitle={employee.name} onClose={onClose}>
+    <form onSubmit={save} className="space-y-3" aria-label="Funcionário">
       <Field label="Nome" id="emp-name"><input id="emp-name" className="input" required value={f.name} onChange={set('name')} /></Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="Cargo" id="emp-role">
@@ -329,17 +328,20 @@ function EmployeeForm({ employee, people, onClose, onSaved }: { employee: Partia
       </div>
       <Field label="Chave PIX" id="emp-pix"><input id="emp-pix" className="input" value={f.pixKey} onChange={set('pixKey')} /></Field>
       <Field label="Observações" id="emp-notes"><textarea id="emp-notes" className="input" rows={2} value={f.notes} onChange={set('notes')} /></Field>
+      <div className="popup-foot">
       <ErrorBox message={error} />
       <div className="flex flex-wrap gap-2">
         <button className="btn-primary disabled:opacity-60" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
         {!isNew && !employee.terminationDate && (
-          <button type="button" className="btn-ghost text-red-600" onClick={() => terminate()}>Desligar</button>
+          <button type="button" className="btn-ghost ml-auto text-red-600" onClick={() => terminate()}>Desligar</button>
         )}
         {!isNew && employee.terminationDate && (
           <button type="button" className="btn-ghost" onClick={() => terminate(true)}>Desfazer desligamento</button>
         )}
       </div>
+      </div>
     </form>
+    </Popup>
   );
 }
 

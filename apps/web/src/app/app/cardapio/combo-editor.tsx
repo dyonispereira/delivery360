@@ -7,7 +7,7 @@ import { api } from '@/lib/api';
 import type { RatesInfo } from './cost-sheet';
 import type { Category, Product } from './types';
 import { ImageField } from '@/components/image-field';
-import { SidePanel } from '@/components/side-panel';
+import { Popup } from '@/components/popup';
 
 const toMoney = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
 
@@ -157,7 +157,7 @@ export function ComboEditor({
   }
 
   return (
-    <SidePanel
+    <Popup
       title={combo ? 'Editar combo' : 'Criar combo'}
       onClose={onClose}
       footer={
@@ -318,6 +318,6 @@ export function ComboEditor({
           </button>
         )}
       </form>
-    </SidePanel>
+    </Popup>
   );
 }

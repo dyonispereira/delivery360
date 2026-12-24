@@ -1,6 +1,7 @@
 'use client';
 
 import { Icon } from '@/components/icons';
+import { Popup } from '@/components/popup';
 import { PageHeader } from '@/components/shell';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -30,7 +31,7 @@ import {
   type TabDetail,
   type TabRound,
 } from '@delivery360/shared';
-import { ErrorBox, Spinner, CloseX, Notice } from '@/components/ui';
+import { ErrorBox, Spinner, Notice } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useRequestKey } from '@/lib/request-key';
 import { useSession } from '@/lib/session-context';
@@ -882,12 +883,8 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
       )}
 
       {review && (
-        <div className="veil fixed inset-0 z-40 flex items-end justify-center">
-          <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5" role="dialog" aria-label="Conferir pedido">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <h3 className="text-lg font-bold">Conferir e enviar, {table.name}</h3>
-              <CloseX onClick={() => setReview(false)} />
-            </div>
+        <Popup size="md" label="Conferir pedido" title="Conferir e enviar" subtitle={table.name} onClose={() => setReview(false)}>
+          <div>
             <ul className="mb-4 divide-y divide-zinc-100">
               {cart.map((l) => (
                 <li key={l.key} className="flex items-center gap-3 py-3">
@@ -917,7 +914,7 @@ function AddItems({ table, onBack, onSent }: { table: SalaoTable; onBack: () => 
               Continuar escolhendo
             </button>
           </div>
-        </div>
+        </Popup>
       )}
     </>
   );

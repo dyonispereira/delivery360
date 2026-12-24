@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, type PdvSaleRow, type Receipt } from '@delivery360/shared';
-import { Badge, ErrorBox, Spinner, CloseX } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import { api } from '@/lib/api';
 import { storeTz } from '@/lib/timezone';
@@ -132,14 +133,7 @@ function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () =
     }
   }
   return (
-    <div className="veil fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true" aria-label={`Cancelar venda #${sale.number}`}>
-      <div className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl">
-        <div className="flex items-start justify-between gap-3">
-          <h3 className="text-lg font-semibold">
-            Cancelar venda #{sale.number} ({formatBRL(sale.totalCents)})
-          </h3>
-          <CloseX onClick={onClose} />
-        </div>
+    <Popup size="md" title={`Cancelar venda #${sale.number}`} subtitle={formatBRL(sale.totalCents)} onClose={onClose}>
         <p className="text-sm text-zinc-600">
           {onMachines > 0 ? (onMachines < sale.totalCents ? 'Devolva ao cliente a parte que não foi na maquininha. ' : '') : 'Devolva o dinheiro ao cliente. '}A venda sai do caixa e do financeiro.
           {sale.fiscalStatus === 'AUTHORIZED' ? ' A NFC-e também é cancelada (a SEFAZ aceita até 30 minutos depois da emissão).' : ''}
@@ -168,7 +162,6 @@ function CancelSale({ sale, onClose, onDone }: { sale: PdvSaleRow; onClose: () =
             {busy ? 'Cancelando...' : 'Cancelar venda'}
           </button>
         </div>
-      </div>
-    </div>
+    </Popup>
   );
 }

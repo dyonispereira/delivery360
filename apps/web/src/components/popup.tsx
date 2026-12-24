@@ -4,23 +4,26 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { CloseX } from '@/components/ui';
 
-const WIDTH = { md: 'max-w-xl', lg: 'max-w-4xl', xl: 'max-w-6xl' };
+const WIDTH = { md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl' };
 
 /**
  * Janela grande no centro da tela, para tudo que se abre a partir de uma lista (editar, criar, ver detalhe).
  * Só fecha no X ou nos botões de dentro: tocar fora e a tecla Esc não fazem nada, para ninguém perder o que digitou.
- * O título e os botões (`footer`) ficam sempre à vista; só o meio rola.
+ * O título e os botões ficam sempre à vista; só o meio rola. Botões: em `footer` ou, dentro do formulário, num bloco `popup-foot`.
  */
 export function Popup({
   title,
+  label,
   subtitle,
   onClose,
   footer,
   size = 'lg',
   children,
 }: {
-  title: string;
-  subtitle?: string;
+  title: React.ReactNode;
+  /** Nome da janela para o leitor de tela, quando o título não é só texto. */
+  label?: string;
+  subtitle?: React.ReactNode;
   onClose: () => void;
   footer?: React.ReactNode;
   size?: keyof typeof WIDTH;
@@ -59,19 +62,19 @@ export function Popup({
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={label ?? (typeof title === 'string' ? title : undefined)}
         tabIndex={-1}
         className={`flex max-h-full w-full flex-col overflow-hidden rounded-2xl bg-white shadow-lift outline-none ${WIDTH[size]}`}
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-zinc-200/70 px-4 py-3 md:px-6 md:py-4">
           <div className="min-w-0">
             <h2 className="text-lg font-bold leading-tight md:text-xl">{title}</h2>
-            {subtitle && <p className="truncate text-sm text-zinc-600" title={subtitle}>{subtitle}</p>}
+            {subtitle && <div className="truncate text-sm text-zinc-600" title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</div>}
           </div>
           <div className="ml-auto shrink-0"><CloseX onClick={onClose} /></div>
         </header>
         <div className="panel-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="space-y-4 px-4 py-4 md:px-6 md:py-5">{children}</div>
+          <div className="popup-body space-y-4">{children}</div>
         </div>
         {footer && <footer className="shrink-0 border-t border-zinc-200/70 px-4 py-3 md:px-6">{footer}</footer>}
       </section>

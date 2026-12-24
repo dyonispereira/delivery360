@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { blendProblem, blendTotalPct, blendWeights, formatBRL, isMassUnit, parseBRL, PREP_UNIT_LABELS, prepSummary, STOCK_UNIT_SHORT, stockUnitCost, stockMeasureOptions, unitCostLabel, convertStockQty, type Prep, type PrepInput, type PrepUnit, type StockItem } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Combobox } from '@/components/combobox';
-import { ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 
 interface InputRow {
@@ -133,7 +134,7 @@ export function PrepsEditor() {
   if (!preps) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
+    <div>
       <div className="space-y-4">
         <div className="card space-y-2 text-sm text-zinc-700">
           <h2 className="font-semibold text-zinc-900">Preparos da casa</h2>
@@ -169,7 +170,7 @@ export function PrepsEditor() {
           ))}
         </div>
       </div>
-      {form && <Reveal key={form.id ?? 'novo'}><PrepForm stock={stock} form={form} setForm={setForm} onSubmit={save} onRemove={remove} prep={preps.find((p) => p.id === form.id)} saving={saving} error={error} /></Reveal>}
+      {form && <PrepForm key={form.id ?? 'novo'} stock={stock} form={form} setForm={setForm} onClose={() => (setError(null), setForm(null))} onSubmit={save} onRemove={remove} prep={preps.find((p) => p.id === form.id)} saving={saving} error={error} />}
       {!form && <ErrorBox message={error} />}
     </div>
   );
@@ -182,6 +183,7 @@ function PrepForm({
   stock,
   form,
   setForm,
+  onClose,
   onSubmit,
   onRemove,
   prep,
@@ -190,7 +192,8 @@ function PrepForm({
 }: {
   stock: StockByName;
   form: Form;
-  setForm: (f: Form | null) => void;
+  setForm: (f: Form) => void;
+  onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
   onRemove: (p: Prep) => void;
   prep?: Prep;
@@ -232,11 +235,7 @@ function PrepForm({
   );
 
   return (
-    <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-      <div className="flex items-center">
-        <h2 className="font-semibold">{form.id ? 'Editar preparo' : 'Novo preparo'}</h2>
-        <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={() => setForm(null)}>Fechar</button>
-      </div>
+    <Popup title={form.id ? 'Editar preparo' : 'Novo preparo'} subtitle={prep?.name} onClose={onClose}>
       <form onSubmit={onSubmit} className="space-y-3">
         <div>
           <label className="label" htmlFor="prep-name">Nome do preparo</label>
@@ -375,16 +374,19 @@ function PrepForm({
         </dl>
 
         {prep?.usedBy ? <p className="text-xs text-zinc-600">Usado em {prep.usedBy} produto(s): ao salvar, o custo deles é atualizado.</p> : null}
-        <ErrorBox message={error} />
-        <div className="flex gap-2">
-          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
-          {prep && (
-            <button type="button" className="btn-ghost text-red-600" onClick={() => onRemove(prep)}>
-              Apagar
-            </button>
-          )}
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <div className="flex gap-2">
+            <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+            <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+            {prep && (
+              <button type="button" className="btn-ghost ml-auto text-red-600" onClick={() => onRemove(prep)}>
+                Apagar
+              </button>
+            )}
+          </div>
         </div>
       </form>
-    </aside>
+    </Popup>
   );
 }

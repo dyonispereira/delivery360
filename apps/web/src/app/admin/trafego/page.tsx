@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { formatBRL, parseBRL, whatsappAdLink } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { CardTable } from '@/components/card-table';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { TrafficReportView } from '@/components/traffic-report';
@@ -322,8 +323,7 @@ function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string
   };
 
   return (
-    <div className="card space-y-3">
-      <h3 className="font-semibold">{campaign ? 'Editar campanha' : 'Nova campanha'}</h3>
+    <Popup title={campaign ? 'Editar campanha' : 'Nova campanha'} subtitle={campaign?.name} onClose={onDone}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1">
           <span className="label">Nome</span>
@@ -410,17 +410,19 @@ function CampaignForm({ tenantId, assets, campaign, onDone }: { tenantId: string
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.active} onChange={(e) => set('active', e.target.checked)} /> Campanha ativa
       </label>
-      <ErrorBox message={error} />
-      <div className="flex flex-wrap gap-2">
-        <button className="btn-primary" onClick={save} disabled={saving || f.name.trim().length < 2 || (f.creativeSource !== 'CUSTOM' && !f.assetId)}>
-          {saving ? 'Salvando...' : 'Salvar'}
-        </button>
-        <button className="btn-ghost" onClick={onDone} disabled={saving}>Cancelar</button>
-        {campaign && (
-          <button className="btn-ghost ml-auto text-red-600" onClick={remove} disabled={saving}>Apagar</button>
-        )}
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-primary" onClick={save} disabled={saving || f.name.trim().length < 2 || (f.creativeSource !== 'CUSTOM' && !f.assetId)}>
+            {saving ? 'Salvando...' : 'Salvar'}
+          </button>
+          <button className="btn-ghost" onClick={onDone} disabled={saving}>Cancelar</button>
+          {campaign && (
+            <button className="btn-ghost ml-auto text-red-600" onClick={remove} disabled={saving}>Apagar</button>
+          )}
+        </div>
       </div>
-    </div>
+    </Popup>
   );
 }
 

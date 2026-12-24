@@ -13,6 +13,7 @@ import {
   type StockUnit,
   type WriteOffKind,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
@@ -34,11 +35,10 @@ const ACCOUNT_NAMES: Record<string, string> = { '3.4': '3.4 Perdas e desperdíci
  * Registrar perda ou uso e consumo: tira os itens do estoque pelo custo médio
  * e, na DRE, o custo passa da conta da compra para Perdas (3.4) ou Uso e consumo (8.6). O caixa não muda.
  */
-export function WriteOffForm({ items, onClose, onDone, Aside }: {
+export function WriteOffForm({ items, onClose, onDone }: {
   items: StockItem[];
   onClose: () => void;
   onDone: () => void;
-  Aside: (p: { title: string; onClose: () => void; children: React.ReactNode }) => React.ReactNode;
 }) {
   const [kind, setKind] = useState<WriteOffKind>('PERDA');
   const [reason, setReason] = useState('');
@@ -86,7 +86,7 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
   }
 
   return (
-    <Aside title="Perda ou uso e consumo" onClose={onClose}>
+    <Popup size="md" title="Perda ou uso e consumo" onClose={onClose}>
       <form className="space-y-3" onSubmit={save}>
         <div className="grid grid-cols-2 gap-2">
           {(['PERDA', 'USO_CONSUMO'] as WriteOffKind[]).map((k) => (
@@ -136,10 +136,12 @@ export function WriteOffForm({ items, onClose, onDone, Aside }: {
         <p className="rounded-lg bg-zinc-50 px-3 py-2 text-sm">
           Custo total <b>{formatBRL(total)}</b>. Sai do estoque agora e, na DRE, vai para {ACCOUNT_NAMES[WRITE_OFF_ACCOUNT[kind]]}. O caixa não muda: o dinheiro já saiu na compra.
         </p>
-        <ErrorBox message={error} />
-        <button className="btn-primary w-full" disabled={saving}>{saving ? 'Registrando...' : `Registrar ${WRITE_OFF_LABELS[kind].toLowerCase()}`}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Registrando...' : `Registrar ${WRITE_OFF_LABELS[kind].toLowerCase()}`}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 

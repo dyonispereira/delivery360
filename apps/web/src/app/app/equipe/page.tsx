@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { BRAND_NAME, TEAM_ROLES, TENANT_ROLE_HINTS, TENANT_ROLE_LABELS, type TeamMember, type TeamRole } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { PageHeader } from '@/components/shell';
-import { Badge, CloseX, ConfirmButton, ErrorBox, Spinner } from '@/components/ui';
+import { Badge, ConfirmButton, ErrorBox, Spinner } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useCurrentTenant } from '../tenant-context';
 
@@ -57,15 +58,14 @@ export default function EquipePage() {
   return (
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Equipe" note="Crie o acesso de cada pessoa e escolha o cargo. Sem limite de pessoas.">
-        {open !== 'new' && <button className="btn-primary" onClick={() => { setOpen('new'); setAccess(null); }}>Adicionar pessoa</button>}
+        <button className="btn-primary" onClick={() => { setOpen('new'); setAccess(null); }}>Adicionar pessoa</button>
       </PageHeader>
       <ErrorBox message={error} />
       {access && <AccessCard access={access} store={tenant.name} onClose={() => setAccess(null)} />}
       {open === 'new' && (
-        <section className="card">
-          <h2 className="mb-3 font-semibold">Nova pessoa</h2>
+        <Popup title="Nova pessoa" onClose={() => setOpen(null)}>
           <MemberForm onSaved={saved} onCancel={() => setOpen(null)} />
-        </section>
+        </Popup>
       )}
       <ul className="card divide-y divide-zinc-100 py-1">
         {team.map((m) => (
@@ -79,14 +79,14 @@ export default function EquipePage() {
                 </p>
                 <p className="truncate text-sm text-zinc-600">{m.email}</p>
               </div>
-              {m.canEdit && open !== m.id && (
+              {m.canEdit && (
                 <div className="flex items-center gap-4">
                   <button className="btn-ghost" onClick={() => { setOpen(m.id); setAccess(null); }}>Editar</button>
                   <ConfirmButton label="Tirar acesso" question={`Tirar o acesso de ${m.name.split(' ')[0]}?`} onConfirm={() => remove(m)} className="min-h-10 text-sm text-red-700 hover:underline" />
                 </div>
               )}
             </div>
-            {open === m.id && <div className="mt-3 rounded-xl border border-zinc-200 p-3"><MemberForm member={m} onSaved={saved} onCancel={() => setOpen(null)} /></div>}
+            {open === m.id && <Popup title="Editar pessoa" subtitle={m.name} onClose={() => setOpen(null)}><MemberForm member={m} onSaved={saved} onCancel={() => setOpen(null)} /></Popup>}
           </li>
         ))}
       </ul>
@@ -164,10 +164,12 @@ function MemberForm({ member, onSaved, onCancel }: { member?: TeamMember; onSave
             ))}
           </div>
         </fieldset>
-        <ErrorBox message={error} />
-        <div className="flex flex-wrap gap-2">
-          <button className="btn-primary">{saving ? 'Salvando…' : member ? 'Salvar' : 'Criar acesso'}</button>
-          <button type="button" className="btn-ghost" onClick={onCancel}>Cancelar</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary">{saving ? 'Salvando…' : member ? 'Salvar' : 'Criar acesso'}</button>
+            <button type="button" className="btn-ghost" onClick={onCancel}>Cancelar</button>
+          </div>
         </div>
       </fieldset>
     </form>
@@ -184,16 +186,12 @@ function AccessCard({ access, store, onClose }: { access: Access; store: string;
     access.password ? `Senha: ${access.password}` : 'Senha: a mesma que você já usa',
   ].join('\n');
   return (
-    <section className="card border-emerald-200 bg-emerald-50" role="status">
-      <div className="flex items-start justify-between gap-3">
-        <h2 className="font-semibold text-emerald-900">Acesso pronto. Mande para {access.name.split(' ')[0]}:</h2>
-        <CloseX onClick={onClose} />
-      </div>
-      <p className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-white p-3 text-sm">{text}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+    <Popup size="md" title="Acesso pronto" subtitle={`Mande para ${access.name.split(' ')[0]}:`} onClose={onClose}>
+      <p className="whitespace-pre-wrap break-words rounded-lg bg-emerald-50 p-3 text-sm">{text}</p>
+      <div className="flex flex-wrap items-center gap-3">
         <button className="btn-primary" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => undefined)}>{copied ? 'Copiado' : 'Copiar mensagem'}</button>
         {access.password && <span className="text-xs text-emerald-900">A senha não aparece de novo depois de fechar.</span>}
       </div>
-    </section>
+    </Popup>
   );
 }

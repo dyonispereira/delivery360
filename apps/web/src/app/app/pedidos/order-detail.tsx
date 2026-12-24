@@ -16,7 +16,8 @@ import {
   type OrderStatus,
 } from '@delivery360/shared';
 import { api, ApiError } from '@/lib/api';
-import { ErrorBox, Spinner, CloseX } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { ErrorBox, Spinner } from '@/components/ui';
 import { openReceiptPdf, printReceipt } from '@/components/receipt';
 import type { Receipt } from '@delivery360/shared';
 import type { BoardOrder } from './board';
@@ -70,44 +71,30 @@ export function OrderDetailModal({ orderId, canEdit, onClose }: { orderId: strin
       .catch((e: ApiError) => setError(e.message));
   }, [orderId]);
   useEffect(load, [load]);
+  const o = order;
 
   return (
-    <div className="veil fixed inset-0 z-40 flex items-end justify-center sm:items-center">
-      <div
-        role="dialog"
-        aria-label="Detalhes do pedido"
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl"
-      >
-        {!order ? (
-          <div className="space-y-3">
-            <div className="flex justify-end"><CloseX onClick={onClose} /></div>
-            {error ? <ErrorBox message={error} /> : <Spinner />}
-          </div>
-        ) : (
-          <Body order={order} canEdit={canEdit} reload={load} onClose={onClose} />
-        )}
-      </div>
-    </div>
+    <Popup
+      label="Detalhes do pedido"
+      title={o ? <>Pedido #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" /></> : 'Pedido'}
+      onClose={onClose}
+    >
+      {!o ? error ? <ErrorBox message={error} /> : <Spinner /> : <Body order={o} canEdit={canEdit} reload={load} />}
+    </Popup>
   );
 }
 
-function Body({ order: o, canEdit, reload, onClose }: { order: OrderDetail; canEdit: boolean; reload: () => void; onClose: () => void }) {
+function Body({ order: o, canEdit, reload }: { order: OrderDetail; canEdit: boolean; reload: () => void }) {
   const delivered = [...o.attempts].reverse().find((a) => a.outcome === 'DELIVERED');
   const failures = o.attempts.filter((a) => a.outcome === 'FAILED');
 
   return (
     <div className="space-y-4 text-sm">
-      <header className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold">
-            Pedido #{o.number} <ChannelTag channel={o.channel} code={o.externalCode} phone={!!o.viaPhone} className="align-middle" />
-          </h2>
+      <header>
           <p className="text-zinc-600">{o.type === 'DINE_IN' ? `${o.tableName ?? 'Salão'}${o.waiterName ? ` · garçom ${o.waiterName}` : ''}` : o.type === 'COUNTER' ? `Balcão (PDV) · ${o.customerName}${o.waiterName ? ` · caixa ${o.waiterName}` : ''}` : `${o.customerName} · ${o.customerPhone}`}</p>
           <p className={o.status === 'CANCELLED' ? 'font-semibold text-red-600' : 'font-semibold text-emerald-700'}>
             {(o.type === 'PICKUP' || o.type === 'COUNTER') && o.status === 'COMPLETED' ? 'Retirado' : o.type === 'DINE_IN' && o.status === 'COMPLETED' ? 'Servido' : ORDER_STATUS_LABELS[o.status]}
           </p>
-        </div>
-        <CloseX onClick={onClose} />
       </header>
 
       {o.type === 'DELIVERY' && (

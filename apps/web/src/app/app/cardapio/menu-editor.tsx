@@ -87,7 +87,7 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
     : editing?.product;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_420px]">
+    <div>
       <div className="space-y-4">
         <ErrorBox message={error} />
         {canEdit && (

@@ -441,6 +441,28 @@
     animation: sheet 0.38s var(--ease-spring) both;
   }
 }
+/* Miolo da janela grande (`components/popup.tsx`) e a faixa de botões que fica presa embaixo enquanto o resto rola. */
+@utility popup-body {
+  --pop-x: 1rem;
+  --pop-y: 1rem;
+  padding: var(--pop-y) var(--pop-x);
+  @variant md {
+    --pop-x: 1.5rem;
+    --pop-y: 1.25rem;
+  }
+}
+@utility popup-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin: 1rem calc(var(--pop-x, 0px) * -1) calc(var(--pop-y, 0px) * -1);
+  padding: 0.75rem var(--pop-x, 0px);
+  border-top: 1px solid var(--color-zinc-200);
+  background: var(--background-color-white);
+  & > * + * {
+    margin-top: 0.5rem;
+  }
+}
 /* O que abre crescendo e empurra o resto (menu do celular, atalhos). */
 @utility unfold {
   display: grid;

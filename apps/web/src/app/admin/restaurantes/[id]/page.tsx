@@ -16,6 +16,7 @@ import {
   type TenantRole,
   type TenantSummary,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Notice, STATUS_LABEL, STATUS_TONE, Spinner, Toggle } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { useSession } from '@/lib/session-context';
@@ -120,7 +121,7 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
           <p className="text-sm text-zinc-500">
             {[tenant.segment, tenant.legalName, tenant.cnpj && `CNPJ ${formatCnpj(tenant.cnpj)}`, tenant.phone, tenant.email].filter(Boolean).join(' · ') || 'Sem dados cadastrais'}
           </p>
-          {!editing && <button className="text-sm underline" onClick={() => setEditing(true)}>Editar cadastro</button>}
+          <button className="text-sm underline" onClick={() => setEditing(true)}>Editar cadastro</button>
         </div>
         <Badge tone={STATUS_TONE[tenant.status]}>{STATUS_LABEL[tenant.status]}</Badge>
         <div className="ml-auto flex flex-wrap gap-2">
@@ -191,8 +192,8 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
                       <div className="truncate text-xs text-zinc-500">{u.email}</div>
                     </div>
                     <Badge>{TENANT_ROLE_LABELS[u.role]}</Badge>
-                    {isSuper && editingUserId !== u.id && (
-                      <button className="text-xs font-medium hover:underline" disabled={busy || linkingUserId === u.id} onClick={() => setEditingUserId(u.id)}>
+                    {isSuper && (
+                      <button className="text-xs font-medium hover:underline" disabled={busy} onClick={() => setEditingUserId(u.id)}>
                         Editar
                       </button>
                     )}
@@ -200,18 +201,17 @@ export default function TenantDetailPage({ params }: { params: Promise<{ id: str
                       <button
                         type="button"
                         className="text-xs font-medium hover:underline"
-                        disabled={busy || editingUserId === u.id}
-                        aria-expanded={linkingUserId === u.id}
-                        onClick={() => setLinkingUserId(linkingUserId === u.id ? null : u.id)}
+                        disabled={busy}
+                        onClick={() => setLinkingUserId(u.id)}
                       >
-                        {linkingUserId === u.id ? 'Fechar vínculos' : 'Vincular lojas'}
+                        Vincular lojas
                       </button>
                     )}
                     {(isSuper || !['OWNER', 'MANAGER'].includes(u.role)) && (
-                      <button className="text-xs text-red-600 hover:underline" disabled={busy || editingUserId === u.id || linkingUserId === u.id} onClick={() => removeUser(u.id)}>Remover</button>
+                      <button className="text-xs text-red-600 hover:underline" disabled={busy} onClick={() => removeUser(u.id)}>Remover</button>
                     )}
                   </div>
-                  {isSuper && linkingUserId === u.id && <UserStoresEditor tenantId={id} userId={u.id} />}
+                  {isSuper && linkingUserId === u.id && <Popup title="Vincular lojas" subtitle={u.name} onClose={() => setLinkingUserId(null)}><UserStoresEditor tenantId={id} userId={u.id} /></Popup>}
                   {isSuper && editingUserId === u.id && (
                     <EditUserForm tenantId={id} user={u} onClose={() => setEditingUserId(null)} onDone={(updated) => {
                       setTenant(updated);
@@ -324,8 +324,8 @@ function EditTenantForm({ tenant, isSuper, onDone, onClose }: { tenant: TenantDe
   }
 
   return (
-    <form onSubmit={submit} className="card space-y-4">
-      <h2 className="font-semibold">Cadastro do restaurante</h2>
+    <Popup title="Cadastro do restaurante" subtitle={tenant.name} onClose={onClose}>
+    <form onSubmit={submit} className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-2">
         {field('name', 'Nome do restaurante', { required: true, minLength: 2, maxLength: 120 })}
         <div>
@@ -347,12 +347,15 @@ function EditTenantForm({ tenant, isSuper, onDone, onClose }: { tenant: TenantDe
           </div>
         )}
       </div>
-      <ErrorBox message={error} />
-      <div className="flex gap-2">
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar cadastro'}</button>
-        <button type="button" className="btn-ghost" disabled={saving} onClick={onClose}>Cancelar</button>
+      <div className="popup-foot">
+        <ErrorBox message={error} />
+        <div className="flex gap-2">
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar cadastro'}</button>
+          <button type="button" className="btn-ghost" disabled={saving} onClick={onClose}>Cancelar</button>
+        </div>
       </div>
     </form>
+    </Popup>
   );
 }
 
@@ -368,7 +371,8 @@ function EditUserForm({ tenantId, user, onDone, onClose }: {
   const [error, setError] = useState<string | null>(null);
 
   return (
-    <form className="mt-3 space-y-3 rounded-xl border border-zinc-200 p-3" onSubmit={async (event) => {
+    <Popup title="Editar usuário" subtitle={user.name} onClose={onClose}>
+    <form className="space-y-3" onSubmit={async (event) => {
       event.preventDefault();
       setBusy(true);
       setError(null);
@@ -403,13 +407,16 @@ function EditUserForm({ tenantId, user, onDone, onClose }: {
           {visible ? 'Ocultar nova senha' : 'Mostrar nova senha'}
         </button>
         <p className="text-xs text-zinc-500">Deixe em branco para manter a senha. Nome, e-mail e senha valem para todos os restaurantes vinculados à conta.</p>
-        <ErrorBox message={error} />
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" className="btn-primary">{busy ? 'Salvando…' : 'Salvar usuário'}</button>
-          <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="btn-primary">{busy ? 'Salvando…' : 'Salvar usuário'}</button>
+            <button type="button" className="btn-ghost" onClick={onClose}>Cancelar</button>
+          </div>
         </div>
       </fieldset>
     </form>
+    </Popup>
   );
 }
 

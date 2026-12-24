@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { formatBRL, parseBRL } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 
@@ -212,6 +213,12 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
     if (window.confirm(msg)) await run(() => api(`/cardapio/coupons/${c.id}`, { method: 'DELETE', tenant }));
   }
 
+  function closeForm() {
+    setForm(null);
+    setEditing(null);
+    setError(null);
+  }
+
   if (!coupons) return error ? <ErrorBox message={error} /> : <Spinner />;
 
   const active = coupons.filter((c) => c.active);
@@ -229,7 +236,7 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
               receber da Restora360.
             </p>
           </div>
-          {canEdit && !form && (
+          {canEdit && (
             <button
               className="btn-primary"
               onClick={() => {
@@ -252,10 +259,8 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
       </div>
 
       {form && (
-        <form onSubmit={save} className="card space-y-4">
-          <h3 className="font-semibold">
-            {boost ? (editing ? 'Editar impulso Restora360' : 'Novo impulso Restora360') : editing ? `Editar ${form.code}` : 'Novo cupom'}
-          </h3>
+        <Popup title={boost ? (editing ? 'Editar impulso Restora360' : 'Novo impulso Restora360') : editing ? 'Editar cupom' : 'Novo cupom'} onClose={closeForm}>
+        <form onSubmit={save} className="space-y-4">
           {boost && (
             <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
               Impulso é um desconto automático bancado pela Restora360: entra sozinho em todo pedido que se encaixa, sem código, e soma com o cupom do
@@ -376,27 +381,26 @@ export function CouponsEditor({ canEdit, tenantId, platform = false }: { canEdit
             )}
           </div>
 
+          <div className="popup-foot">
           <ErrorBox message={error} />
           <div className="flex gap-2">
             <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : editing ? 'Salvar' : boost ? 'Criar impulso' : 'Criar cupom'}</button>
             <button
               type="button"
               className="btn-ghost"
-              onClick={() => {
-                setForm(null);
-                setEditing(null);
-                setError(null);
-              }}
+              onClick={closeForm}
             >
               Cancelar
             </button>
           </div>
+          </div>
         </form>
+        </Popup>
       )}
 
       {!form && <ErrorBox message={error} />}
 
-      {coupons.length === 0 && !form ? (
+      {coupons.length === 0 ? (
         <div className="card text-sm text-zinc-500">
           Nenhum cupom ainda. Ideias que funcionam bem: <strong>BEMVINDO</strong> (10% no primeiro pedido), <strong>FRETEGRATIS</strong> acima de R$ 60, e um
           cupom de dia fraco, como segunda e terça.

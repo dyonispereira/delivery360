@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { bpsLabel, CONTACT_SITUATIONS, formatBRL, visitResultLabel, visitResultTone } from '@delivery360/shared';
 import { CityField } from '@/components/city-field';
-import { Badge, ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { Popup } from '@/components/popup';
+import { Badge, ErrorBox, Spinner } from '@/components/ui';
 import { SegmentField } from '@/components/segment-field';
 import { Wordmark } from '@/components/icons';
 import { DeadlineBadge, FollowUpForm, justReceived, LeadHistory, situationText, TransferLead, waitIsOver } from './acompanhamento';
@@ -165,7 +166,7 @@ function LeadsTab({ route, go, isAdmin, userId }: { route: Route; go: (r: Route)
           </button>
         ))}
         <input className="input ml-auto w-full sm:w-64" placeholder="Buscar restaurante, contato ou WhatsApp" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn-primary" onClick={() => setShowNew((v) => !v)}>{showNew ? 'Fechar' : 'Novo lead'}</button>
+        <button className="btn-primary" onClick={() => { setError(null); setShowNew(true); }}>Novo lead</button>
       </div>
       {filter === 'CONTACT' && !!leads?.length && (
         <div className="flex flex-wrap gap-2 text-sm">
@@ -182,10 +183,11 @@ function LeadsTab({ route, go, isAdmin, userId }: { route: Route; go: (r: Route)
           {received === 1 ? 'Você recebeu 1 lead de outro vendedor.' : `Você recebeu ${received} leads de outros vendedores.`} Entre em contato e registre o resultado.
         </p>
       )}
-      <ErrorBox message={error} />
+      {!showNew && <ErrorBox message={error} />}
 
       {showNew && (
-        <form onSubmit={createLead} className="card grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Popup title="Novo lead" onClose={() => { setShowNew(false); setError(null); }}>
+        <form onSubmit={createLead} className="grid items-start gap-3 sm:grid-cols-2">
           <input className="input" placeholder="Nome do restaurante" required value={form.restaurantName} onChange={(e) => setForm({ ...form, restaurantName: e.target.value })} />
           <SegmentField id="lead-ramo" value={form.segment} onChange={(segment) => setForm((f) => ({ ...f, segment }))} />
           <input className="input" placeholder="Nome do contato" required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
@@ -193,12 +195,16 @@ function LeadsTab({ route, go, isAdmin, userId }: { route: Route; go: (r: Route)
           <input className="input" type="email" placeholder="E-mail (opcional)" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <CityField label="Cidade" placeholder="Cidade" value={form.city} onChange={(city) => setForm((f) => ({ ...f, city }))} />
           <input className="input" placeholder="Origem (indicação, Instagram, visita...)" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} />
-          <textarea className="input sm:col-span-2 lg:col-span-3" rows={2} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          <button className="btn-primary sm:col-span-2 lg:col-span-1" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>
+          <textarea className="input sm:col-span-2" rows={3} placeholder="Observações" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          <div className="popup-foot sm:col-span-2">
+            <ErrorBox message={error} />
+            <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar lead'}</button>
+          </div>
         </form>
+        </Popup>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+      <div>
         <div className="card divide-y divide-zinc-100 p-0">
           {shown === null ? (
             <Spinner />
@@ -228,7 +234,7 @@ function LeadsTab({ route, go, isAdmin, userId }: { route: Route; go: (r: Route)
             ))
           )}
         </div>
-        {selected ? <Reveal key={selected}><LeadPanel id={selected} go={go} onChanged={load} isAdmin={isAdmin} userId={userId} /></Reveal> : <div className="card text-sm text-zinc-500">Escolha um lead para ver o histórico, as visitas e as propostas.</div>}
+        {selected && <LeadPanel key={selected} id={selected} go={go} onChanged={load} isAdmin={isAdmin} userId={userId} onClose={() => go({ aba: 'leads' })} />}
       </div>
     </div>
   );
@@ -242,7 +248,7 @@ const leadBody = (l: Lead) => ({
   city: l.city ?? undefined, source: l.source ?? undefined, notes: l.notes ?? undefined,
 });
 
-function LeadPanel({ id, go, onChanged, isAdmin, userId }: { id: string; go: (r: Route) => void; onChanged: () => void; isAdmin: boolean; userId: string }) {
+function LeadPanel({ id, go, onChanged, isAdmin, userId, onClose }: { id: string; onClose: () => void; go: (r: Route) => void; onChanged: () => void; isAdmin: boolean; userId: string }) {
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [visits, setVisits] = useState<LeadVisit[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -320,18 +326,21 @@ function LeadPanel({ id, go, onChanged, isAdmin, userId }: { id: string; go: (r:
     }
   }
 
-  if (!lead) return <div className="card">{error ? <ErrorBox message={error} /> : <Spinner />}</div>;
+  if (!lead) return <Popup size="xl" title="Lead" onClose={onClose}>{error ? <ErrorBox message={error} /> : <Spinner />}</Popup>;
   const closed = lead.status === 'WON';
   const whats = (p: Proposal) =>
     `https://wa.me/55${lead.phone.replace(/^55/, '')}?text=${encodeURIComponent(`Olá, ${lead.contactName}! Segue a proposta da Restora360 para o ${lead.restaurantName}. Por este link você confere os valores e, após a assinatura presencial, faz o pagamento: ${p.link}`)}`;
 
   return (
-    <div className="space-y-4">
+    <Popup
+      size="xl"
+      label={lead.restaurantName}
+      title={<span className="flex flex-wrap items-center gap-2">{lead.restaurantName} <Badge tone={STATUS[lead.status].tone}>{STATUS[lead.status].label}</Badge></span>}
+      onClose={onClose}
+    >
+      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="min-w-0 space-y-4">
       <div className="card space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">{lead.restaurantName}</h2>
-          <Badge tone={STATUS[lead.status].tone}>{STATUS[lead.status].label}</Badge>
-        </div>
         <p className="text-sm text-zinc-600">
           {lead.contactName} · <a className="underline" href={`https://wa.me/55${lead.phone.replace(/^55/, '')}`} target="_blank" rel="noreferrer">{lead.phone}</a>
           {lead.email ? ` · ${lead.email}` : ''} {lead.city ? ` · ${lead.city}` : ''} {lead.source ? ` · origem: ${lead.source}` : ''}
@@ -377,8 +386,10 @@ function LeadPanel({ id, go, onChanged, isAdmin, userId }: { id: string; go: (r:
       </div>
 
       {!closed && <FollowUpForm lead={lead} onSaved={() => { void load(); onChanged(); }} />}
-      <LeadHistory lead={lead} />
       {isAdmin && !closed && <TransferLead lead={lead} onSaved={() => { void load(); onChanged(); }} />}
+      </div>
+      <div className="min-w-0 space-y-4">
+      <LeadHistory lead={lead} />
 
       {visits.length > 0 && (
         <div className="card space-y-2 text-sm">
@@ -434,6 +445,8 @@ function LeadPanel({ id, go, onChanged, isAdmin, userId }: { id: string; go: (r:
           ))}
         </div>
       )}
-    </div>
+      </div>
+      </div>
+    </Popup>
   );
 }

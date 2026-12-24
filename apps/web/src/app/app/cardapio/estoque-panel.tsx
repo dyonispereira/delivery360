@@ -23,8 +23,9 @@ import {
   type StockMoveKind,
   type StockUnit,
 } from '@delivery360/shared';
+import { Popup } from '@/components/popup';
 import { CardTable } from '@/components/card-table';
-import { ErrorBox, Reveal, Spinner } from '@/components/ui';
+import { ErrorBox, Spinner } from '@/components/ui';
 import { Combobox } from '@/components/combobox';
 import { api } from '@/lib/api';
 import { ProportionReport } from './proportion-report';
@@ -122,7 +123,7 @@ export function EstoquePanel() {
   const missing = montar.filter((m) => m.active && m.units === 0);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:has-[>:nth-child(2)]:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+    <div>
       <div className="space-y-4">
         {priceAlert && <PriceAlertCard alert={priceAlert} onClose={() => setPriceAlert(null)} />}
         <div className="card space-y-3">
@@ -232,24 +233,10 @@ export function EstoquePanel() {
           }}
         />}
       {panel?.kind === 'producao' && <ProductionForm preps={preps} items={items} onClose={() => setPanel(null)} onDone={done} />}
-      {panel?.kind === 'baixa' && <WriteOffForm items={items} Aside={Aside} onClose={() => setPanel(null)} onDone={done} />}
+      {panel?.kind === 'baixa' && <WriteOffForm items={items} onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'novo' && <ItemForm onClose={() => setPanel(null)} onDone={done} />}
       {panel?.kind === 'item' && <ItemDetail key={panel.item.id} item={panel.item} onClose={() => setPanel(null)} onDone={done} />}
     </div>
-  );
-}
-
-function Aside({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <Reveal>
-      <aside className="card h-fit space-y-4 lg:sticky lg:top-4">
-        <div className="flex items-center">
-          <h2 className="font-semibold">{title}</h2>
-          <button className="ml-auto text-sm text-zinc-500 hover:text-zinc-800" onClick={onClose}>Fechar</button>
-        </div>
-        {children}
-      </aside>
-    </Reveal>
   );
 }
 
@@ -330,7 +317,7 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
   }
 
   return (
-    <Aside title="Lançar compra" onClose={onClose}>
+    <Popup title="Lançar compra" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <div className="grid grid-cols-2 gap-2">
           <div>
@@ -437,10 +424,12 @@ function PurchaseForm({ items, onClose, onDone }: { items: StockItem[]; onClose:
         <p className="rounded-lg bg-zinc-50 p-3 text-sm">
           Total da compra: <b>{formatBRL(total)}</b>. Vai para {f.paid ? 'o caixa como pago' : 'contas a pagar'} em {STOCK_PURCHASE_ACCOUNTS.find((a) => a.code === f.accountCode)?.label}.
         </p>
-        <ErrorBox message={error} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Lançar compra'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Lançar compra'}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -484,7 +473,7 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
   }
 
   return (
-    <Aside title="Registrar produção" onClose={onClose}>
+    <Popup size="md" title="Registrar produção" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <div>
           <label className="label" htmlFor="pr-prep">Preparo</label>
@@ -582,10 +571,12 @@ function ProductionForm({ preps, items, onClose, onDone }: { preps: Prep[]; item
             <p className="text-xs text-zinc-500">Pesou os cortes? Informe o que usou de verdade: o estoque baixa o real. Em branco, baixa o previsto.</p>
           </>
         )}
-        <ErrorBox message={error} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Registrar'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Registrar'}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -629,7 +620,7 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
     }
   }
   return (
-    <Aside title="Novo item do estoque" onClose={onClose}>
+    <Popup size="md" title="Novo item do estoque" onClose={onClose}>
       <form onSubmit={save} className="space-y-3">
         <div>
           <label className="label" htmlFor="it-name">Nome</label>
@@ -655,10 +646,12 @@ function ItemForm({ onClose, onDone }: { onClose: () => void; onDone: () => void
         </label>
         <PackFields name={f.packName} size={f.packSize} unit={f.unit} onChange={(packName, packSize) => setF({ ...f, packName, packSize })} />
         <p className="text-xs text-zinc-500">Quando houver custo médio de compra, ele passa a alimentar o CMV.</p>
-        <ErrorBox message={error} />
-        <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+        <div className="popup-foot">
+          <ErrorBox message={error} />
+          <button className="btn-primary" disabled={saving}>{saving ? 'Salvando...' : 'Salvar'}</button>
+        </div>
       </form>
-    </Aside>
+    </Popup>
   );
 }
 
@@ -777,7 +770,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
   }
 
   return (
-    <Aside title={item.name} onClose={onClose}>
+    <Popup title={item.name} onClose={onClose} footer={error && <ErrorBox message={error} />}>
       <p className="text-sm">
         Saldo <b>{fmtQty(item.qtyMilli, item.unit)}</b> ·{' '}
         {item.avgCostCents > 0
@@ -861,7 +854,6 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
         <PackFields name={pack.name} size={pack.size} unit={item.unit} onChange={(name, size) => setPack({ name, size })} />
         <button className="btn-ghost" disabled={saving}>Salvar embalagem</button>
       </form>
-      <ErrorBox message={error} />
       <div>
         <p className="mb-1 text-sm font-medium">Movimentos</p>
         {!moves ? (
@@ -900,7 +892,7 @@ function ItemDetail({ item, onClose, onDone }: { item: StockItem; onClose: () =>
       >
         Apagar item
       </button>
-    </Aside>
+    </Popup>
   );
 }
 

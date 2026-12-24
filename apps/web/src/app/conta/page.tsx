@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
 import type { AccountSecurity } from '@delivery360/shared';
 import { Icon, Wordmark } from '@/components/icons';
+import { Popup } from '@/components/popup';
 import { ErrorBox, Spinner } from '@/components/ui';
 import { api, session } from '@/lib/api';
 import { goToGoogle } from '@/lib/google-login';
@@ -267,20 +268,22 @@ function ChangePassword() {
           <h2 id="t-senha" className="font-semibold">Senha</h2>
           <p className="text-sm text-zinc-600">Ao trocar, os outros aparelhos em que você entrou pedem a senha nova.</p>
         </div>
-        {!open && <button className="btn-ghost" onClick={() => { setOpen(true); setDone(false); }}>Trocar a senha</button>}
+        <button className="btn-ghost" onClick={() => { setOpen(true); setDone(false); }}>Trocar a senha</button>
       </div>
       {done && <p role="status" className="text-sm font-medium text-emerald-700">Senha trocada.</p>}
       {open && (
-        <form onSubmit={submit} className="max-w-sm space-y-3">
+        <Popup size="md" title="Trocar a senha" onClose={close}>
+        <form onSubmit={submit} className="space-y-3">
           {field('password', 'Senha atual', 'current-password')}
           {field('newPassword', 'Senha nova (mínimo 8 caracteres)', 'new-password')}
           {field('again', 'Repita a senha nova', 'new-password')}
           <ErrorBox message={error} />
-          <div className="flex gap-2">
+          <div className="flex gap-2 pt-1">
             <button className="btn-primary min-h-11" disabled={saving}>{saving ? 'Salvando...' : 'Trocar a senha'}</button>
             <button type="button" className="btn-ghost min-h-11" disabled={saving} onClick={close}>Cancelar</button>
           </div>
         </form>
+        </Popup>
       )}
     </section>
   );
