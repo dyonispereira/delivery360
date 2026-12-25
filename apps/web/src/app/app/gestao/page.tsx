@@ -12,6 +12,7 @@ import { Accounts } from './accounts';
 import { Dre } from './dre';
 import { Entries } from './entries';
 import { Gerente } from './gerente';
+import { CmvPanelView } from './cmv-panel';
 import { Margin } from './margin';
 import { Indicadores } from './indicadores';
 import { Channels } from './channels';
@@ -20,7 +21,7 @@ import { Promocoes, type LossResult } from './promocoes';
 import { Settings } from './settings';
 import { monthEnd, monthLabel, monthStart } from './shared';
 
-type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'margem' | 'promocoes' | 'gerente' | 'pessoas' | 'contas' | 'impostos';
+type Tab = 'resumo' | 'indicadores' | 'pagar' | 'receber' | 'dre' | 'canais' | 'cmv' | 'margem' | 'promocoes' | 'gerente' | 'pessoas' | 'contas' | 'impostos';
 /** Título de cada parte. O menu (../menu.ts) é quem mostra e leva até elas. */
 const TITLES: Record<Tab, string> = {
   resumo: 'Resumo financeiro',
@@ -30,6 +31,7 @@ const TITLES: Record<Tab, string> = {
   pagar: 'Contas a pagar',
   receber: 'Contas a receber',
   canais: 'Lucro por canal',
+  cmv: 'CMV por prato',
   margem: 'Margem dos produtos',
   promocoes: 'Promoções e prejuízo',
   pessoas: 'Pessoas e folha',
@@ -73,6 +75,7 @@ export default function GestaoPage() {
       {tab === 'receber' && <Entries type="RECEIVABLE" />}
       {tab === 'dre' && <Dre />}
       {tab === 'canais' && <Channels />}
+      {tab === 'cmv' && <CmvPanelView />}
       {tab === 'margem' && <Margin />}
       {tab === 'promocoes' && <Promocoes />}
       {tab === 'gerente' && <Gerente />}

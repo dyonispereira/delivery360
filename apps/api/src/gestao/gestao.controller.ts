@@ -6,6 +6,7 @@ import type { AuthUser, TenantContext } from '../access/access.types';
 import { AccountDto, EntryDto, FinanceSettingsDto, MarginQuery, OpMonthQuery, PayDto, PayManyDto, PayoutDto, PeriodQuery, UpdateAccountDto, UpdateEntryDto } from './gestao.dto';
 import { GestaoService } from './gestao.service';
 import { IndicadoresService } from './indicadores.service';
+import { CmvPanelService } from './cmv-panel.service';
 import { PromocoesService } from './promocoes.service';
 
 const UUID = new ParseUUIDPipe();
@@ -21,6 +22,7 @@ export class GestaoController {
     private readonly gestao: GestaoService,
     private readonly indicadores: IndicadoresService,
     private readonly promocoes: PromocoesService,
+    private readonly cmv: CmvPanelService,
   ) {}
 
   @Get('status')
@@ -53,6 +55,12 @@ export class GestaoController {
   @Get('products-margin')
   productsMargin(@CurrentTenant() t: TenantContext, @Query() q: MarginQuery) {
     return this.gestao.productsMargin(t.tenantId, q.from, q.to, q.channel);
+  }
+
+  /** Painel de CMV por prato: foto, custo, o que sobra, grupo do prato e comparação com o período anterior. */
+  @Get('painel-cmv')
+  cmvPanel(@CurrentTenant() t: TenantContext, @Query() q: MarginQuery) {
+    return this.cmv.panel(t.tenantId, q.from, q.to, q.channel);
   }
 
   /** Alerta de prejuízo: itens vendidos abaixo do custo no período (desconto, comissão, taxas e ficha técnica), por canal. */

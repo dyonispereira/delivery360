@@ -51,6 +51,19 @@ export function MenuEditor({ canEdit }: { canEdit: boolean }) {
     void load();
   }, [load]);
 
+  // ?produto=<id> (vindo do CMV por prato): abre direto a edição daquele produto, uma vez só.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get('produto');
+    if (!menu || !id) return;
+    url.searchParams.delete('produto');
+    window.history.replaceState(null, '', url);
+    const product = menu.flatMap((c) => c.products).find((p) => p.id === id);
+    if (!product || !canEdit) return;
+    if (product.isCombo) setCombo({ product });
+    else setEditing({ product });
+  }, [menu, canEdit]);
+
   async function run(fn: () => Promise<unknown>) {
     setError(null);
     try {

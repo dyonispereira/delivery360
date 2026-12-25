@@ -94,6 +94,7 @@ export function restaurantMenu(tenant: CurrentTenant, manyStores: boolean): Shel
           gestao && s('/app/gestao?aba=dre', 'Resultado (DRE)', 'lucro prejuizo despesas'),
           gestao && s('/app/gestao?aba=indicadores', 'Indicadores', 'grafico relatorio cmv ticket'),
           gestao && s('/app/gestao?aba=canais', 'Lucro por canal', 'ifood 99food keeta venda'),
+          gestao && s('/app/gestao?aba=cmv', 'CMV por prato', 'cmv custo prato foto painel engenharia cardapio ficha tecnica preço simulador'),
           gestao && s('/app/gestao?aba=margem', 'Margem dos produtos', 'cmv custo preço'),
           gestao && s('/app/gestao?aba=promocoes', 'Promoções e prejuízo', 'desconto'),
           gestao && s('/app/gestao?aba=gerente', 'Gerente de lucro', 'perguntar ia assistente'),
