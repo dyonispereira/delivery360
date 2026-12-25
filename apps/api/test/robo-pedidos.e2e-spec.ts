@@ -8,6 +8,7 @@ process.env.JWT_SECRET = 'segredo-de-teste';
 process.env.PAYMENTS_FAKE_ENABLED = 'true';
 process.env.PUBLIC_WEB_URL = 'https://app.example';
 delete process.env.ANTHROPIC_API_KEY;
+delete process.env.GROQ_API_KEY;
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { AppModule } = require('../src/app.module');
@@ -122,6 +123,55 @@ describe('Robô de pedidos (e2e)', () => {
       expect(await draftOf()).toBeNull();
       const on = (await owner(http().put('/cardapio/whatsapp/robo')).send({ checkout: true }).expect(200)).body;
       expect(on).toMatchObject({ enabled: true, checkout: true, incoming: null });
+    });
+
+    it('áudio: monta o pedido pelo que ouviu, respeita limites e mostra o uso', async () => {
+      const bot = app.get(OrderBotService);
+      const voice = '5565977001122';
+      const load = async () => ({ data: Buffer.from('som'), mimeType: 'audio/ogg' });
+      const speak = async (seconds = 6) => ((await bot.answerAudio(tenantId, voice, seconds, load, menu))?.replies ?? []) as string[];
+      expect((await owner(http().get('/cardapio/whatsapp/robo')).expect(200)).body).toMatchObject({ audio: false, usage: { audioEnabled: false } });
+      expect((await speak())[0]).toContain('Pode escrever');
+      const prompts: string[] = [];
+      let text = ' Oi, boa noite. Eu queria dois x-burger sem cebola.';
+      bot.transcriber = async (_f: unknown, prompt: string) => {
+        prompts.push(prompt);
+        return { seconds: 6, segments: [{ text, noSpeech: 0, confidence: -0.1 }] };
+      };
+      // Áudio e texto em seguida: a ordem da conversa é mantida.
+      const [first, second] = await Promise.all([speak(), say('mais um x-burger sem cebola', voice)]);
+      expect(first[0]).toContain('🎤 Ouvi: "Oi, boa noite, Eu queria dois x-burger sem cebola"');
+      expect(first[0]).toContain('2x X-Burger (sem cebola)');
+      expect(second[0]).toContain('3x X-Burger (sem cebola)');
+      expect(prompts[0]).toContain('X-Burger');
+      text = '';
+      expect((await speak())[0]).toContain('Não consegui entender');
+      expect((await draftOf(voice)).items).toHaveLength(1);
+      expect((await speak(90))[0]).toContain('1 minuto');
+      expect(prompts).toHaveLength(2);
+      const failing = bot.transcriber;
+      bot.transcriber = async () => { throw new Error('fora do ar'); };
+      expect((await speak())[0]).toContain('Pode escrever');
+      bot.transcriber = failing;
+      await bot.humanReplied(tenantId, voice);
+      expect(await speak()).toEqual([]);
+      expect(prompts).toHaveLength(2);
+
+      text = 'Quero um x-burger.';
+      const send = (body: object) => owner(http().post('/cardapio/whatsapp/robo/teste-audio')).send(body);
+      const test = (await send({ audio: Buffer.from('som').toString('base64'), mimeType: 'audio/webm;codecs=opus', restart: true }).expect(200)).body;
+      expect(test).toMatchObject({ heard: 'Quero um x-burger' });
+      expect(test.replies[0]).toContain('1x X-Burger');
+      await send({ audio: 'c29t', mimeType: 'text/html' }).expect(400);
+      expect((await owner(http().put('/cardapio/whatsapp/robo')).send({ audio: true }).expect(200)).body).toMatchObject({ audio: true, checkout: true, enabled: true });
+      const r = (await owner(http().get('/cardapio/whatsapp/robo')).expect(200)).body;
+      expect(r).toMatchObject({ audio: true, usage: { audioEnabled: true, audioLeftToday: 97 } });
+
+      await prisma.profitAssistantQuestion.createMany({ data: Array.from({ length: 97 }, () => ({ tenantId, source: 'ROBO_AUDIO', question: '-', answer: '-', usedAi: true })) });
+      expect((await bot.answerAudio(tenantId, '5565977003344', 5, load, menu)).replies[0]).toContain('Pode escrever');
+      expect(prompts).toHaveLength(3);
+      await prisma.profitAssistantQuestion.deleteMany({ where: { tenantId, source: 'ROBO_AUDIO' } });
+      bot.transcriber = null;
     });
 
     it('do "quero" ao Pix, com entrega, e o pedido só entra na cozinha depois de pago', async () => {

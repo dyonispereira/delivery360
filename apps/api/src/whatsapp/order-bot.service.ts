@@ -1,19 +1,28 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  AUDIO_PROBLEM_REPLY,
   ORDER_BOT_AI_DAILY_LIMIT,
+  ORDER_BOT_AUDIO_DAILY_LIMIT,
+  ORDER_BOT_AUDIO_MAX_BYTES,
+  ORDER_BOT_AUDIO_MAX_SECONDS,
   ORDER_BOT_DRAFT_MINUTES,
   ORDER_BOT_PAUSE_MINUTES,
   PAYMENT_METHOD_LABELS,
   activePromoPrice,
+  audioCostMicros,
+  audioPrompt,
   botFactsText,
   botIntent,
   botReply,
+  heardLine,
   maskBotNumbers,
   pickSuggestion,
   profitAiCostMicros,
+  spokenText,
   storeTimezone,
   unitCost,
+  type AudioProblem,
   type BotDraft,
   type BotFacts,
   type CostItem,
@@ -24,7 +33,9 @@ import { anthropicAi, type ProfitAi } from '../gestao/profit-assistant.service';
 import { CommissionBillingService } from '../comissao/commission-billing.service';
 import { FreePlanService } from '../comissao/free-plan.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { groqTranscriber, type Transcriber } from './audio-transcriber';
 import { OrderBotCheckoutService } from './order-bot-checkout.service';
+import type { AudioFile } from './whatsapp.provider';
 
 const SYSTEM = [
   'Você é o atendente automático de um restaurante no WhatsApp. Responda o cliente em português do Brasil simples e simpático,',
@@ -44,6 +55,8 @@ export class OrderBotService {
   private readonly log = new Logger('RoboPedidos');
   /** Os testes trocam para não chamar a API de verdade. */
   ai: ProfitAi | null = process.env.ANTHROPIC_API_KEY ? anthropicAi(400) : null;
+  /** Ouve o áudio do cliente. null = sem chave: o robô pede para escrever. */
+  transcriber: Transcriber | null = process.env.GROQ_API_KEY?.trim() ? groqTranscriber(process.env.GROQ_API_KEY.trim()) : null;
 
   /** Uma mensagem por vez em cada conversa: o cliente que manda duas seguidas não perde item. */
   private readonly queue = new Map<string, Promise<unknown>>();
@@ -121,7 +134,7 @@ export class OrderBotService {
 
   /** Monta a resposta: pedido na conversa (se a loja ligou), resposta pronta ou IA. Não mexe no estado da conversa. */
   private async compose(tenantId: string, phone: string | null, rawText: string, menuUrl: string, draft: BotDraft | null, now: Date) {
-    const text = rawText.trim().slice(0, 500);
+    const text = rawText.trim().slice(0, 1000);
     const intent = botIntent(text);
     const f = await this.facts(tenantId, menuUrl, now);
     let usedAi = false;
@@ -144,6 +157,60 @@ export class OrderBotService {
   /** Resposta para a mensagem do cliente, ou null quando o robô deve ficar quieto (conversa pausada). */
   answer(tenantId: string, phone: string, rawText: string, menuUrl: string, now = new Date()): Promise<BotOutcome> {
     return this.inOrder(`${tenantId}:${phone}`, () => this.reply(tenantId, phone, phone, rawText, menuUrl, now));
+  }
+
+  /**
+   * Áudio do cliente: vira texto e segue como mensagem escrita. A transcrição fica na mesma fila da conversa,
+   * para "e uma coca" escrito logo depois não passar na frente. O áudio não é guardado.
+   */
+  answerAudio(tenantId: string, phone: string, seconds: number, load: () => Promise<AudioFile>, menuUrl: string, now = new Date()): Promise<BotOutcome> {
+    return this.inOrder(`${tenantId}:${phone}`, async () => {
+      const where = { tenantId_phone: { tenantId, phone } };
+      const chat = await this.prisma.whatsappBotChat.findUnique({ where });
+      // Conversa com a equipe: não gasta transcrição nem responde.
+      if (chat?.pausedUntil && chat.pausedUntil > now) return null;
+      const heard = await this.listen(tenantId, seconds, load);
+      if ('problem' in heard) {
+        const lastBotAt = new Date();
+        await this.prisma.whatsappBotChat.upsert({ where, create: { tenantId, phone, lastBotAt }, update: { lastBotAt } });
+        return { replies: [AUDIO_PROBLEM_REPLY[heard.problem]], usedAi: false, paused: false };
+      }
+      const out = await this.reply(tenantId, phone, phone, heard.text, menuUrl, now);
+      return out && { ...out, replies: withHeard(out.replies, heard.text) };
+    });
+  }
+
+  /** Teste no painel com o microfone: mesmo caminho do áudio do cliente, sem mandar nada nem criar pedido. */
+  async previewAudio(tenantId: string, userId: string, file: AudioFile, menuUrl: string, restart = false) {
+    const heard = await this.listen(tenantId, 0, async () => file);
+    if ('problem' in heard) return { heard: null, replies: [AUDIO_PROBLEM_REPLY[heard.problem]], usedAi: false };
+    const out = await this.preview(tenantId, userId, heard.text, menuUrl, restart);
+    return { heard: heard.text, ...out, replies: withHeard(out.replies, heard.text) };
+  }
+
+  private async audioLeft(tenantId: string) {
+    const used = await this.prisma.profitAssistantQuestion.count({
+      where: { tenantId, source: 'ROBO_AUDIO', createdAt: { gte: new Date(`${localDate(new Date())}T03:00:00Z`) } },
+    });
+    return Math.max(0, ORDER_BOT_AUDIO_DAILY_LIMIT - used);
+  }
+
+  /** Baixa e transcreve, com limite de duração e por dia. Registra só o gasto. */
+  private async listen(tenantId: string, seconds: number, load: () => Promise<AudioFile>): Promise<{ text: string } | { problem: AudioProblem }> {
+    if (seconds > ORDER_BOT_AUDIO_MAX_SECONDS) return { problem: 'LONG' };
+    if (!this.transcriber || (await this.audioLeft(tenantId)) <= 0) return { problem: 'UNAVAILABLE' };
+    try {
+      const file = await load();
+      if (file.data.length > ORDER_BOT_AUDIO_MAX_BYTES) return { problem: 'LONG' };
+      const products = await this.prisma.product.findMany({ where: { tenantId, active: true, available: true }, select: { name: true }, orderBy: { position: 'asc' }, take: 60 });
+      const r = await this.transcriber(file, audioPrompt(products.map((p) => p.name)));
+      await this.prisma.profitAssistantQuestion.create({ data: { tenantId, source: 'ROBO_AUDIO', question: '-', answer: '-', usedAi: true, costMicros: audioCostMicros(r.seconds) } });
+      const text = spokenText(r.segments);
+      return text ? { text } : { problem: 'UNCLEAR' };
+    } catch (e) {
+      this.log.warn(`Áudio não transcrito: ${e instanceof Error ? e.message : String(e)}`);
+      return { problem: 'UNAVAILABLE' };
+    }
   }
 
   /** Teste no painel: o dono escreve como se fosse o cliente. Guarda a conversa de teste, sem criar pedido nem cobrança. */
@@ -188,9 +255,21 @@ export class OrderBotService {
   async usage(tenantId: string) {
     const today = localDate(new Date());
     const rows = await this.prisma.profitAssistantQuestion.findMany({
-      where: { tenantId, source: 'ROBO', createdAt: { gte: new Date(`${today.slice(0, 8)}01T03:00:00Z`) } },
-      select: { costMicros: true },
+      where: { tenantId, source: { in: ['ROBO', 'ROBO_AUDIO'] }, createdAt: { gte: new Date(`${today.slice(0, 8)}01T03:00:00Z`) } },
+      select: { costMicros: true, source: true },
     });
-    return { aiReplies: rows.length, costMicros: rows.reduce((t, r) => t + r.costMicros, 0), aiLeftToday: await this.aiLeft(tenantId), aiEnabled: !!this.ai };
+    return {
+      aiReplies: rows.filter((r) => r.source === 'ROBO').length,
+      costMicros: rows.reduce((t, r) => t + r.costMicros, 0),
+      aiLeftToday: await this.aiLeft(tenantId),
+      aiEnabled: !!this.ai,
+      audioLeftToday: await this.audioLeft(tenantId),
+      audioEnabled: !!this.transcriber,
+    };
   }
+}
+
+/** Mostra o que o robô ouviu antes da primeira resposta. */
+function withHeard(replies: string[], text: string) {
+  return replies.map((r, i) => (i ? r : `${heardLine(text)}\n\n${r}`));
 }

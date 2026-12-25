@@ -113,7 +113,7 @@ export class ProfitAssistantService {
   }
 
   async aiLeft(tenantId: string) {
-    const used = await this.prisma.profitAssistantQuestion.count({ where: { tenantId, usedAi: true, source: { not: 'ROBO' }, createdAt: { gte: this.startOfDay() } } });
+    const used = await this.prisma.profitAssistantQuestion.count({ where: { tenantId, usedAi: true, source: { notIn: ['ROBO', 'ROBO_AUDIO'] }, createdAt: { gte: this.startOfDay() } } });
     return Math.max(0, PROFIT_AI_DAILY_LIMIT - used);
   }
 
@@ -177,7 +177,7 @@ export class ProfitAssistantService {
   async usage(tenantId: string) {
     const today = localDate(new Date());
     const rows = await this.prisma.profitAssistantQuestion.findMany({
-      where: { tenantId, source: { not: 'ROBO' }, createdAt: { gte: new Date(`${today.slice(0, 8)}01T03:00:00Z`) } },
+      where: { tenantId, source: { notIn: ['ROBO', 'ROBO_AUDIO'] }, createdAt: { gte: new Date(`${today.slice(0, 8)}01T03:00:00Z`) } },
       select: { usedAi: true, costMicros: true },
     });
     return {

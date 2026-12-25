@@ -16,13 +16,15 @@ describe('Piloto do WhatsApp', () => {
   const ownerReply = jest.fn();
   const isMenuMessage = ProfitMenuService.prototype.isMenuMessage;
   const answer = jest.fn();
+  const answerAudio = jest.fn();
+  const fetchAudio = jest.fn();
   const humanReplied = jest.fn();
   const chatFind = jest.fn();
   const controller = new WhatsappPilotController(
     { whatsappAccount: { findUnique, findMany }, adCampaign: { findFirst }, whatsappPilotReceipt: { createMany, update }, whatsappBotChat: { findUnique: chatFind } } as unknown as PrismaService,
-    { provider: { sendText } } as unknown as WhatsappService,
+    { provider: { sendText, fetchAudio } } as unknown as WhatsappService,
     { reply: ownerReply, isMenuMessage } as unknown as ProfitMenuService,
-    { answer, humanReplied } as unknown as OrderBotService,
+    { answer, answerAudio, humanReplied } as unknown as OrderBotService,
   );
   const event = {
     event: 'messages.upsert',
@@ -197,6 +199,49 @@ describe('Piloto do WhatsApp', () => {
       answer.mockResolvedValue(null);
       await expect(controller.receive('segredo-piloto', { ...customer, data: { ...customer.data, key: { ...customer.data.key, id: 'm2' } } })).resolves.toEqual({ accepted: false });
       expect(sendText).not.toHaveBeenCalled();
+    });
+
+    describe('áudio', () => {
+      const withAudio = (extra: object = {}) => {
+        const s = botStore(true);
+        return { ...s, tenant: { store: { ...s.tenant.store, orderBotAudio: true, ...extra } } };
+      };
+      const voice = (audioMessage: object = { seconds: 7, ptt: true }) => ({ ...customer, data: { key: customer.data.key, message: { audioMessage } } });
+
+      it('ouve só quando a loja ligou, uma vez por mensagem', async () => {
+        findUnique.mockResolvedValue(botStore(true));
+        await expect(controller.receive('segredo-piloto', voice())).resolves.toEqual({ accepted: false });
+        expect(answerAudio).not.toHaveBeenCalled();
+        findUnique.mockResolvedValue(withAudio());
+        answerAudio.mockResolvedValue({ replies: ['Ouvi'], usedAi: false, paused: false });
+        await expect(controller.receive('segredo-piloto', voice())).resolves.toEqual({ accepted: true });
+        await expect(controller.receive('segredo-piloto', voice())).resolves.toEqual({ accepted: false });
+        expect(answerAudio).toHaveBeenCalledTimes(1);
+        expect(answerAudio.mock.calls[0].slice(0, 3)).toEqual(['tenant-1', '5565977776666', 7]);
+        await answerAudio.mock.calls[0][3]();
+        expect(fetchAudio).toHaveBeenCalledWith('loja-teste', { key: customer.data.key, message: { audioMessage: { seconds: 7, ptt: true } } });
+        expect(sendText).toHaveBeenCalledWith('loja-teste', '5565977776666', 'Ouvi');
+      });
+
+      it('conversa com mensagens temporárias também vale; música e áudio do dono não', async () => {
+        findUnique.mockResolvedValue(withAudio());
+        await controller.receive('segredo-piloto', voice({ seconds: 200, ptt: false }));
+        findUnique.mockResolvedValue(withAudio({ profitAssistantPhones: ['5565977776666'] }));
+        await controller.receive('segredo-piloto', voice());
+        expect(answerAudio).not.toHaveBeenCalled();
+        expect(ownerReply).not.toHaveBeenCalled();
+        findUnique.mockResolvedValue(withAudio());
+        answerAudio.mockResolvedValue({ replies: ['Ouvi'], usedAi: false, paused: false });
+        const temp = { ...customer, data: { key: customer.data.key, message: { ephemeralMessage: { message: { audioMessage: { seconds: 5 } } } } } };
+        await expect(controller.receive('segredo-piloto', temp)).resolves.toEqual({ accepted: true });
+      });
+
+      it('áudio da equipe na conversa pausa o robô', async () => {
+        findUnique.mockResolvedValue(botStore(true));
+        chatFind.mockResolvedValueOnce(null);
+        await controller.receive('segredo-piloto', { ...voice(), data: { ...voice().data, key: { ...customer.data.key, fromMe: true } } });
+        expect(humanReplied).toHaveBeenCalledWith('tenant-1', '5565977776666');
+      });
     });
 
     it('alguém da loja respondeu na conversa: pausa o robô (mas não por causa da própria resposta dele)', async () => {

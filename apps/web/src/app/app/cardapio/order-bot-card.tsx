@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { ORDER_BOT_AI_DAILY_LIMIT } from '@delivery360/shared';
+import { useEffect, useRef, useState } from 'react';
+import { ORDER_BOT_AI_DAILY_LIMIT, ORDER_BOT_AUDIO_DAILY_LIMIT, ORDER_BOT_AUDIO_MAX_SECONDS } from '@delivery360/shared';
 import { ErrorBox } from '@/components/ui';
 import { api } from '@/lib/api';
 
@@ -9,10 +9,12 @@ interface BotState {
   enabled: boolean;
   /** Monta o pedido na conversa e manda o Pix. */
   checkout: boolean;
+  /** Ouve os áudios dos clientes. */
+  audio: boolean;
   /** Conta de pagamento conectada (sem ela não sai Pix). */
   pixReady: boolean;
   suggestion: string | null;
-  usage: { aiReplies: number; costMicros: number; aiLeftToday: number; aiEnabled: boolean };
+  usage: { aiReplies: number; costMicros: number; aiLeftToday: number; aiEnabled: boolean; audioLeftToday: number; audioEnabled: boolean };
 }
 
 const INCOMING: Record<string, string> = {
@@ -39,6 +41,18 @@ export function OrderBotCard() {
   const [text, setText] = useState('');
   const [testing, setTesting] = useState(false);
   const [chat, setChat] = useState<{ q: string; a: string[] }[]>([]);
+  const [recording, setRecording] = useState(false);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const mounted = useRef(true);
+
+  // Saiu da tela gravando: solta o microfone e não manda nada.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      recorder.current?.stop();
+    };
+  }, []);
 
   useEffect(() => {
     api<BotState>('/cardapio/whatsapp/robo', { tenant: true })
@@ -74,6 +88,78 @@ export function OrderBotCard() {
       setError((e as Error).message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const toggleAudio = async () => {
+    if (!state) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await api<{ audio: boolean }>('/cardapio/whatsapp/robo', { method: 'PUT', tenant: true, body: { audio: !state.audio } });
+      setState({ ...state, audio: r.audio });
+      setNote(r.audio ? 'Pronto: o robô ouve os áudios dos clientes e responde por escrito.' : 'O robô deixa de responder áudios; a equipe responde.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Grava no microfone e manda para o teste ao parar (ou no tempo máximo). */
+  const record = async () => {
+    if (recorder.current) {
+      recorder.current.stop();
+      return;
+    }
+    setError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('Este navegador não grava áudio. Use o Chrome ou o Safari atualizado.');
+      return;
+    }
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setError('Libere o microfone para este site no navegador e tente de novo.');
+      return;
+    }
+    const mic = new MediaRecorder(stream, { audioBitsPerSecond: 32_000 });
+    const parts: Blob[] = [];
+    const limit = setTimeout(() => mic.state !== 'inactive' && mic.stop(), (ORDER_BOT_AUDIO_MAX_SECONDS - 1) * 1000);
+    mic.ondataavailable = (e) => parts.push(e.data);
+    mic.onstop = () => {
+      clearTimeout(limit);
+      stream.getTracks().forEach((t) => t.stop());
+      recorder.current = null;
+      setRecording(false);
+      void sendAudio(new Blob(parts, { type: mic.mimeType || 'audio/webm' }));
+    };
+    recorder.current = mic;
+    setRecording(true);
+    mic.start();
+  };
+
+  const sendAudio = async (blob: Blob) => {
+    if (!mounted.current || !blob.size) return;
+    setTesting(true);
+    try {
+      const dataUrl = await new Promise<string>((ok, fail) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result));
+        r.onerror = () => fail(new Error('Não consegui ler a gravação.'));
+        r.readAsDataURL(blob);
+      });
+      const r = await api<{ heard: string | null; replies: string[] }>('/cardapio/whatsapp/robo/teste-audio', {
+        method: 'POST',
+        tenant: true,
+        body: { audio: dataUrl.slice(dataUrl.indexOf('base64,') + 7), mimeType: blob.type, restart: !chat.length },
+      });
+      setChat((c) => [...c, { q: '🎤 Áudio', a: r.replies }].slice(-30));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -128,10 +214,23 @@ export function OrderBotCard() {
           {state.checkout && !state.pixReady && <span className="mt-1 block text-amber-700">Conecte a conta de pagamento da loja para o Pix sair. Até lá o robô manda o link do cardápio.</span>}
         </span>
       </label>
+      <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-zinc-200 p-3">
+        <input type="checkbox" className="mt-1 h-4 w-4" checked={state.audio} disabled={saving} onChange={toggleAudio} data-testid="order-bot-audio" />
+        <span className="text-sm">
+          <span className="font-medium">Entender áudio dos clientes</span>
+          <span className="block text-zinc-600">
+            O robô ouve áudios de até 1 minuto, mostra o que entendeu para o cliente conferir e responde por escrito. Até {ORDER_BOT_AUDIO_DAILY_LIMIT} áudios por dia; depois disso ele pede para escrever.
+            O áudio passa por um serviço de transcrição e não fica guardado na Restora360.
+          </span>
+          {state.usage.audioEnabled && <span className="mt-1 block text-zinc-600">Ouvidos hoje: {ORDER_BOT_AUDIO_DAILY_LIMIT - state.usage.audioLeftToday} de {ORDER_BOT_AUDIO_DAILY_LIMIT}</span>}
+          {state.audio && !state.enabled && <span className="mt-1 block text-amber-700">Falta ligar o robô no botão acima para valer com os clientes.</span>}
+          {!state.usage.audioEnabled && <span className="mt-1 block text-amber-700">Falta a Restora360 ativar a transcrição no servidor. Até lá o robô pede para o cliente escrever.</span>}
+        </span>
+      </label>
       {note && <p className="text-sm text-emerald-700">{note}</p>}
       <div className="space-y-2 rounded-lg bg-[#efeae2] p-3 text-[#1b1411]">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-[#544b45]">Testar o robô (escreva como se fosse o cliente; nada é enviado, criado nem cobrado)</p>
+          <p className="text-xs font-medium text-[#544b45]">Testar o robô (escreva{state.usage.audioEnabled ? ' ou fale' : ''} como se fosse o cliente; nada é enviado, criado nem cobrado)</p>
           {chat.length > 0 && (
             <button type="button" className="text-xs font-medium text-[#544b45] underline" onClick={() => setChat([])}>
               Recomeçar
@@ -156,7 +255,12 @@ export function OrderBotCard() {
           }}
         >
           <input className="input flex-1" maxLength={500} placeholder={state.checkout ? 'Ex.: quero 2 x-burger e uma coca' : 'Ex.: boa noite, aceita pix?'} value={text} onChange={(e) => setText(e.target.value)} />
-          <button className="btn-primary" disabled={testing || !text.trim()}>{testing ? '…' : 'Enviar'}</button>
+          {state.usage.audioEnabled && (
+            <button type="button" className="btn-ghost" disabled={testing} onClick={record} aria-label={recording ? 'Parar e enviar o áudio' : 'Gravar áudio de teste'} data-testid="order-bot-mic">
+              {recording ? '⏹ Parar' : '🎤'}
+            </button>
+          )}
+          <button className="btn-primary" disabled={testing || recording || !text.trim()}>{testing ? '…' : 'Enviar'}</button>
         </form>
       </div>
       <ErrorBox message={error} />
