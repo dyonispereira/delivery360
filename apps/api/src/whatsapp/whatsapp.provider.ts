@@ -20,6 +20,12 @@ export interface WaConnect {
   pairingCode?: string;
 }
 
+/** Áudio baixado do WhatsApp (ou gravado no teste do painel). */
+export interface AudioFile {
+  data: Buffer;
+  mimeType: string;
+}
+
 /**
  * Servidor que mantém o WhatsApp de cada restaurante conectado por QR Code.
  * Cada loja é uma "instância" com o nome guardado em whatsapp_accounts.
@@ -35,6 +41,8 @@ export interface WhatsappProvider {
   sendImage?(instance: string, number: string, image: Buffer, caption: string, fileName?: string): Promise<void>;
   /** Liga o aviso de mensagens recebidas (gerente de lucro) para o endereço da API, com o token no cabeçalho. */
   setIncomingWebhook?(instance: string, url: string, token: string): Promise<void>;
+  /** Baixa o áudio de uma mensagem recebida. Recebe a mensagem inteira do aviso: o servidor não guarda mensagens. */
+  fetchAudio?(instance: string, message: { key: unknown; message: unknown }): Promise<AudioFile>;
   remove(instance: string): Promise<void>;
 }
 
@@ -160,6 +168,12 @@ export class EvolutionProvider implements WhatsappProvider {
       webhook: { enabled: true, url, headers: { 'x-delivery360-webhook-token': token }, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] },
     });
     if (r.status === 404) throw new WhatsappError('WhatsApp da loja não encontrado no servidor.', 404);
+  }
+
+  async fetchAudio(instance: string, message: { key: unknown; message: unknown }): Promise<AudioFile> {
+    const r = await this.call<{ base64?: string; mimetype?: string }>('POST', `/chat/getBase64FromMediaMessage/${this.enc(instance)}`, { message, convertToMp4: false });
+    if (r.status >= 300 || !r.json?.base64) throw new WhatsappError('O servidor de WhatsApp não entregou o áudio.', r.status);
+    return { data: Buffer.from(r.json.base64, 'base64'), mimeType: r.json.mimetype || 'audio/ogg' };
   }
 
   async remove(instance: string) {

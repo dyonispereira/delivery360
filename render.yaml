@@ -60,6 +60,9 @@ services:
       # Gerente de lucro com IA (valor só no painel do Render).
       - key: ANTHROPIC_API_KEY
         sync: false
+      # Robô de pedidos ouvir áudio do cliente (Groq; valor só no painel do Render).
+      - key: GROQ_API_KEY
+        sync: false
       # Token do aviso de mensagens recebidas do servidor de WhatsApp (gerente de lucro).
       - key: WHATSAPP_PILOT_WEBHOOK_TOKEN
         sync: false

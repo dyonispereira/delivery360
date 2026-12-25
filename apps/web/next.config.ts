@@ -55,8 +55,8 @@ const nextConfig: NextConfig = {
       source,
       headers: [
         { key: 'Content-Security-Policy', value: panelCsp() },
-        // Microfone e pagamento do navegador desligados; câmera e localização só para o próprio site (mapa, motoboy).
-        { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), payment=(), geolocation=(self)' },
+        // Pagamento do navegador desligado; câmera, localização e microfone só para o próprio site (mapa, motoboy, teste do robô por áudio).
+        { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), payment=(), geolocation=(self)' },
       ],
     }))];
   },

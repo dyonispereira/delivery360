@@ -47,6 +47,7 @@ export * from './profit-menu';
 export * from './profit-card';
 export * from './profit-diagnosis';
 export * from './order-bot';
+export * from './order-bot-audio';
 export * from './order-bot-cart';
 export * from './multi-store';
 export * from './multi-store-network';

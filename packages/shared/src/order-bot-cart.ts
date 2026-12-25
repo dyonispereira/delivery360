@@ -211,7 +211,7 @@ export interface BotOrderText {
 export function parseBotOrder(text: string, menu: BotMenuProduct[]): BotOrderText {
   const out: BotOrderText = { items: [], missing: [], type: null };
   const pieces = text
-    .slice(0, 500)
+    .slice(0, 1000)
     .split(/[\n;,+]|\.\s/)
     .flatMap((p) => botPlain(p).split(new RegExp(`\\s+(?:e|mais)\\s+(?=${QTY}\\s)`)))
     .filter(Boolean);
@@ -302,10 +302,12 @@ export function pickBotOptions(text: string, names: string[], max = 1): number[]
 const optionWord = (text: string, n: 1 | 2) => botPlain(text).replace(new RegExp(`^${n} (?=[a-z])`), '');
 /** Texto que só começa com um número, sem "quero"/"manda": pode ser item ("1 x-tudo"), mas também "45 B" ou "1 de Maio". */
 export const isBareQuantity = (text: string) => /^\d/.test(botPlain(text));
-export const isBotYes = (text: string) => /^(?:1|s|sim|isso|isso mesmo|ok|okay|certo|confirmo|confirma|confirmar|confirmado|pode|pode ser|pode sim|pode fechar|fechar|fechado|ta certo|esta certo|gerar pix|gerar o pix|sim por favor|positivo)$/.test(optionWord(text, 1)) || /^\s*👍/u.test(text);
+const YES = '(?:s|sim|isso|isso mesmo|isso ai|ok|okay|certo|certinho|confirmo|confirma|confirmar|confirmado|pode|pode ser|pode sim|pode fechar|pode gerar|pode mandar|fechar|fechado|(?:ta|esta) (?:certo|certinho|tudo certo)|tudo certo|gerar pix|gerar o pix|o pix|positivo)';
+/** Vale também a frase falada só com palavras de "sim": "sim, pode gerar o Pix, por favor". Qualquer outra palavra não confirma. */
+export const isBotYes = (text: string) => new RegExp(`^(?:1|${YES}(?: ${YES})*(?: por favor| obrigad[oa])?)$`).test(optionWord(text, 1)) || /^\s*👍/u.test(text);
 export const isBotNo = (text: string) => /^(?:2|n|nao|negativo|nao quero|outro|outro endereco|mudar|trocar|alterar)$/.test(optionWord(text, 2));
 /** "só isso", "fechar", "não": terminou de escolher. */
-export const isBotDone = (text: string) => /^(?:n|nao|nao obrigad[oa]|so|so isso|so isso mesmo|e so isso|e so|isso|e isso|isso mesmo|fechar|fecha|fechar pedido|finalizar|finaliza|pronto|ok|pode fechar|nada mais|mais nada|por enquanto so|sem mais)$/.test(botPlain(text));
+export const isBotDone = (text: string) => /^(?:n|(?:nao )?(?:e )?(?:so isso|isso|so)(?: mesmo| ai)?(?: por enquanto)?(?: pode fechar)?(?: por favor| obrigad[oa])?|nao pode fechar(?: por favor| obrigad[oa])?|nao mais nada(?: obrigad[oa])?|nao|nao obrigad[oa]|so|so isso|so isso mesmo|e so isso|e so|isso|e isso|isso mesmo|fechar|fecha|fechar pedido|finalizar|finaliza|pronto|ok|pode fechar|nada mais|mais nada|por enquanto so|sem mais)$/.test(botPlain(text));
 export const isBotCancel = (text: string) => /^(?:cancelar?|cancela o pedido|cancelar (?:o |meu )?pedido|desistir|desisti|desisto|deixa pra la|limpar|recomecar|nao quero mais)$/.test(botPlain(text));
 
 /** "tirar a coca": tira o item do pedido. null = não é pedido para tirar. */
