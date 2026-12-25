@@ -250,6 +250,38 @@ describe('Avisos no celular do motoboy com o app fechado (e2e)', () => {
     expect(await pushes(0)).toHaveLength(0);
   });
 
+  it('gorjeta no Pix e acerto avisam só o motoboy da entrega e abrem a carteira', async () => {
+    const d = device('carteira');
+    // O teste anterior trocou o link deste motoboy.
+    const { accessToken } = await prisma.courier.update({ where: { id: ids.medio }, data: { active: true } });
+    tok.medio = accessToken;
+    await prisma.courierPushDevice.deleteMany({ where: { courierId: ids.medio } });
+    await on('medio', d).expect(200);
+    await pushes(0);
+    const o = await readyOrder('(65) 98888-0909');
+    await owner().post('/entregas/batches').send({ courierId: ids.medio, orderIds: [o] }).expect(201);
+    await pushes(1);
+    await http().post(`/public/courier/${tok.medio}/pickup`).send({ orderIds: [o] }).expect(200);
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: o } });
+    await http().post(`/public/courier/${tok.medio}/orders/${o}/deliver`).send({ code: order.deliveryCode ?? '0909', receiverName: 'Ana' }).expect(200);
+    await http().post(`/public/orders/${order.trackingCode}/tip`).send({ amountCents: 500 }).expect(200);
+    await http().post(`/public/orders/${order.trackingCode}/tip/simulate-payment`).expect(200);
+    const url = `/entregador/${tok.medio}?aba=carteira`;
+    const got = await pushes(1);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ endpoint: d.endpoint, push: { kind: 'TIP', url } });
+    expect(got[0].push.title).toMatch(/5,00/);
+    expect(JSON.stringify(got[0].push)).not.toMatch(/Cliente Chamada|98888|Rua B/);
+    // O mesmo pagamento avisado de novo não repete o aviso.
+    await http().post(`/public/orders/${order.trackingCode}/tip/simulate-payment`);
+    expect(await pushes(0)).toHaveLength(0);
+    const settle = (await owner().get('/entregas/acertos').expect(200)).body;
+    const r = settle.couriers.find((c: { courier: { id: string } }) => c.courier.id === ids.medio);
+    await owner().post(`/entregas/acertos/${ids.medio}`).send({ cashCents: r.cashCents, netCents: r.netCents, deliveriesCount: r.deliveries.length, cashOpen: settle.cashOpen, payout: 'PIX' }).expect(200);
+    expect(await pushes(1)).toEqual([expect.objectContaining({ endpoint: d.endpoint, push: expect.objectContaining({ kind: 'SETTLEMENT', url }) })]);
+    await prisma.courierPushDevice.deleteMany({ where: { courierId: ids.medio } });
+  });
+
   it('app com CPF e senha: o aviso abre a loja certa; sair do app corta na hora', async () => {
     const cpf = '71428793860';
     const pin = (await owner().post(`/entregas/couriers/${ids.fora}/app-access`).send({ cpf }).expect(200)).body.tempPin;

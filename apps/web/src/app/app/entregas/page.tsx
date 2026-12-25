@@ -296,7 +296,7 @@ function Tips({ canManage }: { canManage: boolean }) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-600">
-        O cliente dá a gorjeta pelo PIX na página do pedido. O dinheiro entra no caixa do restaurante; aqui você marca quando repassou ao motoboy.
+        O cliente dá a gorjeta pelo PIX na página do pedido. O dinheiro entra no caixa do restaurante e você repassa ao motoboy em Acerto, junto com as entregas.
         Gorjeta não é receita do restaurante: na Gestão ela entra como valor a repassar.
       </p>
       <ErrorBox message={error} />
@@ -321,19 +321,7 @@ function Tips({ canManage }: { canManage: boolean }) {
                 </li>
               ))}
             </ul>
-            {canManage && g.pending.length > 0 && (
-              <button
-                className="btn-primary w-full"
-                onClick={() => {
-                  if (!window.confirm(`Confirmar que ${g.name} recebeu ${formatBRL(sum(g.pending))} em gorjetas?`)) return;
-                  api(`/entregas/couriers/${id}/tips/pay-out`, { method: 'POST', tenant: true })
-                    .then(load)
-                    .catch((e) => setError(e.message));
-                }}
-              >
-                Marcar {formatBRL(sum(g.pending))} como repassado
-              </button>
-            )}
+            {canManage && g.pending.length > 0 && <Link href="/app/entregas?aba=acerto" className="btn-ghost w-full">Pagar no acerto</Link>}
           </article>
         ))}
       </div>

@@ -1048,6 +1048,7 @@ model Order {
   deliveryAttempts        DeliveryAttempt[]
   chatMessages            DeliveryChatMessage[]
   tip                     Tip?
+  courierCashTips         CourierCashTip[]
   /// PDV: CPF ou CNPJ na nota (só números).
   customerDocument        String?               @map("customer_document")
   counterPayments         CounterPayment[]
@@ -1655,6 +1656,7 @@ model Courier {
   callOffers     DeliveryCallOffer[]
   settlements    CourierSettlement[]
   pushDevices    CourierPushDevice[]
+  cashTips       CourierCashTip[]
 
   @@unique([tenantId, accountId])
   @@index([tenantId])
@@ -1863,15 +1865,35 @@ model Tip {
   /// Quando o restaurante entregou o dinheiro ao motoboy.
   paidOutAt    DateTime?     @map("paid_out_at")
   paidOutBy    String?       @map("paid_out_by") @db.Uuid
+  /// Acerto em que foi repassada (vazio = repassada fora do acerto ou antes de 23/12/2026).
+  settlementId String?       @map("settlement_id") @db.Uuid
   createdAt    DateTime      @default(now()) @map("created_at")
   updatedAt    DateTime      @updatedAt @map("updated_at")
   order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
   courier      Courier       @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  settlement   CourierSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
 
   @@unique([provider, externalId])
   @@index([tenantId, status, paidOutAt])
   @@index([courierId])
+  @@index([settlementId])
   @@map("tips")
+}
+
+/// Gorjeta em dinheiro anotada pelo próprio motoboy na carteira. Só para o controle dele: fica fora do acerto e do financeiro.
+model CourierCashTip {
+  id          String   @id @default(uuid()) @db.Uuid
+  courierId   String   @map("courier_id") @db.Uuid
+  orderId     String   @map("order_id") @db.Uuid
+  amountCents Int      @map("amount_cents")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  courier     Courier  @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([courierId, orderId])
+  @@index([orderId])
+  @@map("courier_cash_tips")
 }
 
 // ---------- Módulo Gestão: financeiro ----------
@@ -3465,6 +3487,7 @@ model CourierSettlement {
   tenant    Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   courier   Courier                 @relation(fields: [courierId], references: [id], onDelete: Cascade)
   items     CourierSettlementItem[]
+  tips      Tip[]
 
   @@index([tenantId, createdAt])
   @@index([courierId])

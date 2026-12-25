@@ -1,5 +1,5 @@
 import { IsEnum, IsIn, IsLatitude, IsLongitude, IsNumber, ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { COURIER_FEEDBACK_CODES, OUT_OF_ORDER_CODES, SETTLEMENT_PAYOUTS, type SettlementPayout } from '@delivery360/shared';
+import { COURIER_FEEDBACK_CODES, OUT_OF_ORDER_CODES, SETTLEMENT_PAYOUTS, type SettlementPayout, CASH_TIP_MAX_CENTS, CASH_TIP_MIN_CENTS, formatBRL } from '@delivery360/shared';
 
 export class CourierDto {
   @IsString() @MinLength(2) @MaxLength(80) name: string;
@@ -120,4 +120,13 @@ export class PushDeviceDto {
 }
 export class PushEndpointDto {
   @IsString() @MaxLength(1000) endpoint: string;
+}
+
+/** Gorjeta em dinheiro que o motoboy anota na carteira dele. */
+export class CourierCashTipDto {
+  @IsUUID() orderId: string;
+  @IsInt({ message: 'Informe o valor da gorjeta.' })
+  @Min(CASH_TIP_MIN_CENTS, { message: `O valor mínimo é ${formatBRL(CASH_TIP_MIN_CENTS)}.` })
+  @Max(CASH_TIP_MAX_CENTS, { message: `O valor máximo é ${formatBRL(CASH_TIP_MAX_CENTS)}.` })
+  amountCents: number;
 }

@@ -47,6 +47,7 @@ import { randomDeliveryCode } from '../entregas/delivery-code';
 import { CANCEL_WINDOW_MIN, FiscalService } from '../fiscal/fiscal.service';
 import { backgroundJobsEnabled } from '../config/background-jobs';
 import { SalesLockService } from './sales-lock.service';
+import { CourierPushService } from '../entregas/courier-push.service';
 
 /** Diferença aceita entre a localização enviada e o endereço escrito (GPS do celular erra algumas centenas de metros). */
 const ADDRESS_TOLERANCE_METERS = 1000;
@@ -147,6 +148,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly pdvPix: PdvPixService,
     private readonly fiscal: FiscalService,
     private readonly salesLock: SalesLockService,
+    private readonly courierPush: CourierPushService,
   ) {}
 
   /** Quem trata o Pix antecipado do QR da mesa (o serviço dele depende deste: liga-se aqui ao subir). */
@@ -1503,14 +1505,17 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
   /** Confirmação do PIX da gorjeta (webhook do gateway). Idempotente. */
   async markTipPaid(provider: string, externalId: string) {
-    await this.prisma.$transaction(async (tx) => {
+    const paid = await this.prisma.$transaction(async (tx) => {
       const tip = await tx.tip.findUnique({ where: { provider_externalId: { provider, externalId } } });
       if (!tip) throw new NotFoundException('Gorjeta não encontrada.');
       const { count } = await tx.tip.updateMany({ where: { id: tip.id, status: 'PENDING' }, data: { status: 'PAID', paidAt: new Date() } });
-      if (count === 0) return;
+      if (count === 0) return null;
       // Na Gestão entra como valor a repassar ao motoboy (não é receita do restaurante).
       await this.events.publish(tip.tenantId, 'gorjeta.recebida', { tipId: tip.id, orderId: tip.orderId, courierId: tip.courierId, amountCents: tip.amountCents }, tx);
+      return tip;
     });
+    // Só avisa depois de gravado; o aviso nunca atrapalha a confirmação do Pix.
+    if (paid) void this.courierPush.tip(paid).catch(() => 0);
   }
 
   async simulateTip(code: string) {
