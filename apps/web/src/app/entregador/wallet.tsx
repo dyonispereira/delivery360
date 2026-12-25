@@ -231,8 +231,8 @@ function FullScreen({ title, hint, onClose, children }: { title: string; hint: s
     return () => window.removeEventListener('popstate', back);
   }, []);
   return (
-    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-[#faf6f1]">
-      <header className="sticky top-0 z-10 bg-[image:var(--grad-night)] text-white">
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-[var(--page)]">
+      <header className="on-dark sticky top-0 z-10 bg-[image:var(--grad-night)] text-white">
         <div className="mx-auto flex max-w-md items-center gap-2 px-2 py-3">
           <button type="button" aria-label="Voltar" autoFocus className="flex h-11 w-11 items-center justify-center rounded-xl active:bg-white/10" onClick={() => window.history.back()}>
             <Icon name="chevronLeft" className="h-6 w-6" />
