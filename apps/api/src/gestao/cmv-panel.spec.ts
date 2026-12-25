@@ -1,4 +1,4 @@
-import { buildCmvPanel, dishAdvice, simulateDishPrice, type CmvPanelInput, type CmvProduct, type CmvSale } from '@delivery360/shared';
+import { buildCmvPanel, dishAdvice, dishUnit, simulateDishPrice, type CmvPanelInput, type CmvProduct, type CmvSale } from '@delivery360/shared';
 import { previousPeriod } from './cmv-panel.service';
 
 const product = (id: string, priceCents: number, costCents: number, extra: Partial<CmvProduct> = {}): CmvProduct => ({
@@ -8,7 +8,7 @@ const product = (id: string, priceCents: number, costCents: number, extra: Parti
 const sale = (productId: string, quantity: number, price: number, unitCostCents: number, extra: Partial<CmvSale> = {}): CmvSale => ({
   productId, name: productId, channel: 'LOJA', quantity, revenueCents: price * quantity, unitCostCents, variableCents: 0, ...extra,
 });
-const build = (i: Partial<CmvPanelInput>) => buildCmvPanel({ sales: [], previousSales: [], products: [], limits: { cmvTargetBps: 3000, cmvAlertBps: 4000 }, defaultVariableBps: 1000, ...i });
+const build = (i: Partial<CmvPanelInput>) => buildCmvPanel({ sales: [], previousSales: [], products: [], limits: { cmvTargetBps: 3000, cmvAlertBps: 4000 }, targetMarginBps: 2000, defaultVariableBps: 1000, ...i });
 const get = (p: ReturnType<typeof build>, key: string) => p.dishes.find((d) => d.key === key)!;
 
 describe('painel de CMV por prato', () => {
@@ -43,6 +43,14 @@ describe('painel de CMV por prato', () => {
     expect(get(panel, 'apertado').today).toMatchObject({ targetPriceCents: 6690, costCutCents: 1100 });
     expect(dishAdvice(get(panel, 'apertado'), panel)).toContain('66,90');
     expect(get(panel, 'estrela').today).toMatchObject({ targetPriceCents: null, costCutCents: 0 });
+  });
+
+  it('margem de lucro: pelas vendas ou, sem venda, pela ficha com o preço de hoje', () => {
+    expect(panel).toMatchObject({ targetMarginPct: 20, marginPct: 61 });
+    expect(dishUnit(get(panel, 'apertado'))).toMatchObject({ sold: true, price: 3000, profit: 1000, marginPct: 33.3 });
+    // 40,00 − 10,00 de custo − 10% de taxas.
+    expect(dishUnit(get(panel, 'novo'))).toEqual({ sold: false, price: 4000, cost: 1000, fees: 400, profit: 2600, marginPct: 65 });
+    expect(dishUnit(get(panel, 'sem-ficha'))).toBeNull();
   });
 
   it('categoria com 3 ou mais pratos vendidos se compara só entre si', () => {

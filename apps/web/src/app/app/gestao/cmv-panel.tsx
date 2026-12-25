@@ -7,6 +7,7 @@ import {
   CMV_GROUPS,
   COST_KIND_LABELS,
   dishAdvice,
+  dishUnit,
   formatBRL,
   resultTone,
   roundUpTo90,
@@ -17,6 +18,7 @@ import {
   type CmvPanel,
   type SalesChannel,
 } from '@delivery360/shared';
+import { CardTable } from '@/components/card-table';
 import { Icon } from '@/components/icons';
 import { Popup } from '@/components/popup';
 import { Badge, ErrorBox, Spinner } from '@/components/ui';
@@ -55,6 +57,8 @@ const MAP: { group: CmvGroup; box: string }[] = [
   { group: 'HIDDEN', box: 'bg-orange-50 border-orange-200' },
 ];
 const PAGE = 24;
+const VIEW_KEY = 'cmv-visao';
+const chip = (on: boolean) => `btn shrink-0 border ${on ? 'border-transparent bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'}`;
 
 /** Lucro > CMV por prato: cada prato com foto, custo, o que sobra e o que fazer. */
 export function CmvPanelView() {
@@ -63,6 +67,8 @@ export function CmvPanelView() {
   const [data, setData] = useState<CmvPanel | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | 'all'>('all');
+  const [category, setCategory] = useState<string | null>(null);
+  const [view, setView] = useState<'grade' | 'lista'>('grade');
   const [group, setGroup] = useState<CmvGroup | null>(null);
   const [sort, setSort] = useState<keyof typeof SORTS>('profit');
   const [search, setSearch] = useState('');
@@ -85,17 +91,38 @@ export function CmvPanelView() {
     };
   }, [fetchPanel]);
 
+  // Grade ou lista: fica do jeito que a pessoa deixou neste aparelho.
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(VIEW_KEY) === 'lista') setView('lista');
+    } catch {}
+  }, []);
+  function pickView(v: 'grade' | 'lista') {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {}
+  }
+
+  const categories = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of data?.dishes ?? []) if (d.category) map.set(d.category, (map.get(d.category) ?? 0) + 1);
+    return [...map].sort((a, b) => b[1] - a[1]);
+  }, [data]);
+  // Categoria que não existe no mês escolhido não deixa a tela vazia.
+  const inCategory = category && categories.some(([c]) => c === category) ? category : null;
+
   const shown = useMemo(() => {
     const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     const q = plain(query.trim());
     return (data?.dishes ?? [])
-      .filter((d) => (health === 'all' || d.health === health) && (!group || d.group === group) && (!q || plain(`${d.name} ${d.category ?? ''}`).includes(q)))
+      .filter((d) => (health === 'all' || d.health === health) && (!inCategory || d.category === inCategory) && (!group || d.group === group) && (!q || plain(`${d.name} ${d.category ?? ''}`).includes(q)))
       .sort(SORTS[sort].by);
-  }, [data, health, group, query, sort]);
-  useEffect(() => setLimit(PAGE), [health, group, query, sort, month, channel]);
+  }, [data, health, inCategory, group, query, sort]);
+  useEffect(() => setLimit(PAGE), [health, inCategory, group, query, sort, month, channel]);
 
   const dish = open ? data?.dishes.find((d) => d.key === open) : undefined;
-  const count = (h: Health | 'all') => (h === 'all' ? data!.dishes.length : data!.dishes.filter((d) => d.health === h).length);
+  const count = (h: Health | 'all') => data!.dishes.filter((d) => (h === 'all' || d.health === h) && (!inCategory || d.category === inCategory)).length;
 
   return (
     <div className="space-y-4">
@@ -121,11 +148,19 @@ export function CmvPanelView() {
           <MenuMap data={data} group={group} onPick={setGroup} />
 
           <section className="space-y-3">
+            {categories.length > 1 && (
+              <div className="flex gap-2 overflow-x-auto p-0.5 pb-1.5" role="group" aria-label="Filtrar por categoria">
+                <button className={chip(!inCategory)} aria-pressed={!inCategory} onClick={() => setCategory(null)}>Todo o cardápio</button>
+                {categories.map(([c, n]) => (
+                  <button key={c} className={chip(inCategory === c)} aria-pressed={inCategory === c} onClick={() => setCategory(c)}>{c} <span className="font-normal opacity-80">{n}</span></button>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar pela situação do CMV">
               {FILTERS.filter((f) => f.key === 'all' || count(f.key) > 0).map((f) => (
                 <button
                   key={f.key}
-                  className={`btn border ${health === f.key ? 'border-transparent bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'}`}
+                  className={chip(health === f.key)}
                   aria-pressed={health === f.key}
                   onClick={() => setHealth(f.key)}
                 >
@@ -133,11 +168,16 @@ export function CmvPanelView() {
                 </button>
               ))}
             </div>
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+            <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">
               <input className="input" type="search" placeholder="Buscar prato ou categoria" aria-label="Buscar prato ou categoria" value={search} onChange={(e) => setSearch(e.target.value)} />
               <select className="input sm:w-auto" aria-label="Ordem dos pratos" value={sort} onChange={(e) => setSort(e.target.value as keyof typeof SORTS)}>
                 {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
               </select>
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 sm:flex" role="group" aria-label="Ver em grade ou em lista">
+                {(['grade', 'lista'] as const).map((v) => (
+                  <button key={v} className={`btn md:min-h-7 ${view === v ? 'bg-white text-zinc-900 shadow-soft' : 'text-zinc-600'}`} aria-pressed={view === v} onClick={() => pickView(v)}>{v === 'grade' ? 'Grade' : 'Lista'}</button>
+                ))}
+              </div>
             </div>
             {group && (
               <p className="text-sm text-zinc-600">
@@ -146,9 +186,11 @@ export function CmvPanelView() {
             )}
             {shown.length === 0 ? (
               <div className="card py-8 text-center text-sm text-zinc-500">Nenhum prato com esse filtro.</div>
+            ) : view === 'lista' ? (
+              <DishList dishes={shown.slice(0, limit)} data={data} onOpen={setOpen} />
             ) : (
-              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {shown.slice(0, limit).map((d) => <DishCard key={d.key} d={d} onOpen={() => setOpen(d.key)} />)}
+              <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {shown.slice(0, limit).map((d) => <DishCard key={d.key} d={d} data={data} onOpen={() => setOpen(d.key)} />)}
               </ul>
             )}
             {shown.length > limit && <button className="btn-ghost w-full" onClick={() => setLimit(limit + PAGE)}>Ver mais {Math.min(PAGE, shown.length - limit)} pratos</button>}
@@ -156,7 +198,7 @@ export function CmvPanelView() {
 
           <p className="text-xs text-zinc-500">
             Conta os pedidos concluídos, com o custo da ficha técnica gravado em cada venda. O que sobra já desconta imposto, taxa de pagamento e comissão do app, mas não
-            cupons, aluguel e salários, que aparecem no Resultado (DRE). A meta de CMV fica em{' '}
+            cupons, aluguel e salários, que aparecem no Resultado (DRE). As metas de CMV e de margem ficam em{' '}
             <Link href="/app/gestao?aba=impostos" className="underline">Impostos e taxas</Link>.
           </p>
           {dish && <DishPopup d={dish} data={data} onClose={() => setOpen(null)} onChanged={() => fetchPanel().then(setData)} />}
@@ -186,7 +228,7 @@ function Hero({ data }: { data: CmvPanel }) {
         <div className="kpis md:grid-cols-4">
           <Kpi label="Vendido" value={formatBRL(data.revenueCents)} hint={data.coveragePct !== null && data.coveragePct < 100 ? `${pct(data.coveragePct)} das vendas têm ficha` : 'pratos com ficha'} />
           <Kpi label="Custo dos pratos" value={formatBRL(data.cmvCents)} />
-          <Kpi label="Sobrou" value={formatBRL(data.profitCents)} tone={profitTone(data.profitCents)} hint="depois de imposto e taxas" />
+          <Kpi label="Sobrou" value={formatBRL(data.profitCents)} tone={profitTone(data.profitCents)} hint={`margem de ${pct(data.marginPct)}, já sem imposto e taxas`} />
           <Kpi label="Custo acima da meta" value={formatBRL(data.overTargetCents)} tone={data.overTargetCents > 0 ? 'text-red-600' : ''} hint="somando prato a prato" />
         </div>
       </div>
@@ -315,41 +357,102 @@ function Split({ price, cost, fees, profit }: { price: number; cost: number; fee
   );
 }
 
-/** Valores de uma unidade: a média das vendas do período ou, sem venda, a ficha com o preço de hoje. */
-function unitOf(d: CmvDish) {
-  if (d.costedQuantity > 0) return { sold: true, price: d.unitPriceCents, cost: d.unitCostCents, fees: d.unitVariableCents, profit: d.unitProfitCents };
-  if (!d.today || d.today.cmvPct === null) return null;
-  const price = d.today.promoPriceCents ?? d.today.priceCents;
-  const fees = Math.round((price * d.today.variableBps) / 10_000);
-  return { sold: false, price, cost: d.today.costCents, fees, profit: price - d.today.costCents - fees };
+/** A margem do prato contra a meta de resultado da loja. Sempre com texto e ícone, não só a cor. */
+function MarginBadge({ value, target }: { value: number | null; target: number }) {
+  if (value === null) return null;
+  const ok = value >= target;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${ok ? 'bg-emerald-50 text-emerald-700' : value > 0 ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700'}`}>
+      <Icon name={ok ? 'check' : 'alert'} className="h-3.5 w-3.5" strokeWidth={2.4} />
+      {ok ? 'Margem alcançada' : value > 0 ? 'Margem abaixo da meta' : 'Sem lucro'}
+    </span>
+  );
 }
 
-function DishCard({ d, onOpen }: { d: CmvDish; onOpen: () => void }) {
-  const u = unitOf(d);
+function DishCard({ d, data, onOpen }: { d: CmvDish; data: CmvPanel; onOpen: () => void }) {
+  const u = dishUnit(d);
   return (
     <li className="min-w-0">
-      <button className="card flex h-full w-full flex-col gap-3 text-left transition hover:border-orange-300 hover:shadow-lift" onClick={onOpen}>
-        <span className="flex w-full items-center gap-3">
-          <Photo d={d} className="h-16 w-16 rounded-xl" />
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-2 font-semibold leading-tight">{d.name}</span>
-            <span className="block truncate text-xs text-zinc-500">{d.active ? d.category : 'Fora do cardápio'}</span>
-            <span className="mt-1 block"><Badge tone={HEALTH[d.health].badge}>{HEALTH[d.health].label}</Badge></span>
-          </span>
-          <Ring value={d.cmvPct} health={d.health} />
+      <button className="group flex h-full w-full flex-col overflow-hidden rounded-2xl border border-zinc-200/70 bg-white text-left shadow-soft transition hover:border-orange-300 hover:shadow-lift" onClick={onOpen}>
+        <span className="relative block w-full overflow-hidden">
+          <Photo d={d} className="h-44 w-full transition duration-500 group-hover:scale-[1.04]" />
+          <span className="absolute left-3 top-3"><Badge tone={HEALTH[d.health].badge}>{d.cmvPct === null ? 'Sem ficha' : `CMV ${pct(d.cmvPct)} · ${d.health === 'high' ? 'alto' : HEALTH[d.health].label.toLowerCase()}`}</Badge></span>
         </span>
-        {u ? <div className="w-full"><Split {...u} /></div> : <span className="text-sm text-zinc-600">{dishAdvice(d, { targetPct: 0 })}</span>}
-        <span className="mt-auto flex w-full items-baseline justify-between gap-2 border-t border-zinc-100 pt-2 text-sm">
-          <span className="text-zinc-600">{d.quantity ? `${d.quantity} ${d.quantity === 1 ? 'vendido' : 'vendidos'}` : 'Sem venda no mês'}</span>
-          {d.costedQuantity > 0 && <span className="text-right">No mês <b className={profitTone(d.profitCents)}>{formatBRL(d.profitCents)}</b></span>}
+        <span className="flex w-full flex-1 flex-col gap-3 p-4">
+          <span className="block">
+            <span className="line-clamp-2 text-lg font-bold leading-tight">{d.name}</span>
+            <span className="block truncate text-xs text-zinc-500">{d.active ? d.category : 'Fora do cardápio'}</span>
+          </span>
+          {u ? (
+            <>
+              <span className="flex flex-wrap items-end justify-between gap-2 rounded-xl bg-zinc-50 px-3 py-2">
+                <span>
+                  <span className="block text-xs text-zinc-600">{u.sold ? 'Preço médio vendido' : 'Preço de hoje'}</span>
+                  <span className="figure block text-2xl">{formatBRL(u.price)}</span>
+                </span>
+                <span className="text-right">
+                  <span className="block text-xs text-zinc-600">Margem de lucro</span>
+                  <span className={`figure block text-xl ${profitTone(u.profit)}`}>{pct(u.marginPct)}</span>
+                </span>
+              </span>
+              <span><MarginBadge value={u.marginPct} target={data.targetMarginPct} /></span>
+              <div className="w-full"><Split price={u.price} cost={u.cost} fees={u.fees} profit={u.profit} /></div>
+            </>
+          ) : (
+            <span className="text-sm text-zinc-600">{dishAdvice(d, data)}</span>
+          )}
+          <span className="mt-auto flex w-full items-baseline justify-between gap-2 border-t border-zinc-100 pt-2 text-sm">
+            <span className="text-zinc-600">{soldText(d)}</span>
+            {d.costedQuantity > 0 && <span className="text-right">No mês <b className={profitTone(d.profitCents)}>{formatBRL(d.profitCents)}</b></span>}
+          </span>
         </span>
       </button>
     </li>
   );
 }
 
+const soldText = (d: CmvDish) => (d.quantity ? `${d.quantity} ${d.quantity === 1 ? 'vendido' : 'vendidos'}` : 'Sem venda no mês');
+
+/** Os mesmos pratos em lista, para comparar muitos de uma vez. */
+function DishList({ dishes, data, onOpen }: { dishes: CmvDish[]; data: CmvPanel; onOpen: (key: string) => void }) {
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white">
+      <CardTable className="w-full text-sm">
+        <thead className="bg-zinc-50 text-left text-xs text-zinc-500">
+          <tr>
+            {['Prato', 'Preço', 'Custo', 'Taxas', 'Sobra', 'Margem', 'CMV', 'Vendidos', 'Sobrou no mês'].map((h, i) => <th key={h} className={`px-3 py-2 ${i ? 'text-right' : ''}`}>{h}</th>)}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-100">
+          {dishes.map((d) => {
+            const u = dishUnit(d);
+            const money = (cents?: number) => (cents === undefined ? '—' : formatBRL(cents));
+            return (
+              <tr key={d.key} className="hover:bg-zinc-50">
+                <td className="px-3 py-2">
+                  <button className="flex items-center gap-3 text-left font-semibold underline-offset-4 hover:underline" onClick={() => onOpen(d.key)}>
+                    <Photo d={d} className="h-11 w-11 rounded-lg" />{d.name}
+                  </button>
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(u?.price)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(u?.cost)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(u?.fees)}</td>
+                <td className={`px-3 py-2 text-right font-semibold tabular-nums ${u ? profitTone(u.profit) : ''}`}>{money(u?.profit)}</td>
+                <td className={`px-3 py-2 text-right tabular-nums ${u?.marginPct != null && u.marginPct < data.targetMarginPct ? 'font-semibold text-amber-800' : ''}`}>{pct(u?.marginPct ?? null)}</td>
+                <td className={`px-3 py-2 text-right font-semibold tabular-nums ${HEALTH[d.health].text}`}>{pct(d.cmvPct)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{d.quantity}</td>
+                <td className={`px-3 py-2 text-right font-semibold tabular-nums ${d.costedQuantity ? profitTone(d.profitCents) : ''}`}>{d.costedQuantity ? formatBRL(d.profitCents) : '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </CardTable>
+    </div>
+  );
+}
+
 function DishPopup({ d, data, onClose, onChanged }: { d: CmvDish; data: CmvPanel; onClose: () => void; onChanged: () => Promise<unknown> }) {
-  const u = unitOf(d);
+  const u = dishUnit(d);
   const items = d.today?.items ?? [];
   const canOpenSheet = useCurrentTenant().activeModules.includes('cardapio') && d.productId;
   const diff = d.costedQuantity > 0 && d.cmvPct !== null && d.previousCmvPct !== null ? Math.round((d.cmvPct - d.previousCmvPct) * 10) / 10 : null;
@@ -377,7 +480,11 @@ function DishPopup({ d, data, onClose, onChanged }: { d: CmvDish; data: CmvPanel
           {u && (
             <div>
               <h3 className="mb-1.5 text-sm font-semibold">Para onde vão os {formatBRL(u.price)} {u.sold ? '(média das vendas do mês)' : '(preço de hoje)'}</h3>
-              <Split {...u} />
+              <Split price={u.price} cost={u.cost} fees={u.fees} profit={u.profit} />
+              <p className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                Margem de lucro <b className={profitTone(u.profit)}>{pct(u.marginPct)}</b> <MarginBadge value={u.marginPct} target={data.targetMarginPct} />
+                <span className="text-xs text-zinc-500">meta {pct(data.targetMarginPct)}</span>
+              </p>
             </div>
           )}
         </div>

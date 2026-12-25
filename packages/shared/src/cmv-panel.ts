@@ -46,6 +46,8 @@ export interface CmvPanelInput {
   previousSales: CmvSale[];
   products: CmvProduct[];
   limits: Limits;
+  /** Meta de resultado por produto da loja (Impostos e taxas). */
+  targetMarginBps: number;
   /** Imposto + maior taxa de pagamento: usado para o prato que ainda não vendeu na loja. */
   defaultVariableBps: number;
 }
@@ -126,6 +128,9 @@ export interface CmvPanel {
   previousCmvPct: number | null;
   targetPct: number;
   alertPct: number;
+  /** Meta de margem de lucro por prato, já sem imposto e taxas. */
+  targetMarginPct: number;
+  marginPct: number | null;
   revenueCents: number;
   cmvCents: number;
   variableCents: number;
@@ -277,6 +282,8 @@ export function buildCmvPanel(input: CmvPanelInput): CmvPanel {
     previousCmvPct: pct(prev.cmvCents, prev.costedRevenueCents),
     targetPct,
     alertPct,
+    targetMarginPct: input.targetMarginBps / 100,
+    marginPct: pct(profitOf(t), t.costedRevenueCents),
     revenueCents: t.costedRevenueCents,
     cmvCents: t.cmvCents,
     variableCents: t.variableCents,
@@ -289,6 +296,29 @@ export function buildCmvPanel(input: CmvPanelInput): CmvPanel {
   };
   panel.summary = cmvSummary(panel);
   return panel;
+}
+
+export interface DishUnit {
+  /** true = média das vendas do período; false = ficha com o preço de hoje. */
+  sold: boolean;
+  price: number;
+  cost: number;
+  fees: number;
+  profit: number;
+  /** Margem de lucro: o que sobra ÷ preço. */
+  marginPct: number | null;
+}
+
+/** Uma unidade do prato: a média das vendas do período ou, sem venda, a ficha com o preço de hoje. null = sem ficha. */
+export function dishUnit(d: CmvDish): DishUnit | null {
+  if (d.costedQuantity > 0) {
+    return { sold: true, price: d.unitPriceCents, cost: d.unitCostCents, fees: d.unitVariableCents, profit: d.unitProfitCents, marginPct: pct(d.profitCents, d.costedRevenueCents) };
+  }
+  if (!d.today || d.today.cmvPct === null) return null;
+  const price = d.today.promoPriceCents ?? d.today.priceCents;
+  const fees = Math.round((price * d.today.variableBps) / 10_000);
+  const profit = price - d.today.costCents - fees;
+  return { sold: false, price, cost: d.today.costCents, fees, profit, marginPct: pct(profit, price) };
 }
 
 /** O resumo em frases: onde está o CMV, o que mais pesa, quem sustenta e o que falta cadastrar. */

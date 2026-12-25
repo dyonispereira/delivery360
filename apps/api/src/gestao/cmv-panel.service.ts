@@ -64,6 +64,7 @@ export class CmvPanelService {
       sales: facts(sold),
       previousSales: facts(soldBefore),
       limits: rates,
+      targetMarginBps: rates.targetMarginBps,
       defaultVariableBps: rates.salesTaxBps + worstFeeBps(rates),
       products: products.map((p) => {
         const costItems = (p.costItems as unknown as CostItem[]) ?? [];
