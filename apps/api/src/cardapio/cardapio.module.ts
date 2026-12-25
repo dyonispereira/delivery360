@@ -39,9 +39,10 @@ import { PdvStoneService } from './pdv-stone.service';
 import { FiscalService } from '../fiscal/fiscal.service';
 import { ProductionController } from './production.controller';
 import { ProductionService } from './production.service';
+import { CourierPushModule } from '../entregas/courier-push.module';
 
 @Module({
-  imports: [EstoqueModule],
+  imports: [EstoqueModule, CourierPushModule],
   controllers: [CardapioManageController, ChannelsController, IfoodWebhookController, PublicController, CampaignsController, SalaoController, LoyaltyController, PdvController, ProductionController, CustomerWalletController, IfoodSavingsController],
   providers: [CatalogService, OrdersService, ChannelOrdersService, ChannelHubService, IfoodPollingService, KeetaPollingService, IfoodCatalogService, CouponsService, CombosService, PrepsService, CampaignsService, SalaoService, LoyaltyService, PdvService, FiadoService, CustomerWalletService, PdvPhoneService, PdvPixService, TableQrPixService, PdvPointService, PdvStoneService, FiscalService, TotemService, ProductionService, OrderReturnService, SharedLocationService, IfoodSavingsService, SalesLockService],
   exports: [OrdersService, PdvService, PdvPhoneService],

@@ -61,3 +61,4 @@ export * from './food-segments';
 export * from './cities';
 export * from './courier-push';
 export * from './cmv-panel';
+export * from './courier-wallet';

@@ -11,6 +11,7 @@ import { dispatchPriority, inRouteOrder, planRoute, readyAt } from './route-orde
 import { demoCourierPositions, demoDestination, roadGeometry, type MapPoint } from './delivery-map';
 import { configuredGeocoder } from './address-geocoding';
 import { CourierPushService } from './courier-push.service';
+import { courierEarnings } from './courier-wallet.service';
 import { closeBatchIfDone } from './batch-utils';
 import { MAX_CODE_FAILS, checkDeliveryCode, maskPhone } from './delivery-code';
 import { DELIVERY_FAIL_LABELS, paymentSituation, cleanFeedbackTags, chatOpen, nearAddress, gpsDeliveryOrder, localAt, localDay, storeTimezone } from '@delivery360/shared';
@@ -87,6 +88,19 @@ const panelOrderSelect = {
   items: pickupItems,
   stations: { select: { station: true, readyAt: true } },
 } satisfies Prisma.OrderSelect;
+
+/** O que o motoboy vê do pedido no histórico (sem telefone e só o primeiro nome). */
+const historyOrder = {
+  number: true, customerName: true, addressStreet: true, addressNumber: true, deliveryZoneName: true, totalCents: true, paymentMethod: true,
+} satisfies Prisma.OrderSelect;
+const historyOrderView = (o: Prisma.OrderGetPayload<{ select: typeof historyOrder }>) => ({
+  number: o.number,
+  customerName: o.customerName.split(' ')[0],
+  address: o.addressStreet ? `${o.addressStreet}, ${o.addressNumber ?? 's/n'}` : null,
+  zone: o.deliveryZoneName,
+  totalCents: o.totalCents,
+  paymentMethod: o.paymentMethod,
+});
 
 type PanelOrder = Prisma.OrderGetPayload<{ select: typeof panelOrderSelect }>;
 
@@ -466,7 +480,7 @@ export class EntregasService {
           orders: {
             where: { status: { not: 'CANCELLED' } },
             select: {
-              ...orderSummary, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true, destinationLookupResult: true,
+              ...orderSummary, courierBonusCents: true, customerPhone: true, deliveryCode: true, addressCity: true, addressPostalCode: true, destinationLat: true, destinationLng: true, destinationLookupResult: true,
               payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
               items: pickupItems,
               statusHistory: { where: { status: { in: ['IN_PREPARATION', 'READY'] } }, orderBy: { createdAt: 'asc' }, select: { status: true, createdAt: true } },
@@ -493,8 +507,10 @@ export class EntregasService {
         number: b.number,
         status: b.status,
         createdAt: b.createdAt,
-        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, destinationLookupResult, ...o }) => ({
+        orders: inRouteOrder(b.orders, b.routeOrderIds).map(({ customerPhone, deliveryCodeFails, deliveryCode, payments, statusHistory, destinationLat, destinationLng, destinationLookupResult, courierBonusCents, ...o }) => ({
           ...o,
+          // Quanto ele ganha por esta entrega, com o acréscimo da chamada.
+          earnCents: courier.feeCents + (courierBonusCents ?? 0),
           // Local que a loja marcou no mapa: o Google Maps e o Waze vão direto nele. Ponto achado sozinho pelo
           // endereço não vai (pode errar o número): nesse caso o app de mapas procura o endereço escrito.
           mapPoint: destinationLookupResult === 'MANUAL' && destinationLat !== null && destinationLng !== null ? { lat: destinationLat, lng: destinationLng } : null,
@@ -659,7 +675,7 @@ export class EntregasService {
       take: 200,
       include: {
         order: {
-          select: { number: true, customerName: true, addressStreet: true, addressNumber: true, deliveryZoneName: true, totalCents: true, paymentMethod: true },
+          select: historyOrder,
         },
       },
     });
@@ -673,7 +689,14 @@ export class EntregasService {
     const tz = storeTimezone(store);
     const startOfDay = localAt(localDay(new Date(), tz), 0, tz);
     const today = attempts.filter((a) => a.createdAt >= startOfDay);
-    const earned = await deliveryEarnings(this.prisma, courier, startOfDay);
+    const earnings = await courierEarnings(this.prisma, courier, since, tz, since);
+    const earned = earnings.filter((e) => new Date(e.at) >= startOfDay);
+    // Finalizada pela loja no painel: não tem registro do motoboy, mas é entrega dele e aparece na lista.
+    const confirmed = new Set(attempts.filter((a) => a.outcome === 'DELIVERED').map((a) => a.orderId));
+    const byStore = earnings.filter((e) => e.byStore && !confirmed.has(e.orderId));
+    const storeOrders = new Map(
+      (await this.prisma.order.findMany({ where: { id: { in: byStore.map((e) => e.orderId) } }, select: { id: true, ...historyOrder } })).map((o) => [o.id, o]),
+    );
     return {
       today: {
         // Conta também a entrega que a loja finalizou pelo painel (sem o motoboy confirmar no app).
@@ -685,24 +708,26 @@ export class EntregasService {
         pendingCents: tips.filter((t) => !t.paidOutAt).reduce((sum, t) => sum + t.amountCents, 0),
         paidOutCents: tips.filter((t) => t.paidOutAt).reduce((sum, t) => sum + t.amountCents, 0),
       },
-      items: attempts.map((a) => ({
-        id: a.id,
-        outcome: a.outcome,
-        failReason: a.failReason,
-        note: a.note,
-        receiverName: a.receiverName,
-        batchNumber: a.batchNumber,
-        createdAt: a.createdAt,
-        tip: a.outcome === 'DELIVERED' ? (tipByOrder.get(a.orderId) ?? null) : null,
-        order: {
-          number: a.order.number,
-          customerName: a.order.customerName.split(' ')[0],
-          address: a.order.addressStreet ? `${a.order.addressStreet}, ${a.order.addressNumber ?? 's/n'}` : null,
-          zone: a.order.deliveryZoneName,
-          totalCents: a.order.totalCents,
-          paymentMethod: a.order.paymentMethod,
-        },
-      })),
+      items: [
+        ...attempts.map((a) => ({
+          id: a.id,
+          outcome: a.outcome,
+          failReason: a.failReason,
+          note: a.note,
+          receiverName: a.receiverName,
+          batchNumber: a.batchNumber,
+          createdAt: a.createdAt,
+          byStore: false,
+          tip: a.outcome === 'DELIVERED' ? (tipByOrder.get(a.orderId) ?? null) : null,
+          order: historyOrderView(a.order),
+        })),
+        ...byStore.flatMap((e) => {
+          const order = storeOrders.get(e.orderId);
+          return order
+            ? [{ id: e.orderId, outcome: 'DELIVERED' as const, failReason: null, note: null, receiverName: null, batchNumber: null, createdAt: new Date(e.at), byStore: true, tip: tipByOrder.get(e.orderId) ?? null, order: historyOrderView(order) }]
+            : [];
+        }),
+      ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
     };
   }
 
@@ -845,25 +870,6 @@ export function assertCallBatchChange(batch: { callId: string | null } | null, s
 
 /** Sinal interno: a retirada mudou no meio da transação; confere de novo. */
 class RetryPickup extends Error {}
-
-/**
- * O que o motoboy ganhou por entrega desde `since`: o mesmo valor (com acréscimo) que vai para o financeiro (6.1),
- * congelado na conclusão. Mudar o valor por entrega no cadastro não muda o que já foi feito.
- */
-export async function deliveryEarnings(prisma: PrismaService, courier: { id: string; tenantId: string }, since: Date) {
-  const events = await prisma.domainEvent.findMany({
-    where: { tenantId: courier.tenantId, type: 'entrega.concluida', createdAt: { gte: since }, payload: { path: ['courierId'], equals: courier.id } },
-    orderBy: { createdAt: 'asc' },
-    select: { payload: true },
-  });
-  // Uma vez por pedido, como no financeiro (a chave do 6.1 é pedido + motoboy).
-  const byOrder = new Map<string, number>();
-  for (const { payload } of events) {
-    const p = payload as { orderId?: string; courierFeeCents?: number };
-    if (p.orderId) byOrder.set(p.orderId, Number(p.courierFeeCents ?? 0));
-  }
-  return [...byOrder].map(([orderId, feeCents]) => ({ orderId, feeCents }));
-}
 
 /** Mensagens do cliente no chat da entrega que o motoboy ainda não viu, por pedido. */
 async function unreadChat(prisma: PrismaService, orderIds: string[]): Promise<Record<string, number>> {

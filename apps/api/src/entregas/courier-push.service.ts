@@ -1,7 +1,7 @@
 import { createECDH, hkdfSync } from 'node:crypto';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as webpush from 'web-push';
-import { assignedPush, callPush, isPushEndpoint, noticePush, testPush, type CourierPush } from '@delivery360/shared';
+import { assignedPush, callPush, isPushEndpoint, noticePush, settlementPush, testPush, tipPush, type CourierPush } from '@delivery360/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PushDeviceDto } from './entregas.dto';
 
@@ -103,6 +103,14 @@ export class CourierPushService {
     return this.send(courierIds, noticePush(await this.storeName(tenantId), title));
   }
 
+  async tip(t: { tenantId: string; courierId: string; amountCents: number }) {
+    return this.send([t.courierId], tipPush(await this.storeName(t.tenantId), t.amountCents));
+  }
+
+  async settled(tenantId: string, courierId: string, s: { netCents: number; payout: string | null }) {
+    return this.send([courierId], settlementPush(await this.storeName(tenantId), s));
+  }
+
   private async storeName(tenantId: string) {
     return (await this.prisma.store.findUnique({ where: { tenantId }, select: { displayName: true } }))?.displayName ?? 'Loja';
   }
@@ -132,7 +140,8 @@ export class CourierPushService {
 
   private async sendTo(d: { id: string; courierId: string; sessionId: string | null; endpoint: string; p256dh: string; auth: string; courier: { accessToken: string } }, push: CourierPush) {
     try {
-      const url = d.sessionId ? `/entregador/app?loja=${d.courierId}` : `/entregador/${d.courier.accessToken}`;
+      const wallet = push.kind === 'TIP' || push.kind === 'SETTLEMENT' ? 'aba=carteira' : '';
+      const url = d.sessionId ? `/entregador/app?loja=${d.courierId}${wallet && `&${wallet}`}` : `/entregador/${d.courier.accessToken}${wallet && `?${wallet}`}`;
       const body = JSON.stringify({ kind: push.kind, title: push.title, body: push.body, url, expiresAt: push.kind === 'CALL' ? Date.now() + push.ttlSeconds * 1000 : null });
       const req = webpush.generateRequestDetails({ endpoint: d.endpoint, keys: { p256dh: d.p256dh, auth: d.auth } }, body, {
         vapidDetails: { subject: CONTACT, ...this.vapid() },
