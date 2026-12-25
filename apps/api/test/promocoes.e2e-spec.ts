@@ -106,4 +106,19 @@ describe('Promoções nos apps: alerta de prejuízo e simulador (e2e)', () => {
     expect((await staff().get('/gestao/simulador-promocao')).status).toBe(403);
     expect((await staff().get(`/gestao/prejuizo?from=${month}-01&to=${today}`)).status).toBe(403);
   });
+
+  it('painel de CMV: prato com ficha, canal e o que sobra; a equipe não vê', async () => {
+    const url = `/gestao/painel-cmv?from=${month}-01&to=${today}`;
+    // O painel conta só venda concluída.
+    await prisma.order.updateMany({ where: { tenantId }, data: { status: 'COMPLETED' } });
+    const res = await owner().get(url);
+    expect(res.status).toBe(200);
+    const dish = res.body.dishes.find((d: { productId: string }) => d.productId === ids.combo);
+    // 2 vendas de R$ 40 pelo app, custo R$ 22 e 25% de comissão: sobram R$ 8 em cada (cupom fica fora, como na Margem).
+    expect(dish).toMatchObject({ category: 'Combos', quantity: 2, cmvPct: 55, health: 'high', profitCents: 1600, channels: [{ channel: 'KEETA', quantity: 2, unitProfitCents: 800 }] });
+    expect(dish.today).toMatchObject({ priceCents: 4000, costCents: 2200, storeQuantity: 0, targetPriceCents: 7390 });
+    expect((await owner().get(`${url}&channel=LOJA`)).body.dishes[0]).toMatchObject({ quantity: 0, group: 'NO_SALES' });
+    expect((await owner().get(`${url}&channel=UBER`)).status).toBe(400);
+    expect((await staff().get(url)).status).toBe(403);
+  });
 });

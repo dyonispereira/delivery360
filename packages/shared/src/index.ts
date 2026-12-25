@@ -60,3 +60,4 @@ export * from './company-owner';
 export * from './food-segments';
 export * from './cities';
 export * from './courier-push';
+export * from './cmv-panel';

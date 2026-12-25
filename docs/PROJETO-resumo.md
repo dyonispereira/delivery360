@@ -66,7 +66,7 @@ sem ler o código. Atualizado em 05/12/2026 (até o PR #91). Detalhe completo: `
   App nativo ainda não existe (tela web).
 - **Gestão:** plano de contas, contas a pagar/receber, DRE, indicadores (vendas por origem, horário, curva ABC,
   entregas e motoboys), ficha técnica (produto pronto e Preparos/blend), **estoque** (compra com custo médio, produção,
-  baixa na venda pela ficha, "quanto dá para montar"), margem por produto e canal, alerta de promoção com prejuízo e
+  baixa na venda pela ficha, "quanto dá para montar"), margem por produto e canal, painel visual de CMV por prato com simulador de preço, alerta de promoção com prejuízo e
   simulador, impostos e taxas, pessoas (funcionários, escala/folgas, folha gerencial com recibos em PDF/Excel, organograma).
 - **WhatsApp:** status do pedido e marketing (cliente sumido, aniversário, avaliação, campanhas) pelo número da loja,
   fila lenta anti-bloqueio e link de sair da lista. Ofertas só para quem autorizou no cardápio (convite "Agora não" ou checkout;

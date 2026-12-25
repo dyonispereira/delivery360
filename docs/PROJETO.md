@@ -187,6 +187,10 @@ Dinheiro sempre em centavos. O fuso é o da loja (automático pela UF da cidade,
     sem ciclo: `orgTree`/`wouldCycle` em `@delivery360/shared`), custo por setor e relação de funcionários para imprimir;
   - plano de contas, lançamentos e DRE;
   - margem dos produtos e canais de venda (repasses);
+  - **CMV por prato** (Lucro > CMV por prato, `GET /gestao/painel-cmv?from&to&channel`): marcador do CMV do mês com a meta da loja, resumo em
+    frases, mapa do cardápio (Estrelas; Vendem muito, sobra pouco; Joias escondidas; Para repensar) e um cartão com foto por prato (custo, taxas,
+    o que sobra, comparação com o mês anterior). Ao abrir: o que pesa na ficha, quanto sobra em cada canal, conselho e simulador de preço com
+    "Mudar o preço". Conta pedidos concluídos com o custo gravado na venda; sem ficha fica fora da conta. Regra em `shared/cmv-panel.ts`;
   - **Promoções e prejuízo** (PR #78, aba da Gestão): alerta das vendas abaixo do custo no mês, por canal e produto
     (`GET /gestao/prejuizo?from&to`; aviso vermelho no Resumo) e simulador de promoção dos apps (lucro ou perda por pedido,
     preço mínimo, preço da meta e desconto máximo; `GET /gestao/simulador-promocao` traz produtos, custo e taxas).

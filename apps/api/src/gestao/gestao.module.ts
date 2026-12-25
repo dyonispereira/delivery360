@@ -6,6 +6,7 @@ import { GestaoSyncService } from './gestao-sync.service';
 import { IndicadoresService } from './indicadores.service';
 import { PessoasController } from './pessoas.controller';
 import { PessoasService } from './pessoas.service';
+import { CmvPanelService } from './cmv-panel.service';
 import { PromocoesService } from './promocoes.service';
 import { ProfitSectionsService } from './profit-sections.service';
 import { ProfitAssistantService } from './profit-assistant.service';
@@ -15,7 +16,7 @@ import { EstoqueModule } from '../estoque/estoque.module';
 @Module({
   imports: [EstoqueModule],
   controllers: [GestaoController, PessoasController, FinanceiroTravadoController],
-  providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService, ProfitSectionsService, ProfitAssistantService],
+  providers: [GestaoService, GestaoSyncService, IndicadoresService, PessoasService, PromocoesService, CmvPanelService, ProfitSectionsService, ProfitAssistantService],
   exports: [GestaoService, GestaoSyncService, IndicadoresService, ProfitAssistantService],
 })
 export class GestaoModule {}

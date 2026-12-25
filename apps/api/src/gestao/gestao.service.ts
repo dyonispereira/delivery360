@@ -234,7 +234,7 @@ export class GestaoService {
   // ---------- Margem por produto (ficha técnica x vendas) ----------
 
   /** Itens vendidos (pedidos entregues/retirados) no período, com o custo gravado na venda. */
-  private async soldItems(tenantId: string, from: string, to: string, channel?: SalesChannel) {
+  async soldItems(tenantId: string, from: string, to: string, channel?: SalesChannel) {
     const start = new Date(`${from}T03:00:00Z`);
     const end = new Date(new Date(`${to}T03:00:00Z`).getTime() + 86_400_000);
     return this.prisma.orderItem.findMany({
@@ -244,7 +244,7 @@ export class GestaoService {
   }
 
   /** Percentual que sai de cada venda: imposto + taxa do pagamento + comissão do app (se for de app). */
-  private async variableBps(tenantId: string) {
+  async variableBps(tenantId: string) {
     const [rates, channels] = await Promise.all([this.sync.rates(this.prisma, tenantId), this.prisma.channelSetting.findMany({ where: { tenantId } })]);
     return (channel: SalesChannel, method: string) => {
       const cfg = channels.find((c) => c.channel === channel);
